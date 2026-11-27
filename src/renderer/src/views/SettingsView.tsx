@@ -44,7 +44,7 @@ import { migrateRecentRunbooks } from '../lib/runbook-library'
 import { useT } from '../i18n'
 import { IS_DARWIN, displayAccelerator } from '../lib/platform'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
-import { useLabs } from '../hooks/useLabs'
+import { useAssistantSwitch, useLabs } from '../hooks/useLabs'
 import { NO_TAPS, tapVersion } from '../lib/labs-unlock'
 import { LANGUAGES, isLanguage, plural, type MessageKey } from '../../../shared/i18n'
 
@@ -552,6 +552,17 @@ export default function SettingsView({
   const [tapsLeft, setTapsLeft] = useState<number | null>(null)
   const tapsHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [labsBusy, setLabsBusy] = useState(false)
+  // The assistant orb's own switch, shown under labs only while labs is on.
+  const assistantOn = useAssistantSwitch()
+  const [assistantBusy, setAssistantBusy] = useState(false)
+  const setAssistant = async (on: boolean) => {
+    setAssistantBusy(true)
+    try {
+      await window.electronAPI.setAssistant(on)
+    } finally {
+      setAssistantBusy(false)
+    }
+  }
   useEffect(() => () => {
     if (tapsHintTimer.current) clearTimeout(tapsHintTimer.current)
   }, [])
@@ -1398,6 +1409,14 @@ export default function SettingsView({
               )}
               {(labsRevealed || labs) &&
                 toggleRow(t('settings.about.labs.label'), t('settings.about.labs.hint'), labs, (on) => void setLabs(on), labsBusy)}
+              {labs &&
+                toggleRow(
+                  t('settings.about.assistant.label'),
+                  t('settings.about.assistant.hint'),
+                  assistantOn,
+                  (on) => void setAssistant(on),
+                  assistantBusy
+                )}
               <div className="srow">
                 <div className="srow-text">
                   <span className="srow-label">{t('settings.about.changelog.label')}</span>

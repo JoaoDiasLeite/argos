@@ -28,6 +28,9 @@ export const ALL_VIEWS = [
   // 'remote-session'. Reached by deep link it has no runbook to show and falls back to
   // the list (see App.tsx).
   'ops-workspace',
+  // The assistant orb: an experiment, in the rail only with labs and its own switch on
+  // (Settings, About). A deep link to it with either off lands on Home (see App.tsx).
+  'assistant',
   // A full screen rather than a modal, so it is a view like any other — and being in
   // this list is what makes it reachable from a deep link. It is deliberately absent
   // from RAIL below: its entry lives at the bottom of the rail, next to Changelog,
@@ -59,6 +62,8 @@ interface Props {
   opsRunningCount?: number
   /** One of them is waiting on an approval: the pip turns to the warning colour. */
   opsNeedsYou?: boolean
+  /** The assistant orb is on (labs and its own switch): its entry shows. */
+  assistantOn?: boolean
 }
 
 const ICONS: Record<string, JSX.Element> = {
@@ -109,6 +114,14 @@ const ICONS: Record<string, JSX.Element> = {
       <path d="M5 9l-3 3 3 3M19 9l3 3-3 3M14 4l-4 16" />
     </>
   ),
+  // A sphere: a circle and two arcs of latitude, with a dot for its core.
+  assistant: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3.5 9.5c5 1.6 12 1.6 17 0M3.5 14.5c5-1.6 12-1.6 17 0" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    </>
+  ),
   // A clipboard with a checklist: a runbook is a list of steps someone signs off on.
   ops: (
     <>
@@ -143,7 +156,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
 // A rail entry is either a standalone view or a group of views. Groups use the
 // icon of their first member.
 type RailEntry =
-  | { kind: 'single'; view: View; label: MessageKey }
+  | { kind: 'single'; view: View; label: MessageKey; assistant?: true }
   | { kind: 'group'; group: ViewGroup }
 
 const RAIL: RailEntry[] = [
@@ -153,7 +166,8 @@ const RAIL: RailEntry[] = [
   { kind: 'single', view: 'planner', label: 'sidebar.nav.planner' },
   { kind: 'single', view: 'companion', label: 'sidebar.nav.companion' },
   { kind: 'single', view: 'usage', label: 'sidebar.nav.usage' },
-  { kind: 'group', group: VIEW_GROUPS[0] }
+  { kind: 'group', group: VIEW_GROUPS[0] },
+  { kind: 'single', view: 'assistant', label: 'sidebar.nav.assistant', assistant: true }
 ]
 
 export default function NavRail({
@@ -165,7 +179,8 @@ export default function NavRail({
   attentionCount = 0,
   opsRunningCount = 0,
   opsNeedsYou = false,
-  chatListHidden = false
+  chatListHidden = false,
+  assistantOn = false
 }: Props) {
   const t = useT()
   return (
@@ -173,6 +188,7 @@ export default function NavRail({
       <div className="nav-items">
         {RAIL.map((entry) => {
           if (entry.kind === 'single') {
+            if (entry.assistant && !assistantOn) return null
             return (
               <button
                 key={entry.view}

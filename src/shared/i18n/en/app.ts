@@ -40,5 +40,19 @@ export default {
   'palette.groupSwitchAccount': 'Switch account',
   'welcome.title': 'How can I help?',
   'welcome.body': 'Start a new terminal, or pick a chat from the sidebar.',
-  'welcome.newTerminal': 'New terminal'
+  'welcome.newTerminal': 'New terminal',
+  'assistant.state.idle': 'Resting',
+  'assistant.state.listen': 'Waiting for you',
+  'assistant.state.think': 'Thinking',
+  'assistant.state.speak': 'Speaking',
+  'assistant.more.one': '+{n} more intervention running',
+  'assistant.more.other': '+{n} more interventions running',
+  'assistant.caption.idle': 'No intervention running.',
+  'assistant.caption.thinking': 'Working on it…',
+  'assistant.caption.waitingPlan': 'A plan is waiting for your approval.',
+  'assistant.caption.waiting': 'Waiting for your approval: {cmd}',
+  'assistant.caption.waitingOn': 'Waiting for your approval on {host}: {cmd}',
+  'assistant.caption.call': 'Running {cmd}…',
+  'assistant.caption.callOn': 'Running {cmd} on {host}…',
+  'assistant.open': 'Open the intervention'
 } satisfies Record<string, string>

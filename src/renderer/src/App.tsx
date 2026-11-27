@@ -36,6 +36,7 @@ import { distinctTitles, interventionLabel, type OpsLabelInfo } from './lib/inte
 import { samePath, useBaseRunbook, useBuiltinRunbook } from './lib/builtin-runbook'
 import { useSshHostNames } from './lib/ssh-host-names'
 import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet } from './lib/ops-running'
+import { orbFocus, pendingForOrb } from './lib/assistant-orb-pure'
 import { CLI_PROVIDERS, isProviderHidden } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
@@ -92,7 +93,7 @@ import { SESSION_DRAG_TYPE, type DropPlan } from './lib/pane-drop'
 // fallback (`ViewLoading`) rendered while each view's chunk is fetched.
 import { SshHostPublic, RemoteTarget, type ContainerTabMode, type RemoteContainerTarget } from './types'
 import { useT } from './i18n'
-import { useLabs } from './hooks/useLabs'
+import { useAssistant, useLabs } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
 import { mergeById } from './lib/merge-by-id'
 import { plural, type MessageKey } from '../../shared/i18n'
@@ -113,6 +114,7 @@ const InterventionStart = lazy(() => import('./views/InterventionStart'))
 const OpsWorkspace = lazy(() => import('./views/OpsWorkspace'))
 const SettingsView = lazy(() => import('./views/SettingsView'))
 const HomeView = lazy(() => import('./views/HomeView'))
+const AssistantView = lazy(() => import('./views/AssistantView'))
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed'
 
@@ -234,6 +236,10 @@ export default function App() {
   const t = useT()
   // The experimental features: the PROD marker on server tabs is one of them.
   const labs = useLabs()
+  // The assistant orb (labs + its own switch). Off, its view is unreachable: the rail hides
+  // it, the palette leaves it out, and a deep link or a switch turned off mid-view lands on
+  // Home (the effect below).
+  const assistantOn = useAssistant()
   // Read from inside long-lived effects and intervals, which must not restart when the
   // language changes.
   const tRef = useRef(t)
@@ -2443,6 +2449,9 @@ export default function App() {
   const reportOpsRunning = useCallback((id: string) => setOpsRunning((prev) => markOpsRunning(prev, id)), [])
   useEffect(() => window.electronAPI.onTerminalExit((e) => setOpsRunning((prev) => markOpsEnded(prev, e.id))), [])
   const opsSummary = summarizeOpsRunning(opsRunning, approvalQueue)
+  useEffect(() => {
+    if (view === 'assistant' && !assistantOn) setView('home')
+  }, [view, assistantOn])
   // The tabs: every running intervention, plus the one on screen even once it has ended
   // (Stop keeps it there, greyed); it drops out when the operator leaves it.
   const opsOnScreenId = view === 'ops-workspace' && opsWorkspace ? opsTerminalIdFor(opsWorkspace) : null
@@ -2553,6 +2562,14 @@ export default function App() {
     setOpsWorkspace(iv)
     setView('ops-workspace')
   }
+  // The intervention the assistant orb follows: one waiting on the operator first, else the
+  // most recently started; and what it waits on, for the orb's caption.
+  const assistantFocus = orbFocus(
+    [...opsRunning],
+    new Set([...approvalQueue.filter((r) => r.ops).map((r) => r.appSessionId), ...operatorRequests.map((r) => r.appSessionId)])
+  )
+  const assistantWaiting = pendingForOrb(assistantFocus, approvalQueue, operatorRequests)
+  const assistantIntervention = assistantFocus ? opsOpen.find((iv) => opsTerminalIdFor(iv) === assistantFocus) : undefined
   // An ended intervention is no longer running, so the rail badge drops it at once. Stop
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
   // terminal's or a tab's) closes it, and leaves its workspace when it is the one on screen.
@@ -2710,7 +2727,8 @@ export default function App() {
       { v: 'usage', label: 'sidebar.nav.usage' },
       { v: 'mcp', label: 'app.views.mcp' },
       { v: 'remote', label: IS_DARWIN ? 'app.views.remoteMac' : 'app.views.remote' },
-      { v: 'ops', label: 'app.views.ops' }
+      { v: 'ops', label: 'app.views.ops' },
+      ...(assistantOn ? [{ v: 'assistant' as const, label: 'sidebar.nav.assistant' as const }] : [])
     ]
     for (const { v, label } of views) {
       items.push({
@@ -2744,7 +2762,7 @@ export default function App() {
       })
     }
     return items
-  }, [sessions, accounts, t])
+  }, [sessions, accounts, t, assistantOn])
 
   // What the Remote & WSL list's SSH dots are allowed to claim. A host counts as reachable
   // only once one of its sessions has actually connected; a host whose sessions have all
@@ -2875,6 +2893,7 @@ export default function App() {
           attentionCount={approvalQueue.length}
           opsRunningCount={opsSummary.count}
           opsNeedsYou={opsSummary.needsYou}
+          assistantOn={assistantOn}
           chatListHidden={sidebarCollapsed}
         />
 
@@ -3043,6 +3062,16 @@ export default function App() {
       {view === 'usage' && (
         <Suspense fallback={<ViewLoading />}>
           <UsageView />
+        </Suspense>
+      )}
+      {view === 'assistant' && assistantOn && (
+        <Suspense fallback={<ViewLoading />}>
+          <AssistantView
+            focusId={assistantFocus}
+            waiting={assistantWaiting}
+            runningCount={opsRunning.size}
+            onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}
+          />
         </Suspense>
       )}
       {view === 'companion' && (

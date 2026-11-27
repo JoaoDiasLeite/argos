@@ -1,0 +1,149 @@
+// What the assistant orb (labs) shows, folded from what App already knows about the
+// interventions: whether one is running, whether it waits on the operator, and its ledger
+// lines (useOpsEvents). Pure, so the folding can be tested without a window.
+//
+// Running and waiting come from App, never from the events: the ledger has no line for
+// "between calls", nor for the plan prompt, and a terminal that dies logs no run.end, so
+// a state machine on events alone would stick. The events only add the detail: the call in
+// flight and the model's latest note.
+
+export type OrbState = 'idle' | 'listen' | 'think' | 'speak'
+
+export type OrbCaption =
+  | { kind: 'none' }
+  /** The model is working and has said nothing yet in this run. */
+  | { kind: 'thinking' }
+  /** A command (or a plan) waits on the operator's answer. */
+  | { kind: 'waiting'; text?: string; host?: string }
+  /** A call the gate let through is running. */
+  | { kind: 'call'; text: string; host?: string }
+  /** The model's latest note: spoken while fresh, then kept, quiet, while it works. */
+  | { kind: 'note'; text: string; fresh: boolean }
+
+export interface OrbView {
+  state: OrbState
+  caption: OrbCaption
+}
+
+/** The bits of a ledger line the fold reads; OpsLiveEvent fits it. */
+export interface OrbEventLine {
+  line: { at: string; event: { kind: string; runId?: string; callId?: string } & Record<string, unknown> }
+}
+
+/** The approval or operator request the run waits on, as App holds it. */
+export interface OrbPending {
+  text?: string
+  host?: string
+}
+
+export interface OrbInput {
+  running: boolean
+  /** Set when the run waits on the operator; its text may be absent (a plan prompt). */
+  waiting: OrbPending | null
+  events: readonly OrbEventLine[]
+  now: number
+}
+
+/** How long a fresh note is "spoken": long enough to type it out and read it. */
+export function speakMs(text: string): number {
+  return Math.min(12_000, 2_500 + 45 * text.length)
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
+
+/** A call's one line: the rule's title, else the argv, else the path it touches. */
+function callText(decided: Record<string, unknown>): string | undefined {
+  const argv = Array.isArray(decided.argv) ? decided.argv.filter((a): a is string => typeof a === 'string') : []
+  return str(decided.title) ?? (argv.length ? argv.join(' ') : undefined) ?? str(decided.path)
+}
+
+/** The lines of the latest run: from its run.start on, or every line if none is logged. */
+function latestRun(events: readonly OrbEventLine[]): readonly OrbEventLine[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].line.event.kind === 'run.start') return events.slice(i)
+  }
+  return events
+}
+
+export function orbView({ running, waiting, events, now }: OrbInput): OrbView {
+  if (!running) return { state: 'idle', caption: { kind: 'none' } }
+  if (waiting) {
+    return { state: 'listen', caption: { kind: 'waiting', text: str(waiting.text), host: str(waiting.host) } }
+  }
+
+  const run = latestRun(events)
+  const decided = new Map<string, Record<string, unknown>>()
+  const inFlight = new Set<string>()
+  let lastStarted: string | undefined
+  let note: { text: string; at: number } | undefined
+  for (const { line } of run) {
+    const e = line.event
+    const callId = typeof e.callId === 'string' ? e.callId : undefined
+    if (e.kind === 'call.decided' && callId) decided.set(callId, e)
+    else if (e.kind === 'call.started' && callId) {
+      inFlight.add(callId)
+      lastStarted = callId
+    } else if (e.kind === 'call.finished' && callId) inFlight.delete(callId)
+    else if (e.kind === 'note') {
+      const text = str((e.note as { text?: unknown } | undefined)?.text)
+      const at = Date.parse(line.at)
+      if (text) note = { text, at: Number.isFinite(at) ? at : 0 }
+    }
+  }
+
+  if (lastStarted && inFlight.has(lastStarted)) {
+    const d = decided.get(lastStarted)
+    const text = d ? callText(d) : undefined
+    if (text) return { state: 'think', caption: { kind: 'call', text, host: str(d?.host) } }
+  }
+  if (note) {
+    const fresh = now - note.at < speakMs(note.text)
+    return { state: fresh ? 'speak' : 'think', caption: { kind: 'note', text: note.text, fresh } }
+  }
+  return { state: 'think', caption: { kind: 'thinking' } }
+}
+
+/** An ops approval as App queues it: the bits the caption reads. */
+interface PendingApproval {
+  appSessionId: string
+  ops?: { tool: string; hostName: string; title?: string; argv?: string[]; path?: string }
+}
+
+/** An ask_operator request as App queues it. */
+interface PendingOperatorAsk {
+  appSessionId: string
+  cmd: string
+  hostName?: string
+}
+
+/**
+ * What the followed intervention waits on, or null when it waits on nothing: an approval
+ * first (its command, or nothing for a plan), else a command the model asked the operator
+ * to run. A first touch of a host names the host.
+ */
+export function pendingForOrb(
+  focusId: string | null,
+  approvals: readonly PendingApproval[],
+  asks: readonly PendingOperatorAsk[]
+): OrbPending | null {
+  if (!focusId) return null
+  const a = approvals.find((r) => r.ops && r.appSessionId === focusId)?.ops
+  if (a) {
+    if (a.tool === 'plan') return {}
+    if (a.tool === 'host') return { text: a.hostName }
+    const text = str(a.title) ?? (a.argv?.length ? a.argv.join(' ') : undefined) ?? str(a.path)
+    return { text, host: a.hostName }
+  }
+  const ask = asks.find((r) => r.appSessionId === focusId)
+  return ask ? { text: ask.cmd, host: ask.hostName } : null
+}
+
+/**
+ * Which intervention the orb follows when several run: one waiting on the operator first
+ * (that is where attention is needed), else the most recently started. `running` is in
+ * start order, as App's set keeps it.
+ */
+export function orbFocus(running: readonly string[], waiting: ReadonlySet<string>): string | null {
+  for (const id of running) if (waiting.has(id)) return id
+  return running.length ? running[running.length - 1] : null
+}

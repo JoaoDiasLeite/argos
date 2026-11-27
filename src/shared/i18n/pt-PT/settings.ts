@@ -258,6 +258,8 @@ const settings: Record<keyof typeof en, string> = {
   'about.changelog.button': 'Novidades',
   'about.labs.label': 'Funcionalidades experimentais',
   'about.labs.hint': 'Funções remotas ainda por acabar: credenciais, túneis, gateways e VPN. Desligar esconde estas funções, mas os servidores já configurados continuam a ligar como estão.',
+  'about.assistant.label': 'Esfera do assistente',
+  'about.assistant.hint': 'Uma experiência: uma esfera na barra lateral que mostra o que o agente de ops está a fazer (a pensar, a correr um comando, à tua espera). Ainda sem voz.',
   'about.labs.tapsLeft.one': 'Falta {n} toque',
   'about.labs.tapsLeft.other': 'Faltam {n} toques',
   'about.author': 'Criado por João Dias Leite',

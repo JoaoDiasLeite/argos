@@ -258,6 +258,8 @@ export default {
   'about.changelog.button': 'What’s new',
   'about.labs.label': 'Experimental features',
   'about.labs.hint': 'Unfinished remote features: credentials, tunnels, gateways and VPNs. Turning them off hides them, but servers already set up keep connecting as they are.',
+  'about.assistant.label': 'Assistant orb',
+  'about.assistant.hint': 'An experiment: a sphere in the rail that shows what the ops agent is doing (thinking, running a command, waiting for you). No voice yet.',
   'about.labs.tapsLeft.one': '{n} more tap',
   'about.labs.tapsLeft.other': '{n} more taps',
   'about.author': 'Made by João Dias Leite',

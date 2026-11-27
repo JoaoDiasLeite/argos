@@ -41,7 +41,21 @@ const app: Record<keyof typeof en, string> = {
   'palette.groupSwitchAccount': 'Mudar de conta',
   'welcome.title': 'Como posso ajudar?',
   'welcome.body': 'Inicia um novo terminal ou escolhe um chat na barra lateral.',
-  'welcome.newTerminal': 'Novo terminal'
+  'welcome.newTerminal': 'Novo terminal',
+  'assistant.state.idle': 'Em repouso',
+  'assistant.state.listen': 'À tua espera',
+  'assistant.state.think': 'A pensar',
+  'assistant.state.speak': 'A falar',
+  'assistant.more.one': '+{n} intervenção a correr',
+  'assistant.more.other': '+{n} intervenções a correr',
+  'assistant.caption.idle': 'Nenhuma intervenção a correr.',
+  'assistant.caption.thinking': 'A tratar disso…',
+  'assistant.caption.waitingPlan': 'Há um plano à espera da tua aprovação.',
+  'assistant.caption.waiting': 'À espera da tua aprovação: {cmd}',
+  'assistant.caption.waitingOn': 'À espera da tua aprovação em {host}: {cmd}',
+  'assistant.caption.call': 'A correr {cmd}…',
+  'assistant.caption.callOn': 'A correr {cmd} em {host}…',
+  'assistant.open': 'Abrir a intervenção'
 }
 
 export default app

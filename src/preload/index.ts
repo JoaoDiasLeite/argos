@@ -192,6 +192,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('config:labs', fn)
     return () => ipcRenderer.removeListener('config:labs', fn)
   },
+  // The assistant orb's switch (under labs), and its broadcast.
+  setAssistant: (on: boolean) => ipcRenderer.invoke('config:set-assistant', on),
+  onAssistant: (cb: (on: boolean) => void) => {
+    const fn = (_: unknown, on: unknown) => cb(on === true)
+    ipcRenderer.on('config:assistant', fn)
+    return () => ipcRenderer.removeListener('config:assistant', fn)
+  },
   setOpsPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-ops', patch),
   opsDirs: () => ipcRenderer.invoke('config:ops-dirs'),
   setCompanionPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-companion', patch),

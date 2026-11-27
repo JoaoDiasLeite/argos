@@ -130,6 +130,9 @@ interface AppConfig {
   /** The hidden "experimental features" switch (Settings, About: tap the version seven
    *  times). Absent or anything but true is off. Read through labs.ts's isLabsOn(). */
   labs?: boolean
+  /** The assistant orb, an experiment under labs (Settings, About, once labs is on).
+   *  Absent or anything but true is off; it only shows while labs is on too. */
+  assistant?: boolean
 }
 
 const COMPANION_DEFAULTS: CompanionPrefs = {
@@ -211,7 +214,8 @@ export function loadConfig(): void {
         system: { ...config.system, ...(loaded.system ?? {}) },
         ops: cleanOpsPrefs(loaded.ops),
         companion: cleanCompanionPrefs(COMPANION_DEFAULTS, loaded.companion),
-        labs: loaded.labs === true
+        labs: loaded.labs === true,
+        assistant: loaded.assistant === true
       }
       return
     } catch {
@@ -280,6 +284,13 @@ export function setLabs(on: boolean): boolean {
   config.labs = on === true
   saveConfig()
   return config.labs
+}
+
+/** Turns the assistant orb on or off. It only shows while labs is on as well. */
+export function setAssistant(on: boolean): boolean {
+  config.assistant = on === true
+  saveConfig()
+  return config.assistant
 }
 
 // ─── Companion ────────────────────────────────────────────────────────────────

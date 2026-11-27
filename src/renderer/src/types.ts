@@ -272,6 +272,8 @@ export interface AppConfig {
   claudeSettings: Record<string, unknown>
   /** The hidden "experimental features" switch. Absent is off. Read through useLabs(). */
   labs?: boolean
+  /** The assistant orb's switch, under labs. Absent is off. Read through useAssistant(). */
+  assistant?: boolean
 }
 
 export interface SourceAccount {
@@ -1764,6 +1766,10 @@ declare global {
       setLabs: (on: boolean) => Promise<boolean>
       /** Fires in every window when the experimental features are turned on or off. */
       onLabs: (cb: (on: boolean) => void) => () => void
+      /** Turns the assistant orb on or off (it shows only while labs is on); resolves to the saved value. */
+      setAssistant: (on: boolean) => Promise<boolean>
+      /** Fires in every window when the assistant orb is turned on or off. */
+      onAssistant: (cb: (on: boolean) => void) => () => void
       setSystemPrefs: (
         prefs: Partial<SystemPrefs>
       ) => Promise<{ system: SystemPrefs; registeredShortcut: string }>
