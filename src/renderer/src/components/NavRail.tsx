@@ -64,6 +64,8 @@ interface Props {
   opsNeedsYou?: boolean
   /** The assistant orb is on (labs and its own switch): its entry shows. */
   assistantOn?: boolean
+  /** The intervention the orb follows waits on the operator: its entry gets the warning pip. */
+  assistantNeedsYou?: boolean
 }
 
 const ICONS: Record<string, JSX.Element> = {
@@ -180,7 +182,8 @@ export default function NavRail({
   opsRunningCount = 0,
   opsNeedsYou = false,
   chatListHidden = false,
-  assistantOn = false
+  assistantOn = false,
+  assistantNeedsYou = false
 }: Props) {
   const t = useT()
   return (
@@ -210,6 +213,11 @@ export default function NavRail({
                     aria-label={plural(t, 'sidebar.nav.chatsRunning', chatRunningCount)}
                   >
                     {chatRunningCount}
+                  </span>
+                )}
+                {entry.view === 'assistant' && assistantNeedsYou && (
+                  <span className="nav-item-badge warn live" aria-label={t('sidebar.nav.assistantWaiting')}>
+                    !
                   </span>
                 )}
                 {entry.view === 'home' && attentionCount > 0 && (

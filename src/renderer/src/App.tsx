@@ -2570,6 +2570,11 @@ export default function App() {
     new Set([...approvalQueue.filter((r) => r.ops).map((r) => r.appSessionId), ...operatorRequests.map((r) => r.appSessionId)])
   )
   const assistantWaiting = pendingForOrb(assistantFocus, approvalQueue, operatorRequests)
+  // The one last followed, remembered once it ends: at rest the orb says how it went.
+  const [assistantLast, setAssistantLast] = useState<string | null>(null)
+  useEffect(() => {
+    if (assistantFocus) setAssistantLast(assistantFocus)
+  }, [assistantFocus])
   const assistantIntervention = assistantFocus ? opsOpen.find((iv) => opsTerminalIdFor(iv) === assistantFocus) : undefined
   // An ended intervention is no longer running, so the rail badge drops it at once. Stop
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
@@ -2895,6 +2900,7 @@ export default function App() {
           opsRunningCount={opsSummary.count}
           opsNeedsYou={opsSummary.needsYou}
           assistantOn={assistantOn}
+          assistantNeedsYou={assistantWaiting !== null}
           chatListHidden={sidebarCollapsed}
         />
 
@@ -3069,6 +3075,7 @@ export default function App() {
         <Suspense fallback={<ViewLoading />}>
           <AssistantView
             focusId={assistantFocus}
+            lastId={assistantLast}
             waiting={assistantWaiting}
             runningCount={opsRunning.size}
             onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}

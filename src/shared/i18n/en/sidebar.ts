@@ -17,6 +17,7 @@ export default {
   'nav.projects': 'Projects',
   'nav.planner': 'Planner',
   'nav.companion': 'Companion',
+  'nav.assistantWaiting': 'Waiting for you',
   'nav.assistant': 'Assistant',
   'nav.usage': 'Usage',
   'nav.settings': 'Settings',

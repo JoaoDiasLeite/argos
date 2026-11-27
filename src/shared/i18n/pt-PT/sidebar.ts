@@ -18,6 +18,7 @@ const sidebar: Record<keyof typeof en, string> = {
   'nav.projects': 'Projetos',
   'nav.planner': 'Planeador',
   'nav.companion': 'Companheiro',
+  'nav.assistantWaiting': 'À tua espera',
   'nav.assistant': 'Assistente',
   'nav.usage': 'Utilização',
   'nav.settings': 'Definições',

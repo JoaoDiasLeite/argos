@@ -14,6 +14,8 @@ import './AssistantView.css'
 interface Props {
   /** The intervention followed (its ops terminal id), or null when none runs. */
   focusId: string | null
+  /** The intervention last followed, kept once it ends so the orb can say how it went. */
+  lastId: string | null
   /** What the followed intervention waits on, if it waits on the operator. */
   waiting: OrbPending | null
   runningCount: number
@@ -44,9 +46,9 @@ function useTypewriter(text: string, on: boolean): string {
   return text.slice(0, n)
 }
 
-export default function AssistantView({ focusId, waiting, runningCount, onOpen }: Props) {
+export default function AssistantView({ focusId, lastId, waiting, runningCount, onOpen }: Props) {
   const t = useT()
-  const { events } = useOpsEvents(focusId ?? undefined)
+  const { events } = useOpsEvents(focusId ?? lastId ?? undefined)
   const running = focusId !== null
 
   // A note is "spoken" for a while after it lands, so the fold needs the clock while a run goes.
@@ -86,6 +88,10 @@ function captionFor(t: ReturnType<typeof useT>, c: OrbCaption): string {
   switch (c.kind) {
     case 'none':
       return t('app.assistant.caption.idle')
+    case 'ended': {
+      const how = t(`app.assistant.caption.ended.${c.outcome}`)
+      return c.text ? `${how} ${c.text}` : how
+    }
     case 'thinking':
       return t('app.assistant.caption.thinking')
     case 'waiting':

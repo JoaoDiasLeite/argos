@@ -11,6 +11,8 @@ export type OrbState = 'idle' | 'listen' | 'think' | 'speak'
 
 export type OrbCaption =
   | { kind: 'none' }
+  /** Nothing runs, and the intervention last followed has ended: how, and its summary. */
+  | { kind: 'ended'; outcome: 'ok' | 'failed' | 'stopped'; text?: string }
   /** The model is working and has said nothing yet in this run. */
   | { kind: 'thinking' }
   /** A command (or a plan) waits on the operator's answer. */
@@ -37,6 +39,7 @@ export interface OrbPending {
 }
 
 export interface OrbInput {
+  /** False: nothing runs, and `events` are those of the intervention last followed, if any. */
   running: boolean
   /** Set when the run waits on the operator; its text may be absent (a plan prompt). */
   waiting: OrbPending | null
@@ -65,8 +68,29 @@ function latestRun(events: readonly OrbEventLine[]): readonly OrbEventLine[] {
   return events
 }
 
+/**
+ * How the latest run ended, for the caption at rest: only when its run.end is logged (a
+ * terminal that died logs none, and then there is nothing to claim), with its last
+ * summary note when it wrote one.
+ */
+function endedCaption(run: readonly OrbEventLine[]): OrbCaption {
+  let end: Record<string, unknown> | undefined
+  let summary: string | undefined
+  for (const { line } of run) {
+    const e = line.event
+    if (e.kind === 'run.end') end = e
+    else if (e.kind === 'note') {
+      const note = e.note as { kind?: unknown; text?: unknown } | undefined
+      if (note?.kind === 'summary') summary = str(note.text) ?? summary
+    }
+  }
+  if (!end) return { kind: 'none' }
+  const outcome = end.aborted === true ? 'stopped' : end.ok === true ? 'ok' : 'failed'
+  return { kind: 'ended', outcome, text: summary }
+}
+
 export function orbView({ running, waiting, events, now }: OrbInput): OrbView {
-  if (!running) return { state: 'idle', caption: { kind: 'none' } }
+  if (!running) return { state: 'idle', caption: endedCaption(latestRun(events)) }
   if (waiting) {
     return { state: 'listen', caption: { kind: 'waiting', text: str(waiting.text), host: str(waiting.host) } }
   }

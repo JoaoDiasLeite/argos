@@ -16,6 +16,35 @@ describe('orbView', () => {
     expect(orbView({ running: false, waiting: null, events, now: T0 })).toEqual({ state: 'idle', caption: { kind: 'none' } })
   })
 
+  it('says how the last run ended, with its summary', () => {
+    const events = [
+      line(0, { kind: 'run.start' }),
+      line(1, { kind: 'note', note: { kind: 'finding', text: 'disk at 40%' } }),
+      line(2, { kind: 'note', note: { kind: 'summary', text: 'Tudo normal.' } }),
+      line(3, { kind: 'run.end', ok: true })
+    ]
+    expect(orbView({ running: false, waiting: null, events, now: T0 })).toEqual({
+      state: 'idle',
+      caption: { kind: 'ended', outcome: 'ok', text: 'Tudo normal.' }
+    })
+  })
+
+  it('tells a failed run from a stopped one', () => {
+    const ended = (extra: Record<string, unknown>) =>
+      orbView({ running: false, waiting: null, events: [line(0, { kind: 'run.end', ...extra })], now: T0 }).caption
+    expect(ended({ ok: false, error: 'boom' })).toEqual({ kind: 'ended', outcome: 'failed', text: undefined })
+    expect(ended({ ok: false, aborted: true })).toEqual({ kind: 'ended', outcome: 'stopped', text: undefined })
+  })
+
+  it('claims nothing about a run that logged no end, nor about an earlier one', () => {
+    const events = [
+      line(0, { kind: 'run.start', runId: 'r0' }),
+      line(1, { kind: 'run.end', runId: 'r0', ok: true }),
+      line(5, { kind: 'run.start', runId: 'r1' })
+    ]
+    expect(orbView({ running: false, waiting: null, events, now: T0 }).caption).toEqual({ kind: 'none' })
+  })
+
   it('listens while the run waits on the operator', () => {
     const v = orbView({ running: true, waiting: { text: 'systemctl restart sidekiq', host: 'vm-testes' }, events: [], now: T0 })
     expect(v).toEqual({ state: 'listen', caption: { kind: 'waiting', text: 'systemctl restart sidekiq', host: 'vm-testes' } })
