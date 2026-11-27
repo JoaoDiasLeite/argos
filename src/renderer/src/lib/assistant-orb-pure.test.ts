@@ -13,7 +13,7 @@ const decided = (s: number, callId: string, extra: Record<string, unknown> = {})
 describe('orbView', () => {
   it('rests when nothing runs, whatever the events say', () => {
     const events = [line(0, { kind: 'run.start' }), decided(1, 'c1'), line(2, { kind: 'call.started', callId: 'c1' })]
-    expect(orbView({ running: false, waiting: null, events, now: T0 })).toEqual({ state: 'idle', caption: { kind: 'none' } })
+    expect(orbView({ running: false, working: false, waiting: null, events, now: T0 })).toEqual({ state: 'idle', caption: { kind: 'none' } })
   })
 
   it('says how the last run ended, with its summary', () => {
@@ -23,7 +23,7 @@ describe('orbView', () => {
       line(2, { kind: 'note', note: { kind: 'summary', text: 'Tudo normal.' } }),
       line(3, { kind: 'run.end', ok: true })
     ]
-    expect(orbView({ running: false, waiting: null, events, now: T0 })).toEqual({
+    expect(orbView({ running: false, working: false, waiting: null, events, now: T0 })).toEqual({
       state: 'idle',
       caption: { kind: 'ended', outcome: 'ok', text: 'Tudo normal.' }
     })
@@ -31,7 +31,7 @@ describe('orbView', () => {
 
   it('tells a failed run from a stopped one', () => {
     const ended = (extra: Record<string, unknown>) =>
-      orbView({ running: false, waiting: null, events: [line(0, { kind: 'run.end', ...extra })], now: T0 }).caption
+      orbView({ running: false, working: false, waiting: null, events: [line(0, { kind: 'run.end', ...extra })], now: T0 }).caption
     expect(ended({ ok: false, error: 'boom' })).toEqual({ kind: 'ended', outcome: 'failed', text: undefined })
     expect(ended({ ok: false, aborted: true })).toEqual({ kind: 'ended', outcome: 'stopped', text: undefined })
   })
@@ -42,26 +42,26 @@ describe('orbView', () => {
       line(1, { kind: 'run.end', runId: 'r0', ok: true }),
       line(5, { kind: 'run.start', runId: 'r1' })
     ]
-    expect(orbView({ running: false, waiting: null, events, now: T0 }).caption).toEqual({ kind: 'none' })
+    expect(orbView({ running: false, working: false, waiting: null, events, now: T0 }).caption).toEqual({ kind: 'none' })
   })
 
   it('listens while the run waits on the operator', () => {
-    const v = orbView({ running: true, waiting: { text: 'systemctl restart sidekiq', host: 'vm-testes' }, events: [], now: T0 })
+    const v = orbView({ running: true, working: true, waiting: { text: 'systemctl restart sidekiq', host: 'vm-testes' }, events: [], now: T0 })
     expect(v).toEqual({ state: 'listen', caption: { kind: 'waiting', text: 'systemctl restart sidekiq', host: 'vm-testes' } })
   })
 
   it('listens with no text for a plan prompt', () => {
-    expect(orbView({ running: true, waiting: {}, events: [], now: T0 }).caption).toEqual({ kind: 'waiting', text: undefined, host: undefined })
+    expect(orbView({ running: true, working: true, waiting: {}, events: [], now: T0 }).caption).toEqual({ kind: 'waiting', text: undefined, host: undefined })
   })
 
   it('thinks with no caption text before the model says anything', () => {
-    const v = orbView({ running: true, waiting: null, events: [line(0, { kind: 'run.start' })], now: T0 })
+    const v = orbView({ running: true, working: true, waiting: null, events: [line(0, { kind: 'run.start' })], now: T0 })
     expect(v).toEqual({ state: 'think', caption: { kind: 'thinking' } })
   })
 
   it('shows the call in flight, by argv, with its host', () => {
     const events = [line(0, { kind: 'run.start' }), decided(1, 'c1'), line(2, { kind: 'call.started', callId: 'c1' })]
-    expect(orbView({ running: true, waiting: null, events, now: T0 + 3000 })).toEqual({
+    expect(orbView({ running: true, working: true, waiting: null, events, now: T0 + 3000 })).toEqual({
       state: 'think',
       caption: { kind: 'call', text: 'systemctl status sidekiq', host: 'vm-testes' }
     })
@@ -69,7 +69,7 @@ describe('orbView', () => {
 
   it("prefers a rule's title over the argv", () => {
     const events = [decided(1, 'c1', { title: 'Estado do Sidekiq' }), line(2, { kind: 'call.started', callId: 'c1' })]
-    expect(orbView({ running: true, waiting: null, events, now: T0 }).caption).toMatchObject({ text: 'Estado do Sidekiq' })
+    expect(orbView({ running: true, working: true, waiting: null, events, now: T0 }).caption).toMatchObject({ text: 'Estado do Sidekiq' })
   })
 
   it('drops a call once it finished', () => {
@@ -78,16 +78,37 @@ describe('orbView', () => {
       line(2, { kind: 'call.started', callId: 'c1' }),
       line(3, { kind: 'call.finished', callId: 'c1' })
     ]
-    expect(orbView({ running: true, waiting: null, events, now: T0 + 4000 }).caption).toEqual({ kind: 'thinking' })
+    expect(orbView({ running: true, working: true, waiting: null, events, now: T0 + 4000 }).caption).toEqual({ kind: 'thinking' })
   })
 
   it('speaks a fresh note, then keeps it quiet once read', () => {
     const text = 'Tudo normal. O disco tem espaço e os serviços estão ativos.'
     const events = [line(0, { kind: 'run.start' }), line(10, { kind: 'note', note: { kind: 'summary', text } })]
-    const fresh = orbView({ running: true, waiting: null, events, now: T0 + 11_000 })
+    const fresh = orbView({ running: true, working: true, waiting: null, events, now: T0 + 11_000 })
     expect(fresh).toEqual({ state: 'speak', caption: { kind: 'note', text, fresh: true } })
-    const later = orbView({ running: true, waiting: null, events, now: T0 + 10_000 + speakMs(text) + 1 })
+    const later = orbView({ running: true, working: true, waiting: null, events, now: T0 + 10_000 + speakMs(text) + 1 })
     expect(later).toEqual({ state: 'think', caption: { kind: 'note', text, fresh: false } })
+  })
+
+  it('is ready, not thinking, while the CLI sits at its prompt', () => {
+    const start = [line(0, { kind: 'run.start' })]
+    expect(orbView({ running: true, working: false, waiting: null, events: start, now: T0 })).toEqual({
+      state: 'idle',
+      caption: { kind: 'ready', text: undefined }
+    })
+    const text = 'Servidor saudável.'
+    const events = [...start, line(10, { kind: 'note', note: { kind: 'summary', text } })]
+    // The summary lands as the turn ends: still spoken, then kept while it waits.
+    expect(orbView({ running: true, working: false, waiting: null, events, now: T0 + 11_000 }).state).toBe('speak')
+    expect(orbView({ running: true, working: false, waiting: null, events, now: T0 + 60_000 })).toEqual({
+      state: 'idle',
+      caption: { kind: 'ready', text }
+    })
+  })
+
+  it('marks a command asked of the operator as an ask, not an approval', () => {
+    const v = orbView({ running: true, working: true, waiting: { text: 'sudo dmesg', host: 'vm', ask: true }, events: [], now: T0 })
+    expect(v.caption).toEqual({ kind: 'waiting', text: 'sudo dmesg', host: 'vm', ask: true })
   })
 
   it('reads only the latest run', () => {
@@ -96,12 +117,12 @@ describe('orbView', () => {
       line(1, { kind: 'note', runId: 'r0', note: { kind: 'summary', text: 'old' } }),
       line(5, { kind: 'run.start', runId: 'r1' })
     ]
-    expect(orbView({ running: true, waiting: null, events, now: T0 + 6000 }).caption).toEqual({ kind: 'thinking' })
+    expect(orbView({ running: true, working: true, waiting: null, events, now: T0 + 6000 }).caption).toEqual({ kind: 'thinking' })
   })
 
   it('ignores a note with no text', () => {
     const events = [line(1, { kind: 'note', note: { kind: 'finding', text: '  ' } })]
-    expect(orbView({ running: true, waiting: null, events, now: T0 }).caption).toEqual({ kind: 'thinking' })
+    expect(orbView({ running: true, working: true, waiting: null, events, now: T0 }).caption).toEqual({ kind: 'thinking' })
   })
 })
 
@@ -139,7 +160,7 @@ describe('pendingForOrb', () => {
     expect(pendingForOrb('a', [{ appSessionId: 'b', ops: approval('run').ops }, { appSessionId: 'a' }], [])).toBeNull()
   })
   it('falls back to a command asked of the operator', () => {
-    expect(pendingForOrb('a', [], [{ appSessionId: 'a', cmd: 'df -h', hostName: 'db1' }])).toEqual({ text: 'df -h', host: 'db1' })
+    expect(pendingForOrb('a', [], [{ appSessionId: 'a', cmd: 'df -h', hostName: 'db1' }])).toEqual({ text: 'df -h', host: 'db1', ask: true })
   })
 })
 

@@ -3077,6 +3077,7 @@ export default function App() {
             focusId={assistantFocus}
             lastId={assistantLast}
             waiting={assistantWaiting}
+            working={assistantFocus !== null && busyTerminalIds.has(assistantFocus)}
             runningCount={opsRunning.size}
             onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}
           />

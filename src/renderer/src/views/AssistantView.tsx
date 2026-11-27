@@ -18,6 +18,8 @@ interface Props {
   lastId: string | null
   /** What the followed intervention waits on, if it waits on the operator. */
   waiting: OrbPending | null
+  /** The followed intervention's terminal is producing output (the CLI is in a turn). */
+  working: boolean
   runningCount: number
   /** Opens the followed intervention's workspace. */
   onOpen?: () => void
@@ -46,7 +48,7 @@ function useTypewriter(text: string, on: boolean): string {
   return text.slice(0, n)
 }
 
-export default function AssistantView({ focusId, lastId, waiting, runningCount, onOpen }: Props) {
+export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen }: Props) {
   const t = useT()
   const { events } = useOpsEvents(focusId ?? lastId ?? undefined)
   const running = focusId !== null
@@ -59,7 +61,7 @@ export default function AssistantView({ focusId, lastId, waiting, runningCount, 
     return () => clearInterval(id)
   }, [running])
 
-  const view = orbView({ running, waiting, events, now })
+  const view = orbView({ running, working, waiting, events, now })
   const captionText = captionFor(t, view.caption)
   const speaking = view.caption.kind === 'note' && view.caption.fresh
   const typed = useTypewriter(captionText, speaking)
@@ -68,7 +70,7 @@ export default function AssistantView({ focusId, lastId, waiting, runningCount, 
   return (
     <div className="view assistant">
       <p className={`assistant-status ${view.state}`} role="status">
-        {t(`app.assistant.state.${view.state}`)}
+        {t(view.caption.kind === 'ready' ? 'app.assistant.state.ready' : `app.assistant.state.${view.state}`)}
         {runningCount > 1 && <span className="assistant-count">{plural(t, 'app.assistant.more', runningCount - 1)}</span>}
       </p>
       <AssistantOrb state={view.state} />
@@ -94,8 +96,11 @@ function captionFor(t: ReturnType<typeof useT>, c: OrbCaption): string {
     }
     case 'thinking':
       return t('app.assistant.caption.thinking')
+    case 'ready':
+      return c.text ?? t('app.assistant.caption.ready')
     case 'waiting':
       if (!c.text) return t('app.assistant.caption.waitingPlan')
+      if (c.ask) return c.host ? t('app.assistant.caption.askOn', { cmd: c.text, host: c.host }) : t('app.assistant.caption.ask', { cmd: c.text })
       return c.host ? t('app.assistant.caption.waitingOn', { cmd: c.text, host: c.host }) : t('app.assistant.caption.waiting', { cmd: c.text })
     case 'call':
       return c.host ? t('app.assistant.caption.callOn', { cmd: c.text, host: c.host }) : t('app.assistant.caption.call', { cmd: c.text })

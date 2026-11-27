@@ -15,8 +15,11 @@ export type OrbCaption =
   | { kind: 'ended'; outcome: 'ok' | 'failed' | 'stopped'; text?: string }
   /** The model is working and has said nothing yet in this run. */
   | { kind: 'thinking' }
-  /** A command (or a plan) waits on the operator's answer. */
-  | { kind: 'waiting'; text?: string; host?: string }
+  /** The CLI is up but not working: it waits for the operator to type. Its latest note, if any. */
+  | { kind: 'ready'; text?: string }
+  /** A command (or a plan) waits on the operator's answer; `ask`: a command the model
+   *  asked the operator to run themselves, not an approval. */
+  | { kind: 'waiting'; text?: string; host?: string; ask?: true }
   /** A call the gate let through is running. */
   | { kind: 'call'; text: string; host?: string }
   /** The model's latest note: spoken while fresh, then kept, quiet, while it works. */
@@ -36,11 +39,16 @@ export interface OrbEventLine {
 export interface OrbPending {
   text?: string
   host?: string
+  /** A command the model asked the operator to run (ask_operator), not an approval. */
+  ask?: true
 }
 
 export interface OrbInput {
   /** False: nothing runs, and `events` are those of the intervention last followed, if any. */
   running: boolean
+  /** The intervention's terminal is producing output: the CLI is in a turn. False while it
+   *  sits at its prompt, which is most of an intervention's life. */
+  working: boolean
   /** Set when the run waits on the operator; its text may be absent (a plan prompt). */
   waiting: OrbPending | null
   events: readonly OrbEventLine[]
@@ -89,10 +97,12 @@ function endedCaption(run: readonly OrbEventLine[]): OrbCaption {
   return { kind: 'ended', outcome, text: summary }
 }
 
-export function orbView({ running, waiting, events, now }: OrbInput): OrbView {
+export function orbView({ running, working, waiting, events, now }: OrbInput): OrbView {
   if (!running) return { state: 'idle', caption: endedCaption(latestRun(events)) }
   if (waiting) {
-    return { state: 'listen', caption: { kind: 'waiting', text: str(waiting.text), host: str(waiting.host) } }
+    const caption: OrbCaption = { kind: 'waiting', text: str(waiting.text), host: str(waiting.host) }
+    if (waiting.ask) caption.ask = true
+    return { state: 'listen', caption }
   }
 
   const run = latestRun(events)
@@ -120,10 +130,13 @@ export function orbView({ running, waiting, events, now }: OrbInput): OrbView {
     const text = d ? callText(d) : undefined
     if (text) return { state: 'think', caption: { kind: 'call', text, host: str(d?.host) } }
   }
-  if (note) {
-    const fresh = now - note.at < speakMs(note.text)
-    return { state: fresh ? 'speak' : 'think', caption: { kind: 'note', text: note.text, fresh } }
+  // A fresh note is spoken even when the turn has just ended: a summary is the last thing
+  // a turn writes.
+  if (note && now - note.at < speakMs(note.text)) {
+    return { state: 'speak', caption: { kind: 'note', text: note.text, fresh: true } }
   }
+  if (!working) return { state: 'idle', caption: { kind: 'ready', text: note?.text } }
+  if (note) return { state: 'think', caption: { kind: 'note', text: note.text, fresh: false } }
   return { state: 'think', caption: { kind: 'thinking' } }
 }
 
@@ -159,7 +172,7 @@ export function pendingForOrb(
     return { text, host: a.hostName }
   }
   const ask = asks.find((r) => r.appSessionId === focusId)
-  return ask ? { text: ask.cmd, host: ask.hostName } : null
+  return ask ? { text: ask.cmd, host: ask.hostName, ask: true } : null
 }
 
 /**

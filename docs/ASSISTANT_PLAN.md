@@ -15,7 +15,8 @@ it follows:
 | State | When | Caption |
 |---|---|---|
 | Resting | no intervention runs | how the last one followed ended, with its summary |
-| Thinking | one runs | the command in flight and its host, else the latest note |
+| Ready | one is open but its CLI sits at the prompt | its latest note, else that it waits for you to type |
+| Thinking | its CLI is in a turn | the command in flight and its host, else the latest note |
 | Waiting for you | it waits on an approval, a plan, or a command asked of the operator | what it waits on |
 | Speaking | a note from the agent just landed | the note, typed out |
 
@@ -41,7 +42,7 @@ These hold for v1 and are the rules any later phase is built inside.
 2. **Ops only.** It follows interventions, not chats or remote sessions. Chats are
    terminals with no structured events, so there would be nothing to caption.
 3. **No state of its own.** Whether something runs or waits comes from App
-   (`opsRunning`, the approval queue, the operator requests), never from the ledger
+   (`opsRunning`, the terminal busy signal, the approval queue, the operator requests), never from the ledger
    alone: the ledger has no line for "between calls" or for the plan prompt, and a
    terminal that dies logs no `run.end`. The ledger only adds detail. Main keeps the
    switch and nothing else.
