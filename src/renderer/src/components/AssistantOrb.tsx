@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type { OrbState } from '../lib/assistant-orb-pure'
 
-// The assistant orb (labs): a sphere of points with radial spikes and a small core that
-// drifts and leans toward the pointer. Drawn on a 2D canvas from a plain loop that reads
+// The assistant orb (labs): a sphere of points with radial spikes and a small core at its
+// centre that leans toward the pointer. Drawn on a 2D canvas from a plain loop that reads
 // the state from a ref, so a state change never re-renders per frame, and the loop stops
 // with the component (views unmount when left) and while the window is hidden.
 //
@@ -137,24 +137,19 @@ export default function AssistantOrb({ state }: Props) {
       const base = colors[c.tone]
       const hot = colors.accent
 
-      // The core: a point of attention in every state, small movement with inertia.
-      const drift = (s === 'idle' ? 1 : s === 'speak' ? 0.4 : s === 'listen' ? 0.25 : 0.15) * calm
-      let tx = R * drift * (0.06 * Math.sin(t * 0.5) + 0.03 * Math.sin(t * 1.3 + 1))
-      let ty = R * drift * (0.05 * Math.cos(t * 0.4) + 0.03 * Math.sin(t * 1.1 + 2))
+      // The core sits at the sphere's centre. It does not wander on its own (off-centre it
+      // reads as a drawing mistake); it only leans a little toward the pointer while the
+      // pointer is over the orb, and eases back when it leaves.
+      let tx = 0
+      let ty = 0
       if (mouse.x !== null && mouse.y !== null) {
         const rect = cv.getBoundingClientRect()
         const mx = mouse.x - (rect.left + cx)
         const my = mouse.y - (rect.top + cy)
         const md = Math.sqrt(mx * mx + my * my) || 1
-        const lean = Math.min(1, md / 400) * R * 0.09
-        tx += (mx / md) * lean
-        ty += (my / md) * lean
-      }
-      const tm = Math.sqrt(tx * tx + ty * ty)
-      const lim = R * 0.14
-      if (tm > lim) {
-        tx *= lim / tm
-        ty *= lim / tm
+        const lean = Math.min(1, md / 400) * R * 0.05 * calm
+        tx = (mx / md) * lean
+        ty = (my / md) * lean
       }
       const ce = Math.min(1, dt * 3)
       core.x += (tx - core.x) * ce
