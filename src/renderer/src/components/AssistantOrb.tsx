@@ -176,11 +176,15 @@ export default function AssistantOrb({ state }: Props) {
       ctx.beginPath()
       ctx.arc(cx + core.x, cy + core.y, cr, 0, TAU)
       ctx.fill()
-      ctx.globalAlpha = 0.25
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.arc(cx + core.x * 0.6, cy + core.y * 0.6, cr * 2.4, 0, TAU)
-      ctx.stroke()
+      // A soft halo round the core rather than a ring: discs stacked on its centre, each
+      // faint, so it fades outward and breathes with the core instead of sitting beside it.
+      const halo = cr * (2.6 + 0.5 * Math.sin(t * 1.5))
+      ctx.globalAlpha = 0.045
+      for (let k = 1; k <= 7; k++) {
+        ctx.beginPath()
+        ctx.arc(cx + core.x, cy + core.y, cr + ((halo - cr) * k) / 7, 0, TAU)
+        ctx.fill()
+      }
 
       ctx.lineWidth = 0.8
       for (const p of POINTS) {
