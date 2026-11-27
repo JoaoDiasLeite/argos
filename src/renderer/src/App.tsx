@@ -238,8 +238,9 @@ export default function App() {
   const labs = useLabs()
   // The assistant orb (labs + its own switch). Off, its view is unreachable: the rail hides
   // it, the palette leaves it out, and a deep link or a switch turned off mid-view lands on
-  // Home (the effect below).
-  const assistantOn = useAssistant()
+  // Home (the effect below), once the switches are known: null until the config is read.
+  const assistantGate = useAssistant()
+  const assistantOn = assistantGate === true
   // Read from inside long-lived effects and intervals, which must not restart when the
   // language changes.
   const tRef = useRef(t)
@@ -2450,8 +2451,8 @@ export default function App() {
   useEffect(() => window.electronAPI.onTerminalExit((e) => setOpsRunning((prev) => markOpsEnded(prev, e.id))), [])
   const opsSummary = summarizeOpsRunning(opsRunning, approvalQueue)
   useEffect(() => {
-    if (view === 'assistant' && !assistantOn) setView('home')
-  }, [view, assistantOn])
+    if (view === 'assistant' && assistantGate === false) setView('home')
+  }, [view, assistantGate])
   // The tabs: every running intervention, plus the one on screen even once it has ended
   // (Stop keeps it there, greyed); it drops out when the operator leaves it.
   const opsOnScreenId = view === 'ops-workspace' && opsWorkspace ? opsTerminalIdFor(opsWorkspace) : null

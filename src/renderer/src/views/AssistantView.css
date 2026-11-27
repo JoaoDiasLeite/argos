@@ -37,6 +37,11 @@
   margin: 0;
   padding: 0 24px 12px;
   min-height: 4.6em;
+  /* A summary note runs to 1500 characters: past a few lines it scrolls, so the orb and
+     the Open button under it keep their room. */
+  max-height: 9em;
+  overflow-y: auto;
+  -webkit-app-region: no-drag;
   max-width: 40rem;
   text-align: center;
   font-size: 18px;

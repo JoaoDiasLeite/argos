@@ -14,11 +14,12 @@ type Api = typeof window.electronAPI
 
 interface FlagStore {
   subscribe: (listener: () => void) => () => void
-  snapshot: () => boolean
+  /** null until the config has been read (or a broadcast heard). */
+  snapshot: () => boolean | null
 }
 
 function flagStore(read: (config: AppConfig) => boolean, follow: (api: Api, set: (on: boolean) => void) => void): FlagStore {
-  let current = false
+  let current: boolean | null = null
   let started = false
   const listeners = new Set<() => void>()
   const set = (next: boolean): void => {
@@ -59,17 +60,23 @@ const assistantStore = flagStore(
 
 /** Whether the experimental features are on. False until the config has been read. */
 export function useLabs(): boolean {
-  return useSyncExternalStore(labsStore.subscribe, labsStore.snapshot)
+  return useSyncExternalStore(labsStore.subscribe, labsStore.snapshot) === true
 }
 
 /** The assistant orb's own switch, whatever labs says: what Settings shows as set. */
 export function useAssistantSwitch(): boolean {
-  return useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot)
+  return useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot) === true
 }
 
-/** Whether the assistant orb shows: its own switch on AND labs on. */
-export function useAssistant(): boolean {
-  const labs = useLabs()
-  const on = useAssistantSwitch()
-  return labs && on
+/**
+ * Whether the assistant orb shows: its own switch on AND labs on. null while either is
+ * still unread, so a caller that sends the user away when it is off (a deep link landing
+ * before the config is read) can wait rather than bounce.
+ */
+export function useAssistant(): boolean | null {
+  const labs = useSyncExternalStore(labsStore.subscribe, labsStore.snapshot)
+  const on = useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot)
+  if (labs === false || on === false) return false
+  if (labs === null || on === null) return null
+  return true
 }
