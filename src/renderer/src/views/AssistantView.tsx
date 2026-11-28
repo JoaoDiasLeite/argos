@@ -52,6 +52,27 @@ function useTypewriter(text: string, on: boolean): string {
   return text.slice(0, n)
 }
 
+/**
+ * `text` revealed a few characters at a time, for an answer: unlike the typewriter it keeps
+ * its place while the text grows (a streamed answer), and starts over only for a new one.
+ */
+function useReveal(text: string): string {
+  const [n, setN] = useState(text.length)
+  const shown = useRef(text)
+  useEffect(() => {
+    // A longer version of the same answer continues; anything else starts from the top.
+    const prev = shown.current
+    shown.current = text
+    if (text !== prev && !(prev && text.startsWith(prev))) setN(0)
+  }, [text])
+  useEffect(() => {
+    if (n >= text.length) return
+    const id = setTimeout(() => setN((prev) => Math.min(text.length, prev + 2)), 25)
+    return () => clearTimeout(id)
+  }, [n, text])
+  return text.slice(0, n)
+}
+
 export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen }: Props) {
   const t = useT()
   const { events } = useOpsEvents(focusId ?? lastId ?? undefined)
@@ -76,14 +97,16 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   const speaking = view.caption.kind === 'note' && view.caption.fresh
   // Only a note is typed out: an answer already arrives a piece at a time.
   const typed = useTypewriter(speaking ? captionText : '', speaking)
-  const streaming = view.caption.kind === 'answer' && view.caption.streaming
+  const answer = view.caption.kind === 'answer' ? view.caption.text : ''
+  const revealed = useReveal(answer)
+  const streaming = view.caption.kind === 'answer' && revealed.length < answer.length
   const loud = speaking || view.caption.kind === 'answer'
 
   // A long answer scrolls inside the caption: follow its end while it streams.
   const captionRef = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (streaming && captionRef.current) captionRef.current.scrollTop = captionRef.current.scrollHeight
-  }, [streaming, captionText])
+  }, [streaming, revealed])
 
   const [draft, setDraft] = useState('')
   const submit = (e: FormEvent) => {
@@ -96,12 +119,12 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   return (
     <div className="view assistant">
       <p className={`assistant-status ${view.state}`} role="status">
-        {t(view.caption.kind === 'ready' ? 'app.assistant.state.ready' : `app.assistant.state.${view.state}`)}
+        {t(view.ready && view.state === 'idle' ? 'app.assistant.state.ready' : `app.assistant.state.${view.state}`)}
         {runningCount > 1 && <span className="assistant-count">{plural(t, 'app.assistant.more', runningCount - 1)}</span>}
       </p>
       <AssistantOrb state={view.state} />
       <p ref={captionRef} className={`assistant-caption${loud ? '' : ' quiet'}`}>
-        {speaking ? typed : captionText}
+        {speaking ? typed : view.caption.kind === 'answer' ? revealed : captionText}
       </p>
       <div className="assistant-actions">
         {running && onOpen && (

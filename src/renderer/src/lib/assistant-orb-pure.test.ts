@@ -94,7 +94,8 @@ describe('orbView', () => {
     const start = [line(0, { kind: 'run.start' })]
     expect(orbView({ running: true, working: false, waiting: null, events: start, now: T0 })).toEqual({
       state: 'idle',
-      caption: { kind: 'ready', text: undefined }
+      caption: { kind: 'ready', text: undefined },
+      ready: true
     })
     const text = 'Servidor saudável.'
     const events = [...start, line(10, { kind: 'note', note: { kind: 'summary', text } })]
@@ -102,7 +103,8 @@ describe('orbView', () => {
     expect(orbView({ running: true, working: false, waiting: null, events, now: T0 + 11_000 }).state).toBe('speak')
     expect(orbView({ running: true, working: false, waiting: null, events, now: T0 + 60_000 })).toEqual({
       state: 'idle',
-      caption: { kind: 'ready', text }
+      caption: { kind: 'ready', text },
+      ready: true
     })
   })
 
@@ -199,12 +201,13 @@ describe('withTalk', () => {
     expect(withTalk(waiting, talk({ phase: 'answering', text: 'x' }), T0).state).toBe('listen')
   })
 
-  it('holds a finished answer for a while, then gives the caption back to a busy orb', () => {
+  it('speaks a finished answer, holds it a while, then gives the caption back to a busy orb', () => {
     const done = talk({ phase: 'done', text: 'Nada a correr.' })
-    expect(withTalk(working, done, T0 + 1000)).toEqual({
-      state: 'think',
-      caption: { kind: 'answer', text: 'Nada a correr.', streaming: false }
-    })
+    const answer = { kind: 'answer', text: 'Nada a correr.', streaming: false }
+    // The whole answer can land at once (an engine that does not stream): still spoken.
+    expect(withTalk(working, done, T0 + 1000)).toEqual({ state: 'speak', caption: answer })
+    expect(withTalk(waiting, done, T0 + 1000).state).toBe('listen')
+    expect(withTalk(working, done, T0 + speakMs(done.text) + 1)).toEqual({ state: 'think', caption: answer })
     expect(withTalk(working, done, T0 + answerHoldMs(done.text) + 1)).toBe(working)
   })
 
@@ -215,6 +218,24 @@ describe('withTalk', () => {
     expect(withTalk({ state: 'idle', caption: { kind: 'ready' } }, done, later).caption).toMatchObject({ kind: 'answer' })
     const said: OrbView = { state: 'idle', caption: { kind: 'ready', text: 'Servidor saudável.' } }
     expect(withTalk(said, done, later)).toBe(said)
+  })
+
+  it('gives the caption back at once to a note being spoken or a prompt waiting', () => {
+    const done = talk({ phase: 'done', text: 'Nada a correr.' })
+    const past = T0 + speakMs(done.text) + 1
+    const speaking: OrbView = { state: 'speak', caption: { kind: 'note', text: 'Servidor saudável.', fresh: true } }
+    expect(withTalk(speaking, done, past)).toBe(speaking)
+    expect(withTalk(waiting, done, past)).toBe(waiting)
+  })
+
+  it('keeps "ready" under an answer, so an open intervention is not called resting', () => {
+    const ready: OrbView = { state: 'idle', caption: { kind: 'ready' }, ready: true }
+    const done = talk({ phase: 'done', text: 'Há uma intervenção em curso.' })
+    expect(withTalk(ready, done, T0 + 60_000)).toEqual({
+      state: 'idle',
+      caption: { kind: 'answer', text: done.text, streaming: false },
+      ready: true
+    })
   })
 
   it('shows an error briefly', () => {

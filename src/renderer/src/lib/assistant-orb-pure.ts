@@ -34,6 +34,9 @@ export type OrbCaption =
 export interface OrbView {
   state: OrbState
   caption: OrbCaption
+  /** The orb is still, but an intervention is open with its CLI at the prompt: "Ready",
+   *  not "Resting". Kept apart from the caption, which a conversation may take over. */
+  ready?: true
 }
 
 /** The bits of a ledger line the fold reads; OpsLiveEvent fits it. */
@@ -141,7 +144,7 @@ export function orbView({ running, working, waiting, events, now }: OrbInput): O
   if (note && now - note.at < speakMs(note.text)) {
     return { state: 'speak', caption: { kind: 'note', text: note.text, fresh: true } }
   }
-  if (!working) return { state: 'idle', caption: { kind: 'ready', text: note?.text } }
+  if (!working) return { state: 'idle', caption: { kind: 'ready', text: note?.text }, ready: true }
   if (note) return { state: 'think', caption: { kind: 'note', text: note.text, fresh: false } }
   return { state: 'think', caption: { kind: 'thinking' } }
 }
@@ -209,7 +212,7 @@ export function answerHoldMs(text: string): number {
 
 /**
  * The orb's view with the conversation laid over it. A question in flight and its answer
- * take the caption. A finished answer keeps it for a while, and for as long as the orb has
+ * take the caption. A finished answer is spoken, then keeps it for a while, and for as long as the orb has
  * nothing of its own to say. "Waiting for you" is never hidden: the state stays, whatever
  * the caption shows, because an approval must not go unseen behind a chat.
  */
@@ -222,13 +225,21 @@ export function withTalk(orb: OrbView, talk: TalkState, now: number): OrbView {
       return { state: state('speak'), caption: { kind: 'answer', text: talk.text, streaming: true } }
     case 'error':
       if (now - talk.at > 15_000) return orb
-      return { state: orb.state, caption: { kind: 'talk-error', reason: talk.error ?? 'error' } }
+      return { ...orb, caption: { kind: 'talk-error', reason: talk.error ?? 'error' } }
     case 'done': {
       if (!talk.text) return orb
+      // Just in: it is being said. An engine that does not stream hands the whole answer
+      // over at once, so "speaking" cannot depend on having seen it arrive in pieces.
+      if (now - talk.at < speakMs(talk.text)) {
+        return { state: state('speak'), caption: { kind: 'answer', text: talk.text, streaming: false } }
+      }
+      // Said already: something new from the intervention (a note it is speaking, a
+      // prompt waiting on the operator) takes the caption back at once.
+      if (orb.state === 'speak' || orb.state === 'listen') return orb
       const held = now - talk.at < answerHoldMs(talk.text)
       const orbSilent = orb.caption.kind === 'none' || (orb.caption.kind === 'ready' && !orb.caption.text)
       if (!held && !orbSilent) return orb
-      return { state: orb.state, caption: { kind: 'answer', text: talk.text, streaming: false } }
+      return { ...orb, caption: { kind: 'answer', text: talk.text, streaming: false } }
     }
     default:
       return orb
