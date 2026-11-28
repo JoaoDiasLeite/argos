@@ -3395,6 +3395,11 @@ ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<Assista
   })
   try {
     const env = buildSubprocessEnv()
+    // The account's claude.ai connectors (Drive, Atlassian, ...) are not Argos's to hand to
+    // this run. They attach by themselves when they connect before the run starts, which
+    // is some of the time; told not to here, and by strictMcpConfig below. The check at
+    // init stays as the backstop for whichever way one still gets in.
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
     // The lookups are an in-process SDK server, which only the Claude engine can take:
     // on another provider Argos answers from the snapshot alone.
     const lookups = providerFor(resolvePolicy({ profile: 'assistant' }).model) === 'claude'
@@ -3417,6 +3422,8 @@ ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<Assista
       abortController: abort,
       permissionMode: 'bypassPermissions',
       persistSession: false,
+      strictMcpConfig: true,
+      // An empty set when there are no lookups: strict then means no server at all.
       ...(lookups ? { mcpServers: { [ASSISTANT_SERVER]: await assistantToolServer(runIds, getOpsLedger()) } } : {})
     })
     const send = (channel: string, data: Record<string, unknown>): void => {
@@ -3461,11 +3468,17 @@ ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<Assista
     // A run stopped for its tools is an error, not a stop the user asked for.
     if (abort.signal.reason === 'foreign-tools') return { ok: false, reason: 'error', error: 'the run started with tools it must not have' }
     if (!out || abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
-    if (out.error) return { ok: false, reason: 'error', error: out.error }
+    if (out.error) {
+      // The view only says it could not answer; why is for the log.
+      console.warn('[assistant] the question failed:', out.error)
+      return { ok: false, reason: 'error', error: out.error }
+    }
     return { ok: true, text: out.text.trim(), costUsd: out.costUsd }
   } catch (err: unknown) {
     if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
-    return { ok: false, reason: 'error', error: err instanceof Error ? err.message : String(err) }
+    const error = err instanceof Error ? err.message : String(err)
+    console.warn('[assistant] the question failed:', error)
+    return { ok: false, reason: 'error', error }
   } finally {
     clearTimeout(timer)
     if (assistantAsk?.askId === askId) assistantAsk = null

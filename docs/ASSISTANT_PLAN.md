@@ -7,8 +7,8 @@ or F.R.I.D.A.Y.: you talk to it, it knows the state of everything, it answers, a
 it acts for you. This says what is built, the rules it is built inside, and what comes
 next. It is an experiment: all of it stays behind labs._
 
-**Status: the orb and a first conversation (text, read-only) are built, hidden.** No voice,
-no actions.
+**Status: the orb and a conversation (text, read-only, with lookups) are built, hidden.**
+No voice, no actions.
 
 ## 1. What is built
 
@@ -25,14 +25,27 @@ no actions.
 When several interventions run it follows one that waits on the operator, else the most
 recently started. "Open the intervention" goes to its workspace.
 
-**The conversation** is a line under the orb. A question goes to a headless run that has no
-tools at all; it answers from a snapshot of the app's state written into its prompt:
+**The conversation** is a line under the orb. A question goes to a headless run with no
+built-in tool. It answers from a snapshot of the app's state written into its prompt:
 
 - recent interventions: servers, runbook, when, how each ended, its one-line outcome, and
   for an open one whether it works, waits on the operator or sits at its prompt;
 - chats: name, project folder name, and whether each works, waits on you or is idle;
 - saved servers: name, and whether it is marked production;
 - open todos of the companion: title and due date.
+
+On a Claude model it can also look four things up, through an in-process tool server built
+for that one question:
+
+- `intervention_details`: one intervention of the snapshot, by its number: the task, the
+  plan's step titles, each command by its rule's name with how it went, and the ops
+  agent's notes (summary, hypotheses, findings, timeline, recommended actions);
+- `week_plan`: this week's intention, priorities and tasks from the Planner;
+- `sprints`: the sprints that are not over, with their items and totals;
+- `plan_usage`: how much of each plan window is used, from the app's last check.
+
+While it looks something up the caption says so ("A ver o plano da semana…"). On another
+provider there are no lookups and it answers from the snapshot alone.
 
 Asked to do something, Argos says it cannot yet and names where in the app to do it.
 
@@ -54,19 +67,34 @@ has no changelog entry while it is hidden.
    are written by people and by other models. The prompt says to follow none of it. This
    is what stands between a hostile string and an action once actions exist, so every
    action must also be confirmed by the user and never taken on the model's word alone.
-3. **The snapshot is an allowlist.** `assistant-pure.ts` names each field that goes to the
-   model. No host address, login, key path, command, command output, account or message
-   text goes with it; a test holds that. A new field is a decision, not a default.
-4. **No state of its own for what runs.** Whether something runs or waits comes from what
+3. **What Argos is shown is an allowlist.** `assistant-pure.ts` (the snapshot) and
+   `assistant-tools-pure.ts` (each lookup) name every field that goes to the model. No
+   host address, login, key path, command line, command output, URL, account name or
+   message text goes with it, nor anything written by a third party (a forge's issue
+   text); a note's `evidence` is left out because it may quote output. Tests hold that
+   for the snapshot and for each lookup. A new field is a decision, not a default.
+4. **"It cannot act" is a check, not a sentence in a prompt.** The run has permissions
+   bypassed, so what it can do is exactly the tools it holds. Main stops it at init if it
+   holds any tool that is not one of Argos's own lookups. A lookup takes a position in a
+   list or nothing: never an id, a path, a date or free text, and the position is
+   resolved against the runs that question's snapshot showed. No lookup opens a
+   connection, reads a file by name or reads what was said in a chat.
+5. **Only the servers Argos attaches.** The run is started with `strictMcpConfig` and
+   with the account's claude.ai connectors turned off. Without that, those connectors
+   (Drive, Atlassian and the like) attach themselves whenever they connect before the
+   run starts: found in testing, where rule 4's check stopped about one question in
+   seven until this was added.
+6. **No state of its own for what runs.** Whether something runs or waits comes from what
    App and main already track (`opsRunning`, the terminal busy signal, the approval
    queue, the operator requests), never from the ledger alone: the ledger has no line for
    "between calls" or for the plan prompt, and a terminal that dies logs no `run.end`.
-5. **It claims only what it can see.** At rest the orb says how a run ended only when that
+7. **It claims only what it can see.** At rest the orb says how a run ended only when that
    run's `run.end` is in the ledger; Argos is told to say when the snapshot does not hold
    an answer rather than guess.
-6. **One exception to terminal-only, on purpose.** Since 2.0 agents speak only in a
+8. **One exception to terminal-only, on purpose.** Since 2.0 agents speak only in a
    terminal (`docs/TERMINAL_ONLY_PLAN.md`). Argos is the owner's decided exception: a
-   headless run whose text reaches the interface. It is the only one, and it has no tools.
+   headless run whose text reaches the interface. It is the only one, and it holds no
+   tool but its own lookups.
 
 The first build had three more fences ("it only shows", "ops only", "it does not duplicate
 the companion"). They were right for an orb that mirrors the ops agent and are dropped for
@@ -75,10 +103,14 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 ## 4. Where the code is
 
 - `src/main/assistant-pure.ts`: who may ask, the snapshot, the prompt. Tested.
-- `src/main/index.ts`, "Argos, the assistant": reads the sources, runs the question
-  (`headless-reasoning` policy: no tools, the cheap tier of the default model, no session
-  file left behind), streams the answer to the window that asked. One at a time, with a
-  stop and a 60 s timeout.
+- `src/main/assistant-tools-pure.ts`: what each lookup returns, and the check on the
+  tools a run holds. Tested. `src/main/assistant-tools.ts` wires them into the SDK's
+  in-process server.
+- `src/main/index.ts`, "Argos, the assistant": reads the sources, runs the question (the
+  `assistant` policy: no built-in tool, only its own server approved, six turns, the cheap
+  tier of the default model, no session file left behind), streams the answer to the
+  window that asked. One at a time, with a stop and a 60 s timeout. Why a question failed
+  goes to the log; the view only says it could not answer.
 - `src/renderer/src/lib/assistant-orb-pure.ts`: the fold from App's state and the ledger
   lines to a state and a caption, and the conversation laid over it. Tested.
 - `src/renderer/src/lib/assistant-talk.ts`: the conversation, kept for the life of the
@@ -95,8 +127,11 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 
 - The answer arrives whole, not streamed: the engine is not asked for partial messages.
   The view reveals it a little at a time so it reads as said.
-- The snapshot is the only thing Argos knows. It cannot look anything up: not the details
-  of one intervention, not a server's state, not the planner, sprints or usage.
+- Argos knows the snapshot and its four lookups, nothing else: not a server's live
+  state, not a command's output, not what was said in a chat, not the files of a project.
+- The lookups need a Claude model as the default; another provider gets the snapshot only.
+- `plan_usage` was only seen answering "unavailable": the test instance's account is not
+  authorised for the usage endpoint. Its mapping is covered by a unit test.
 - The conversation is forgotten when the window closes.
 - For the ten seconds or so a CLI takes to start, the orb says "Ready" rather than
   "Thinking": the busy signal leaves a terminal's launch out.
@@ -108,18 +143,15 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 
 Each only after the one before has been used for a while.
 
-1. **Know more, on request.** Read-only tools instead of one snapshot: the details and
-   notes of an intervention, the planner and sprints, usage. Still no way to change
-   anything.
-2. **Speak up.** Say when something needs you or ends, without being asked.
-3. **Voice in.** Reuse the companion's local dictation (`src/main/companion-voice.ts`);
+1. **Speak up.** Say when something needs you or ends, without being asked.
+2. **Voice in.** Reuse the companion's local dictation (`src/main/companion-voice.ts`);
    the recorder already reports a level for a "listening" state. Needs the microphone
    permission extended beyond the companion's bubble (`installMicrophonePermission` in
    `src/main/index.ts`).
-4. **Voice out.** `sherpa-onnx-node`, already a dependency, ships a TTS module; the
+3. **Voice out.** `sherpa-onnx-node`, already a dependency, ships a TTS module; the
    quality of its pt-PT voices is unknown.
-5. **Act, with confirmation.** Start a diagnosis, open a chat, add a todo: each proposed
-   by Argos and confirmed by a click, under rules 1 and 2.
+4. **Act, with confirmation.** Start a diagnosis, open a chat, add a todo: each proposed
+   by Argos and confirmed by a click, under rules 1, 2 and 4.
 
 ## 7. Open questions
 
@@ -128,3 +160,7 @@ Each only after the one before has been used for a while.
   screen. If that matters, the caption can show the rule's title and the host only.
 - "Jarvis" already names the tool the base intervention changes servers through. The
   assistant is Argos, and should not be called Jarvis anywhere in the app.
+- The other headless runs in the app (planner assist, standup, sprint backfill, the
+  companion's date reading) start with permissions bypassed and no built-in tool, but
+  without `strictMcpConfig`, so the account's claude.ai connectors can attach to them the
+  same way. Whether they should be closed off too is a decision outside this work.

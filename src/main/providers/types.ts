@@ -87,6 +87,11 @@ export interface EngineRequest {
    *  come many a day and are nobody's to resume, like a question to the assistant, which
    *  would otherwise pile up among the user's Claude Code conversations. */
   persistSession?: boolean
+  /** true: only the servers in `mcpServers` are attached, whatever else is configured for
+   *  the project, the user or the account (Claude `strictMcpConfig`). For a run that must
+   *  hold exactly the tools it was given: without it, the connectors of the signed-in
+   *  claude.ai account can be attached as well, when they happen to connect in time. */
+  strictMcpConfig?: boolean
 }
 
 export interface AiEngine {
