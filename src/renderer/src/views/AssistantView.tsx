@@ -52,25 +52,36 @@ function useTypewriter(text: string, on: boolean): string {
   return text.slice(0, n)
 }
 
+/** How fast an answer is revealed, in characters a second. */
+const REVEAL_CPS = 80
+
 /**
- * `text` revealed a few characters at a time, for an answer: unlike the typewriter it keeps
- * its place while the text grows (a streamed answer), and starts over only for a new one.
+ * `text` revealed a little at a time, for an answer. Unlike the typewriter it keeps its
+ * place while the text grows (a streamed answer) and starts over only for a new one. It
+ * goes by the clock, not by counting ticks: a window in the background has its timers
+ * slowed to one a second, and the answer must not crawl there or be half-said on return.
  */
 function useReveal(text: string): string {
   const [n, setN] = useState(text.length)
-  const shown = useRef(text)
+  // Where the reveal stood, and when, the last time the text changed.
+  const from = useRef({ text, n: text.length, at: 0 })
   useEffect(() => {
-    // A longer version of the same answer continues; anything else starts from the top.
-    const prev = shown.current
-    shown.current = text
-    if (text !== prev && !(prev && text.startsWith(prev))) setN(0)
+    const prev = from.current
+    if (text === prev.text) return
+    const grows = !!prev.text && text.startsWith(prev.text)
+    from.current = { text, n: grows ? Math.min(n, text.length) : 0, at: Date.now() }
+    if (!grows) setN(0)
+    // `n` is read as it stands when the text changes; it is not what triggers this.
   }, [text])
   useEffect(() => {
     if (n >= text.length) return
-    const id = setTimeout(() => setN((prev) => Math.min(text.length, prev + 2)), 25)
+    const id = setTimeout(() => {
+      const { n: base, at } = from.current
+      setN(Math.min(text.length, Math.max(n + 1, base + Math.floor(((Date.now() - at) / 1000) * REVEAL_CPS))))
+    }, 25)
     return () => clearTimeout(id)
   }, [n, text])
-  return text.slice(0, n)
+  return text.slice(0, Math.min(n, text.length))
 }
 
 export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen }: Props) {
