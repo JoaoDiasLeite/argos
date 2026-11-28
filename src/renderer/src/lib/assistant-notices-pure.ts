@@ -41,8 +41,6 @@ export interface Notice {
   waiting?: WaitKind
   at: number
   seen: boolean
-  /** Logged, but not said aloud: the orb shows the same thing of the one it follows. */
-  quiet?: true
 }
 
 export const NOTICES_KEPT = 20
@@ -70,9 +68,10 @@ export function waitKind(
 function drafts(prev: Observed, next: Observed, now: number): Notice[] {
   const out: Notice[] = []
   const onScreen = new Set([...prev.onScreen, ...next.onScreen])
-  const add = (subject: NoticeSubject, item: ObservedItem, kind: Notice['kind'], quiet: boolean): void => {
+  const add = (subject: NoticeSubject, item: ObservedItem, kind: Notice['kind'], orbShowsIt: boolean): void => {
     // On screen, before or now: the user saw it happen, or made it happen (Stop, an ×).
-    if (onScreen.has(item.id)) return
+    // And no notice for what the orb itself shows, so a count always leads to something.
+    if (onScreen.has(item.id) || orbShowsIt) return
     const n: Notice = {
       key: `${subject}:${item.id}:${kind}`,
       subject,
@@ -83,7 +82,6 @@ function drafts(prev: Observed, next: Observed, now: number): Notice[] {
       seen: false
     }
     if (kind === 'needs-you' && item.waiting) n.waiting = item.waiting
-    if (quiet) n.quiet = true
     out.push(n)
   }
   const pass = (subject: NoticeSubject, before: readonly ObservedItem[], after: readonly ObservedItem[]): void => {
@@ -91,6 +89,7 @@ function drafts(prev: Observed, next: Observed, now: number): Notice[] {
     const is = new Map(after.map((i) => [i.id, i]))
     for (const item of after) {
       if (item.waiting && !was.get(item.id)?.waiting) {
+        // The orb follows the one that waits, and says so itself.
         add(subject, item, 'needs-you', subject === 'intervention' && next.followed === item.id)
       }
     }
@@ -102,7 +101,9 @@ function drafts(prev: Observed, next: Observed, now: number): Notice[] {
       // stopped", which the sentence must not call done: a CLI parked on a question it
       // drew in its terminal looks the same until (and unless) it notifies.
       if (subject === 'chat' && item.waiting) continue
-      add(subject, item, 'ended', subject === 'intervention' && prev.followed === item.id)
+      // At rest the orb says how the one it last followed ended. With another one still
+      // running the orb moves on to it, and this end would be said nowhere.
+      add(subject, item, 'ended', subject === 'intervention' && prev.followed === item.id && next.followed === null)
     }
   }
   pass('intervention', prev.interventions, next.interventions)
@@ -133,9 +134,9 @@ export function foldNotices(list: readonly Notice[], prev: Observed, next: Obser
   return [...kept, ...fresh].slice(-NOTICES_KEPT)
 }
 
-/** The unseen notices Argos says aloud, oldest first. */
+/** The unseen notices, oldest first: what Argos says when its view is looked at. */
 export function toSay(list: readonly Notice[]): Notice[] {
-  return list.filter((n) => !n.seen && !n.quiet)
+  return list.filter((n) => !n.seen)
 }
 
 export function unseenCount(list: readonly Notice[]): number {

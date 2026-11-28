@@ -57,8 +57,8 @@ fixed sentence around a name, folded from what App already tracks; no model runs
 - When the view is looked at (open, in a window that is not hidden) the orb says the unseen
   ones, at most three in full, and they count as seen. The last three stay listed under
   the line to ask, each with a button to its chat or intervention while that still exists.
-- Nothing is said of what is on screen when it happens. The intervention the orb follows
-  is counted but not said: the orb already shows it.
+- Nothing is said of what is on screen when it happens, nor of what the orb itself shows:
+  that the intervention it follows waits, or how the only one running ended.
 - A notice that stopped being true before it was seen is dropped (a chat that was answered,
   one that works again).
 
@@ -158,8 +158,12 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
   drew in its own terminal did not, in testing; the sentence claims no more than that.
 - Outside its view, the only sign of a notice is the count on the rail entry: no toast, no
   system notification (the app already raises those for approvals and finished chats).
-- Notices were tested in the running app for chats only. For interventions the fold is
-  covered by unit tests; the wiring from App was not exercised with a real intervention.
+- In the running app only one notice was seen: a chat that stopped, in English. No "needs
+  you" notice was seen for a chat or an intervention, no intervention notice at all, and
+  the pt-PT sentences were not rendered. The fold behind them is covered by unit tests;
+  the wiring from App was not exercised with a real intervention.
+- A notice that lands while the view is open is seen at once, so a busy signal that drops
+  and comes back within one turn would list "stopped" twice.
 - For its first four seconds, and after being switched on, Argos only takes note of how
   things stand: what was already waiting then is not announced.
 - For the ten seconds or so a CLI takes to start, the orb says "Ready" rather than

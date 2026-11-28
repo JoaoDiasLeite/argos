@@ -41,7 +41,6 @@ describe('foldNotices', () => {
   it('notices a chat that starts waiting, with what it waits on', () => {
     const [n] = fold(obs({ chats: [item('c1', null, 'Fix the build')] }), obs({ chats: [item('c1', 'approval', 'Fix the build')] }))
     expect(n).toMatchObject({ key: 'chat:c1:needs-you', kind: 'needs-you', waiting: 'approval', name: 'Fix the build', seen: false, at: 1000 })
-    expect(n.quiet).toBeUndefined()
   })
 
   it('notices a chat first seen already waiting', () => {
@@ -65,20 +64,32 @@ describe('foldNotices', () => {
     expect(n).toMatchObject({ key: 'intervention:opsterm_a:ended', subject: 'intervention', name: 'web-01' })
   })
 
-  it('keeps what the orb already shows quiet: the intervention it follows', () => {
-    const waits = fold(
-      obs({ interventions: [item('opsterm_a'), item('opsterm_b')], followed: 'opsterm_b' }),
-      obs({ interventions: [item('opsterm_a', 'plan'), item('opsterm_b')], followed: 'opsterm_a' })
-    )
-    expect(waits[0].quiet).toBe(true)
+  it('leaves out what the orb itself shows: the intervention it follows', () => {
+    // It starts waiting, and the orb turns to it.
+    expect(
+      fold(
+        obs({ interventions: [item('opsterm_a'), item('opsterm_b')], followed: 'opsterm_b' }),
+        obs({ interventions: [item('opsterm_a', 'plan'), item('opsterm_b')], followed: 'opsterm_a' })
+      )
+    ).toEqual([])
+    // Another one starts waiting while the orb stays on the first.
     const other = fold(
       obs({ interventions: [item('opsterm_a', 'ask'), item('opsterm_b')], followed: 'opsterm_a' }),
       obs({ interventions: [item('opsterm_a', 'ask'), item('opsterm_b', 'approval')], followed: 'opsterm_a' })
     )
-    expect(other[0].quiet).toBeUndefined()
-    const ended = fold(obs({ interventions: [item('opsterm_a')], followed: 'opsterm_a' }), obs())
-    expect(ended[0].quiet).toBe(true)
-    expect(toSay([...waits, ...other, ...ended]).map((n) => n.subjectId)).toEqual(['opsterm_b'])
+    expect(other.map((n) => n.key)).toEqual(['intervention:opsterm_b:needs-you'])
+    // The only one ends: at rest the orb says how it went.
+    expect(fold(obs({ interventions: [item('opsterm_a')], followed: 'opsterm_a' }), obs())).toEqual([])
+  })
+
+  it('says the followed intervention ended when the orb moves on to another', () => {
+    const list = fold(
+      obs({ interventions: [item('opsterm_a', 'approval', 'web-01'), item('opsterm_b')], followed: 'opsterm_a' }),
+      obs({ interventions: [item('opsterm_b')], followed: 'opsterm_b' })
+    )
+    expect(list.map((n) => n.key)).toEqual(['intervention:opsterm_a:ended'])
+    expect(toSay(list)).toHaveLength(1)
+    expect(unseenCount(list)).toBe(1)
   })
 
   it('says nothing of what is on screen, before or after', () => {
@@ -138,10 +149,10 @@ describe('foldNotices', () => {
 })
 
 describe('seen', () => {
-  it('counts the unseen, quiet ones too, and marks them', () => {
-    const list = fold(obs({ interventions: [item('opsterm_a')], chats: [item('c1')], followed: 'opsterm_a' }), obs())
-    expect(unseenCount(list)).toBe(2)
-    expect(toSay(list)).toHaveLength(1)
+  it('counts the unseen and marks them', () => {
+    const list = fold(obs({ interventions: [item('opsterm_a')], chats: [item('c1'), item('c2')] }), obs())
+    expect(unseenCount(list)).toBe(3)
+    expect(toSay(list)).toHaveLength(3)
     const seen = markSeen(list)
     expect(unseenCount(seen)).toBe(0)
     expect(toSay(seen)).toEqual([])

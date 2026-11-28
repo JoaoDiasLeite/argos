@@ -155,7 +155,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   }, [streaming, revealed])
 
   // The last few, newest first: what was said does not stay in the caption.
-  const listed = notices.list.filter((n) => !n.quiet).slice(-NOTICES_LISTED).reverse()
+  const listed = notices.list.slice(-NOTICES_LISTED).reverse()
 
   const [draft, setDraft] = useState('')
   const submit = (e: FormEvent) => {
