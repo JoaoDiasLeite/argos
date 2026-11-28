@@ -7,8 +7,8 @@ or F.R.I.D.A.Y.: you talk to it, it knows the state of everything, it answers, a
 it acts for you. This says what is built, the rules it is built inside, and what comes
 next. It is an experiment: all of it stays behind labs._
 
-**Status: the orb and a conversation (text, read-only, with lookups) are built, hidden.**
-No voice, no actions.
+**Status: the orb, a conversation (text, read-only, with lookups) and notices are built,
+hidden.** No voice, no actions.
 
 ## 1. What is built
 
@@ -48,6 +48,19 @@ While it looks something up the caption says so ("A ver o plano da semana…"). 
 provider there are no lookups and it answers from the snapshot alone.
 
 Asked to do something, Argos says it cannot yet and names where in the app to do it.
+
+**Speaking up.** Argos tells, unasked, what happened where the user was not looking: a chat
+or an intervention now waits on them, an intervention ended, a chat stopped. Each is a
+fixed sentence around a name, folded from what App already tracks; no model runs for it.
+
+- Away from the view, the rail entry carries a count of what has not been seen.
+- When the view is looked at (open, in a window that is not hidden) the orb says the unseen
+  ones, at most three in full, and they count as seen. The last three stay listed under
+  the line to ask, each with a button to its chat or intervention while that still exists.
+- Nothing is said of what is on screen when it happens. The intervention the orb follows
+  is counted but not said: the orb already shows it.
+- A notice that stopped being true before it was seen is dropped (a chat that was answered,
+  one that works again).
 
 ## 2. How it is hidden
 
@@ -91,7 +104,10 @@ has no changelog entry while it is hidden.
 7. **It claims only what it can see.** At rest the orb says how a run ended only when that
    run's `run.end` is in the ledger; Argos is told to say when the snapshot does not hold
    an answer rather than guess.
-8. **One exception to terminal-only, on purpose.** Since 2.0 agents speak only in a
+8. **Argos never starts a model unasked.** A model runs when the user asks a question, and
+   only then. What it says on its own is fixed text. A notice names the thing and what
+   happened: no command line, and no claim on how a run went.
+9. **One exception to terminal-only, on purpose.** Since 2.0 agents speak only in a
    terminal (`docs/TERMINAL_ONLY_PLAN.md`). Argos is the owner's decided exception: a
    headless run whose text reaches the interface. It is the only one, and it holds no
    tool but its own lookups.
@@ -115,6 +131,10 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
   lines to a state and a caption, and the conversation laid over it. Tested.
 - `src/renderer/src/lib/assistant-talk.ts`: the conversation, kept for the life of the
   window and saved nowhere.
+- `src/renderer/src/lib/assistant-notices-pure.ts`: the fold from two observations of the
+  app to notices. Tested. `assistant-notices.ts` keeps them for the life of the window;
+  App feeds it (`assistantObserved`) only while the assistant is on, and switching it off
+  empties it.
 - `src/renderer/src/components/AssistantOrb.tsx`: the canvas. One loop reading the state
   from a ref; stops with the view and while the window is hidden; theme tokens for colour;
   honours reduced motion.
@@ -132,7 +152,16 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 - The lookups need a Claude model as the default; another provider gets the snapshot only.
 - `plan_usage` was only seen answering "unavailable": the test instance's account is not
   authorised for the usage endpoint. Its mapping is covered by a unit test.
-- The conversation is forgotten when the window closes.
+- The conversation and the notices are forgotten when the window closes.
+- A chat that stops is said to have "stopped: it is done, or it waits for you". The app
+  learns that a chat waits only when its CLI notifies, and a CLI parked on a question it
+  drew in its own terminal did not, in testing; the sentence claims no more than that.
+- Outside its view, the only sign of a notice is the count on the rail entry: no toast, no
+  system notification (the app already raises those for approvals and finished chats).
+- Notices were tested in the running app for chats only. For interventions the fold is
+  covered by unit tests; the wiring from App was not exercised with a real intervention.
+- For its first four seconds, and after being switched on, Argos only takes note of how
+  things stand: what was already waiting then is not announced.
 - For the ten seconds or so a CLI takes to start, the orb says "Ready" rather than
   "Thinking": the busy signal leaves a terminal's launch out.
 - `scripts/visual-check/launch.js` starts the app from a folder where the ops relay is not
@@ -143,14 +172,13 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 
 Each only after the one before has been used for a while.
 
-1. **Speak up.** Say when something needs you or ends, without being asked.
-2. **Voice in.** Reuse the companion's local dictation (`src/main/companion-voice.ts`);
+1. **Voice in.** Reuse the companion's local dictation (`src/main/companion-voice.ts`);
    the recorder already reports a level for a "listening" state. Needs the microphone
    permission extended beyond the companion's bubble (`installMicrophonePermission` in
    `src/main/index.ts`).
-3. **Voice out.** `sherpa-onnx-node`, already a dependency, ships a TTS module; the
+2. **Voice out.** `sherpa-onnx-node`, already a dependency, ships a TTS module; the
    quality of its pt-PT voices is unknown.
-4. **Act, with confirmation.** Start a diagnosis, open a chat, add a todo: each proposed
+3. **Act, with confirmation.** Start a diagnosis, open a chat, add a todo: each proposed
    by Argos and confirmed by a click, under rules 1, 2 and 4.
 
 ## 7. Open questions

@@ -108,4 +108,4 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.assistant-notices .btn-ghost { flex: none; padding: 2px 8px; font-size: 12px; }
+.assistant-notices .btn-ghost { flex: none; min-height: 22px; padding: 0 8px; font-size: 12px; }

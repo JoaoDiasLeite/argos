@@ -98,7 +98,9 @@ function drafts(prev: Observed, next: Observed, now: number): Notice[] {
       if (is.has(item.id)) continue
       // An intervention is listed while its CLI lives, so leaving the list is its end. A
       // chat is listed while it works or waits: leaving it from waiting is the user's
-      // answer (or a prompt dismissed), not an end.
+      // answer (or a prompt dismissed), not an end. Leaving it from working is "it
+      // stopped", which the sentence must not call done: a CLI parked on a question it
+      // drew in its terminal looks the same until (and unless) it notifies.
       if (subject === 'chat' && item.waiting) continue
       add(subject, item, 'ended', subject === 'intervention' && prev.followed === item.id)
     }
