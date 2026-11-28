@@ -69,5 +69,10 @@ export default {
   'assistant.ask.off': 'The assistant is turned off (Settings, About).',
   'assistant.ask.busy': 'One question at a time: another one is still being answered.',
   'assistant.ask.failed': 'I could not answer that. Try again.',
+  'assistant.lookup.intervention': 'Looking at that intervention…',
+  'assistant.lookup.week': "Looking at this week's plan…",
+  'assistant.lookup.sprints': 'Looking at the sprints…',
+  'assistant.lookup.usage': 'Looking at the plan usage…',
+  'assistant.lookup.other': 'Looking that up…',
   'assistant.open': 'Open the intervention'
 } satisfies Record<string, string>

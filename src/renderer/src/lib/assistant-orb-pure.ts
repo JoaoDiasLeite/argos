@@ -11,8 +11,9 @@ export type OrbState = 'idle' | 'listen' | 'think' | 'speak'
 
 export type OrbCaption =
   | { kind: 'none' }
-  /** A question to Argos is on its way and nothing has come back yet. */
-  | { kind: 'asking' }
+  /** A question to Argos is on its way and nothing has come back yet; `lookup`: it is
+   *  looking something up (the tool's name, as main sent it). */
+  | { kind: 'asking'; lookup?: string }
   /** Argos's answer: as it streams, then kept. */
   | { kind: 'answer'; text: string; streaming: boolean }
   /** The question could not be answered; `reason` is main's. */
@@ -203,6 +204,8 @@ export interface TalkState {
   text: string
   at: number
   error?: string
+  /** asking only: the lookup Argos is doing right now. */
+  lookup?: string
 }
 
 /** How long a finished answer keeps the caption while the orb has something else to show. */
@@ -220,7 +223,7 @@ export function withTalk(orb: OrbView, talk: TalkState, now: number): OrbView {
   const state = (s: OrbState): OrbState => (orb.state === 'listen' ? 'listen' : s)
   switch (talk.phase) {
     case 'asking':
-      return { state: state('think'), caption: { kind: 'asking' } }
+      return { state: state('think'), caption: talk.lookup ? { kind: 'asking', lookup: talk.lookup } : { kind: 'asking' } }
     case 'answering':
       return { state: state('speak'), caption: { kind: 'answer', text: talk.text, streaming: true } }
     case 'error':

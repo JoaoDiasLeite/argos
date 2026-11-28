@@ -200,6 +200,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('assistant:delta', fn)
     return () => ipcRenderer.removeListener('assistant:delta', fn)
   },
+  onAssistantLookup: (cb: (data: { askId: string; tool: string | null }) => void) => {
+    const fn = (_: unknown, data: { askId: string; tool: string | null }) => cb(data)
+    ipcRenderer.on('assistant:lookup', fn)
+    return () => ipcRenderer.removeListener('assistant:lookup', fn)
+  },
   // The assistant orb's switch (under labs), and its broadcast.
   setAssistant: (on: boolean) => ipcRenderer.invoke('config:set-assistant', on),
   onAssistant: (cb: (on: boolean) => void) => {

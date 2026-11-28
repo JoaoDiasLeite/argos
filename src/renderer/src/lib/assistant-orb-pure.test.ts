@@ -196,6 +196,13 @@ describe('withTalk', () => {
     })
   })
 
+  it('says what it is looking up', () => {
+    expect(withTalk(resting, talk({ phase: 'asking', lookup: 'week_plan' }), T0)).toEqual({
+      state: 'think',
+      caption: { kind: 'asking', lookup: 'week_plan' }
+    })
+  })
+
   it('never hides "waiting for you": the state stays, the caption is the conversation', () => {
     expect(withTalk(waiting, talk({ phase: 'asking' }), T0).state).toBe('listen')
     expect(withTalk(waiting, talk({ phase: 'answering', text: 'x' }), T0).state).toBe('listen')

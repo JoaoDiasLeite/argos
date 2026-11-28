@@ -259,7 +259,7 @@ const settings: Record<keyof typeof en, string> = {
   'about.labs.label': 'Funcionalidades experimentais',
   'about.labs.hint': 'Funções remotas ainda por acabar: credenciais, túneis, gateways e VPN. Desligar esconde estas funções, mas os servidores já configurados continuam a ligar como estão.',
   'about.assistant.label': 'Argos, o assistente',
-  'about.assistant.hint': 'Uma experiência: uma esfera que mostra o que o agente de ops está a fazer, e uma linha para perguntares ao Argos o que se passa. Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, enviados ao modelo da tua conta predefinida; não consegue agir. Ainda sem voz.',
+  'about.assistant.hint': 'Uma experiência: uma esfera que mostra o que o agente de ops está a fazer, e uma linha para perguntares ao Argos o que se passa. Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, e consegue ir ver as notas de uma intervenção, o plano da semana, os sprints e a utilização do plano; isso é enviado ao modelo da tua conta predefinida. Não consegue agir. Ainda sem voz.',
   'about.labs.tapsLeft.one': 'Falta {n} toque',
   'about.labs.tapsLeft.other': 'Faltam {n} toques',
   'about.author': 'Criado por João Dias Leite',

@@ -15,16 +15,19 @@ const dynamicImport = new Function('specifier', 'return import(specifier)') as (
   s: string
 ) => Promise<unknown>
 
-let queryFn: typeof QueryFn | null = null
+type ClaudeSdk = typeof import('@anthropic-ai/claude-agent-sdk')
+
+let sdk: ClaudeSdk | null = null
+
+/** The SDK module itself, for the callers that need more of it than `query` (the
+ *  assistant's in-process tool server). Loaded once. */
+export async function loadClaudeSdk(): Promise<ClaudeSdk> {
+  if (!sdk) sdk = (await dynamicImport('@anthropic-ai/claude-agent-sdk')) as ClaudeSdk
+  return sdk
+}
 
 async function getQuery(): Promise<typeof QueryFn> {
-  if (!queryFn) {
-    const mod = (await dynamicImport('@anthropic-ai/claude-agent-sdk')) as {
-      query: typeof QueryFn
-    }
-    queryFn = mod.query
-  }
-  return queryFn
+  return (await loadClaudeSdk()).query
 }
 
 /**

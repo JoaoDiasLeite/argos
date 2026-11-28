@@ -1781,6 +1781,9 @@ declare global {
       assistantStop: (askId: string) => Promise<{ ok: true }>
       /** The answer as it streams, to the window that asked. */
       onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => () => void
+      /** Argos is looking something up for the question in flight; what it had said so far
+       *  is void. `tool` is one of its lookups, or null for one this build does not name. */
+      onAssistantLookup: (cb: (data: { askId: string; tool: string | null }) => void) => () => void
       /** Turns the assistant orb on or off (it shows only while labs is on); resolves to the saved value. */
       setAssistant: (on: boolean) => Promise<boolean>
       /** Fires in every window when the assistant orb is turned on or off. */

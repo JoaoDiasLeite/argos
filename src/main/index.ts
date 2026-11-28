@@ -264,8 +264,11 @@ import {
   buildSnapshot,
   cleanHistory,
   mayAskAssistant,
+  snapshotRunIds,
   type AssistantSnapshot
 } from './assistant-pure'
+import { ASSISTANT_SERVER, foreignTools, toolNameOf } from './assistant-tools-pure'
+import { assistantToolServer } from './assistant-tools'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
 import { snooze, type DueReminder, type SnoozeOption } from './companion-schedule-pure'
@@ -3317,17 +3320,20 @@ ipcMain.handle('config:set-assistant', (_, on: unknown) => {
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 //
-// A question typed in the assistant view, answered by a headless run that has no tools: it
-// reads a snapshot of the app's state written into its prompt (assistant-pure.ts) and can
-// reach nothing else. Hidden is main's promise too, so the handler refuses unless labs and
-// the assistant's own switch are both on. One question at a time; the answer streams to
-// the window that asked.
+// A question typed in the assistant view, answered by a headless run with no built-in tool:
+// it reads a snapshot of the app's state written into its prompt (assistant-pure.ts) and,
+// on a Claude model, may look a few things up through an in-process server of read-only
+// tools (assistant-tools.ts). It can reach nothing else: the run is stopped if it starts
+// with any tool that is not one of those. Hidden is main's promise too, so the handler
+// refuses unless labs and the assistant's own switch are both on. One question at a time;
+// the answer streams to the window that asked.
 
 const ASSISTANT_TIMEOUT_MS = 60_000
 let assistantAsk: { askId: string; abort: AbortController } | null = null
 
-/** What Argos is told about the app right now. Read here, picked field by field there. */
-async function assistantSnapshot(): Promise<AssistantSnapshot> {
+/** What Argos is told about the app right now (read here, picked field by field there),
+ *  and the run behind each intervention it numbers, for the lookups to resolve. */
+async function assistantSnapshot(): Promise<{ snapshot: AssistantSnapshot; runIds: string[] }> {
   const runs = await getOpsLedger()
     .listRuns({ limit: 8 })
     .then((r) => (r.ok ? r.runs : []))
@@ -3350,7 +3356,7 @@ async function assistantSnapshot(): Promise<AssistantSnapshot> {
   }
   const waitingOn = (pending: Map<string, { req: Record<string, unknown> }>): string[] =>
     [...pending.values()].flatMap((p) => (typeof p.req.appSessionId === 'string' ? [p.req.appSessionId] : []))
-  return buildSnapshot({
+  const snapshot = buildSnapshot({
     now: Date.now(),
     runs,
     terminalIds: listTerminals().map((info) => info.id),
@@ -3361,6 +3367,7 @@ async function assistantSnapshot(): Promise<AssistantSnapshot> {
     servers: listHosts().map((h) => ({ name: h.name, production: h.production })),
     todos: companionStore().listTodos()
   })
+  return { snapshot, runIds: snapshotRunIds({ runs }) }
 }
 
 type AssistantAskResult =
@@ -3388,14 +3395,19 @@ ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<Assista
   })
   try {
     const env = buildSubprocessEnv()
-    const policy = resolvePolicy({ profile: 'headless-reasoning' })
+    // The lookups are an in-process SDK server, which only the Claude engine can take:
+    // on another provider Argos answers from the snapshot alone.
+    const lookups = providerFor(resolvePolicy({ profile: 'assistant' }).model) === 'claude'
+    const policy = resolvePolicy({ profile: 'assistant', ...(lookups ? { mcpServerNames: [ASSISTANT_SERVER] } : {}) })
     const providerId = providerFor(policy.model)
     if (providerId !== 'claude') Object.assign(env, providerAccountEnv(providerId))
+    const { snapshot, runIds } = await assistantSnapshot()
     const prompt = buildAskPrompt({
-      snapshot: await assistantSnapshot(),
+      snapshot,
       history: cleanHistory(p.history),
       question,
-      language: currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en'
+      language: currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en',
+      lookups
     })
     const stream = getEngine(providerId).run({
       prompt,
@@ -3404,17 +3416,36 @@ ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<Assista
       env,
       abortController: abort,
       permissionMode: 'bypassPermissions',
-      persistSession: false
+      persistSession: false,
+      ...(lookups ? { mcpServers: { [ASSISTANT_SERVER]: await assistantToolServer(runIds, getOpsLedger()) } } : {})
     })
+    const send = (channel: string, data: Record<string, unknown>): void => {
+      if (!event.sender.isDestroyed()) event.sender.send(channel, { askId, ...data })
+    }
     const run = (async () => {
       let text = ''
       let costUsd = 0
       let error: string | undefined
       for await (const message of stream) {
         if (abort.signal.aborted) break
-        if (message.type === 'text-delta') {
+        if (message.type === 'init') {
+          // The run has permissions bypassed, so what it may do is exactly the tools it
+          // holds. Anything but Argos's own lookups, and it is stopped before it can take
+          // a turn: this is what makes "it cannot act" true, whatever the prompt says.
+          const foreign = foreignTools(message.tools)
+          if (foreign.length) {
+            console.warn('[assistant] stopped a run that held other tools:', foreign.join(', '))
+            abort.abort('foreign-tools')
+            return { text: '', costUsd: 0, error: 'the run started with tools it must not have' }
+          }
+        } else if (message.type === 'tool-use') {
+          // Whatever it said before looking something up is not the answer: start over,
+          // and let the view say what is being looked up.
+          text = ''
+          send('assistant:lookup', { tool: toolNameOf(message.name) })
+        } else if (message.type === 'text-delta') {
           text += message.text
-          if (!event.sender.isDestroyed()) event.sender.send('assistant:delta', { askId, text: message.text })
+          send('assistant:delta', { text: message.text })
         } else if (message.type === 'result') {
           costUsd = message.costUsd
           if (message.isError) error = message.errorText || 'model error'
@@ -3427,6 +3458,8 @@ ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<Assista
     // Lost to the timeout or a stop, its later rejection is nobody's to handle.
     run.catch(() => {})
     const out = await Promise.race([run, aborted])
+    // A run stopped for its tools is an error, not a stop the user asked for.
+    if (abort.signal.reason === 'foreign-tools') return { ok: false, reason: 'error', error: 'the run started with tools it must not have' }
     if (!out || abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
     if (out.error) return { ok: false, reason: 'error', error: out.error }
     return { ok: true, text: out.text.trim(), costUsd: out.costUsd }

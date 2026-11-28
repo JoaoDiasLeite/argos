@@ -70,6 +70,11 @@ const app: Record<keyof typeof en, string> = {
   'assistant.ask.off': 'O assistente está desligado (Definições, Acerca).',
   'assistant.ask.busy': 'Uma pergunta de cada vez: ainda estou a responder a outra.',
   'assistant.ask.failed': 'Não consegui responder. Tenta outra vez.',
+  'assistant.lookup.intervention': 'A ver essa intervenção…',
+  'assistant.lookup.week': 'A ver o plano da semana…',
+  'assistant.lookup.sprints': 'A ver os sprints…',
+  'assistant.lookup.usage': 'A ver a utilização do plano…',
+  'assistant.lookup.other': 'A consultar…',
   'assistant.open': 'Abrir a intervenção'
 }
 

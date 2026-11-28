@@ -35,7 +35,12 @@ function ensureSubscribed(): void {
   subscribed = true
   window.electronAPI.onAssistantDelta((data) => {
     if (!data || data.askId !== askId || typeof data.text !== 'string') return
-    set({ phase: 'answering', text: state.text + data.text })
+    set({ phase: 'answering', text: state.text + data.text, lookup: undefined })
+  })
+  // A lookup voids what was said before it: back to thinking, with what is being looked up.
+  window.electronAPI.onAssistantLookup((data) => {
+    if (!data || data.askId !== askId) return
+    set({ phase: 'asking', text: '', lookup: typeof data.tool === 'string' ? data.tool : 'other' })
   })
 }
 
@@ -47,7 +52,7 @@ export async function askAssistant(raw: string): Promise<void> {
   const id = `ask_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   askId = id
   const history = state.turns.slice(-HISTORY_SENT)
-  set({ phase: 'asking', text: '', error: undefined, question, at: Date.now() })
+  set({ phase: 'asking', text: '', error: undefined, lookup: undefined, question, at: Date.now() })
   let res: Awaited<ReturnType<typeof window.electronAPI.assistantAsk>>
   try {
     res = await window.electronAPI.assistantAsk({ askId: id, question, history })
@@ -62,6 +67,7 @@ export async function askAssistant(raw: string): Promise<void> {
     set({
       phase: 'done',
       text,
+      lookup: undefined,
       at: Date.now(),
       turns: [...state.turns, { role: 'user', text: question }, { role: 'assistant', text }]
     })

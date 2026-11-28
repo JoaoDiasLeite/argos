@@ -27,6 +27,9 @@ export type AiProfile =
   | 'headless-reasoning'
   /** Ask a question over configured MCP servers + read-only file tools. */
   | 'mcp-ask'
+  /** A question to Argos, the assistant: no built-in tool at all, and (when the caller
+   *  attaches its in-process lookup server) that server's tools and nothing else. */
+  | 'assistant'
 
 export interface ResolvePolicyInput {
   profile: AiProfile
@@ -36,7 +39,7 @@ export interface ResolvePolicyInput {
    * a guarantee — see clampToSonnet below.
    */
   requestedModel?: string
-  /** `mcp-ask` only: MCP server names to expose as `mcp__<name>` tools. */
+  /** `mcp-ask` and `assistant`: MCP server names to expose as `mcp__<name>` tools. */
   mcpServerNames?: string[]
 }
 
@@ -68,6 +71,9 @@ const CHEAP_CEILING: Record<ProviderId, string> = {
 // so the cap is the real backstop against runaway spend (alongside the timeout).
 const REASONING_MAX_TURNS = 2
 const MCP_ASK_MAX_TURNS = 15
+// The assistant answers from its snapshot or after a lookup or two: a handful of turns,
+// so a question cannot turn into a loop over its tools.
+const ASSISTANT_MAX_TURNS = 6
 /** Coarse model-family tier for ceiling comparisons, scoped per provider (each
  * provider's model-id conventions are unrelated). Higher = more expensive. */
 function tierOf(providerId: ProviderId, model: string): number {
@@ -124,6 +130,15 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
           ...READ_ONLY_TOOLS
         ],
         maxTurns: MCP_ASK_MAX_TURNS
+      }
+
+    case 'assistant':
+      return {
+        model: clampToCheapTier(providerId, requestedModel, fallback),
+        settingSources: [],
+        tools: [],
+        allowedTools: (input.mcpServerNames ?? []).map((n) => `mcp__${n}`),
+        maxTurns: ASSISTANT_MAX_TURNS
       }
   }
 }

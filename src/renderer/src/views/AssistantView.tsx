@@ -177,7 +177,20 @@ function captionFor(t: ReturnType<typeof useT>, c: OrbCaption): string {
     case 'none':
       return t('app.assistant.caption.idle')
     case 'asking':
-      return t('app.assistant.caption.asking')
+      switch (c.lookup) {
+        case undefined:
+          return t('app.assistant.caption.asking')
+        case 'intervention_details':
+          return t('app.assistant.lookup.intervention')
+        case 'week_plan':
+          return t('app.assistant.lookup.week')
+        case 'sprints':
+          return t('app.assistant.lookup.sprints')
+        case 'plan_usage':
+          return t('app.assistant.lookup.usage')
+        default:
+          return t('app.assistant.lookup.other')
+      }
     case 'answer':
       return c.text
     case 'talk-error':

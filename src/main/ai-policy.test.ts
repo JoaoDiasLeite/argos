@@ -47,6 +47,19 @@ describe('resolvePolicy', () => {
     ])
   })
 
+  it('assistant loads no built-in tool, approves only its own server and caps the turns', () => {
+    const bare = resolvePolicy({ profile: 'assistant' })
+    expect(bare.tools).toEqual([])
+    expect(bare.allowedTools).toEqual([])
+    expect(bare.settingSources).toEqual([])
+    const withServer = resolvePolicy({ profile: 'assistant', mcpServerNames: ['argos'], requestedModel: 'claude-opus-5-5' })
+    expect(withServer.tools).toEqual([])
+    expect(withServer.allowedTools).toEqual(['mcp__argos'])
+    expect(withServer.maxTurns).toBe(6)
+    expect(withServer.model).toBe('claude-sonnet-5-5')
+    expect(buildClaudeSdkOptions(engineReq(withServer)).tools).toEqual([])
+  })
+
   it('clamps headless-reasoning to the cheap tier', () => {
     expect(resolvePolicy({ profile: 'headless-reasoning', requestedModel: 'claude-opus-5-5' }).model).toBe(
       'claude-sonnet-5-5'
