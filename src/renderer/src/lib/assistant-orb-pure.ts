@@ -18,6 +18,8 @@ export type OrbCaption =
   | { kind: 'answer'; text: string; streaming: boolean }
   /** The question could not be answered; `reason` is main's. */
   | { kind: 'talk-error'; reason: string }
+  /** Something Argos says unasked: an intervention or a chat waits on you, or has ended. */
+  | { kind: 'notice'; text: string }
   /** Nothing runs, and the intervention last followed has ended: how, and its summary. */
   | { kind: 'ended'; outcome: 'ok' | 'failed' | 'stopped'; text?: string }
   /** The model is working and has said nothing yet in this run. */
@@ -247,4 +249,18 @@ export function withTalk(orb: OrbView, talk: TalkState, now: number): OrbView {
     default:
       return orb
   }
+}
+
+// ─── What Argos says unasked ────────────────────────────────────────────────
+
+/**
+ * The view with a notice laid over it, for as long as the notice is being said. A question
+ * in flight and its answer as it streams come first: the notice stays in the list under
+ * the orb. A finished answer gives way and takes the caption back after. As in withTalk,
+ * "Waiting for you" stays.
+ */
+export function withNotice(view: OrbView, talk: TalkState, said: { text: string; at: number } | null, now: number): OrbView {
+  if (!said || !said.text || now - said.at >= speakMs(said.text)) return view
+  if (talk.phase === 'asking' || talk.phase === 'answering') return view
+  return { ...view, state: view.state === 'listen' ? 'listen' : 'speak', caption: { kind: 'notice', text: said.text } }
 }

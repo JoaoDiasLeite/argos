@@ -74,5 +74,17 @@ export default {
   'assistant.lookup.sprints': 'Looking at the sprints…',
   'assistant.lookup.usage': 'Looking at the plan usage…',
   'assistant.lookup.other': 'Looking that up…',
+  'assistant.notice.intervention.approval': 'The intervention {name} is waiting for your approval.',
+  'assistant.notice.intervention.plan': 'The intervention {name} has a plan waiting for your approval.',
+  'assistant.notice.intervention.ask': 'The intervention {name} asks you to run a command.',
+  'assistant.notice.intervention.needs': 'The intervention {name} needs you.',
+  'assistant.notice.intervention.ended': 'The intervention {name} has ended.',
+  'assistant.notice.chat.approval': 'The chat {name} is waiting for your approval.',
+  'assistant.notice.chat.needs': 'The chat {name} needs you.',
+  'assistant.notice.chat.ended': 'The chat {name} has finished.',
+  'assistant.notice.more.one': 'And one more.',
+  'assistant.notice.more.other': 'And {n} more.',
+  'assistant.notices.title': 'What happened',
+  'assistant.notices.open': 'Open',
   'assistant.open': 'Open the intervention'
 } satisfies Record<string, string>

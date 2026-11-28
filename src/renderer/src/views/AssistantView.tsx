@@ -3,7 +3,9 @@ import { useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import AssistantOrb from '../components/AssistantOrb'
 import { useOpsEvents } from '../hooks/useOpsEvents'
-import { orbView, withTalk, type OrbCaption, type OrbPending } from '../lib/assistant-orb-pure'
+import { orbView, speakMs, withNotice, withTalk, type OrbCaption, type OrbPending } from '../lib/assistant-orb-pure'
+import type { Notice } from '../lib/assistant-notices-pure'
+import { sayUnseenNotices, useAssistantNotices } from '../lib/assistant-notices'
 import { askAssistant, stopAssistant, useAssistantTalk } from '../lib/assistant-talk'
 import './AssistantView.css'
 
@@ -13,7 +15,8 @@ import './AssistantView.css'
 // shows what it is doing: resting, thinking, running a command, waiting on you, or saying
 // its latest note. Under it, a line to ask Argos something: it answers from a snapshot of
 // the app's state and can act on nothing, so approvals are still answered in the
-// intervention's workspace.
+// intervention's workspace. It also says, unasked, what happened elsewhere in the app (a
+// chat or another intervention now waits on you, or ended), and keeps the last few listed.
 
 interface Props {
   /** The intervention followed (its ops terminal id), or null when none runs. */
@@ -27,7 +30,13 @@ interface Props {
   runningCount: number
   /** Opens the followed intervention's workspace. */
   onOpen?: () => void
+  /** What opens the chat or intervention a notice is about, if it is still there. */
+  openNotice?: (n: Notice) => (() => void) | undefined
 }
+
+/** How many notices are said in full, and how many stay listed under the orb. */
+const NOTICES_SAID = 3
+const NOTICES_LISTED = 3
 
 /** Types `text` out, a character every 35 ms, restarting when it changes. */
 function useTypewriter(text: string, on: boolean): string {
@@ -84,7 +93,7 @@ function useReveal(text: string): string {
   return text.slice(0, Math.min(n, text.length))
 }
 
-export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen }: Props) {
+export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen, openNotice }: Props) {
   const t = useT()
   const { events } = useOpsEvents(focusId ?? lastId ?? undefined)
   const running = focusId !== null
@@ -95,7 +104,33 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   // A note is "spoken" for a while after it lands, and a finished answer holds the caption
   // for a while, so the fold needs the clock while a run goes or a conversation is recent.
   const [now, setNow] = useState(() => Date.now())
-  const ticking = running || talk.phase !== 'idle'
+
+  // What Argos tells unasked. A notice counts as seen, and is said, only when this view is
+  // really being looked at: open, in a window that is not hidden.
+  const notices = useAssistantNotices()
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible')
+  useEffect(() => {
+    const on = () => setVisible(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [])
+  useEffect(() => {
+    if (visible) sayUnseenNotices()
+  }, [visible, notices.list])
+  const said = notices.said
+    ? {
+        text: [
+          ...notices.said.notices.slice(-NOTICES_SAID).map((n) => noticeText(t, n)),
+          ...(notices.said.notices.length > NOTICES_SAID
+            ? [plural(t, 'app.assistant.notice.more', notices.said.notices.length - NOTICES_SAID)]
+            : [])
+        ].join(' '),
+        at: notices.said.at
+      }
+    : null
+  // `now` may be stale while nothing ticks; a notice newer than it is fresh all the same.
+  const noticeFresh = said !== null && now - said.at < speakMs(said.text)
+  const ticking = running || talk.phase !== 'idle' || noticeFresh
   useEffect(() => {
     if (!ticking) return
     setNow(Date.now())
@@ -103,9 +138,9 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
     return () => clearInterval(id)
   }, [ticking])
 
-  const view = withTalk(orbView({ running, working, waiting, events, now }), talk, now)
+  const view = withNotice(withTalk(orbView({ running, working, waiting, events, now }), talk, now), talk, said, now)
   const captionText = captionFor(t, view.caption)
-  const speaking = view.caption.kind === 'note' && view.caption.fresh
+  const speaking = (view.caption.kind === 'note' && view.caption.fresh) || view.caption.kind === 'notice'
   // Only a note is typed out: an answer already arrives a piece at a time.
   const typed = useTypewriter(speaking ? captionText : '', speaking)
   const answer = view.caption.kind === 'answer' ? view.caption.text : ''
@@ -118,6 +153,9 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   useEffect(() => {
     if (streaming && captionRef.current) captionRef.current.scrollTop = captionRef.current.scrollHeight
   }, [streaming, revealed])
+
+  // The last few, newest first: what was said does not stay in the caption.
+  const listed = notices.list.filter((n) => !n.quiet).slice(-NOTICES_LISTED).reverse()
 
   const [draft, setDraft] = useState('')
   const submit = (e: FormEvent) => {
@@ -168,8 +206,40 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
           )}
         </div>
       </form>
+      {listed.length > 0 && (
+        <ul className="assistant-notices" aria-label={t('app.assistant.notices.title')}>
+          {listed.map((n) => {
+            const open = openNotice?.(n)
+            return (
+              <li key={`${n.key}:${n.at}`}>
+                <time>{new Date(n.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                <span>{noticeText(t, n)}</span>
+                {open && (
+                  <button type="button" className="btn-ghost" onClick={open}>
+                    {t('app.assistant.notices.open')}
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
+}
+
+function noticeText(t: ReturnType<typeof useT>, n: Notice): string {
+  const name = n.name
+  if (n.subject === 'intervention') {
+    if (n.kind === 'ended') return t('app.assistant.notice.intervention.ended', { name })
+    if (n.waiting === 'plan') return t('app.assistant.notice.intervention.plan', { name })
+    if (n.waiting === 'ask') return t('app.assistant.notice.intervention.ask', { name })
+    if (n.waiting === 'approval') return t('app.assistant.notice.intervention.approval', { name })
+    return t('app.assistant.notice.intervention.needs', { name })
+  }
+  if (n.kind === 'ended') return t('app.assistant.notice.chat.ended', { name })
+  if (n.waiting === 'approval' || n.waiting === 'plan') return t('app.assistant.notice.chat.approval', { name })
+  return t('app.assistant.notice.chat.needs', { name })
 }
 
 function captionFor(t: ReturnType<typeof useT>, c: OrbCaption): string {
@@ -192,6 +262,7 @@ function captionFor(t: ReturnType<typeof useT>, c: OrbCaption): string {
           return t('app.assistant.lookup.other')
       }
     case 'answer':
+    case 'notice':
       return c.text
     case 'talk-error':
       return t(

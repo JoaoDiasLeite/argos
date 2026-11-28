@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { answerHoldMs, orbFocus, orbView, pendingForOrb, speakMs, withTalk, type OrbEventLine, type OrbView, type TalkState } from './assistant-orb-pure'
+import { answerHoldMs, orbFocus, orbView, pendingForOrb, speakMs, withNotice, withTalk, type OrbEventLine, type OrbView, type TalkState } from './assistant-orb-pure'
 
 const T0 = Date.parse('2026-11-27T10:00:00Z')
 const at = (s: number): string => new Date(T0 + s * 1000).toISOString()
@@ -249,5 +249,34 @@ describe('withTalk', () => {
     const err = talk({ phase: 'error', error: 'timeout' })
     expect(withTalk(resting, err, T0 + 1000).caption).toEqual({ kind: 'talk-error', reason: 'timeout' })
     expect(withTalk(resting, err, T0 + 16_000)).toBe(resting)
+  })
+})
+
+describe('withNotice', () => {
+  const idle: OrbView = { state: 'idle', caption: { kind: 'none' } }
+  const quiet: TalkState = { phase: 'idle', text: '', at: 0 }
+  const said = { text: 'The chat Deploy has finished.', at: T0 }
+
+  it('says a notice while it is fresh, then gives the view back', () => {
+    expect(withNotice(idle, quiet, said, T0 + 100)).toEqual({ state: 'speak', caption: { kind: 'notice', text: said.text } })
+    expect(withNotice(idle, quiet, said, T0 + speakMs(said.text))).toBe(idle)
+    expect(withNotice(idle, quiet, null, T0)).toBe(idle)
+    expect(withNotice(idle, quiet, { text: '', at: T0 }, T0)).toBe(idle)
+  })
+
+  it('never hides "waiting for you", and keeps "ready"', () => {
+    const waiting: OrbView = { state: 'listen', caption: { kind: 'waiting', text: 'df -h' } }
+    expect(withNotice(waiting, quiet, said, T0 + 100).state).toBe('listen')
+    const ready: OrbView = { state: 'idle', caption: { kind: 'ready' }, ready: true }
+    expect(withNotice(ready, quiet, said, T0 + 100).ready).toBe(true)
+  })
+
+  it('waits behind a question in flight, and takes over a finished answer', () => {
+    const asking: OrbView = { state: 'think', caption: { kind: 'asking' } }
+    expect(withNotice(asking, { phase: 'asking', text: '', at: T0 }, said, T0 + 100)).toBe(asking)
+    const answering: OrbView = { state: 'speak', caption: { kind: 'answer', text: 'Two', streaming: true } }
+    expect(withNotice(answering, { phase: 'answering', text: 'Two', at: T0 }, said, T0 + 100)).toBe(answering)
+    const done: OrbView = { state: 'speak', caption: { kind: 'answer', text: 'Two chats.', streaming: false } }
+    expect(withNotice(done, { phase: 'done', text: 'Two chats.', at: T0 }, said, T0 + 100).caption.kind).toBe('notice')
   })
 })

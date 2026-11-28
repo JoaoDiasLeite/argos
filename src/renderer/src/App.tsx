@@ -37,6 +37,8 @@ import { samePath, useBaseRunbook, useBuiltinRunbook } from './lib/builtin-runbo
 import { useSshHostNames } from './lib/ssh-host-names'
 import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet } from './lib/ops-running'
 import { orbFocus, pendingForOrb } from './lib/assistant-orb-pure'
+import { observedKey, unseenCount, waitKind, type Notice, type Observed } from './lib/assistant-notices-pure'
+import { observeForAssistant, resetAssistantNotices, useAssistantNotices } from './lib/assistant-notices'
 import { CLI_PROVIDERS, isProviderHidden } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
@@ -2576,6 +2578,44 @@ export default function App() {
     if (assistantFocus) setAssistantLast(assistantFocus)
   }, [assistantFocus])
   const assistantIntervention = assistantFocus ? opsOpen.find((iv) => opsTerminalIdFor(iv) === assistantFocus) : undefined
+  // What Argos tells unasked: App hands it what it already tracks (who works, who waits,
+  // what is on screen) and the store folds the changes into notices. Only while it is on.
+  const assistantObserved: Observed = {
+    interventions: opsTabs
+      .filter((it) => !it.ended)
+      .map((it) => {
+        const id = opsTerminalIdFor(it.intervention)
+        return { id, name: it.label.title, waiting: waitKind(id, approvalQueue, operatorRequests, false) }
+      }),
+    chats: sessions
+      .filter((s) => displayRunningIds.has(s.id) || attentionIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        name: chatDisplayName(s.name, t),
+        waiting: waitKind(s.id, approvalQueue, [], attentionIds.has(s.id))
+      })),
+    onScreen: [...seenIds, ...(opsOnScreenId ? [opsOnScreenId] : [])],
+    followed: assistantFocus
+  }
+  const assistantObservedRef = useRef(assistantObserved)
+  assistantObservedRef.current = assistantObserved
+  const assistantObservedKey = assistantOn ? observedKey(assistantObserved) : ''
+  useEffect(() => {
+    if (assistantOn) observeForAssistant(assistantObservedRef.current)
+    else resetAssistantNotices()
+  }, [assistantOn, assistantObservedKey])
+  const assistantNotices = useAssistantNotices()
+  const openAssistantNotice = (n: Notice): (() => void) | undefined => {
+    if (n.subject === 'chat') {
+      if (!sessions.some((s) => s.id === n.subjectId)) return undefined
+      return () => {
+        setActiveId(n.subjectId)
+        setView('chat')
+      }
+    }
+    const iv = opsOpen.find((o) => opsTerminalIdFor(o) === n.subjectId)
+    return iv ? () => selectOpsTab(iv) : undefined
+  }
   // An ended intervention is no longer running, so the rail badge drops it at once. Stop
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
   // terminal's or a tab's) closes it, and leaves its workspace when it is the one on screen.
@@ -2901,6 +2941,7 @@ export default function App() {
           opsNeedsYou={opsSummary.needsYou}
           assistantOn={assistantOn}
           assistantNeedsYou={assistantWaiting !== null}
+          assistantUnseen={assistantOn && view !== 'assistant' ? unseenCount(assistantNotices.list) : 0}
           chatListHidden={sidebarCollapsed}
         />
 
@@ -3080,6 +3121,7 @@ export default function App() {
             working={assistantFocus !== null && busyTerminalIds.has(assistantFocus)}
             runningCount={opsRunning.size}
             onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}
+            openNotice={openAssistantNotice}
           />
         </Suspense>
       )}

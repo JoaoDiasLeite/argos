@@ -19,6 +19,8 @@ export default {
   'nav.companion': 'Companion',
   'nav.assistantWaiting': 'Waiting for you',
   'nav.assistant': 'Assistant',
+  'nav.assistantNotices.one': '{n} thing to tell you',
+  'nav.assistantNotices.other': '{n} things to tell you',
   'nav.usage': 'Usage',
   'nav.settings': 'Settings',
   'nav.showChatList': 'Show the chat list',
