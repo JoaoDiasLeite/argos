@@ -276,6 +276,10 @@ export interface AppConfig {
   assistant?: boolean
 }
 
+export type AssistantAskResult =
+  | { ok: true; text: string; costUsd: number }
+  | { ok: false; reason: 'labs-off' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+
 export interface SourceAccount {
   email?: string
   org?: string
@@ -1766,6 +1770,17 @@ declare global {
       setLabs: (on: boolean) => Promise<boolean>
       /** Fires in every window when the experimental features are turned on or off. */
       onLabs: (cb: (on: boolean) => void) => () => void
+      /** Ask Argos, the assistant (labs). It answers from a snapshot of the app's state and
+       *  can act on nothing. Refused ('labs-off') unless labs and its switch are both on. */
+      assistantAsk: (payload: {
+        askId: string
+        question: string
+        history: { role: 'user' | 'assistant'; text: string }[]
+      }) => Promise<AssistantAskResult>
+      /** Stops the question in flight, if it is this one. */
+      assistantStop: (askId: string) => Promise<{ ok: true }>
+      /** The answer as it streams, to the window that asked. */
+      onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => () => void
       /** Turns the assistant orb on or off (it shows only while labs is on); resolves to the saved value. */
       setAssistant: (on: boolean) => Promise<boolean>
       /** Fires in every window when the assistant orb is turned on or off. */

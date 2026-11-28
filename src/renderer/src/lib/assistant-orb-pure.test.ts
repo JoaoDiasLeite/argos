@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orbFocus, orbView, pendingForOrb, speakMs, type OrbEventLine } from './assistant-orb-pure'
+import { answerHoldMs, orbFocus, orbView, pendingForOrb, speakMs, withTalk, type OrbEventLine, type OrbView, type TalkState } from './assistant-orb-pure'
 
 const T0 = Date.parse('2026-11-27T10:00:00Z')
 const at = (s: number): string => new Date(T0 + s * 1000).toISOString()
@@ -173,5 +173,53 @@ describe('orbFocus', () => {
   })
   it('is null when nothing runs', () => {
     expect(orbFocus([], new Set(['x']))).toBeNull()
+  })
+})
+
+describe('withTalk', () => {
+  const resting: OrbView = { state: 'idle', caption: { kind: 'none' } }
+  const working: OrbView = { state: 'think', caption: { kind: 'call', text: 'df -h', host: 'vm' } }
+  const waiting: OrbView = { state: 'listen', caption: { kind: 'waiting', text: 'systemctl restart x', host: 'vm' } }
+  const talk = (over: Partial<TalkState>): TalkState => ({ phase: 'idle', text: '', at: T0, ...over })
+
+  it('leaves the orb alone with no conversation', () => {
+    expect(withTalk(working, talk({}), T0)).toBe(working)
+  })
+
+  it('thinks while the question is out, then speaks the answer as it streams', () => {
+    expect(withTalk(resting, talk({ phase: 'asking' }), T0)).toEqual({ state: 'think', caption: { kind: 'asking' } })
+    expect(withTalk(working, talk({ phase: 'answering', text: 'Tudo' }), T0)).toEqual({
+      state: 'speak',
+      caption: { kind: 'answer', text: 'Tudo', streaming: true }
+    })
+  })
+
+  it('never hides "waiting for you": the state stays, the caption is the conversation', () => {
+    expect(withTalk(waiting, talk({ phase: 'asking' }), T0).state).toBe('listen')
+    expect(withTalk(waiting, talk({ phase: 'answering', text: 'x' }), T0).state).toBe('listen')
+  })
+
+  it('holds a finished answer for a while, then gives the caption back to a busy orb', () => {
+    const done = talk({ phase: 'done', text: 'Nada a correr.' })
+    expect(withTalk(working, done, T0 + 1000)).toEqual({
+      state: 'think',
+      caption: { kind: 'answer', text: 'Nada a correr.', streaming: false }
+    })
+    expect(withTalk(working, done, T0 + answerHoldMs(done.text) + 1)).toBe(working)
+  })
+
+  it('keeps a finished answer for as long as the orb has nothing to say', () => {
+    const done = talk({ phase: 'done', text: 'Nada a correr.' })
+    const later = T0 + 3_600_000
+    expect(withTalk(resting, done, later).caption).toMatchObject({ kind: 'answer' })
+    expect(withTalk({ state: 'idle', caption: { kind: 'ready' } }, done, later).caption).toMatchObject({ kind: 'answer' })
+    const said: OrbView = { state: 'idle', caption: { kind: 'ready', text: 'Servidor saudável.' } }
+    expect(withTalk(said, done, later)).toBe(said)
+  })
+
+  it('shows an error briefly', () => {
+    const err = talk({ phase: 'error', error: 'timeout' })
+    expect(withTalk(resting, err, T0 + 1000).caption).toEqual({ kind: 'talk-error', reason: 'timeout' })
+    expect(withTalk(resting, err, T0 + 16_000)).toBe(resting)
   })
 })

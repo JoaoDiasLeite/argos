@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import AssistantOrb from '../components/AssistantOrb'
 import { useOpsEvents } from '../hooks/useOpsEvents'
-import { orbView, type OrbCaption, type OrbPending } from '../lib/assistant-orb-pure'
+import { orbView, withTalk, type OrbCaption, type OrbPending } from '../lib/assistant-orb-pure'
+import { askAssistant, stopAssistant, useAssistantTalk } from '../lib/assistant-talk'
 import './AssistantView.css'
 
-// The assistant orb (labs, and its own switch in Settings, About): a face for the ops agent.
-// It follows one running intervention (App picks it: one waiting on you first) and shows
-// what it is doing: resting, thinking, running a command, waiting on you, or saying its
-// latest note. Approvals are still answered in the usual prompt; this only shows them.
+// Argos, the assistant (labs, and its own switch in Settings, About).
+//
+// The orb follows one running intervention (App picks it: one waiting on you first) and
+// shows what it is doing: resting, thinking, running a command, waiting on you, or saying
+// its latest note. Under it, a line to ask Argos something: it answers from a snapshot of
+// the app's state and can act on nothing, so approvals are still answered in the
+// intervention's workspace.
 
 interface Props {
   /** The intervention followed (its ops terminal id), or null when none runs. */
@@ -53,19 +57,41 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   const { events } = useOpsEvents(focusId ?? lastId ?? undefined)
   const running = focusId !== null
 
-  // A note is "spoken" for a while after it lands, so the fold needs the clock while a run goes.
+  const talk = useAssistantTalk()
+  const asking = talk.phase === 'asking' || talk.phase === 'answering'
+
+  // A note is "spoken" for a while after it lands, and a finished answer holds the caption
+  // for a while, so the fold needs the clock while a run goes or a conversation is recent.
   const [now, setNow] = useState(() => Date.now())
+  const ticking = running || talk.phase !== 'idle'
   useEffect(() => {
-    if (!running) return
+    if (!ticking) return
+    setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(id)
-  }, [running])
+  }, [ticking])
 
-  const view = orbView({ running, working, waiting, events, now })
+  const view = withTalk(orbView({ running, working, waiting, events, now }), talk, now)
   const captionText = captionFor(t, view.caption)
   const speaking = view.caption.kind === 'note' && view.caption.fresh
-  const typed = useTypewriter(captionText, speaking)
-  const quiet = view.caption.kind !== 'note' || !view.caption.fresh
+  // Only a note is typed out: an answer already arrives a piece at a time.
+  const typed = useTypewriter(speaking ? captionText : '', speaking)
+  const streaming = view.caption.kind === 'answer' && view.caption.streaming
+  const loud = speaking || view.caption.kind === 'answer'
+
+  // A long answer scrolls inside the caption: follow its end while it streams.
+  const captionRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (streaming && captionRef.current) captionRef.current.scrollTop = captionRef.current.scrollHeight
+  }, [streaming, captionText])
+
+  const [draft, setDraft] = useState('')
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (asking || !draft.trim()) return
+    void askAssistant(draft)
+    setDraft('')
+  }
 
   return (
     <div className="view assistant">
@@ -74,7 +100,9 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
         {runningCount > 1 && <span className="assistant-count">{plural(t, 'app.assistant.more', runningCount - 1)}</span>}
       </p>
       <AssistantOrb state={view.state} />
-      <p className={`assistant-caption${quiet ? ' quiet' : ''}`}>{speaking ? typed : captionText}</p>
+      <p ref={captionRef} className={`assistant-caption${loud ? '' : ' quiet'}`}>
+        {speaking ? typed : captionText}
+      </p>
       <div className="assistant-actions">
         {running && onOpen && (
           <button type="button" className="btn-ghost" onClick={onOpen}>
@@ -82,6 +110,30 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
           </button>
         )}
       </div>
+      <form className="assistant-ask" onSubmit={submit}>
+        {talk.question && <p className="assistant-asked">{talk.question}</p>}
+        <div className="assistant-ask-row">
+          <input
+            type="text"
+            className="text-input"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={t('app.assistant.ask.placeholder')}
+            aria-label={t('app.assistant.ask.placeholder')}
+            maxLength={1000}
+            autoFocus
+          />
+          {asking ? (
+            <button type="button" className="btn-ghost" onClick={stopAssistant}>
+              {t('app.assistant.ask.stop')}
+            </button>
+          ) : (
+            <button type="submit" className="btn-primary" disabled={!draft.trim()}>
+              {t('app.assistant.ask.send')}
+            </button>
+          )}
+        </div>
+      </form>
     </div>
   )
 }
@@ -90,6 +142,20 @@ function captionFor(t: ReturnType<typeof useT>, c: OrbCaption): string {
   switch (c.kind) {
     case 'none':
       return t('app.assistant.caption.idle')
+    case 'asking':
+      return t('app.assistant.caption.asking')
+    case 'answer':
+      return c.text
+    case 'talk-error':
+      return t(
+        c.reason === 'timeout'
+          ? 'app.assistant.ask.timeout'
+          : c.reason === 'labs-off'
+            ? 'app.assistant.ask.off'
+            : c.reason === 'busy'
+              ? 'app.assistant.ask.busy'
+              : 'app.assistant.ask.failed'
+      )
     case 'ended': {
       const how = t(`app.assistant.caption.ended.${c.outcome}`)
       return c.text ? `${how} ${c.text}` : how

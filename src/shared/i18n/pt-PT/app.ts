@@ -62,6 +62,14 @@ const app: Record<keyof typeof en, string> = {
   'assistant.caption.waitingOn': 'À espera da tua aprovação em {host}: {cmd}',
   'assistant.caption.call': 'A correr {cmd}…',
   'assistant.caption.callOn': 'A correr {cmd} em {host}…',
+  'assistant.caption.asking': 'Deixa-me ver…',
+  'assistant.ask.placeholder': 'Pergunta ao Argos…',
+  'assistant.ask.send': 'Perguntar',
+  'assistant.ask.stop': 'Parar',
+  'assistant.ask.timeout': 'Demorou demasiado. Tenta outra vez.',
+  'assistant.ask.off': 'O assistente está desligado (Definições, Acerca).',
+  'assistant.ask.busy': 'Uma pergunta de cada vez: ainda estou a responder a outra.',
+  'assistant.ask.failed': 'Não consegui responder. Tenta outra vez.',
   'assistant.open': 'Abrir a intervenção'
 }
 

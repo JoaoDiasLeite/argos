@@ -61,5 +61,13 @@ export default {
   'assistant.caption.waitingOn': 'Waiting for your approval on {host}: {cmd}',
   'assistant.caption.call': 'Running {cmd}…',
   'assistant.caption.callOn': 'Running {cmd} on {host}…',
+  'assistant.caption.asking': 'Let me see…',
+  'assistant.ask.placeholder': 'Ask Argos…',
+  'assistant.ask.send': 'Ask',
+  'assistant.ask.stop': 'Stop',
+  'assistant.ask.timeout': 'That took too long. Try again.',
+  'assistant.ask.off': 'The assistant is turned off (Settings, About).',
+  'assistant.ask.busy': 'One question at a time: another one is still being answered.',
+  'assistant.ask.failed': 'I could not answer that. Try again.',
   'assistant.open': 'Open the intervention'
 } satisfies Record<string, string>

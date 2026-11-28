@@ -83,6 +83,10 @@ export interface EngineRequest {
    * `sessionId`. Each engine interprets its own token — a Claude Code session id, a
    * codex thread id, a gemini session id, etc. */
   resume?: string
+  /** false: the run leaves no session file behind (Claude `persistSession`). For runs that
+   *  come many a day and are nobody's to resume, like a question to the assistant, which
+   *  would otherwise pile up among the user's Claude Code conversations. */
+  persistSession?: boolean
 }
 
 export interface AiEngine {

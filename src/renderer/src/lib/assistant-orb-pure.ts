@@ -11,6 +11,12 @@ export type OrbState = 'idle' | 'listen' | 'think' | 'speak'
 
 export type OrbCaption =
   | { kind: 'none' }
+  /** A question to Argos is on its way and nothing has come back yet. */
+  | { kind: 'asking' }
+  /** Argos's answer: as it streams, then kept. */
+  | { kind: 'answer'; text: string; streaming: boolean }
+  /** The question could not be answered; `reason` is main's. */
+  | { kind: 'talk-error'; reason: string }
   /** Nothing runs, and the intervention last followed has ended: how, and its summary. */
   | { kind: 'ended'; outcome: 'ok' | 'failed' | 'stopped'; text?: string }
   /** The model is working and has said nothing yet in this run. */
@@ -183,4 +189,48 @@ export function pendingForOrb(
 export function orbFocus(running: readonly string[], waiting: ReadonlySet<string>): string | null {
   for (const id of running) if (waiting.has(id)) return id
   return running.length ? running[running.length - 1] : null
+}
+
+// ─── The conversation, over the orb ─────────────────────────────────────────
+
+/** The conversation with Argos as the view folds it: its phase, the answer so far, and
+ *  when the phase began (for how long a finished answer holds the caption). */
+export interface TalkState {
+  phase: 'idle' | 'asking' | 'answering' | 'done' | 'error'
+  text: string
+  at: number
+  error?: string
+}
+
+/** How long a finished answer keeps the caption while the orb has something else to show. */
+export function answerHoldMs(text: string): number {
+  return Math.min(30_000, 6_000 + 60 * text.length)
+}
+
+/**
+ * The orb's view with the conversation laid over it. A question in flight and its answer
+ * take the caption. A finished answer keeps it for a while, and for as long as the orb has
+ * nothing of its own to say. "Waiting for you" is never hidden: the state stays, whatever
+ * the caption shows, because an approval must not go unseen behind a chat.
+ */
+export function withTalk(orb: OrbView, talk: TalkState, now: number): OrbView {
+  const state = (s: OrbState): OrbState => (orb.state === 'listen' ? 'listen' : s)
+  switch (talk.phase) {
+    case 'asking':
+      return { state: state('think'), caption: { kind: 'asking' } }
+    case 'answering':
+      return { state: state('speak'), caption: { kind: 'answer', text: talk.text, streaming: true } }
+    case 'error':
+      if (now - talk.at > 15_000) return orb
+      return { state: orb.state, caption: { kind: 'talk-error', reason: talk.error ?? 'error' } }
+    case 'done': {
+      if (!talk.text) return orb
+      const held = now - talk.at < answerHoldMs(talk.text)
+      const orbSilent = orb.caption.kind === 'none' || (orb.caption.kind === 'ready' && !orb.caption.text)
+      if (!held && !orbSilent) return orb
+      return { state: orb.state, caption: { kind: 'answer', text: talk.text, streaming: false } }
+    }
+    default:
+      return orb
+  }
 }

@@ -33,6 +33,12 @@ describe('buildClaudeSdkOptions', () => {
     expect(o).not.toHaveProperty('tools')
   })
 
+  it('turns session persistence off only when asked to', () => {
+    expect(buildClaudeSdkOptions(req())).not.toHaveProperty('persistSession')
+    expect(buildClaudeSdkOptions(req({ persistSession: true }))).not.toHaveProperty('persistSession')
+    expect(buildClaudeSdkOptions(req({ persistSession: false })).persistSession).toBe(false)
+  })
+
   it('keeps the base options and the remaining mapping', () => {
     const o = buildClaudeSdkOptions(req({ maxTurns: 0, disallowedTools: ['Bash'] }), {
       pathToClaudeCodeExecutable: '/x/claude'

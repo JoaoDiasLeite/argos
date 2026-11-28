@@ -258,6 +258,14 @@ import { noteTerminalBusy } from './run-indicators-pure'
 import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
+import {
+  ASSISTANT_QUESTION_MAX,
+  buildAskPrompt,
+  buildSnapshot,
+  cleanHistory,
+  mayAskAssistant,
+  type AssistantSnapshot
+} from './assistant-pure'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
 import { snooze, type DueReminder, type SnoozeOption } from './companion-schedule-pure'
@@ -3306,6 +3314,136 @@ ipcMain.handle('config:set-assistant', (_, on: unknown) => {
   }
   return assistant
 })
+
+// ─── Argos, the assistant (labs) ──────────────────────────────────────────────
+//
+// A question typed in the assistant view, answered by a headless run that has no tools: it
+// reads a snapshot of the app's state written into its prompt (assistant-pure.ts) and can
+// reach nothing else. Hidden is main's promise too, so the handler refuses unless labs and
+// the assistant's own switch are both on. One question at a time; the answer streams to
+// the window that asked.
+
+const ASSISTANT_TIMEOUT_MS = 60_000
+let assistantAsk: { askId: string; abort: AbortController } | null = null
+
+/** What Argos is told about the app right now. Read here, picked field by field there. */
+async function assistantSnapshot(): Promise<AssistantSnapshot> {
+  const runs = await getOpsLedger()
+    .listRuns({ limit: 8 })
+    .then((r) => (r.ok ? r.runs : []))
+    .catch(() => [])
+  let chats: { id: string; name?: unknown; projectPath?: unknown; updatedAt?: unknown }[] = []
+  try {
+    chats = fs
+      .readdirSync(sessionsDir)
+      .filter((f) => f.endsWith('.json'))
+      .flatMap((f) => {
+        try {
+          const s = readJsonFile<Record<string, unknown>>(path.join(sessionsDir, f))
+          return typeof s?.id === 'string' ? [{ id: s.id, name: s.name, projectPath: s.projectPath, updatedAt: s.updatedAt }] : []
+        } catch {
+          return []
+        }
+      })
+  } catch {
+    // No sessions folder yet: no chats.
+  }
+  const waitingOn = (pending: Map<string, { req: Record<string, unknown> }>): string[] =>
+    [...pending.values()].flatMap((p) => (typeof p.req.appSessionId === 'string' ? [p.req.appSessionId] : []))
+  return buildSnapshot({
+    now: Date.now(),
+    runs,
+    terminalIds: listTerminals().map((info) => info.id),
+    busyTerminalIds: busyTerminals(),
+    waitingTerminalIds: waitingTerminals(),
+    opsWaitingSessionIds: [...waitingOn(pendingApprovals), ...waitingOn(pendingOperatorAsks)],
+    chats,
+    servers: listHosts().map((h) => ({ name: h.name, production: h.production })),
+    todos: companionStore().listTodos()
+  })
+}
+
+type AssistantAskResult =
+  | { ok: true; text: string; costUsd: number }
+  | { ok: false; reason: 'labs-off' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+
+ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<AssistantAskResult> => {
+  if (!mayAskAssistant(isLabsOn(), getConfig().assistant === true)) return { ok: false, reason: 'labs-off' }
+  const p = (payload && typeof payload === 'object' ? payload : {}) as { askId?: unknown; question?: unknown; history?: unknown }
+  const askId = typeof p.askId === 'string' ? p.askId.slice(0, 64) : ''
+  const question = typeof p.question === 'string' ? p.question.trim().slice(0, ASSISTANT_QUESTION_MAX) : ''
+  if (!askId || !question) return { ok: false, reason: 'empty' }
+  if (assistantAsk) return { ok: false, reason: 'busy' }
+
+  const abort = new AbortController()
+  assistantAsk = { askId, abort }
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    abort.abort('timeout')
+  }, ASSISTANT_TIMEOUT_MS)
+  // An engine that ignores the abort must not hold the question past the timeout or a stop.
+  const aborted = new Promise<null>((resolve) => {
+    abort.signal.addEventListener('abort', () => resolve(null), { once: true })
+  })
+  try {
+    const env = buildSubprocessEnv()
+    const policy = resolvePolicy({ profile: 'headless-reasoning' })
+    const providerId = providerFor(policy.model)
+    if (providerId !== 'claude') Object.assign(env, providerAccountEnv(providerId))
+    const prompt = buildAskPrompt({
+      snapshot: await assistantSnapshot(),
+      history: cleanHistory(p.history),
+      question,
+      language: currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en'
+    })
+    const stream = getEngine(providerId).run({
+      prompt,
+      ...policy,
+      cwd: os.homedir(),
+      env,
+      abortController: abort,
+      permissionMode: 'bypassPermissions',
+      persistSession: false
+    })
+    const run = (async () => {
+      let text = ''
+      let costUsd = 0
+      let error: string | undefined
+      for await (const message of stream) {
+        if (abort.signal.aborted) break
+        if (message.type === 'text-delta') {
+          text += message.text
+          if (!event.sender.isDestroyed()) event.sender.send('assistant:delta', { askId, text: message.text })
+        } else if (message.type === 'result') {
+          costUsd = message.costUsd
+          if (message.isError) error = message.errorText || 'model error'
+        } else if (message.type === 'error') {
+          error = message.message
+        }
+      }
+      return { text, costUsd, error }
+    })()
+    // Lost to the timeout or a stop, its later rejection is nobody's to handle.
+    run.catch(() => {})
+    const out = await Promise.race([run, aborted])
+    if (!out || abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
+    if (out.error) return { ok: false, reason: 'error', error: out.error }
+    return { ok: true, text: out.text.trim(), costUsd: out.costUsd }
+  } catch (err: unknown) {
+    if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
+    return { ok: false, reason: 'error', error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    clearTimeout(timer)
+    if (assistantAsk?.askId === askId) assistantAsk = null
+  }
+})
+
+ipcMain.handle('assistant:stop', (_, askId: unknown) => {
+  if (assistantAsk && assistantAsk.askId === askId) assistantAsk.abort.abort('stopped')
+  return { ok: true as const }
+})
+
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
   const prevOpenAtLogin = getConfig().system.openAtLogin
   const prevShortcut = getConfig().system.overlayShortcut
