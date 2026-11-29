@@ -11,7 +11,7 @@ import { spawn } from 'child_process'
 import { getConfig, isProviderEnabled } from './config'
 import { getWslClaudeRoots, getWslCodexHomes } from './wsl'
 import { PROVIDER_IDS } from '../shared/providers'
-import { updateEnv, type CliUpdateResult, type Runner } from './cli-updates-pure'
+import { clisFor, updateEnv, type CliUpdateResult, type Runner } from './cli-updates-pure'
 
 export interface CliUpdatesState {
   /** Whether updates run on their own when Argos opens. */
@@ -84,7 +84,7 @@ async function wslDistros(): Promise<string[]> {
  */
 export function runCliUpdates(): Promise<CliUpdatesState> {
   if (running) return running
-  const clis = PROVIDER_IDS.filter(isProviderEnabled)
+  const clis = clisFor(PROVIDER_IDS.filter(isProviderEnabled))
   running = (async () => {
     try {
       const distros = await wslDistros()

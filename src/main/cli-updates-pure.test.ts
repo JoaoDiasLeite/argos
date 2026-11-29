@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lastLine, parseVersion, updateCli, updateEnv, type RunOutput, type Runner } from './cli-updates-pure'
+import { clisFor, lastLine, parseVersion, updateCli, updateEnv, type RunOutput, type Runner } from './cli-updates-pure'
 
 /** A runner answering from a table of command line → output, recording what it was asked. */
 function fake(table: Record<string, RunOutput | RunOutput[]>): { run: Runner; asked: string[] } {
@@ -84,6 +84,19 @@ describe('updateCli', () => {
       from: '0.50.0',
       detail: 'npm error permission denied'
     })
+  })
+})
+
+describe('agy', () => {
+  it('is updated with its own command, next to the Gemini CLI', async () => {
+    expect(clisFor(['claude', 'gemini'])).toEqual(['claude', 'agy', 'gemini'])
+    const { run } = fake({ 'agy --version': [ok('1.4.4'), ok('1.4.11')], 'agy update': ok() })
+    expect(await updateCli(run, 'local', 'agy')).toMatchObject({ status: 'updated', from: '1.4.4', to: '1.4.11' })
+  })
+
+  it('is not a failure while its own updater is already running', async () => {
+    const { run } = fake({ 'agy --version': ok('1.1.11'), 'agy update': fail('Error: update already in progress') })
+    expect(await updateCli(run, 'local', 'agy')).toEqual({ env: 'local', cli: 'agy', status: 'current', from: '1.1.11', to: '1.1.11' })
   })
 })
 

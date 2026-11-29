@@ -288,7 +288,7 @@ export interface AppConfig {
 export interface CliUpdateResult {
   /** 'local' for this machine, or a WSL distro's name. */
   env: string
-  cli: ProviderId
+  cli: 'claude' | 'codex' | 'agy' | 'gemini'
   status: 'updated' | 'current' | 'missing' | 'skipped' | 'failed'
   from?: string
   to?: string

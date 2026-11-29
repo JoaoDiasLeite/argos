@@ -11,9 +11,10 @@
  * - Codex and the Gemini CLI have no such command. They are reinstalled with npm, and only
  *   when npm is how they got there (`npm ls -g` lists the package); one installed another
  *   way (Homebrew, a downloaded binary) is left alone and reported as skipped.
- * - Antigravity's own launcher, `agy`, is not updated here: it has no update command we
- *   know to be safe to run unattended. The `gemini` id covers the Gemini CLI that
- *   background tasks use.
+ * - The `gemini` provider is two tools: Antigravity's `agy`, which a chat runs and which
+ *   updates itself with `agy update`, and the Gemini CLI that background tasks use. `agy`
+ *   also updates on its own while it runs, and answers "update already in progress" when
+ *   asked meanwhile; that is its updater at work, not a failure.
  */
 import type { ProviderId } from '../shared/providers'
 
@@ -25,10 +26,25 @@ export interface CliUpdateSpec {
   npmPackage?: string
 }
 
-export const CLI_UPDATE_SPECS: Record<ProviderId, CliUpdateSpec> = {
+/** The tools that can be updated. `agy` and `gemini` both belong to the gemini provider. */
+export type UpdatableCli = 'claude' | 'codex' | 'agy' | 'gemini'
+
+export const CLI_UPDATE_SPECS: Record<UpdatableCli, CliUpdateSpec> = {
   claude: { bin: 'claude', selfUpdate: 'claude update' },
   codex: { bin: 'codex', npmPackage: '@openai/codex' },
+  agy: { bin: 'agy', selfUpdate: 'agy update' },
   gemini: { bin: 'gemini', npmPackage: '@google/gemini-cli' }
+}
+
+const PROVIDER_CLIS: Record<ProviderId, UpdatableCli[]> = {
+  claude: ['claude'],
+  codex: ['codex'],
+  gemini: ['agy', 'gemini']
+}
+
+/** The tools behind the providers that are switched on, in provider order. */
+export function clisFor(providers: readonly ProviderId[]): UpdatableCli[] {
+  return providers.flatMap((p) => PROVIDER_CLIS[p])
 }
 
 export type CliUpdateStatus =
@@ -45,7 +61,7 @@ export type CliUpdateStatus =
 export interface CliUpdateResult {
   /** 'local' for this machine, or a WSL distro's name. */
   env: string
-  cli: ProviderId
+  cli: UpdatableCli
   status: CliUpdateStatus
   /** The version before and after, where one could be read. */
   from?: string
@@ -88,7 +104,7 @@ async function readVersion(run: Runner, bin: string): Promise<string | undefined
 }
 
 /** Brings one CLI up to date in one environment and says what happened. */
-export async function updateCli(run: Runner, env: string, cli: ProviderId): Promise<CliUpdateResult> {
+export async function updateCli(run: Runner, env: string, cli: UpdatableCli): Promise<CliUpdateResult> {
   const spec = CLI_UPDATE_SPECS[cli]
   const from = await readVersion(run, spec.bin)
   if (!from) return { env, cli, status: 'missing' }
@@ -103,14 +119,18 @@ export async function updateCli(run: Runner, env: string, cli: ProviderId): Prom
   } else {
     return { env, cli, status: 'skipped', from }
   }
-  if (!update.ok) return { env, cli, status: 'failed', from, detail: lastLine(update.output) }
+  if (!update.ok) {
+    // The CLI's own background updater holds the lock: it is being taken care of.
+    if (/already in progress/i.test(update.output)) return { env, cli, status: 'current', from, to: from }
+    return { env, cli, status: 'failed', from, detail: lastLine(update.output) }
+  }
 
   const to = (await readVersion(run, spec.bin)) ?? from
   return { env, cli, status: to === from ? 'current' : 'updated', from, to }
 }
 
 /** Every CLI in `clis`, one after another: two npm installs at once fight over its cache. */
-export async function updateEnv(run: Runner, env: string, clis: readonly ProviderId[]): Promise<CliUpdateResult[]> {
+export async function updateEnv(run: Runner, env: string, clis: readonly UpdatableCli[]): Promise<CliUpdateResult[]> {
   const out: CliUpdateResult[] = []
   for (const cli of clis) {
     try {

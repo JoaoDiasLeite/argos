@@ -5,12 +5,16 @@
 // at launch shows here as running, and its results as soon as this is opened after it.
 
 import { useEffect, useState } from 'react'
-import type { CliUpdateResult, CliUpdatesState, ProviderId } from '../types'
+import type { CliUpdateResult, CliUpdatesState } from '../types'
 import Hint from './Hint'
 import { useT } from '../i18n'
 
-// What is updated under the `gemini` id is the Gemini CLI, not Antigravity's launcher.
-const CLI_NAME: Record<ProviderId, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
+const CLI_NAME: Record<CliUpdateResult['cli'], string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  gemini: 'Gemini CLI'
+}
 
 export default function CliUpdatesSettings() {
   const t = useT()
