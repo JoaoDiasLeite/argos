@@ -149,6 +149,11 @@ export async function listCodexThreads(
 
       child.on('exit', () => finish([]))
 
+      // A codex that exits before reading (a broken install, one being reinstalled) fails
+      // these writes later, as an 'error' on the stream that try/catch never sees. Left
+      // unheard it is an uncaught exception, and Electron stops the app on a dialog.
+      child.stdin?.on('error', () => {})
+
       try {
         child.stdin?.write(
           JSON.stringify({
