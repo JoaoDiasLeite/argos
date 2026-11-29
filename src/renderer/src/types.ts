@@ -284,6 +284,24 @@ export interface AppConfig {
   labs?: boolean
 }
 
+/** One agent CLI in one environment after an update run (main's cli-updates-pure.ts). */
+export interface CliUpdateResult {
+  /** 'local' for this machine, or a WSL distro's name. */
+  env: string
+  cli: ProviderId
+  status: 'updated' | 'current' | 'missing' | 'skipped' | 'failed'
+  from?: string
+  to?: string
+  detail?: string
+}
+
+export interface CliUpdatesState {
+  auto: boolean
+  running: boolean
+  at: number | null
+  results: CliUpdateResult[]
+}
+
 export interface SourceAccount {
   email?: string
   org?: string
@@ -1762,6 +1780,9 @@ declare global {
       getConfig: () => Promise<AppConfig>
       getModels: () => Promise<ModelInfo[]>
       setDefaultModel: (modelId: string) => Promise<{ defaultModel: string }>
+      cliUpdatesState: () => Promise<CliUpdatesState>
+      cliUpdatesSetAuto: (on: boolean) => Promise<CliUpdatesState>
+      cliUpdatesRun: () => Promise<CliUpdatesState>
       setProviderEnabled: (id: ProviderId, on: boolean) => Promise<{ providers: EnabledProviders; defaultModel: string }>
       setLimits: (limits: Partial<UsageLimits>) => Promise<UsageLimits>
       setUiPrefs: (prefs: UiPrefsPatch) => Promise<UiPrefs>

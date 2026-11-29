@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest'
+import { lastLine, parseVersion, updateCli, updateEnv, type RunOutput, type Runner } from './cli-updates-pure'
+
+/** A runner answering from a table of command line → output, recording what it was asked. */
+function fake(table: Record<string, RunOutput | RunOutput[]>): { run: Runner; asked: string[] } {
+  const asked: string[] = []
+  const run: Runner = async (line) => {
+    asked.push(line)
+    const hit = table[line]
+    if (!hit) return { ok: false, output: `${line}: command not found` }
+    return Array.isArray(hit) ? (hit.length > 1 ? hit.shift()! : hit[0]) : hit
+  }
+  return { run, asked }
+}
+
+const ok = (output = ''): RunOutput => ({ ok: true, output })
+const fail = (output = ''): RunOutput => ({ ok: false, output })
+
+describe('parseVersion', () => {
+  it('reads the version out of what each CLI prints', () => {
+    expect(parseVersion('2.1.4 (Claude Code)')).toBe('2.1.4')
+    expect(parseVersion('codex-cli 0.51.0-beta.2\n')).toBe('0.51.0-beta.2')
+    expect(parseVersion('not found')).toBeUndefined()
+  })
+})
+
+describe('lastLine', () => {
+  it('gives the last line that says something', () => {
+    expect(lastLine('npm error code EACCES\nnpm error permission denied\n\n')).toBe('npm error permission denied')
+    expect(lastLine('  \n')).toBeUndefined()
+  })
+})
+
+describe('updateCli', () => {
+  it('reports a CLI that is not installed and runs nothing else', async () => {
+    const { run, asked } = fake({})
+    expect(await updateCli(run, 'local', 'claude')).toEqual({ env: 'local', cli: 'claude', status: 'missing' })
+    expect(asked).toEqual(['claude --version'])
+  })
+
+  it('lets Claude Code update itself', async () => {
+    const { run, asked } = fake({ 'claude --version': [ok('2.1.0 (Claude Code)'), ok('2.1.4 (Claude Code)')], 'claude update': ok() })
+    expect(await updateCli(run, 'Ubuntu', 'claude')).toEqual({
+      env: 'Ubuntu',
+      cli: 'claude',
+      status: 'updated',
+      from: '2.1.0',
+      to: '2.1.4'
+    })
+    expect(asked).toEqual(['claude --version', 'claude update', 'claude --version'])
+  })
+
+  it('says current when the version did not move', async () => {
+    const { run } = fake({ 'claude --version': ok('2.1.4'), 'claude update': ok() })
+    expect((await updateCli(run, 'local', 'claude')).status).toBe('current')
+  })
+
+  it('reinstalls Codex with npm when npm installed it', async () => {
+    const { run, asked } = fake({
+      'codex --version': [ok('codex-cli 0.50.0'), ok('codex-cli 0.51.0')],
+      'npm ls -g --depth=0 @openai/codex': ok(),
+      'npm install -g @openai/codex@latest': ok()
+    })
+    expect(await updateCli(run, 'local', 'codex')).toMatchObject({ status: 'updated', from: '0.50.0', to: '0.51.0' })
+    expect(asked).toContain('npm install -g @openai/codex@latest')
+  })
+
+  it('leaves a CLI alone that npm did not install', async () => {
+    const { run, asked } = fake({ 'gemini --version': ok('0.51.0'), 'npm ls -g --depth=0 @google/gemini-cli': fail() })
+    expect(await updateCli(run, 'local', 'gemini')).toEqual({ env: 'local', cli: 'gemini', status: 'skipped', from: '0.51.0' })
+    expect(asked).not.toContain('npm install -g @google/gemini-cli@latest')
+  })
+
+  it('reports a failed update with the last line it printed', async () => {
+    const { run } = fake({
+      'codex --version': ok('0.50.0'),
+      'npm ls -g --depth=0 @openai/codex': ok(),
+      'npm install -g @openai/codex@latest': fail('npm error code EACCES\nnpm error permission denied')
+    })
+    expect(await updateCli(run, 'Ubuntu', 'codex')).toEqual({
+      env: 'Ubuntu',
+      cli: 'codex',
+      status: 'failed',
+      from: '0.50.0',
+      detail: 'npm error permission denied'
+    })
+  })
+})
+
+describe('updateEnv', () => {
+  it('goes through the CLIs in order and survives a runner that throws', async () => {
+    const run: Runner = async (line) => {
+      if (line.startsWith('codex')) throw new Error('spawn failed')
+      return line === 'claude --version' ? ok('2.1.4') : ok()
+    }
+    expect(await updateEnv(run, 'local', ['claude', 'codex'])).toEqual([
+      { env: 'local', cli: 'claude', status: 'current', from: '2.1.4', to: '2.1.4' },
+      { env: 'local', cli: 'codex', status: 'failed', detail: 'spawn failed' }
+    ])
+  })
+})

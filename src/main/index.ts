@@ -26,8 +26,9 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog } from './models-catalog'
+import { cliUpdatesState, runCliUpdates } from './cli-updates'
 import {
   getAllProjects,
   listSessions,
@@ -857,6 +858,9 @@ app.whenReady().then(async () => {
   // live discovery) and publishes it to config.ts, so pricing for a model we
   // only learn about at runtime is in place before the first turn is costed.
   buildModelsCatalog().catch(() => {})
+  // Bring the agent CLIs up to date when that is switched on (Settings, General). A few
+  // seconds in, so it does not compete with the window coming up.
+  if (getConfig().updateClis === true) setTimeout(() => void runCliUpdates(), 5000)
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
   // Before any window exists, so the default menu's clipboard accelerators never get a chance
   // to bind (see installApplicationMenu for why that matters to the terminals).
@@ -3267,6 +3271,14 @@ ipcMain.handle('config:set-provider-enabled', (_, id: unknown, on: unknown) => {
   if (!isProviderId(id)) throw new Error('Unknown agent CLI')
   return setProviderEnabled(id, on === true)
 })
+// Keeping the agent CLIs current (cli-updates.ts): the switch, what the last run did, and
+// a run on demand. A run answers when it has finished.
+ipcMain.handle('cli-updates:state', () => cliUpdatesState())
+ipcMain.handle('cli-updates:set-auto', (_, on: unknown) => {
+  setUpdateClis(on === true)
+  return cliUpdatesState()
+})
+ipcMain.handle('cli-updates:run', () => runCliUpdates())
 ipcMain.handle('config:set-limits', (_, limits: Partial<UsageLimits>) => setLimits(limits))
 /**
  * Push the resolved appearance to EVERY window, not just the main one.

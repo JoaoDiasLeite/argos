@@ -133,6 +133,9 @@ interface AppConfig {
   /** Which agent CLIs the app offers (Settings, General). A CLI that is off is left out
    *  of every picker and of the model list; its chats and logins stay. */
   providers: EnabledProviders
+  /** Bring the agent CLIs up to date in the background each time Argos opens
+   *  (cli-updates.ts). Absent or anything but true is off. */
+  updateClis?: boolean
   /** The hidden "experimental features" switch (Settings, About: tap the version seven
    *  times). Absent or anything but true is off. Read through labs.ts's isLabsOn(). */
   labs?: boolean
@@ -219,6 +222,7 @@ export function loadConfig(): void {
         ops: cleanOpsPrefs(loaded.ops),
         companion: cleanCompanionPrefs(COMPANION_DEFAULTS, loaded.companion),
         providers: cleanEnabledProviders(loaded.providers),
+        updateClis: loaded.updateClis === true,
         labs: loaded.labs === true
       }
       return
@@ -297,6 +301,12 @@ export function setSystemPrefs(prefs: Partial<SystemPrefs>): SystemPrefs {
   config.system = { ...config.system, ...prefs }
   saveConfig()
   return config.system
+}
+
+export function setUpdateClis(on: boolean): boolean {
+  config.updateClis = on === true
+  saveConfig()
+  return config.updateClis
 }
 
 /** Turns the experimental features on or off. Saved data is never touched either way. */

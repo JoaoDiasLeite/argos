@@ -42,7 +42,8 @@ const CHANGELOG: Entry[] = [
         title: 'Agent CLIs',
         items: [
           'Antigravity is back, as an option. Settings → General has a switch for each agent CLI: Claude Code and Codex are on, Antigravity (Google’s agentic CLI for Gemini models, launched with agy) is off until you turn it on.',
-          'Any of the three can be turned off, Claude Code included, as long as one stays on. A CLI that is off no longer appears when starting a chat, in the account pickers, in Accounts or among the models; its chats still open and its logins stay. If it was the default, the default moves to a CLI that is on.'
+          'Any of the three can be turned off, Claude Code included, as long as one stays on. A CLI that is off no longer appears when starting a chat, in the account pickers, in Accounts or among the models; its chats still open and its logins stay. If it was the default, the default moves to a CLI that is on.',
+          'Argos can keep the CLIs up to date. With “Update them when Argos opens” on (Settings → General), the CLIs that are on are updated in the background at each launch, on this machine and in each WSL distro Argos reads chats from. Claude Code updates itself; Codex and the Gemini CLI are reinstalled with npm when npm installed them. The row below it shows what the last run did and has an Update now button. Antigravity’s agy and SSH hosts are left alone.'
         ]
       },
       {

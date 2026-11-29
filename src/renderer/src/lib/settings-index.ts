@@ -49,6 +49,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: 'general', label: 'settings.general.providers.claude.label', also: ['settings.general.providers.eyebrow', 'settings.general.providers.claude.hint'] },
   { section: 'general', label: 'settings.general.providers.codex.label', also: ['settings.general.providers.eyebrow', 'settings.general.providers.codex.hint'] },
   { section: 'general', label: 'settings.general.providers.gemini.label', also: ['settings.general.providers.eyebrow', 'settings.general.providers.gemini.hint'] },
+  { section: 'general', label: 'settings.general.cliUpdates.auto.label', also: ['settings.general.cliUpdates.auto.hint'] },
+  { section: 'general', label: 'settings.general.cliUpdates.now.label', also: ['settings.general.cliUpdates.now.action'] },
   { section: 'general', label: 'settings.general.language.label', also: ['settings.general.language.hint'] },
   { section: 'general', label: 'settings.general.navRail.label', also: ['settings.general.navRail.eyebrow', 'settings.general.navRail.hint'] },
   { section: 'general', label: 'settings.general.startView.label', also: ['settings.general.startView.hint'] },

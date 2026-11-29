@@ -39,6 +39,7 @@ import type { ImportPreview } from '../../../shared/profile-transfer'
 import AppearanceSettings from '../components/AppearanceSettings'
 import Hint from '../components/Hint'
 import NavRailSettings from '../components/NavRailSettings'
+import CliUpdatesSettings from '../components/CliUpdatesSettings'
 import CompanionVoiceSettings from './CompanionVoiceSettings'
 import './views.css'
 import './SettingsView.css'
@@ -974,6 +975,7 @@ export default function SettingsView({
                   )}
                 </Fragment>
               ))}
+              <CliUpdatesSettings />
 
               {ui && (
                 <>
