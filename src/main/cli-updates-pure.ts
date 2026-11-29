@@ -151,7 +151,7 @@ const CLI_LABELS: Record<UpdatableCli, string> = {
 
 /** A message for the main process to translate: the key without the `main.` prefix, and its params. */
 export interface CliFailureNotice {
-  key: 'cliUpdates.failed.one' | 'cliUpdates.failed.oneLocal' | 'cliUpdates.failed.many'
+  key: 'cliUpdates.failed.single' | 'cliUpdates.failed.singleLocal' | 'cliUpdates.failed.many'
   params: Record<string, string | number>
 }
 
@@ -166,6 +166,6 @@ export function cliFailureNotice(results: readonly CliUpdateResult[]): CliFailur
   if (failed.length === 0) return null
   if (failed.length > 1) return { key: 'cliUpdates.failed.many', params: { count: failed.length } }
   const { cli, env } = failed[0]
-  if (env === 'local') return { key: 'cliUpdates.failed.oneLocal', params: { cli: CLI_LABELS[cli] } }
-  return { key: 'cliUpdates.failed.one', params: { cli: CLI_LABELS[cli], env } }
+  if (env === 'local') return { key: 'cliUpdates.failed.singleLocal', params: { cli: CLI_LABELS[cli] } }
+  return { key: 'cliUpdates.failed.single', params: { cli: CLI_LABELS[cli], env } }
 }

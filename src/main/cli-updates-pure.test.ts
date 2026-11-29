@@ -136,13 +136,13 @@ describe('cliFailureNotice', () => {
 
   it('names the tool and the distro for one failure', () => {
     expect(cliFailureNotice([r('local', 'claude', 'current'), r('Ubuntu', 'codex', 'failed')])).toEqual({
-      key: 'cliUpdates.failed.one',
+      key: 'cliUpdates.failed.single',
       params: { cli: 'Codex', env: 'Ubuntu' }
     })
   })
 
   it('reads the local machine as its own phrase', () => {
-    expect(cliFailureNotice([r('local', 'agy', 'failed')])).toEqual({ key: 'cliUpdates.failed.oneLocal', params: { cli: 'Antigravity' } })
+    expect(cliFailureNotice([r('local', 'agy', 'failed')])).toEqual({ key: 'cliUpdates.failed.singleLocal', params: { cli: 'Antigravity' } })
     expect(cliFailureNotice([r('local', 'gemini', 'failed')])?.params).toEqual({ cli: 'Gemini CLI' })
   })
 
