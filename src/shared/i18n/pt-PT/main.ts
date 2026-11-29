@@ -332,6 +332,10 @@ const main: Record<keyof typeof en, string> = {
   'profile.error.notPreviewed': 'Escolhe primeiro o ficheiro em Importar…',
   'profile.skip.tooLong': 'O nome da pasta teria mais de {max} caracteres, o que o Windows não permite.',
   'profile.skip.files': '{count} ficheiros não puderam ser escritos: {error}',
+  'cliUpdates.failed.title': 'A atualização das CLI dos agentes falhou',
+  'cliUpdates.failed.one': 'Não foi possível atualizar o {cli} em {env}. Os detalhes estão em Definições, Geral.',
+  'cliUpdates.failed.oneLocal': 'Não foi possível atualizar o {cli} neste computador. Os detalhes estão em Definições, Geral.',
+  'cliUpdates.failed.many': 'Não foi possível atualizar {count} CLI dos agentes. Os detalhes estão em Definições, Geral.',
   'labs.off': 'Esta é uma funcionalidade experimental, e as funcionalidades experimentais estão desligadas (Definições, Acerca).'
 }
 

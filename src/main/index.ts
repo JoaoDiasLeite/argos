@@ -29,6 +29,7 @@ import {
 import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { cliUpdatesState, runCliUpdates } from './cli-updates'
+import { cliFailureNotice } from './cli-updates-pure'
 import {
   getAllProjects,
   listSessions,
@@ -860,7 +861,23 @@ app.whenReady().then(async () => {
   buildModelsCatalog().catch(() => {})
   // Bring the agent CLIs up to date when that is switched on (Settings, General). A few
   // seconds in, so it does not compete with the window coming up.
-  if (getConfig().updateClis === true) setTimeout(() => void runCliUpdates(), 5000)
+  // Only this run tells the user when something failed: after "Update now" the Settings row
+  // is already on screen. The click opens Settings, General, where the reason is shown.
+  if (getConfig().updateClis === true) {
+    setTimeout(() => {
+      void runCliUpdates().then(({ results }) => {
+        const notice = cliFailureNotice(results)
+        if (!notice) return
+        showHookNotification(
+          { title: t('main.cliUpdates.failed.title'), body: t(`main.${notice.key}`, notice.params), link: '', urgent: false },
+          () => {
+            showMainWindow()
+            sendToMainWindow('app:open-view', 'settings/general')
+          }
+        )
+      })
+    }, 5000)
+  }
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
   // Before any window exists, so the default menu's clipboard accelerators never get a chance
   // to bind (see installApplicationMenu for why that matters to the terminals).

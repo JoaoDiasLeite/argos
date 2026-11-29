@@ -331,5 +331,9 @@ export default {
   'profile.error.notPreviewed': 'Choose the file with Import… first.',
   'profile.skip.tooLong': 'The folder name would be longer than {max} characters, which Windows does not allow.',
   'profile.skip.files': '{count} files could not be written: {error}',
+  'cliUpdates.failed.title': 'Agent CLI update failed',
+  'cliUpdates.failed.one': 'Could not update {cli} on {env}. Details are in Settings, General.',
+  'cliUpdates.failed.oneLocal': 'Could not update {cli} on this machine. Details are in Settings, General.',
+  'cliUpdates.failed.many': 'Could not update {count} agent CLIs. Details are in Settings, General.',
   'labs.off': 'This is an experimental feature, and experimental features are off (Settings, About).',
 } satisfies Record<string, string>

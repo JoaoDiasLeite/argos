@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { clisFor, lastLine, parseVersion, updateCli, updateEnv, type RunOutput, type Runner } from './cli-updates-pure'
+import {
+  cliFailureNotice,
+  clisFor,
+  lastLine,
+  parseVersion,
+  updateCli,
+  updateEnv,
+  type CliUpdateResult,
+  type RunOutput,
+  type Runner,
+  type UpdatableCli
+} from './cli-updates-pure'
 
 /** A runner answering from a table of command line → output, recording what it was asked. */
 function fake(table: Record<string, RunOutput | RunOutput[]>): { run: Runner; asked: string[] } {
@@ -110,5 +121,35 @@ describe('updateEnv', () => {
       { env: 'local', cli: 'claude', status: 'current', from: '2.1.4', to: '2.1.4' },
       { env: 'local', cli: 'codex', status: 'failed', detail: 'spawn failed' }
     ])
+  })
+})
+
+describe('cliFailureNotice', () => {
+  const r = (env: string, cli: UpdatableCli, status: CliUpdateResult['status']): CliUpdateResult => ({ env, cli, status })
+
+  it('says nothing when nothing failed', () => {
+    expect(cliFailureNotice([])).toBeNull()
+    expect(
+      cliFailureNotice([r('local', 'claude', 'updated'), r('local', 'codex', 'current'), r('Ubuntu', 'agy', 'missing'), r('local', 'gemini', 'skipped')])
+    ).toBeNull()
+  })
+
+  it('names the tool and the distro for one failure', () => {
+    expect(cliFailureNotice([r('local', 'claude', 'current'), r('Ubuntu', 'codex', 'failed')])).toEqual({
+      key: 'cliUpdates.failed.one',
+      params: { cli: 'Codex', env: 'Ubuntu' }
+    })
+  })
+
+  it('reads the local machine as its own phrase', () => {
+    expect(cliFailureNotice([r('local', 'agy', 'failed')])).toEqual({ key: 'cliUpdates.failed.oneLocal', params: { cli: 'Antigravity' } })
+    expect(cliFailureNotice([r('local', 'gemini', 'failed')])?.params).toEqual({ cli: 'Gemini CLI' })
+  })
+
+  it('counts several failures, whichever environments they are in', () => {
+    expect(cliFailureNotice([r('local', 'claude', 'failed'), r('Ubuntu', 'claude', 'failed'), r('local', 'codex', 'updated')])).toEqual({
+      key: 'cliUpdates.failed.many',
+      params: { count: 2 }
+    })
   })
 })

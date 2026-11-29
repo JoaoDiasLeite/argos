@@ -141,3 +141,31 @@ export async function updateEnv(run: Runner, env: string, clis: readonly Updatab
   }
   return out
 }
+
+const CLI_LABELS: Record<UpdatableCli, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  gemini: 'Gemini CLI'
+}
+
+/** A message for the main process to translate: the key without the `main.` prefix, and its params. */
+export interface CliFailureNotice {
+  key: 'cliUpdates.failed.one' | 'cliUpdates.failed.oneLocal' | 'cliUpdates.failed.many'
+  params: Record<string, string | number>
+}
+
+/**
+ * What to tell the user after a launch-time run, or null when nothing failed. Only 'failed'
+ * counts: a skipped, missing or current CLI needs nothing from them. One failure is named;
+ * several are counted, since a toast has no room for a list (Settings has the rows).
+ * 'local' gets its own key so "this machine" is a translated phrase, not a param.
+ */
+export function cliFailureNotice(results: readonly CliUpdateResult[]): CliFailureNotice | null {
+  const failed = results.filter((r) => r.status === 'failed')
+  if (failed.length === 0) return null
+  if (failed.length > 1) return { key: 'cliUpdates.failed.many', params: { count: failed.length } }
+  const { cli, env } = failed[0]
+  if (env === 'local') return { key: 'cliUpdates.failed.oneLocal', params: { cli: CLI_LABELS[cli] } }
+  return { key: 'cliUpdates.failed.one', params: { cli: CLI_LABELS[cli], env } }
+}
