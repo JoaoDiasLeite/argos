@@ -84,9 +84,19 @@ export type Runner = (line: string, timeoutMs: number) => Promise<RunOutput>
 const VERSION_TIMEOUT_MS = 30_000
 const UPDATE_TIMEOUT_MS = 5 * 60_000
 
-/** The first thing in `output` that looks like a version: `2.1.4`, `0.51.0-beta.2`. */
+/**
+ * The version a command printed: `2.1.4`, `0.51.0-beta.2`. Read from the last line that
+ * holds one, not the first. In a WSL distro the command runs in a login, interactive bash,
+ * and whatever its startup files print ("Now using node v20.11.1") comes before the
+ * command's own answer.
+ */
 export function parseVersion(output: string): string | undefined {
-  return output.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0]
+  const lines = output.split(/\r?\n/)
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const hit = lines[i].match(/\d+\.\d+\.\d+[\w.-]*/)
+    if (hit) return hit[0]
+  }
+  return undefined
 }
 
 /** The last line with anything on it, cut to a length a settings row can show. */
@@ -117,6 +127,11 @@ export async function updateCli(run: Runner, env: string, cli: UpdatableCli): Pr
   } else if (spec.npmPackage) {
     const listed = await run(`npm ls -g --depth=0 ${spec.npmPackage}`, VERSION_TIMEOUT_MS)
     if (!listed.ok) return { env, cli, status: 'skipped', from }
+    // Ask the registry first: reinstalling a package that is already the newest would
+    // download and rewrite it at every launch. When the registry cannot be asked, the
+    // install is tried anyway and reports for itself.
+    const latest = await run(`npm view ${spec.npmPackage} version`, VERSION_TIMEOUT_MS)
+    if (latest.ok && parseVersion(latest.output) === from) return { env, cli, status: 'current', from, to: from }
     update = await run(`npm install -g ${spec.npmPackage}@latest`, UPDATE_TIMEOUT_MS)
   } else {
     return { env, cli, status: 'skipped', from }
@@ -138,12 +153,20 @@ export interface LiveTerminal {
 }
 
 /**
- * Whether a live terminal may be running `cli` in `env`. A gemini terminal runs `agy`, but
- * counts for the Gemini CLI too: the two belong to one provider, and holding both back is
- * cheaper than guessing which one a terminal started.
+ * Whether `cli` should be left alone in `env` because a live terminal may be running it. A
+ * gemini terminal runs `agy`, but counts for the Gemini CLI too: the two belong to one
+ * provider, and holding it back is cheaper than guessing which one a terminal started.
  */
 export function cliBusy(live: readonly LiveTerminal[], env: string, cli: UpdatableCli): boolean {
-  return live.some((t) => t.env === env && PROVIDER_CLIS[t.provider].includes(cli))
+  // A CLI that updates itself is built to do so while it runs (Claude Code and agy both
+  // update in the background of a live session), and its terminal stays alive for as long
+  // as the chat does, so holding it back would mean it is never updated. Only a CLI that
+  // npm reinstalls has its files replaced under the running process.
+  if (CLI_UPDATE_SPECS[cli].selfUpdate) return false
+  // A distro's name is not case-sensitive, and a terminal opened on a share path carries
+  // it as typed there.
+  const here = env.toLowerCase()
+  return live.some((t) => t.env.toLowerCase() === here && PROVIDER_CLIS[t.provider].includes(cli))
 }
 
 /**
@@ -188,6 +211,15 @@ export interface CliFailureNotice {
  * several are counted, since a toast has no room for a list (Settings has the rows).
  * 'local' gets its own key so "this machine" is a translated phrase, not a param.
  */
+/** Which failures a run had, as one string: the same failures give the same string. */
+export function failureSignature(results: readonly CliUpdateResult[]): string {
+  return results
+    .filter((r) => r.status === 'failed')
+    .map((r) => `${r.env}:${r.cli}`)
+    .sort()
+    .join(',')
+}
+
 export function cliFailureNotice(results: readonly CliUpdateResult[]): CliFailureNotice | null {
   const failed = results.filter((r) => r.status === 'failed')
   if (failed.length === 0) return null

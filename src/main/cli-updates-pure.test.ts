@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cliBusy,
   cliFailureNotice,
+  failureSignature,
   clisFor,
   lastLine,
   parseVersion,
@@ -33,6 +34,10 @@ describe('parseVersion', () => {
     expect(parseVersion('2.1.4 (Claude Code)')).toBe('2.1.4')
     expect(parseVersion('codex-cli 0.51.0-beta.2\n')).toBe('0.51.0-beta.2')
     expect(parseVersion('not found')).toBeUndefined()
+  })
+
+  it('reads past what a shell prints while starting', () => {
+    expect(parseVersion('Now using node v20.11.1 (npm v10.2.4)\n2.1.4 (Claude Code)\n')).toBe('2.1.4')
   })
 })
 
@@ -71,10 +76,21 @@ describe('updateCli', () => {
     const { run, asked } = fake({
       'codex --version': [ok('codex-cli 0.50.0'), ok('codex-cli 0.51.0')],
       'npm ls -g --depth=0 @openai/codex': ok(),
+      'npm view @openai/codex version': ok('0.51.0'),
       'npm install -g @openai/codex@latest': ok()
     })
     expect(await updateCli(run, 'local', 'codex')).toMatchObject({ status: 'updated', from: '0.50.0', to: '0.51.0' })
     expect(asked).toContain('npm install -g @openai/codex@latest')
+  })
+
+  it('does not reinstall a package that is already the newest', async () => {
+    const { run, asked } = fake({
+      'codex --version': ok('codex-cli 0.51.0'),
+      'npm ls -g --depth=0 @openai/codex': ok(),
+      'npm view @openai/codex version': ok('0.51.0')
+    })
+    expect(await updateCli(run, 'local', 'codex')).toEqual({ env: 'local', cli: 'codex', status: 'current', from: '0.51.0', to: '0.51.0' })
+    expect(asked).not.toContain('npm install -g @openai/codex@latest')
   })
 
   it('leaves a CLI alone that npm did not install', async () => {
@@ -152,19 +168,37 @@ describe('updateEnv', () => {
 
 describe('cliBusy', () => {
   it('holds back a provider only in the environment its terminal runs in', () => {
-    const live = [{ env: 'Ubuntu', provider: 'claude' as const }]
-    expect(cliBusy(live, 'Ubuntu', 'claude')).toBe(true)
-    expect(cliBusy(live, 'local', 'claude')).toBe(false)
-    expect(cliBusy(live, 'Debian', 'claude')).toBe(false)
-    expect(cliBusy(live, 'Ubuntu', 'codex')).toBe(false)
-    expect(cliBusy([], 'local', 'claude')).toBe(false)
+    const live = [{ env: 'Ubuntu', provider: 'codex' as const }]
+    expect(cliBusy(live, 'Ubuntu', 'codex')).toBe(true)
+    expect(cliBusy(live, 'ubuntu', 'codex')).toBe(true)
+    expect(cliBusy(live, 'local', 'codex')).toBe(false)
+    expect(cliBusy(live, 'Debian', 'codex')).toBe(false)
+    expect(cliBusy(live, 'Ubuntu', 'gemini')).toBe(false)
+    expect(cliBusy([], 'local', 'codex')).toBe(false)
   })
 
-  it('counts an Antigravity terminal for both agy and the Gemini CLI', () => {
+  it('never holds back a CLI that updates itself', () => {
+    expect(cliBusy([{ env: 'local', provider: 'claude' }], 'local', 'claude')).toBe(false)
+  })
+
+  it('counts an Antigravity terminal for the Gemini CLI, which npm reinstalls', () => {
     const live = [{ env: 'local', provider: 'gemini' as const }]
-    expect(cliBusy(live, 'local', 'agy')).toBe(true)
+    expect(cliBusy(live, 'local', 'agy')).toBe(false)
     expect(cliBusy(live, 'local', 'gemini')).toBe(true)
     expect(cliBusy(live, 'local', 'claude')).toBe(false)
+  })
+})
+
+describe('failureSignature', () => {
+  it('is the same for the same failures and empty when there are none', () => {
+    const a: CliUpdateResult[] = [
+      { env: 'Ubuntu', cli: 'codex', status: 'failed' },
+      { env: 'local', cli: 'claude', status: 'current' },
+      { env: 'local', cli: 'gemini', status: 'failed' }
+    ]
+    expect(failureSignature(a)).toBe('Ubuntu:codex,local:gemini')
+    expect(failureSignature([...a].reverse())).toBe(failureSignature(a))
+    expect(failureSignature([a[1]])).toBe('')
   })
 })
 

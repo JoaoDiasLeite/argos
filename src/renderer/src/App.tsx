@@ -949,10 +949,16 @@ export default function App() {
 
   // Codex has no watcher, so this is the only read: once at launch and again when Codex is
   // switched on. Skipped while it is off, so no `codex app-server` runs for a hidden CLI.
+  // Its accounts are read again too when it comes back on: while it was off main listed
+  // them without asking each for its login.
+  const codexWasOnRef = useRef(enabledProviders.codex)
   useEffect(() => {
+    const wasOn = codexWasOnRef.current
+    codexWasOnRef.current = enabledProviders.codex
     if (!enabledProviders.codex) return
     window.electronAPI.codexUsage(false).then(setCodexAccountUsage).catch(() => {})
-  }, [enabledProviders.codex])
+    if (!wasOn) void refreshProviderAccounts().catch(() => {})
+  }, [enabledProviders.codex, refreshProviderAccounts])
 
   // Per-account 5h-window usage, keyed by managed account id — the account picker
   // shows each account's own number inside its dropdown row (instead of a single

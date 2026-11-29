@@ -1782,6 +1782,7 @@ declare global {
       setDefaultModel: (modelId: string) => Promise<{ defaultModel: string }>
       cliUpdatesState: () => Promise<CliUpdatesState>
       cliUpdatesSetAuto: (on: boolean) => Promise<CliUpdatesState>
+      cliUpdatesWait: () => Promise<CliUpdatesState>
       cliUpdatesRun: () => Promise<CliUpdatesState>
       setProviderEnabled: (id: ProviderId, on: boolean) => Promise<{ providers: EnabledProviders; defaultModel: string }>
       setLimits: (limits: Partial<UsageLimits>) => Promise<UsageLimits>

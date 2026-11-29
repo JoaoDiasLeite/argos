@@ -136,6 +136,9 @@ interface AppConfig {
   /** Bring the agent CLIs up to date in the background each time Argos opens
    *  (cli-updates.ts). Absent or anything but true is off. */
   updateClis?: boolean
+  /** The failures the last launch-time update told the user about (failureSignature), so
+   *  one that keeps failing is announced once, not at every launch. */
+  cliUpdateFailures?: string
   /** The hidden "experimental features" switch (Settings, About: tap the version seven
    *  times). Absent or anything but true is off. Read through labs.ts's isLabsOn(). */
   labs?: boolean
@@ -223,6 +226,7 @@ export function loadConfig(): void {
         companion: cleanCompanionPrefs(COMPANION_DEFAULTS, loaded.companion),
         providers: cleanEnabledProviders(loaded.providers),
         updateClis: loaded.updateClis === true,
+        cliUpdateFailures: typeof loaded.cliUpdateFailures === 'string' ? loaded.cliUpdateFailures : undefined,
         labs: loaded.labs === true
       }
       return
@@ -301,6 +305,16 @@ export function setSystemPrefs(prefs: Partial<SystemPrefs>): SystemPrefs {
   config.system = { ...config.system, ...prefs }
   saveConfig()
   return config.system
+}
+
+/** Records which failures were announced; true when they differ from the last ones. */
+export function noteCliUpdateFailures(signature: string): boolean {
+  const changed = (config.cliUpdateFailures ?? '') !== signature
+  if (changed) {
+    config.cliUpdateFailures = signature
+    saveConfig()
+  }
+  return changed
 }
 
 export function setUpdateClis(on: boolean): boolean {

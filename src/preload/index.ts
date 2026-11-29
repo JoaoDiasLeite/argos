@@ -177,6 +177,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setDefaultModel: (modelId: string) => ipcRenderer.invoke('config:set-default-model', modelId),
   cliUpdatesState: () => ipcRenderer.invoke('cli-updates:state'),
   cliUpdatesSetAuto: (on: boolean) => ipcRenderer.invoke('cli-updates:set-auto', on),
+  cliUpdatesWait: () => ipcRenderer.invoke('cli-updates:wait'),
   cliUpdatesRun: () => ipcRenderer.invoke('cli-updates:run'),
   setProviderEnabled: (id: string, on: boolean) => ipcRenderer.invoke('config:set-provider-enabled', id, on),
   setLimits: (limits: unknown) => ipcRenderer.invoke('config:set-limits', limits),

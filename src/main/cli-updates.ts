@@ -44,7 +44,13 @@ function capture(command: string, args: string[], timeoutMs: number): ReturnType
     }
     const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const timer = setTimeout(() => {
-      child.kill()
+      // On Windows the child is cmd.exe or wsl.exe and killing it leaves the npm under it
+      // running, into the next CLI's install. taskkill takes the whole tree.
+      if (process.platform === 'win32' && child.pid) {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
+      } else {
+        child.kill()
+      }
       output += '\ntimed out'
       finish(false)
     }, timeoutMs)
@@ -85,6 +91,11 @@ const busyIn =
   (env: string) =>
   (cli: UpdatableCli): boolean =>
     cliBusy(liveTerminalEnvs(), env, cli)
+
+/** The run in flight, when there is one, and otherwise things as they stand. Starts nothing. */
+export function awaitCliUpdates(): Promise<CliUpdatesState> {
+  return running ?? Promise.resolve(cliUpdatesState())
+}
 
 /**
  * Updates the CLIs that are switched on, in every environment at once. A second call while

@@ -26,10 +26,10 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
-import { cliUpdatesState, runCliUpdates } from './cli-updates'
-import { cliFailureNotice } from './cli-updates-pure'
+import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
+import { cliFailureNotice, failureSignature } from './cli-updates-pure'
 import {
   getAllProjects,
   listSessions,
@@ -866,8 +866,11 @@ app.whenReady().then(async () => {
   if (getConfig().updateClis === true) {
     setTimeout(() => {
       void runCliUpdates().then(({ results }) => {
+        // Announced once per set of failures: an install that needs sudo fails the same
+        // way at every launch, and saying so each time is noise.
+        const isNews = noteCliUpdateFailures(failureSignature(results))
         const notice = cliFailureNotice(results)
-        if (!notice) return
+        if (!notice || !isNews) return
         showHookNotification(
           { title: t('main.cliUpdates.failed.title'), body: t(`main.${notice.key}`, notice.params), link: '', urgent: false },
           () => {
@@ -3299,6 +3302,7 @@ ipcMain.handle('cli-updates:set-auto', (_, on: unknown) => {
   return cliUpdatesState()
 })
 ipcMain.handle('cli-updates:run', () => runCliUpdates())
+ipcMain.handle('cli-updates:wait', () => awaitCliUpdates())
 ipcMain.handle('config:set-limits', (_, limits: Partial<UsageLimits>) => setLimits(limits))
 /**
  * Push the resolved appearance to EVERY window, not just the main one.

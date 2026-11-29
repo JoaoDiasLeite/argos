@@ -28,9 +28,9 @@ export default function CliUpdatesSettings() {
       .then((s) => {
         if (!alive) return
         setState(s)
-        // A run already in flight (the one at launch): asking for a run joins it, and
-        // answers when it ends.
-        if (s.running) void window.electronAPI.cliUpdatesRun().then((done) => alive && setState(done))
+        // A run already in flight (the one at launch): wait for it. Waiting starts nothing,
+        // so a run that ended in the meantime is not followed by a second one.
+        if (s.running) void window.electronAPI.cliUpdatesWait().then((done) => alive && setState(done))
       })
       .catch(() => {})
     return () => {
