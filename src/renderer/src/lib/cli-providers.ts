@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+import { DEFAULT_ENABLED_PROVIDERS, type EnabledProviders } from '../../../shared/providers'
 import type { ProviderId } from '../types'
 
 /** The CLIs a terminal chat can run, in the order every picker shows them. */
@@ -7,12 +9,31 @@ export const CLI_PROVIDERS: { id: ProviderId; label: string }[] = [
   { id: 'gemini', label: 'Antigravity' }
 ]
 
-/** Providers kept in the code but hidden from every picker. Antigravity (gemini) is
- *  parked for now. Main's twin is HIDDEN_PROVIDERS in src/main/config.ts. */
-export const HIDDEN_PROVIDERS: readonly ProviderId[] = ['gemini']
+// Which of them are switched on (Settings → General → Agent CLIs). Held here rather than
+// passed down as a prop because the pickers that read it sit at every depth of the tree.
+// App fills it from the config at launch and again after each change; until then it holds
+// the defaults, which is what a config that predates the setting resolves to anyway.
+let enabled: EnabledProviders = DEFAULT_ENABLED_PROVIDERS
+const listeners = new Set<() => void>()
 
-export const isProviderHidden = (id: ProviderId): boolean => HIDDEN_PROVIDERS.includes(id)
+export function setEnabledProviders(next: EnabledProviders): void {
+  enabled = next
+  for (const l of listeners) l()
+}
 
-/** The CLIs a new chat can start on. CLI_PROVIDERS stays complete so an existing chat
- *  on a hidden provider still shows its label. */
-export const VISIBLE_CLI_PROVIDERS = CLI_PROVIDERS.filter((p) => !isProviderHidden(p.id))
+const subscribe = (l: () => void): (() => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
+/** The switches as they stand, re-rendering the caller when one changes. */
+export function useEnabledProviders(): EnabledProviders {
+  return useSyncExternalStore(subscribe, () => enabled)
+}
+
+/** The CLIs a new chat can start on. CLI_PROVIDERS stays complete so an existing chat on
+ *  a CLI that was switched off still shows its label. */
+export function useVisibleCliProviders(): { id: ProviderId; label: string }[] {
+  const on = useEnabledProviders()
+  return CLI_PROVIDERS.filter((p) => on[p.id])
+}

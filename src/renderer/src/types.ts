@@ -111,7 +111,8 @@ export interface FileNode {
   type: 'file' | 'directory'
 }
 
-export type ProviderId = 'claude' | 'codex' | 'gemini'
+export type { EnabledProviders, ProviderId } from '../../shared/providers'
+import type { EnabledProviders, ProviderId } from '../../shared/providers'
 
 /** What a popped-out chat's window needs to attach to the chat's terminal (mirrors
  *  ChatPopoutSpec in src/main/chat-popout.ts). */
@@ -277,6 +278,8 @@ export interface AppConfig {
   ops: OpsPrefs
   companion: CompanionPrefs
   claudeSettings: Record<string, unknown>
+  /** Which agent CLIs the app offers. Read through useEnabledProviders(). */
+  providers: EnabledProviders
   /** The hidden "experimental features" switch. Absent is off. Read through useLabs(). */
   labs?: boolean
 }
@@ -1759,6 +1762,7 @@ declare global {
       getConfig: () => Promise<AppConfig>
       getModels: () => Promise<ModelInfo[]>
       setDefaultModel: (modelId: string) => Promise<{ defaultModel: string }>
+      setProviderEnabled: (id: ProviderId, on: boolean) => Promise<{ providers: EnabledProviders; defaultModel: string }>
       setLimits: (limits: Partial<UsageLimits>) => Promise<UsageLimits>
       setUiPrefs: (prefs: UiPrefsPatch) => Promise<UiPrefs>
       /**

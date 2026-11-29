@@ -41,7 +41,7 @@ import { distinctTitles, interventionLabel, type OpsLabelInfo } from './lib/inte
 import { samePath, useBaseRunbook, useBuiltinRunbook } from './lib/builtin-runbook'
 import { useSshHostNames } from './lib/ssh-host-names'
 import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet } from './lib/ops-running'
-import { CLI_PROVIDERS, isProviderHidden } from './lib/cli-providers'
+import { CLI_PROVIDERS, setEnabledProviders, useEnabledProviders } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
 import { readLocalFile, writeLocalFile } from './lib/local-file-io'
@@ -534,11 +534,18 @@ export default function App() {
   // carries no timestamp, and reading Date.now() at render time would restart the count
   // on every re-render instead of showing how long it has actually been pending.
   const approvalSinceRef = useRef<Map<string, number>>(new Map())
-  const [accounts, setAccounts] = useState<CCAccountStatus[]>([])
+  // Every login, whichever agent CLIs are switched on. What the app offers is the three
+  // lists below these: a CLI that is off (Settings → General) offers no accounts, so no
+  // picker, sidebar group or start box shows it, while a chat already on it still opens.
+  const [allAccounts, setAccounts] = useState<CCAccountStatus[]>([])
   const [defaultAccountId, setDefaultAccountId] = useState('default')
-  const [codexAccounts, setCodexAccounts] = useState<ProviderAccountStatus[]>([])
+  const [allCodexAccounts, setCodexAccounts] = useState<ProviderAccountStatus[]>([])
   const [codexDefaultAccountId, setCodexDefaultAccountId] = useState('default')
-  const [geminiAccounts, setGeminiAccounts] = useState<ProviderAccountStatus[]>([])
+  const [allGeminiAccounts, setGeminiAccounts] = useState<ProviderAccountStatus[]>([])
+  const enabledProviders = useEnabledProviders()
+  const accounts = useMemo(() => (enabledProviders.claude ? allAccounts : []), [enabledProviders.claude, allAccounts])
+  const codexAccounts = useMemo(() => (enabledProviders.codex ? allCodexAccounts : []), [enabledProviders.codex, allCodexAccounts])
+  const geminiAccounts = useMemo(() => (enabledProviders.gemini ? allGeminiAccounts : []), [enabledProviders.gemini, allGeminiAccounts])
   const [geminiDefaultAccountId, setGeminiDefaultAccountId] = useState('default')
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [maximized, setMaximized] = useState(false)
@@ -653,17 +660,14 @@ export default function App() {
   const refreshProviderAccounts = useCallback(async () => {
     const [codex, gemini] = await Promise.all([
       window.electronAPI.providerAccountsList('codex'),
-      isProviderHidden('gemini') ? null : window.electronAPI.providerAccountsList('gemini')
+      window.electronAPI.providerAccountsList('gemini')
     ])
     markDefaultKnown('codex')
     setCodexAccounts(codex.accounts)
     setCodexDefaultAccountId(codex.defaultAccountId)
-    // A hidden provider keeps no accounts, so no picker or sidebar group offers it.
-    if (gemini) {
-      markDefaultKnown('gemini')
-      setGeminiAccounts(gemini.accounts)
-      setGeminiDefaultAccountId(gemini.defaultAccountId)
-    }
+    markDefaultKnown('gemini')
+    setGeminiAccounts(gemini.accounts)
+    setGeminiDefaultAccountId(gemini.defaultAccountId)
   }, [markDefaultKnown])
 
   // Switching account closes every pane and drops the split, landing on the welcome pane.
@@ -703,6 +707,7 @@ export default function App() {
       await refreshProviderAccounts()
       setModels(models)
       setDefaultModel(config.defaultModel)
+      setEnabledProviders(config.providers)
       setUi(config.ui)
       applyUi(config.ui)
       // Where the app opens (Settings → General): Home, Chat or where it was last, and
@@ -2668,6 +2673,27 @@ export default function App() {
     await window.electronAPI.setDefaultModel(modelId)
   }
 
+  // Switching an agent CLI on or off (Settings → General). Main answers with the default
+  // model too, which it moves when the CLI going off was the default's own; the model list
+  // is read again because it only holds the CLIs that are on.
+  const handleSetProviderEnabled = async (id: ProviderId, on: boolean) => {
+    const res = await window.electronAPI.setProviderEnabled(id, on)
+    setEnabledProviders(res.providers)
+    setDefaultModel(res.defaultModel)
+    const nextModels = await window.electronAPI.getModels()
+    setModels(nextModels)
+    // An untouched draft is what New chat reuses (see blankDraft), so one left on the CLI
+    // just switched off would start the next chat on it. It moves to the new default.
+    const nextProvider = provOf(nextModels, res.defaultModel)
+    if (!on && nextProvider !== id) {
+      setSessions((prev) =>
+        prev.map((s) =>
+          isUnstarted(s) && sessionProvider(s) === id ? { ...s, provider: nextProvider, model: res.defaultModel } : s
+        )
+      )
+    }
+  }
+
   const updateUi = async (patch: UiPrefsPatch) => {
     const next = await window.electronAPI.setUiPrefs(patch)
     setUi(next)
@@ -3115,6 +3141,7 @@ export default function App() {
             models={models}
             defaultModel={defaultModel}
             onSetDefaultModel={handleSetDefaultModel}
+            onSetProviderEnabled={handleSetProviderEnabled}
             ui={ui}
             onSetUi={updateUi}
             onManageAccounts={() => setAccountsOpen(true)}

@@ -39,6 +39,13 @@ const CHANGELOG: Entry[] = [
         ]
       },
       {
+        title: 'Agent CLIs',
+        items: [
+          'Antigravity is back, as an option. Settings → General has a switch for each agent CLI: Claude Code and Codex are on, Antigravity (Google’s agentic CLI for Gemini models, launched with agy) is off until you turn it on.',
+          'Any of the three can be turned off, Claude Code included, as long as one stays on. A CLI that is off no longer appears when starting a chat, in the account pickers, in Accounts or among the models; its chats still open and its logins stay. If it was the default, the default moves to a CLI that is on.'
+        ]
+      },
+      {
         title: 'Navigation',
         items: [
           'The side menu can hide entries and reorder them (Settings → General): click a chip to show or hide, drag it or press Alt+← / Alt+→ to move it. Hidden entries stay in the command palette, which now lists Home too.',

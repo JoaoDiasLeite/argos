@@ -10,7 +10,7 @@
 // exceptions kept from the modal: `system` and `updater` are fetched here rather than
 // threaded through App.tsx, because App has never held them and nothing else needs them.
 
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import {
   CCAccountStatus,
   CompanionCharacter,
@@ -21,6 +21,7 @@ import {
   OpsDirs,
   OpsPrefs,
   ProviderAccountStatus,
+  ProviderId,
   SecretStorageState,
   SystemPrefs,
   UiPrefs,
@@ -47,6 +48,8 @@ import { useT } from '../i18n'
 import { IS_DARWIN, displayAccelerator } from '../lib/platform'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
 import { useLabs } from '../hooks/useLabs'
+import { useEnabledProviders } from '../lib/cli-providers'
+import { PROVIDER_IDS, isLastEnabledProvider } from '../../../shared/providers'
 import { NO_TAPS, tapVersion } from '../lib/labs-unlock'
 import { LANGUAGES, isLanguage, plural, type MessageKey } from '../../../shared/i18n'
 import {
@@ -63,6 +66,7 @@ interface Props {
   models: ModelInfo[]
   defaultModel: string
   onSetDefaultModel: (modelId: string) => void
+  onSetProviderEnabled: (id: ProviderId, on: boolean) => Promise<void>
   ui: UiPrefs | null
   onSetUi: (patch: UiPrefsPatch) => void
   onManageAccounts: () => void
@@ -151,6 +155,7 @@ export default function SettingsView({
   models,
   defaultModel,
   onSetDefaultModel,
+  onSetProviderEnabled,
   ui,
   onSetUi,
   onManageAccounts,
@@ -713,6 +718,8 @@ export default function SettingsView({
   const accountsValue = (() => {
     if (!accounts) return undefined
     const n = accounts.length + (codexAccounts?.length ?? 0)
+    // Every CLI with accounts of its own is switched off: say nothing rather than "0 accounts".
+    if (n === 0) return undefined
     const def = accounts.find((a) => a.id === defaultAccountId)?.name
     const count = plural(t, 'settings.connection.accounts.count', n)
     return def ? t('settings.connection.accounts.withDefault', { count, name: def }) : count
@@ -730,6 +737,17 @@ export default function SettingsView({
         {t('settings.shortcut.busy', { wanted: displayAccelerator(wanted), shortcut: displayAccelerator(registered) })}
       </span>
     )
+  }
+
+  const enabledProviders = useEnabledProviders()
+  const [providersBusy, setProvidersBusy] = useState(false)
+  const setProviderEnabled = async (id: ProviderId, on: boolean) => {
+    setProvidersBusy(true)
+    try {
+      await onSetProviderEnabled(id, on)
+    } finally {
+      setProvidersBusy(false)
+    }
   }
 
   const toggleRow = (
@@ -941,6 +959,21 @@ export default function SettingsView({
                 <ModelPicker models={models} value={defaultModel} onChange={onSetDefaultModel} variant="select" />
               </div>
               {editRow(t('settings.connection.accounts.label'), accountsValue, onManageAccounts, t('settings.connection.accounts.manage'))}
+
+              {/* Which agent CLIs the app offers. The last one on cannot be turned off:
+                  a chat has to start on something. */}
+              <div className="eyebrow settings-eyebrow">{t('settings.general.providers.eyebrow')}</div>
+              {PROVIDER_IDS.map((id) => (
+                <Fragment key={id}>
+                  {toggleRow(
+                    t(`settings.general.providers.${id}.label`),
+                    t(`settings.general.providers.${id}.hint`),
+                    enabledProviders[id],
+                    (on) => void setProviderEnabled(id, on),
+                    providersBusy || isLastEnabledProvider(enabledProviders, id)
+                  )}
+                </Fragment>
+              ))}
 
               {ui && (
                 <>

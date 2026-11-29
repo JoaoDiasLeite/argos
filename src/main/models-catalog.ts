@@ -4,7 +4,7 @@ import * as path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import Anthropic from '@anthropic-ai/sdk'
-import { HIDDEN_PROVIDERS, MODELS, ModelInfo, setCatalog } from './config'
+import { MODELS, ModelInfo, isProviderEnabled, setCatalog } from './config'
 import { resolveCodex } from './providers/cli-resolve'
 import { readJsonFile } from './json-file'
 import { DiscoveredModel, mergeCatalog } from './models-catalog-pure'
@@ -139,7 +139,7 @@ let cached: { at: number; models: ModelInfo[] } | null = null
  * Result is memoized for CATALOG_TTL_MS; pass `force` to re-probe now.
  */
 export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
-  if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.models
+  if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) return offered(cached.models)
 
   // Run both discovery calls concurrently — one CLI/API being slow (or
   // hanging up to its own timeout) shouldn't serialize with the other.
@@ -154,9 +154,14 @@ export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
 
   const all = mergeCatalog(MODELS, loadOverrides(), discovered)
   // Publish the full catalog to config.ts so cost math uses override/discovered
-  // pricing too, hidden providers included, so their old chats still price.
+  // pricing too, the CLIs that are switched off included, so their old chats still price.
   setCatalog(all)
-  const models = all.filter((m) => !HIDDEN_PROVIDERS.includes(m.provider))
-  cached = { at: Date.now(), models }
-  return models
+  cached = { at: Date.now(), models: all }
+  return offered(all)
+}
+
+/** The models of the agent CLIs that are on. Filtered on the way out, never in the cache,
+ *  so switching a CLI in Settings shows in the next read without another discovery pass. */
+function offered(all: ModelInfo[]): ModelInfo[] {
+  return all.filter((m) => isProviderEnabled(m.provider))
 }
