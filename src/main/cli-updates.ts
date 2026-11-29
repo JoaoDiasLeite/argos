@@ -11,7 +11,8 @@ import { spawn } from 'child_process'
 import { getConfig, isProviderEnabled } from './config'
 import { getWslClaudeRoots, getWslCodexHomes } from './wsl'
 import { PROVIDER_IDS } from '../shared/providers'
-import { clisFor, updateEnv, type CliUpdateResult, type Runner } from './cli-updates-pure'
+import { liveTerminalEnvs } from './terminal'
+import { clisFor, cliBusy, updateEnv, type CliUpdateResult, type Runner, type UpdatableCli } from './cli-updates-pure'
 
 export interface CliUpdatesState {
   /** Whether updates run on their own when Argos opens. */
@@ -78,6 +79,13 @@ async function wslDistros(): Promise<string[]> {
   return [...new Set([...claude.map((r) => r.distro), ...codex.map((h) => h.distro)])]
 }
 
+// A CLI a chat terminal is running (or starting, as restored panes do at launch) is left
+// for the next run: its files should not be replaced under it. Read afresh for each CLI.
+const busyIn =
+  (env: string) =>
+  (cli: UpdatableCli): boolean =>
+    cliBusy(liveTerminalEnvs(), env, cli)
+
 /**
  * Updates the CLIs that are switched on, in every environment at once. A second call while
  * one is in flight joins it rather than starting two installs of the same package.
@@ -89,8 +97,8 @@ export function runCliUpdates(): Promise<CliUpdatesState> {
     try {
       const distros = await wslDistros()
       const perEnv = await Promise.all([
-        updateEnv(localRunner, 'local', clis),
-        ...distros.map((d) => updateEnv(wslRunner(d), d, clis))
+        updateEnv(localRunner, 'local', clis, busyIn('local')),
+        ...distros.map((d) => updateEnv(wslRunner(d), d, clis, busyIn(d)))
       ])
       results = perEnv.flat()
     } catch (e) {

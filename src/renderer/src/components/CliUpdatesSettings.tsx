@@ -68,6 +68,8 @@ export default function CliUpdatesSettings() {
         return t('settings.general.cliUpdates.status.skipped', { version: r.from ?? '?' })
       case 'failed':
         return t('settings.general.cliUpdates.status.failed', { detail: r.detail ?? '' })
+      case 'busy':
+        return t('settings.general.cliUpdates.status.busy')
       default:
         return t('settings.general.cliUpdates.status.missing')
     }

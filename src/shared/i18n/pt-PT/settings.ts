@@ -46,6 +46,7 @@ const settings: Record<keyof typeof en, string> = {
   'general.cliUpdates.status.current': 'atualizada ({version})',
   'general.cliUpdates.status.skipped': 'não foi instalada com o npm, fica como está ({version})',
   'general.cliUpdates.status.failed': 'falhou. {detail}',
+  'general.cliUpdates.status.busy': 'em uso, será atualizada da próxima vez',
   'general.cliUpdates.status.missing': 'não instalada',
   'general.navRail.eyebrow': 'Navegação',
   'general.navRail.label': 'Menu lateral',

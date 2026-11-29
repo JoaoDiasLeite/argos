@@ -57,6 +57,8 @@ export type CliUpdateStatus =
   /** Installed some way this cannot update (not through npm). */
   | 'skipped'
   | 'failed'
+  /** A terminal is running it in this environment, so it was left for the next run. */
+  | 'busy'
 
 export interface CliUpdateResult {
   /** 'local' for this machine, or a WSL distro's name. */
@@ -129,12 +131,37 @@ export async function updateCli(run: Runner, env: string, cli: UpdatableCli): Pr
   return { env, cli, status: to === from ? 'current' : 'updated', from, to }
 }
 
-/** Every CLI in `clis`, one after another: two npm installs at once fight over its cache. */
-export async function updateEnv(run: Runner, env: string, clis: readonly UpdatableCli[]): Promise<CliUpdateResult[]> {
+/** A provider with a live terminal in an environment ('local' or a WSL distro's name). */
+export interface LiveTerminal {
+  env: string
+  provider: ProviderId
+}
+
+/**
+ * Whether a live terminal may be running `cli` in `env`. A gemini terminal runs `agy`, but
+ * counts for the Gemini CLI too: the two belong to one provider, and holding both back is
+ * cheaper than guessing which one a terminal started.
+ */
+export function cliBusy(live: readonly LiveTerminal[], env: string, cli: UpdatableCli): boolean {
+  return live.some((t) => t.env === env && PROVIDER_CLIS[t.provider].includes(cli))
+}
+
+/**
+ * Every CLI in `clis`, one after another: two npm installs at once fight over its cache.
+ * `isBusy` is asked right before each CLI rather than once up front, because a run can
+ * take minutes and a terminal may open or close meanwhile. A busy CLI is not touched at
+ * all; the next run picks it up.
+ */
+export async function updateEnv(
+  run: Runner,
+  env: string,
+  clis: readonly UpdatableCli[],
+  isBusy: (cli: UpdatableCli) => boolean = () => false
+): Promise<CliUpdateResult[]> {
   const out: CliUpdateResult[] = []
   for (const cli of clis) {
     try {
-      out.push(await updateCli(run, env, cli))
+      out.push(isBusy(cli) ? { env, cli, status: 'busy' } : await updateCli(run, env, cli))
     } catch (e) {
       out.push({ env, cli, status: 'failed', detail: e instanceof Error ? e.message : String(e) })
     }

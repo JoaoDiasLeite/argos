@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cliBusy,
   cliFailureNotice,
   clisFor,
   lastLine,
@@ -121,6 +122,49 @@ describe('updateEnv', () => {
       { env: 'local', cli: 'claude', status: 'current', from: '2.1.4', to: '2.1.4' },
       { env: 'local', cli: 'codex', status: 'failed', detail: 'spawn failed' }
     ])
+  })
+
+  it('leaves a busy CLI untouched and still updates the rest', async () => {
+    const { run, asked } = fake({ 'claude --version': ok('2.1.4'), 'claude update': ok() })
+    expect(await updateEnv(run, 'local', ['claude', 'codex'], (cli) => cli === 'codex')).toEqual([
+      { env: 'local', cli: 'claude', status: 'current', from: '2.1.4', to: '2.1.4' },
+      { env: 'local', cli: 'codex', status: 'busy' }
+    ])
+    expect(asked.some((l) => l.startsWith('codex') || l.includes('@openai/codex'))).toBe(false)
+  })
+
+  it('asks whether a CLI is busy right before it, not once up front', async () => {
+    const asks: string[] = []
+    let codexOpened = false
+    const run: Runner = async (line) => {
+      // A terminal starts Codex while Claude Code is being updated.
+      if (line === 'claude update') codexOpened = true
+      return line === 'claude --version' ? ok('2.1.4') : ok()
+    }
+    const results = await updateEnv(run, 'local', ['claude', 'codex'], (cli) => {
+      asks.push(cli)
+      return cli === 'codex' && codexOpened
+    })
+    expect(asks).toEqual(['claude', 'codex'])
+    expect(results.map((r) => r.status)).toEqual(['current', 'busy'])
+  })
+})
+
+describe('cliBusy', () => {
+  it('holds back a provider only in the environment its terminal runs in', () => {
+    const live = [{ env: 'Ubuntu', provider: 'claude' as const }]
+    expect(cliBusy(live, 'Ubuntu', 'claude')).toBe(true)
+    expect(cliBusy(live, 'local', 'claude')).toBe(false)
+    expect(cliBusy(live, 'Debian', 'claude')).toBe(false)
+    expect(cliBusy(live, 'Ubuntu', 'codex')).toBe(false)
+    expect(cliBusy([], 'local', 'claude')).toBe(false)
+  })
+
+  it('counts an Antigravity terminal for both agy and the Gemini CLI', () => {
+    const live = [{ env: 'local', provider: 'gemini' as const }]
+    expect(cliBusy(live, 'local', 'agy')).toBe(true)
+    expect(cliBusy(live, 'local', 'gemini')).toBe(true)
+    expect(cliBusy(live, 'local', 'claude')).toBe(false)
   })
 })
 

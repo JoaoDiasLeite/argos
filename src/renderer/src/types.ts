@@ -289,7 +289,7 @@ export interface CliUpdateResult {
   /** 'local' for this machine, or a WSL distro's name. */
   env: string
   cli: 'claude' | 'codex' | 'agy' | 'gemini'
-  status: 'updated' | 'current' | 'missing' | 'skipped' | 'failed'
+  status: 'updated' | 'current' | 'missing' | 'skipped' | 'failed' | 'busy'
   from?: string
   to?: string
   detail?: string

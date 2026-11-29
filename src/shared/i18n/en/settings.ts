@@ -46,6 +46,7 @@ export default {
   'general.cliUpdates.status.current': 'up to date ({version})',
   'general.cliUpdates.status.skipped': 'not installed with npm, left alone ({version})',
   'general.cliUpdates.status.failed': 'failed. {detail}',
+  'general.cliUpdates.status.busy': 'in use, will be updated next time',
   'general.cliUpdates.status.missing': 'not installed',
   'general.navRail.eyebrow': 'Navigation',
   'general.navRail.label': 'Side menu',
