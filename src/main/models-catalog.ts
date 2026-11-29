@@ -142,15 +142,26 @@ export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
   if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) return offered(cached.models)
 
   // Run both discovery calls concurrently — one CLI/API being slow (or
-  // hanging up to its own timeout) shouldn't serialize with the other.
-  const [codex, claude] = await Promise.all([discoverCodexModels(), discoverClaudeModels()])
+  // hanging up to its own timeout) shouldn't serialize with the other. Codex is
+  // not probed while it is switched off: that would spawn its CLI in the
+  // background for a tool the user turned off.
+  const codexOn = isProviderEnabled('codex')
+  const [codex, claude] = await Promise.all([
+    codexOn ? discoverCodexModels() : Promise.resolve([]),
+    discoverClaudeModels()
+  ])
   const live = [...claude, ...codex]
 
   // A pass that found nothing (offline, not logged in) must not erase what we
-  // knew last time, so fall back to the cache instead of an empty list.
+  // knew last time, so fall back to the cache instead of an empty list. When Codex
+  // was skipped, its cached entries ride along with whatever else was found, so
+  // saving the cache doesn't drop them and old Codex chats still price.
+  const cache = loadDiscoveryCache()
   let discovered = live
-  if (live.length > 0) saveDiscoveryCache(live)
-  else discovered = loadDiscoveryCache()
+  if (live.length > 0) {
+    if (!codexOn) discovered = [...live, ...cache.filter((m) => m.provider === 'codex')]
+    saveDiscoveryCache(discovered)
+  } else discovered = cache
 
   const all = mergeCatalog(MODELS, loadOverrides(), discovered)
   // Publish the full catalog to config.ts so cost math uses override/discovered
@@ -158,6 +169,12 @@ export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
   setCatalog(all)
   cached = { at: Date.now(), models: all }
   return offered(all)
+}
+
+/** Drops the memoized catalog so the next read rebuilds it. Called when an agent CLI is
+ *  switched on, because a catalog built while it was off holds none of its fresh discovery. */
+export function invalidateModelsCatalog(): void {
+  cached = null
 }
 
 /** The models of the agent CLIs that are on. Filtered on the way out, never in the cache,

@@ -936,9 +936,6 @@ export default function App() {
     })
     // Prime the badge without waiting for the watcher's first (~30s) tick.
     window.electronAPI.ccPlanUsage(false).then(setPlanReport).catch(() => {})
-    // Codex has no watcher — always safe to call even with zero Codex accounts
-    // logged in, it just resolves {} quickly.
-    window.electronAPI.codexUsage(false).then(setCodexAccountUsage).catch(() => {})
     return () => {
       offNewChat()
       offPrompt()
@@ -949,6 +946,13 @@ export default function App() {
       offPaste()
     }
   }, [])
+
+  // Codex has no watcher, so this is the only read: once at launch and again when Codex is
+  // switched on. Skipped while it is off, so no `codex app-server` runs for a hidden CLI.
+  useEffect(() => {
+    if (!enabledProviders.codex) return
+    window.electronAPI.codexUsage(false).then(setCodexAccountUsage).catch(() => {})
+  }, [enabledProviders.codex])
 
   // Per-account 5h-window usage, keyed by managed account id — the account picker
   // shows each account's own number inside its dropdown row (instead of a single

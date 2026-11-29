@@ -27,7 +27,7 @@ import {
   AuthMode
 } from './auth'
 import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
-import { buildModelsCatalog } from './models-catalog'
+import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { cliUpdatesState, runCliUpdates } from './cli-updates'
 import {
   getAllProjects,
@@ -3269,6 +3269,9 @@ ipcMain.handle('config:set-default-model', (_, modelId: string) => {
 // now stand and the default model, which moves when its own CLI was the one turned off.
 ipcMain.handle('config:set-provider-enabled', (_, id: unknown, on: unknown) => {
   if (!isProviderId(id)) throw new Error('Unknown agent CLI')
+  // A catalog built while this CLI was off skipped its discovery, so the next read
+  // has to probe it again rather than serve that one from the TTL cache.
+  if (on === true) invalidateModelsCatalog()
   return setProviderEnabled(id, on === true)
 })
 // Keeping the agent CLIs current (cli-updates.ts): the switch, what the last run did, and
