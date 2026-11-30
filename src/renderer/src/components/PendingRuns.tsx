@@ -241,7 +241,7 @@ export default function PendingRuns({ runs, onOpen, onHide, onMarkRead, onDrag }
           style={
             open.kind === 'done'
               ? { top: open.rect.bottom + 6, right: Math.max(8, window.innerWidth - open.rect.right) }
-              : { top: open.rect.bottom + 6, left: Math.max(8, Math.min(open.rect.left, window.innerWidth - 328)) }
+              : { top: open.rect.bottom + 6, left: Math.max(8, Math.min(open.rect.left, window.innerWidth - 368)) }
           }
         >
           {open.kind === 'done' && (

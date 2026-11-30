@@ -61,6 +61,9 @@
   transition: background 0.14s;
 }
 .pending-run:hover { background: var(--bg-2); }
+/* A chip that also names where it runs ("WSL · Ubuntu-DevOps") gets more room: the label
+   never gives way, and at 240 px it left the chat's own name a handful of letters. */
+.pending-run:has(.pending-run-account) { max-width: 300px; }
 
 .pending-run-dot {
   width: 7px;
@@ -170,7 +173,7 @@
 .pending-pop {
   position: fixed;
   z-index: 60;
-  width: 320px;
+  width: 360px;
   max-width: calc(100vw - 16px);
   max-height: 340px;
   overflow-y: auto;
