@@ -280,3 +280,61 @@ change it. The phases above stand otherwise.
    since each one widens the tool allowlist.
 8. **One headless run was missing from phase 1.** Command explanation (`ops:explain-command`)
    was not on the list of runs to close. It is closed with the others in #106.
+
+## Next: the view and the voice (opened 2026-11-30)
+
+The owner watched a recording of Argos answering aloud and found the voice poor and the
+view weak. Nothing below is decided yet; this is where to pick up.
+
+### The view
+
+What is wrong with the view as built:
+
+- The question sits under the answer, in small type, right above the input: it reads
+  bottom to top.
+- Everything is stacked and centred with the same weight; "New conversation" sits in the
+  middle of the screen like the main action.
+- A large gap between the orb and the answer, then everything crowded at the bottom.
+- The orb (hundreds of points on spokes) reads as noise.
+- Answers are long centred paragraphs, with dashes and "tap the card" on a desktop.
+
+Three directions, drawn as mockups (pt-PT, dark theme):
+https://claude.ai/artifact/YT3GaRhRfpfNmd5992u4iQ
+
+- **A, Conversa:** a small orb with the state in a header, the conversation as a left-aligned
+  column (question above answer), the proposal card inside the answer, history and "new
+  conversation" in the corner, the mic inside the input. The most readable for long answers
+  and the simplest to build.
+- **B, Presença:** a large orb (a disc, rings, voice bars), one sentence at a time, the card
+  under it, a link to the full conversation. Closest to a voice assistant; needs short answers.
+- **C, Painel:** the orb and the day's glance on the left (waiting, running, ended overnight,
+  due today, each a button that asks), the conversation on the right.
+
+Recommendation: C for the main window, B for the small window. The owner has not chosen.
+
+Whichever is chosen, also: shorter answers when voice out is on (one or two sentences),
+no dashes, "click" rather than "tap".
+
+### The voice
+
+- The system voice is not good enough: Chromium only sees the old SAPI "Desktop" voices
+  (Zira, David), not Windows 11's natural ones, and this machine has no pt-PT voice at all.
+- Piper through sherpa-onnx was tried offline. Samples exist for `pt_PT-tugão-medium`,
+  `en_GB-alan-medium` and `en_US-lessac-medium`; the owner has them and has not judged
+  them yet. Measured here on CPU with 2 threads: about 4x faster than real time, 0.5 s for
+  a short sentence, 2 to 8 s to load a model the first time, about 78 MB per voice on disk
+  (67 MB to download). The release also has `pt_PT-miro-high` and `pt_PT-dii-high`, untried.
+- What worked: `new sherpa.OfflineTts({ model: { vits: { model, tokens, dataDir, lengthScale: 1 } },
+  numThreads: 2, provider: 'cpu', maxNumSentences: 1 })`, then `tts.generate({ text, sid: 0, speed: 1 })`
+  gives `{ samples, sampleRate: 22050 }`. It blocks, so it belongs in a worker, sentence by
+  sentence (`onProgress` never fired).
+- A trap: espeak-ng cannot read `dataDir` on a path with non-ASCII characters, and the
+  owner's profile path has one. The app must keep or copy `espeak-ng-data` on an
+  ASCII-only path.
+- Still open: the GPL-3 licence of the espeak-ng data, and whether a cloud neural voice
+  (Azure pt-PT, with the owner's key, opt-in, text leaves the machine) is wanted instead.
+
+### To decide
+
+1. Which direction for the view (A, B, C or a mix).
+2. Which voice: tugão, try miro or dii, or a cloud voice.
