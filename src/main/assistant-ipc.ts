@@ -58,7 +58,7 @@ export interface AssistantIpcDeps {
 }
 
 export type AssistantAskResult =
-  | { ok: true; text: string; costUsd: number }
+  | { ok: true; text: string; costUsd: number; firstDeltaMs?: number }
   | { ok: false; reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
 
 const ASSISTANT_TIMEOUT_MS = 60_000
@@ -186,7 +186,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
         console.warn('[assistant] the question failed:', out.error)
         return { ok: false, reason: 'error', error: out.error }
       }
-      return { ok: true, text: out.text.trim(), costUsd: out.costUsd }
+      console.log(`[assistant] answered; first words after ${out.firstDeltaMs ?? '-'} ms`)
+      return { ok: true, text: out.text.trim(), costUsd: out.costUsd, firstDeltaMs: out.firstDeltaMs }
     } catch (err: unknown) {
       if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
       const error = err instanceof Error ? err.message : String(err)

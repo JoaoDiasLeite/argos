@@ -77,6 +77,9 @@ export async function runAssistantQuestion(i: AssistantRunInput): Promise<Assist
         permissionMode: 'bypassPermissions',
         persistSession: false,
         strictMcpConfig: true,
+        // The answer streams to the view as it is written, not in one piece at the end of
+        // the turn. Thinking is not streamed on: the run ignores thinking deltas.
+        includePartialMessages: true,
         // An empty set when there are no lookups: strict then means no server at all.
         ...(i.mcpServers ? { mcpServers: i.mcpServers } : {})
       })

@@ -7,7 +7,7 @@ import { orbView, speakMs, withNotice, withTalk, type OrbPending } from '../lib/
 import type { Notice } from '../lib/assistant-notices-pure'
 import { sayUnseenNotices, useAssistantNotices } from '../lib/assistant-notices'
 import { useAssistantTalk } from '../lib/assistant-talk'
-import { captionFor, noticeText, useReveal, useTypewriter } from '../lib/assistant-caption'
+import { captionFor, noticeText, useTypewriter } from '../lib/assistant-caption'
 import AssistantCaption from './assistant/AssistantCaption'
 import AssistantAskLine from './assistant/AssistantAskLine'
 import AssistantNoticeList from './assistant/AssistantNoticeList'
@@ -92,9 +92,8 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   const speaking = (view.caption.kind === 'note' && view.caption.fresh) || view.caption.kind === 'notice'
   // Only a note is typed out: an answer already arrives a piece at a time.
   const typed = useTypewriter(speaking ? captionText : '', speaking)
-  const answer = view.caption.kind === 'answer' ? view.caption.text : ''
-  const revealed = useReveal(answer)
-  const streaming = view.caption.kind === 'answer' && revealed.length < answer.length
+  // An answer is shown as it streams in; while it does, the caption follows its end.
+  const streaming = view.caption.kind === 'answer' && view.caption.streaming
   const loud = speaking || view.caption.kind === 'answer'
 
   // The last few, newest first: what was said does not stay in the caption.
@@ -108,7 +107,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
       </p>
       <AssistantOrb state={view.state} />
       <AssistantCaption
-        text={speaking ? typed : view.caption.kind === 'answer' ? revealed : captionText}
+        text={speaking ? typed : captionText}
         loud={loud}
         streaming={streaming}
       />

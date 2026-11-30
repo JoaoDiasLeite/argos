@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { useT } from '../i18n'
 import type { OrbCaption } from './assistant-orb-pure'
 import type { Notice } from './assistant-notices-pure'
 
-// What the assistant view says: the text of a caption or a notice, and the two hooks that
-// reveal it a little at a time. Split out of the view so it stays layout only.
+// What the assistant view says: the text of a caption or a notice, and the hook that types a
+// note out. An answer is not revealed by the clock: it streams from main a few words at a
+// time and is shown as it arrives. Split out of the view so it stays layout only.
 
 type T = ReturnType<typeof useT>
 
@@ -29,38 +30,6 @@ export function useTypewriter(text: string, on: boolean): string {
     return () => clearInterval(id)
   }, [text, on])
   return text.slice(0, n)
-}
-
-/** How fast an answer is revealed, in characters a second. */
-const REVEAL_CPS = 80
-
-/**
- * `text` revealed a little at a time, for an answer. Unlike the typewriter it keeps its
- * place while the text grows (a streamed answer) and starts over only for a new one. It
- * goes by the clock, not by counting ticks: a window in the background has its timers
- * slowed to one a second, and the answer must not crawl there or be half-said on return.
- */
-export function useReveal(text: string): string {
-  const [n, setN] = useState(text.length)
-  // Where the reveal stood, and when, the last time the text changed.
-  const from = useRef({ text, n: text.length, at: 0 })
-  useEffect(() => {
-    const prev = from.current
-    if (text === prev.text) return
-    const grows = !!prev.text && text.startsWith(prev.text)
-    from.current = { text, n: grows ? Math.min(n, text.length) : 0, at: Date.now() }
-    if (!grows) setN(0)
-    // `n` is read as it stands when the text changes; it is not what triggers this.
-  }, [text])
-  useEffect(() => {
-    if (n >= text.length) return
-    const id = setTimeout(() => {
-      const { n: base, at } = from.current
-      setN(Math.min(text.length, Math.max(n + 1, base + Math.floor(((Date.now() - at) / 1000) * REVEAL_CPS))))
-    }, 25)
-    return () => clearTimeout(id)
-  }, [n, text])
-  return text.slice(0, Math.min(n, text.length))
 }
 
 export function noticeText(t: T, n: Notice): string {

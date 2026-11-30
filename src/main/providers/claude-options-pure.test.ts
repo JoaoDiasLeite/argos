@@ -44,6 +44,12 @@ describe('buildClaudeSdkOptions', () => {
     expect(buildClaudeSdkOptions(req({ strictMcpConfig: true })).strictMcpConfig).toBe(true)
   })
 
+  it('asks for partial messages only when told to', () => {
+    expect(buildClaudeSdkOptions(req())).not.toHaveProperty('includePartialMessages')
+    expect(buildClaudeSdkOptions(req({ includePartialMessages: false }))).not.toHaveProperty('includePartialMessages')
+    expect(buildClaudeSdkOptions(req({ includePartialMessages: true })).includePartialMessages).toBe(true)
+  })
+
   it('keeps the base options and the remaining mapping', () => {
     const o = buildClaudeSdkOptions(req({ maxTurns: 0, disallowedTools: ['Bash'] }), {
       pathToClaudeCodeExecutable: '/x/claude'

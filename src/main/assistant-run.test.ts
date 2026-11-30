@@ -58,6 +58,7 @@ describe('runAssistantQuestion', () => {
     expect(req.permissionMode).toBe('bypassPermissions')
     expect(req.persistSession).toBe(false)
     expect(req.strictMcpConfig).toBe(true)
+    expect(req.includePartialMessages).toBe(true)
     expect(req.env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false')
     expect(req.env.PATH).toBe('/bin')
     expect(req.model).toBe(POLICY.model)
