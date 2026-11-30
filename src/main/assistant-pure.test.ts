@@ -468,8 +468,10 @@ describe('selfLines', () => {
     expect(selfLines({ ...SELF, provider: 'codex', model: 'gpt-x' }).join('\n')).toContain(
       "the model gpt-x, run through Codex.\n- You run as this machine's default Codex login"
     )
-    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('it happens only if the user confirms it')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('each happens only if the user confirms it')
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('propose where to go in the app (propose_open)')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('a change to the todos in Companion (add one, mark one done, set a reminder on one)')
+    expect(selfLines(SELF).join('\n')).not.toContain('Companion (add one')
     expect(selfLines(SELF).join('\n')).toContain('You cannot act: you cannot run commands')
   })
 })
@@ -502,6 +504,16 @@ describe('buildAskPrompt: proposals', () => {
     // The rule comes before SELF, and SELF says the same.
     expect(p.indexOf('You may PROPOSE')).toBeLessThan(p.indexOf('SELF ('))
     expect(p).toContain('You may propose where to go in the app (propose_open)')
+  })
+
+  it("with proposals, says when a todo may be proposed, and that its title is never the model's", () => {
+    const p = buildAskPrompt({ ...base, self: { ...SELF, canPropose: true } })
+    expect(p).toContain('propose_todo_add for a new')
+    expect(p).toContain('propose_todo_done to mark one done, and propose_todo_remind')
+    expect(p).toContain('You never write a title')
+    expect(p).toMatch(/only\s+mentioning a task, or asking about one, is not asking to add it/)
+    expect(p).toMatch(/Never say you added,\s+ticked or set anything/)
+    expect(buildAskPrompt({ ...base, self: SELF })).not.toContain('propose_todo')
   })
 
   it('names the places in the language of the prompt in both versions', () => {

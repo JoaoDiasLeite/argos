@@ -208,10 +208,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
   assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
   // A proposal card's button and its dismiss (phase 5): the intent comes back once, or null.
-  assistantProposalConfirm: (id: string) => ipcRenderer.invoke('assistant:proposal-confirm', id),
+  // A todo card is run by main, with what the user left in its fields (`edit`).
+  assistantProposalConfirm: (id: string, edit?: unknown) => ipcRenderer.invoke('assistant:proposal-confirm', id, edit),
   assistantProposalDismiss: (id: string) => ipcRenderer.invoke('assistant:proposal-dismiss', id),
   // The small window's card button: main confirms the card itself and tells the main window.
-  assistantProposalOpen: (id: string) => ipcRenderer.invoke('assistant:proposal-open', id),
+  assistantProposalOpen: (id: string, edit?: unknown) => ipcRenderer.invoke('assistant:proposal-open', id, edit),
   // The main window hears the intent main confirmed for a card clicked in the small window.
   onAssistantIntent: (cb: (intent: unknown) => void) => {
     const fn = (_: unknown, intent: unknown) => cb(intent)

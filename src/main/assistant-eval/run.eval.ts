@@ -88,7 +88,7 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
       const book = createAssistantProposals({ append: async (e) => (audit.push(e), { ok: true }) })
       if (proposing) await book.beginAsk(askId)
       const propose = proposing
-        ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> => book.propose(askId, { snapshot, refs }, tool, input)
+        ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> => book.propose(askId, { snapshot, refs, question: c.question }, tool, input)
         : undefined
       const prompt = buildAskPrompt({
         snapshot,

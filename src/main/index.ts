@@ -262,6 +262,8 @@ import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
 import { registerAssistantIpc } from './assistant-ipc'
+import type { CompanionIntent } from './assistant-proposals-pure'
+import { remindAtFor, todoFromAdd, withReminder } from './assistant-todo-pure'
 import { createAssistantWindows } from './assistant-window'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
@@ -1656,7 +1658,9 @@ ipcMain.handle('companion:undo', (_, id: unknown, kind: unknown) => {
   }
   return removed
 })
-ipcMain.handle('companion:update', (_, raw: unknown) => {
+/** `companion:update`: a todo saved as given, its sprint link kept as only promote and
+ *  unlink set it. Also what a confirmed todo card of Argos saves through. */
+function companionSaveTodo(raw: unknown): CompanionTodo | null {
   let todo = normalizeTodo(raw)
   if (!todo || !isId(todo.id)) return null
   const stored = companionStore().listTodos().find((x) => x.id === todo!.id)
@@ -1671,7 +1675,8 @@ ipcMain.handle('companion:update', (_, raw: unknown) => {
   companionScheduler?.poke()
   companionChanged()
   return todo
-})
+}
+ipcMain.handle('companion:update', (_, raw: unknown) => companionSaveTodo(raw))
 ipcMain.handle('companion:delete', (_, id: unknown) => {
   if (!isId(id)) return false
   const store = companionStore()
@@ -1705,7 +1710,9 @@ ipcMain.handle('companion:obsidian-export', () => {
   if (exported) companionChanged()
   return { exported, failed }
 })
-ipcMain.handle('companion:done', (_, id: unknown, done: unknown) => {
+/** `companion:done`: ticked or un-ticked, with a repeat's next occurrence. Also what a
+ *  confirmed "mark done" card of Argos runs. */
+function companionSetDone(id: unknown, done: unknown): CompanionTodo | null {
   if (!isId(id) || typeof done !== 'boolean') return null
   const store = companionStore()
   const todo = store.listTodos().find((t) => t.id === id)
@@ -1743,7 +1750,35 @@ ipcMain.handle('companion:done', (_, id: unknown, done: unknown) => {
   }
   companionChanged()
   return next
-})
+}
+ipcMain.handle('companion:done', (_, id: unknown, done: unknown) => companionSetDone(id, done))
+
+/**
+ * A todo card of Argos the user confirmed (assistant-ipc.ts), run through the same paths as
+ * the Companion view's own controls: a new todo and a new reminder are saved as
+ * `companion:update` saves, a todo is ticked as `companion:done` ticks it. The dates are
+ * worked out now, from the Companion's prefs (assistant-todo-pure.ts).
+ */
+function applyCompanionIntent(intent: CompanionIntent): boolean {
+  const prefs = getConfig().companion
+  const clock = { now: Date.now(), morningHour: prefs.morningHour, leadMinutes: prefs.leadMinutes }
+  switch (intent.kind) {
+    case 'todo-add': {
+      const todo = todoFromAdd(intent, clock, randomUUID())
+      return !!todo && companionSaveTodo(todo) !== null
+    }
+    case 'todo-done': {
+      const todo = companionStore().listTodos().find((t) => t.id === intent.todoId)
+      if (!todo || todo.done) return false
+      return companionSetDone(todo.id, true) !== null
+    }
+    case 'todo-remind': {
+      const todo = companionStore().listTodos().find((t) => t.id === intent.todoId)
+      const next = todo ? withReminder(todo, remindAtFor(intent.offset, clock)) : null
+      return !!next && companionSaveTodo(next) !== null
+    }
+  }
+}
 ipcMain.handle('companion:snooze', (_, id: unknown, option: unknown) => {
   if (!isId(id)) return null
   const o = option as { minutes?: unknown; tomorrowMorning?: unknown; at?: unknown } | null
@@ -3404,6 +3439,7 @@ const assistantIpc = registerAssistantIpc({
     showMainWindow()
     sendToMainWindow('assistant:intent', intent)
   },
+  applyCompanionIntent,
   takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
   // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
   // prefs ask for it. The orb keeps its place in userData/assistant/window.json.

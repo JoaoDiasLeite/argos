@@ -22,16 +22,36 @@ import { SETTINGS_SECTIONS, type SettingsSectionId } from '../shared/settings-se
 import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS } from './assistant-tools-pure'
 import type { AssistantSnapshot, SnapshotRefs } from './assistant-pure'
 import type { OpsAuditEvent } from './ops-types'
+import { draftDue, todoDraftFromQuestion } from './assistant-todo-pure'
+import {
+  TODO_DUE_CHOICES,
+  TODO_REMIND_OFFSETS,
+  cleanTodoTitle,
+  isTodoDueChoice,
+  isTodoRemindOffset,
+  type TodoDueChoice,
+  type TodoRemindOffset
+} from '../shared/assistant-todo'
 
 // ─── The catalogue ──────────────────────────────────────────────────────────
 
 /**
  * Every kind of thing Argos may propose. Closed: a new kind is a decision, held by a test.
- * Step 1 of the roadmap's catalogue (go somewhere). Later steps add, each in its own pull
- * request: 'todo-add', 'todo-done', 'planner-task', 'sprint-move', 'chat-start',
- * 'chat-stop', 'diagnosis-open'. None will ever answer a gate.
+ * Step 1 of the roadmap's catalogue (go somewhere) and step 2 (the Companion's todos: add
+ * one, mark one done, remind about one). Later steps add, each in its own pull request:
+ * 'planner-task', 'sprint-move', 'chat-start', 'chat-stop', 'diagnosis-open'. None will
+ * ever answer a gate.
  */
-export const PROPOSAL_KINDS = ['open-chat', 'open-intervention', 'open-project', 'open-settings', 'open-view'] as const
+export const PROPOSAL_KINDS = [
+  'open-chat',
+  'open-intervention',
+  'open-project',
+  'open-settings',
+  'open-view',
+  'todo-add',
+  'todo-done',
+  'todo-remind'
+] as const
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
 
 /** The places a proposal may open by name. The renderer maps each to its own view (and tab). */
@@ -45,9 +65,21 @@ export type ProposalIntent =
   | { kind: 'open-project'; projectPath: string }
   | { kind: 'open-settings'; section: SettingsSectionId }
   | { kind: 'open-view'; view: AssistantViewTarget }
+  /** `title` is the user's: from their question, then from their edit on the card. */
+  | { kind: 'todo-add'; title: string; due: TodoDueChoice }
+  | { kind: 'todo-done'; todoId: string }
+  | { kind: 'todo-remind'; todoId: string; offset: TodoRemindOffset }
+
+/** The intents the view runs itself (it goes somewhere); main hands these back on a click. */
+export type NavigationIntent = Extract<ProposalIntent, { kind: `open-${string}` }>
+/** The intents main runs itself, through the Companion's own store paths, on a click. */
+export type CompanionIntent = Extract<ProposalIntent, { kind: `todo-${string}` }>
+
+export const isCompanionIntent = (i: ProposalIntent): i is CompanionIntent =>
+  i.kind === 'todo-add' || i.kind === 'todo-done' || i.kind === 'todo-remind'
 
 /** The proposal tools, by the name the model calls them. Closed, like the kinds. */
-export const PROPOSAL_TOOLS = ['propose_open'] as const
+export const PROPOSAL_TOOLS = ['propose_open', 'propose_todo_add', 'propose_todo_done', 'propose_todo_remind'] as const
 export type ProposalToolName = (typeof PROPOSAL_TOOLS)[number]
 
 export const proposalToolId = (name: ProposalToolName): string => `mcp__${ASSISTANT_SERVER}__${name}`
@@ -87,6 +119,17 @@ export const PROPOSAL_TOOL_SHAPES = {
     n: z.number().int().min(1).max(POSITION_MAX).optional(),
     section: z.enum(SETTINGS_SECTIONS).optional(),
     view: z.enum(ASSISTANT_VIEW_TARGETS).optional()
+  },
+  // No title: the app takes it from the user's own question. Only when it is due.
+  propose_todo_add: {
+    due: z.enum(TODO_DUE_CHOICES).optional()
+  },
+  propose_todo_done: {
+    n: z.number().int().min(1).max(POSITION_MAX)
+  },
+  propose_todo_remind: {
+    n: z.number().int().min(1).max(POSITION_MAX),
+    when: z.enum(TODO_REMIND_OFFSETS)
   }
 } as const satisfies Record<ProposalToolName, z.ZodRawShape>
 
@@ -94,15 +137,28 @@ export const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalToolName, string> = {
   propose_open:
     'Propose to open a place in the app for the user. Nothing happens unless the user confirms it with a click. ' +
     '`target`: "chat", "intervention" or "project" with `n`, that item\'s "n" in STATE (chats, interventions, projects); ' +
-    '"settings" with `section`; "view" with `view`. At most two proposals per answer. Never for an approval, a plan or an operator request.'
+    '"settings" with `section`; "view" with `view`. At most two proposals per answer. Never for an approval, a plan or an operator request.',
+  propose_todo_add:
+    "Propose to add a todo to Companion, only when the user's own question asks to add a todo, a task or a reminder. " +
+    "You give no title: the app takes it from the user's question, and the user can edit it on the card before confirming. " +
+    '`due` (optional): "today", "tomorrow" or "none", only when the user said when. Nothing happens unless the user confirms it with a click.',
+  propose_todo_done:
+    "Propose to mark a todo as done, only when the user's own question asks to. `n`: that todo's \"n\" in STATE todos. " +
+    'Nothing happens unless the user confirms it with a click.',
+  propose_todo_remind:
+    "Propose a reminder on a todo, only when the user's own question asks to be reminded about it. `n`: that todo's \"n\" in STATE todos; " +
+    '`when`: "in_1h" (in an hour), "in_3h" (in three hours) or "tomorrow_morning". Nothing happens unless the user confirms it with a click.'
 }
 
 // ─── Validation and labels ──────────────────────────────────────────────────
 
 /** What a proposal is checked against: the snapshot that question used, and its refs. */
 export interface ProposalContext {
-  snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects'>
-  refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths'>
+  snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects' | 'todos'>
+  refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths' | 'todoIds'>
+  /** The user's question, as main received it: the only source of a new todo's title.
+   *  Absent: no todo can be added. */
+  question?: string
 }
 
 /** The i18n key of each kind's card sentence (src/shared/i18n app.assistant.card.*). */
@@ -111,18 +167,25 @@ export const CARD_LABEL_KEYS = {
   'open-intervention': 'app.assistant.card.openIntervention',
   'open-project': 'app.assistant.card.openProject',
   'open-settings': 'app.assistant.card.openSettings',
-  'open-view': 'app.assistant.card.openView'
+  'open-view': 'app.assistant.card.openView',
+  'todo-add': 'app.assistant.card.todoAdd',
+  'todo-done': 'app.assistant.card.todoDone',
+  'todo-remind': 'app.assistant.card.todoRemind'
 } as const satisfies Record<ProposalKind, string>
 
 /**
  * A card's sentence: its key and the values it is filled with. `name` is read by main from
- * the app's state (through the snapshot); `section` and `view` are ids the renderer
- * translates. Never the model's words.
+ * the app's state (through the snapshot); `section`, `view`, `due` and `offset` are ids the
+ * renderer translates; `title` is the user's own question with the request taken off it
+ * (assistant-todo-pure.ts), which the card shows in a field they can edit. Never the
+ * model's words.
  */
 export type CardLabel =
-  | { key: (typeof CARD_LABEL_KEYS)['open-chat' | 'open-intervention' | 'open-project']; params: { name: string } }
+  | { key: (typeof CARD_LABEL_KEYS)['open-chat' | 'open-intervention' | 'open-project' | 'todo-done']; params: { name: string } }
   | { key: (typeof CARD_LABEL_KEYS)['open-settings']; params: { section: SettingsSectionId } }
   | { key: (typeof CARD_LABEL_KEYS)['open-view']; params: { view: AssistantViewTarget } }
+  | { key: (typeof CARD_LABEL_KEYS)['todo-add']; params: { title: string; due: TodoDueChoice } }
+  | { key: (typeof CARD_LABEL_KEYS)['todo-remind']; params: { name: string; offset: TodoRemindOffset } }
 
 export interface ResolvedProposal {
   intent: ProposalIntent
@@ -162,10 +225,23 @@ export function resolveProposal(tool: string, input: unknown, ctx: ProposalConte
   if (!isOneOf(PROPOSAL_TOOLS, tool)) return { ok: false, error: 'no such proposal' }
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return { ok: false, error: 'bad input' }
   const raw = input as Record<string, unknown>
+  switch (tool) {
+    case 'propose_open':
+      return resolveOpen(raw, ctx)
+    case 'propose_todo_add':
+    case 'propose_todo_done':
+    case 'propose_todo_remind':
+      return resolveTodo(tool, raw, ctx)
+  }
+}
+
+/** The fields given: undefined counts as absent, as an engine may hand optional fields back unset. */
+const givenFields = (raw: Record<string, unknown>): string[] => Object.keys(raw).filter((k) => raw[k] !== undefined)
+
+function resolveOpen(raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
   const target = raw.target
   if (!isOneOf(OPEN_TARGETS, target)) return { ok: false, error: 'no such target' }
-  // undefined counts as absent: an engine may hand optional fields back unset.
-  const given = Object.keys(raw).filter((k) => raw[k] !== undefined)
+  const given = givenFields(raw)
   if (given.some((k) => !FIELDS[target].includes(k))) return { ok: false, error: `wrong fields for target "${target}"` }
 
   const listed = (length: number): number | null => (isPosition(raw.n, length) ? raw.n : null)
@@ -211,6 +287,79 @@ export function resolveProposal(tool: string, input: unknown, ctx: ProposalConte
       return { ok: true, proposal: { intent: { kind: 'open-view', view }, label: { key: CARD_LABEL_KEYS['open-view'], params: { view } }, target: view } }
     }
   }
+}
+
+/** Fields each todo tool takes; any other is refused. */
+const TODO_FIELDS: Record<'propose_todo_add' | 'propose_todo_done' | 'propose_todo_remind', readonly string[]> = {
+  propose_todo_add: ['due'],
+  propose_todo_done: ['n'],
+  propose_todo_remind: ['n', 'when']
+}
+
+/**
+ * A todo proposal. Add takes its title from the user's question (main's copy, never the
+ * model's), and only a due enum from the model; done and remind name a todo by its "n" in
+ * the snapshot's todos, resolved to the id behind it. The audit names an add as fixed
+ * text only: its title is the user's question, which the ledger never holds, and its due
+ * may still change on the card.
+ */
+function resolveTodo(tool: keyof typeof TODO_FIELDS, raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
+  if (givenFields(raw).some((k) => !TODO_FIELDS[tool].includes(k))) return { ok: false, error: `wrong fields for ${tool}` }
+  if (tool === 'propose_todo_add') {
+    if (raw.due !== undefined && !isTodoDueChoice(raw.due)) return { ok: false, error: 'no such due' }
+    const draft = typeof ctx.question === 'string' ? todoDraftFromQuestion(ctx.question) : null
+    if (!draft || !cleanTodoTitle(draft.title)) return { ok: false, error: 'no question to take a title from' }
+    const due = draftDue(draft, raw.due as TodoDueChoice | undefined)
+    return {
+      ok: true,
+      proposal: {
+        intent: { kind: 'todo-add', title: draft.title, due },
+        label: { key: CARD_LABEL_KEYS['todo-add'], params: { title: draft.title, due } },
+        // Fixed: the title is the user's question, and the due may change on the card.
+        target: 'new todo'
+      }
+    }
+  }
+  const length = Math.min(ctx.refs.todoIds.length, ctx.snapshot.todos.length)
+  const n = isPosition(raw.n, length) ? raw.n : null
+  const todoId = n ? ctx.refs.todoIds[n - 1] : ''
+  if (!n || !todoId) return { ok: false, error: 'no such todo in STATE' }
+  const name = ctx.snapshot.todos[n - 1].title
+  if (tool === 'propose_todo_done') {
+    return { ok: true, proposal: { intent: { kind: 'todo-done', todoId }, label: { key: CARD_LABEL_KEYS['todo-done'], params: { name } }, target: name } }
+  }
+  const offset = raw.when
+  if (!isTodoRemindOffset(offset)) return { ok: false, error: 'no such reminder time' }
+  return {
+    ok: true,
+    proposal: {
+      intent: { kind: 'todo-remind', todoId, offset },
+      label: { key: CARD_LABEL_KEYS['todo-remind'], params: { name, offset } },
+      target: `${name} (${offset})`
+    }
+  }
+}
+
+/** What the user may change on a card before the click: an add card's title and due. */
+export interface CardEdit {
+  title?: unknown
+  due?: unknown
+}
+
+/**
+ * The intent a click confirms, with the user's edit on the card. Only an add card takes
+ * one: its title (one line, not empty, within the Companion's limit) and its due (one of
+ * the enums). Any other card ignores it. Null when the edit is not one the card allows;
+ * the card is then left as it was.
+ */
+export function withCardEdit(intent: ProposalIntent, edit: unknown): ProposalIntent | null {
+  if (intent.kind !== 'todo-add' || edit === undefined || edit === null) return intent
+  if (typeof edit !== 'object' || Array.isArray(edit)) return null
+  const e = edit as CardEdit
+  const title = e.title === undefined ? intent.title : cleanTodoTitle(e.title)
+  if (!title) return null
+  if (e.due !== undefined && !isTodoDueChoice(e.due)) return null
+  return { kind: 'todo-add', title, due: (e.due as TodoDueChoice | undefined) ?? intent.due }
 }
 
 /** Two intents that would do the same thing. */
@@ -260,6 +409,8 @@ export interface ProposalBook {
   add(askId: string, proposal: ResolvedProposal): { ok: true; held: HeldProposal } | { ok: false; error: string }
   /** Drops a card that was just added (its audit line could not be written). */
   remove(id: string): void
+  /** The card held under `id`, left where it is (to check an edit before the click spends it). */
+  peek(id: string): HeldProposal | undefined
   cardsFor(askId: string): ProposalCard[]
   /** Single use: the card is gone after this whatever it returns. `expired` when it was past its time. */
   take(id: string): TakeResult
@@ -324,6 +475,9 @@ export function createProposalBook(opts: { now: () => number; newId: () => strin
     },
     remove(id) {
       held.delete(id)
+    },
+    peek(id) {
+      return typeof id === 'string' ? held.get(id) : undefined
     },
     cardsFor(askId) {
       return [...held.values()].filter((h) => h.card.askId === askId).map((h) => h.card)

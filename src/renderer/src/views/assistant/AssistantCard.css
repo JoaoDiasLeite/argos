@@ -27,3 +27,13 @@
 .assistant-card.gone .assistant-card-text { color: var(--text-1); }
 .assistant-card-go { flex: none; }
 .assistant-card-x { flex: none; min-width: 28px; padding: 0 8px; font-size: 16px; line-height: 1; }
+/* An add card: its fields (the todo's title, when it is due) wrap under the sentence. */
+.assistant-card.has-fields { flex-wrap: wrap; }
+.assistant-card-fields {
+  flex: 1 1 100%;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.assistant-card-title { flex: 1; min-width: 0; }
+.assistant-card-due { flex: none; }

@@ -165,7 +165,21 @@ const app: Record<keyof typeof en, string> = {
   'assistant.card.view.planner': 'Planeador',
   'assistant.card.view.companion': 'Companheiro',
   'assistant.card.view.usage': 'Utilização',
-  'assistant.card.view.sprints': 'Sprints'
+  'assistant.card.view.sprints': 'Sprints',
+  'assistant.card.todoAdd': 'Acrescentar esta tarefa',
+  'assistant.card.todoDone': 'Marcar "{name}" como feita',
+  'assistant.card.todoRemind': 'Lembrar-te de "{name}" {when}',
+  'assistant.card.remind.in_1h': 'daqui a uma hora',
+  'assistant.card.remind.in_3h': 'daqui a três horas',
+  'assistant.card.remind.tomorrow_morning': 'amanhã de manhã',
+  'assistant.card.todoTitle': 'Título da tarefa',
+  'assistant.card.todoDue': 'Para quando',
+  'assistant.card.due.none': 'Sem data',
+  'assistant.card.due.today': 'Hoje',
+  'assistant.card.due.tomorrow': 'Amanhã',
+  'assistant.card.confirmAdd': 'Acrescentar',
+  'assistant.card.confirmDone': 'Marcar feita',
+  'assistant.card.confirmRemind': 'Lembrar-me'
 }
 
 export default app

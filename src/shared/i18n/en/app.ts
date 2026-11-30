@@ -164,5 +164,19 @@ export default {
   'assistant.card.view.planner': 'Planner',
   'assistant.card.view.companion': 'Companion',
   'assistant.card.view.usage': 'Usage',
-  'assistant.card.view.sprints': 'Sprints'
+  'assistant.card.view.sprints': 'Sprints',
+  'assistant.card.todoAdd': 'Add this todo',
+  'assistant.card.todoDone': 'Mark "{name}" as done',
+  'assistant.card.todoRemind': 'Remind you about "{name}" {when}',
+  'assistant.card.remind.in_1h': 'in an hour',
+  'assistant.card.remind.in_3h': 'in three hours',
+  'assistant.card.remind.tomorrow_morning': 'tomorrow morning',
+  'assistant.card.todoTitle': 'Title of the todo',
+  'assistant.card.todoDue': 'When it is due',
+  'assistant.card.due.none': 'No date',
+  'assistant.card.due.today': 'Today',
+  'assistant.card.due.tomorrow': 'Tomorrow',
+  'assistant.card.confirmAdd': 'Add',
+  'assistant.card.confirmDone': 'Mark done',
+  'assistant.card.confirmRemind': 'Remind me'
 } satisfies Record<string, string>

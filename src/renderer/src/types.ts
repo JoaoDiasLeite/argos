@@ -113,6 +113,7 @@ export interface FileNode {
 
 export type { EnabledProviders, ProviderId } from '../../shared/providers'
 import type { EnabledProviders, ProviderId } from '../../shared/providers'
+import type { TodoDueChoice, TodoRemindOffset } from '../../shared/assistant-todo'
 
 /** What a popped-out chat's window needs to attach to the chat's terminal (mirrors
  *  ChatPopoutSpec in src/main/chat-popout.ts). */
@@ -360,29 +361,42 @@ export type AssistantProposalSection = 'appearance' | 'general' | 'system' | 'co
 export type AssistantProposalView = 'servers' | 'planner' | 'companion' | 'usage' | 'sprints'
 
 /** A proposal card (mirror of main's ProposalCard). Its sentence is built by main from the
- *  app's state: `name` is a chat's, an intervention's or a project's name as the app holds
- *  it, `section` and `view` are ids to translate. No intent: that comes back only from
- *  assistantProposalConfirm, once. */
+ *  app's state: `name` is a chat's, an intervention's, a project's or a todo's name as the
+ *  app holds it; `section`, `view`, `due` and `offset` are ids to translate; `title` (an add
+ *  card) is the user's own question with the request taken off it, shown in a field the
+ *  user may edit. No intent: that comes back only from assistantProposalConfirm, once. */
 export interface AssistantProposalCard {
   id: string
   askId: string
-  kind: 'open-chat' | 'open-intervention' | 'open-project' | 'open-settings' | 'open-view'
+  kind: 'open-chat' | 'open-intervention' | 'open-project' | 'open-settings' | 'open-view' | 'todo-add' | 'todo-done' | 'todo-remind'
   label:
-    | { key: 'app.assistant.card.openChat' | 'app.assistant.card.openIntervention' | 'app.assistant.card.openProject'; params: { name: string } }
+    | {
+        key: 'app.assistant.card.openChat' | 'app.assistant.card.openIntervention' | 'app.assistant.card.openProject' | 'app.assistant.card.todoDone'
+        params: { name: string }
+      }
     | { key: 'app.assistant.card.openSettings'; params: { section: AssistantProposalSection } }
     | { key: 'app.assistant.card.openView'; params: { view: AssistantProposalView } }
+    | { key: 'app.assistant.card.todoAdd'; params: { title: string; due: TodoDueChoice } }
+    | { key: 'app.assistant.card.todoRemind'; params: { name: string; offset: TodoRemindOffset } }
   /** Epoch ms: past it, confirm answers null. */
   expiresAt: number
 }
 
-/** What a confirmed card does (mirror of main's ProposalIntent): run with the same functions
- *  the app's own controls use, and only when assistantProposalConfirm handed it back. */
+/** What a confirmed card does (mirror of main's NavigationIntent): run with the same
+ *  functions the app's own controls use, and only when assistantProposalConfirm handed it
+ *  back. A todo card is run by main itself: its click comes back `{ kind: 'applied' }`. */
 export type AssistantProposalIntent =
   | { kind: 'open-chat'; chatId: string }
   | { kind: 'open-intervention'; runId: string }
   | { kind: 'open-project'; projectPath: string }
   | { kind: 'open-settings'; section: AssistantProposalSection }
   | { kind: 'open-view'; view: AssistantProposalView }
+
+/** What the user may change on an add card before the click. */
+export interface AssistantCardEdit {
+  title: string
+  due: TodoDueChoice
+}
 
 /** What the main window says about Argos, for the summon window and the mini orb (mirror of
  *  main's assistant-presence-pure.ts). Enums and counts only: no caption, no name. */
@@ -2036,14 +2050,16 @@ declare global {
       assistantStop: (askId: string) => Promise<{ ok: true }>
       /** A proposal card's button: the intent main resolved and logged, once; null when the
        *  card is unknown, used, expired, could not be logged, or proposals or the gate are off.
-       *  Run the intent only when it is not null. */
-      assistantProposalConfirm: (id: string) => Promise<AssistantProposalIntent | null>
+       *  Run the intent only when it is not null. A todo card is run by main (with `edit`, the
+       *  add card's title and due as the user left them) and answers `{ kind: 'applied' }`,
+       *  or null when it could not be saved or the edit was refused. */
+      assistantProposalConfirm: (id: string, edit?: AssistantCardEdit) => Promise<AssistantProposalIntent | { kind: 'applied' } | null>
       /** A proposal card's dismiss; logged. `ok: false` for a card unknown, used or expired. */
       assistantProposalDismiss: (id: string) => Promise<{ ok: boolean }>
       /** The summon window's card button: main confirms the card (as assistantProposalConfirm
        *  does), forwards the intent to the main window and shows it. The intent never comes
        *  back here. False when main gave nothing (expired, used, off). */
-      assistantProposalOpen: (id: string) => Promise<boolean>
+      assistantProposalOpen: (id: string, edit?: AssistantCardEdit) => Promise<boolean>
       /** The main window: an intent main confirmed for a card clicked in the summon window.
        *  Only main sends it. Check it (navigationFor) before running it. */
       onAssistantIntent: (cb: (intent: unknown) => void) => () => void

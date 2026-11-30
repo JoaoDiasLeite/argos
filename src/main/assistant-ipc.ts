@@ -28,7 +28,14 @@ import {
 } from './assistant-pure'
 import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from './assistant-tools-pure'
 import { assistantToolServer } from './assistant-tools'
-import { assistantAllowedToolIds, type ProposalCard, type ProposalIntent, type ProposalToolName } from './assistant-proposals-pure'
+import {
+  assistantAllowedToolIds,
+  isCompanionIntent,
+  type CompanionIntent,
+  type NavigationIntent,
+  type ProposalCard,
+  type ProposalToolName
+} from './assistant-proposals-pure'
 import { createAssistantProposals, type ProposeAnswer } from './assistant-proposals'
 import { runAssistantQuestion } from './assistant-run'
 import type { AssistantPrefs } from './assistant-prefs-pure'
@@ -94,7 +101,11 @@ export interface AssistantIpcDeps {
   showMainOnAssistant: () => void
   /** Shows the main window and hands it an intent main itself confirmed (a card clicked in the
    *  summon window): the window runs what its own controls run. */
-  openIntentInMain: (intent: ProposalIntent) => void
+  openIntentInMain: (intent: NavigationIntent) => void
+  /** Runs a confirmed todo card (add, done, remind) through the Companion's own store paths,
+   *  the ones its view's controls call. False when it could not (the todo is gone or done,
+   *  the title was refused, the write failed). Called only with an intent main confirmed. */
+  applyCompanionIntent: (intent: CompanionIntent) => boolean
   /** The global shortcuts the app already holds (overlay, companion, dictation), so the
    *  summon shortcut never takes one of them. */
   takenShortcuts: () => readonly string[]
@@ -135,6 +146,11 @@ export const NO_ASSISTANT_WINDOWS: AssistantWindows = {
   orbDrag: () => {}
 }
 
+/** What a card's click comes back with: a place for the view to go, `applied` for a todo
+ *  card main ran, or null (unknown, used, expired, not logged, an edit the card does not
+ *  allow, or a todo card that could not be saved). */
+export type ProposalConfirmAnswer = NavigationIntent | { kind: 'applied' } | null
+
 /**
  * The answer to a question. `turnId` is there only when the turn was saved (keeping
  * conversations is on and the write went through). `conversationId` is the one the
@@ -147,6 +163,7 @@ export const NO_ASSISTANT_WINDOWS: AssistantWindows = {
  * 'plan-limit', 'engine-missing', 'signed-out': what classifyAskError read in the engine's
  * error. 'tools': the run started with tools it must not have and was stopped at init.
  */
+
 export type AssistantAskFailure =
   | 'labs-off'
   | 'provider'
@@ -351,7 +368,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       // or the switch went off while the question ran.
       const propose = proposing
         ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> =>
-            proposalsOn() ? proposals.propose(askId, { snapshot, refs }, tool, input) : Promise.resolve({ error: 'proposals are off' })
+            proposalsOn() ? proposals.propose(askId, { snapshot, refs, question }, tool, input) : Promise.resolve({ error: 'proposals are off' })
         : undefined
       const server = await assistantToolServer(
         refs.runIds,
@@ -442,21 +459,39 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
 
   // ─── Proposals (phase 5) ────────────────────────────────────────────────────
   // The card's button and its dismiss. Confirm hands back the intent main resolved and
-  // logged, once; the view then runs what the app's own control runs. Both refuse while
-  // the gate or the proposals switch is off (the cards were expired when it went off).
+  // logged, once; the view then runs what the app's own control runs. A todo card is run
+  // here instead, through the Companion's own store paths, and the view only hears that it
+  // ran: the todo's id never leaves main. Both refuse while the gate or the proposals switch
+  // is off (the cards were expired when it went off).
 
-  ipcMain.handle('assistant:proposal-confirm', async (_, id: unknown): Promise<ProposalIntent | null> => {
+  /** A confirmed todo card, run; false when it could not be. The click is already logged as
+   *  confirmed, so the ledger may show a confirmation whose save then failed. */
+  const runCompanionIntent = (intent: CompanionIntent): boolean => {
+    try {
+      return deps.applyCompanionIntent(intent)
+    } catch (err: unknown) {
+      console.warn('[assistant] a confirmed todo card could not be saved:', err instanceof Error ? err.message : String(err))
+      return false
+    }
+  }
+
+  ipcMain.handle('assistant:proposal-confirm', async (_, id: unknown, edit?: unknown): Promise<ProposalConfirmAnswer> => {
     if (!proposalsOn()) return null
-    return proposals.confirm(id)
+    const intent = await proposals.confirm(id, edit)
+    if (!intent) return null
+    if (isCompanionIntent(intent)) return runCompanionIntent(intent) ? { kind: 'applied' } : null
+    return intent
   })
 
   // A card clicked in the summon window, which is another renderer: main confirms it here, by
   // the card's id, and forwards the intent it got to the main window. The intent is never
   // taken from a renderer and never goes back to the one that clicked.
-  ipcMain.handle('assistant:proposal-open', async (_, id: unknown): Promise<boolean> => {
+  ipcMain.handle('assistant:proposal-open', async (_, id: unknown, edit?: unknown): Promise<boolean> => {
     if (!proposalsOn()) return false
-    const intent = await proposals.confirm(id)
+    const intent = await proposals.confirm(id, edit)
     if (!intent) return false
+    // A todo card goes nowhere: it is saved here, and the summon window stays up.
+    if (isCompanionIntent(intent)) return runCompanionIntent(intent)
     deps.windows.hideSummon()
     deps.openIntentInMain(intent)
     return true

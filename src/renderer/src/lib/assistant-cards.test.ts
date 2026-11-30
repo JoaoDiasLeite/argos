@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { entriesOf, liveCards, navigationFor, nextExpiry, type CardEntry } from './assistant-cards'
+import { cardEditFor, confirmKeyFor, entriesOf, liveCards, navigationFor, nextExpiry, type CardEntry } from './assistant-cards'
 import type { AssistantProposalCard } from '../types'
 
 const card = (id: string, expiresAt: number): AssistantProposalCard => ({
@@ -54,6 +54,40 @@ describe('intent to navigation', () => {
     for (const bad of [null, 'open-chat', {}, { kind: 'approve', id: 'x' }, { kind: 'open-chat' }, { kind: 'open-chat', chatId: '' },
       { kind: 'open-settings', section: 'about' }, { kind: 'open-view', view: 'assistant' }, { kind: 'open-view', view: 'toString' }]) {
       expect(navigationFor(bad)).toBeNull()
+    }
+  })
+})
+
+describe('todo cards', () => {
+  const add: AssistantProposalCard = {
+    id: 'p',
+    askId: 'a',
+    kind: 'todo-add',
+    label: { key: 'app.assistant.card.todoAdd', params: { title: 'Call the vet', due: 'tomorrow' } },
+    expiresAt: 9
+  }
+
+  it('names the button by what the click does', () => {
+    expect(confirmKeyFor('open-chat')).toBe('app.assistant.card.confirm')
+    expect(confirmKeyFor('open-view')).toBe('app.assistant.card.confirm')
+    expect(confirmKeyFor('todo-add')).toBe('app.assistant.card.confirmAdd')
+    expect(confirmKeyFor('todo-done')).toBe('app.assistant.card.confirmDone')
+    expect(confirmKeyFor('todo-remind')).toBe('app.assistant.card.confirmRemind')
+  })
+
+  it("sends an add card's fields as the user left them, and nothing for another card", () => {
+    expect(cardEditFor(add, undefined)).toEqual({ title: 'Call the vet', due: 'tomorrow' })
+    expect(cardEditFor(add, { title: '  Call the vet\nabout Rex ', due: 'none' })).toEqual({ title: 'Call the vet about Rex', due: 'none' })
+    expect(cardEditFor(card('x', 9), { title: 'x', due: 'today' })).toBeUndefined()
+  })
+
+  it('keeps the button off for a title main would not save', () => {
+    for (const title of ['', '   ', '\n', 'x'.repeat(501)]) expect(cardEditFor(add, { title, due: 'none' })).toBeNull()
+  })
+
+  it('never navigates for a todo intent or a todo card main ran', () => {
+    for (const intent of [{ kind: 'applied' }, { kind: 'todo-add', title: 'x', due: 'none' }, { kind: 'todo-done', todoId: 't' }, { kind: 'todo-remind', todoId: 't', offset: 'in_1h' }]) {
+      expect(navigationFor(intent)).toBeNull()
     }
   })
 })

@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../../i18n'
-import { liveCards, nextExpiry, type CardEntry } from '../../lib/assistant-cards'
+import { cardEditFor, confirmKeyFor, liveCards, nextExpiry, type CardEntry, type TodoDraftFields } from '../../lib/assistant-cards'
 import { markCardGone, removeCard } from '../../lib/assistant-talk'
-import type { AssistantProposalCard } from '../../types'
+import Select from '../../components/Select'
+import type { AssistantCardEdit, AssistantProposalCard } from '../../types'
+import { TODO_DUE_CHOICES, TODO_TITLE_MAX, isTodoDueChoice } from '../../../../shared/assistant-todo'
 import './AssistantCard.css'
 
 type T = ReturnType<typeof useT>
 
-/** A card's sentence: main's key and params, the section or view translated here. */
+/** A card's sentence: main's key and params, the section, view or reminder time translated here. */
 export function cardSentence(t: T, label: AssistantProposalCard['label']): string {
   switch (label.key) {
     case 'app.assistant.card.openSettings':
       return t(label.key, { section: t(`settings.section.${label.params.section}`) })
     case 'app.assistant.card.openView':
       return t(label.key, { view: t(`app.assistant.card.view.${label.params.view}`) })
+    case 'app.assistant.card.todoAdd':
+      // The title is in the field under it, for the user to edit.
+      return t(label.key)
+    case 'app.assistant.card.todoRemind':
+      return t(label.key, { name: label.params.name, when: t(`app.assistant.card.remind.${label.params.offset}`) })
     default:
       return t(label.key, { name: label.params.name })
   }
@@ -21,22 +28,27 @@ export function cardSentence(t: T, label: AssistantProposalCard['label']): strin
 
 interface Props {
   entries: CardEntry[]
-  /** Runs the card's click: asks main to confirm it and runs what comes back. True when it
-   *  ran; false when main gave nothing (expired, used, switched off). */
-  onConfirm: (id: string) => Promise<boolean>
+  /** Runs the card's click: asks main to confirm it (with `edit`, an add card's title and due
+   *  as the user left them) and runs what comes back. True when it ran; false when main gave
+   *  nothing (expired, used, switched off, or a todo it could not save). */
+  onConfirm: (id: string, edit?: AssistantCardEdit) => Promise<boolean>
 }
 
 /**
  * What Argos proposed with its answer. Each card is a sentence and one button, apart from the
  * ask form: Enter or a spoken question never reach it, the button is never focused on its own
- * and has no shortcut. Only a click calls onConfirm. A card goes when its time is up, when it
- * is dismissed, or with the next question (the store clears them).
+ * and has no shortcut. Only a click calls onConfirm. An add card also holds the todo's title,
+ * in a field the user may edit (Enter there does nothing: only the button adds it), and when
+ * it is due. A card goes when its time is up, when it is dismissed, or with the next question
+ * (the store clears them).
  */
 export default function AssistantCards({ entries, onConfirm }: Props) {
   const t = useT()
   const [now, setNow] = useState(() => Date.now())
   // One click at a time: a second press while main is answering must not spend the card.
   const [busy, setBusy] = useState(false)
+  // What the user typed or picked on an add card, by card id; absent: as main proposed it.
+  const [fields, setFields] = useState<Record<string, TodoDraftFields>>({})
   // Look again when the nearest card runs out.
   useEffect(() => {
     const at = nextExpiry(entries, Date.now())
@@ -48,39 +60,79 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
   if (shown.length === 0) return null
   return (
     <ul className="assistant-cards" aria-label={t('app.assistant.card.list')}>
-      {shown.map((e) => (
-        <li key={e.card.id} className={`assistant-card${e.gone ? ' gone' : ''}`}>
-          <span className="assistant-card-text">{e.gone ? t('app.assistant.card.expired') : cardSentence(t, e.card.label)}</span>
-          {!e.gone && (
+      {shown.map((e) => {
+        const label = e.card.label
+        const add = !e.gone && label.key === 'app.assistant.card.todoAdd' ? label.params : null
+        const draft = add ? (fields[e.card.id] ?? { title: add.title, due: add.due }) : undefined
+        const edit = cardEditFor(e.card, draft)
+        const setDraft = (patch: Partial<TodoDraftFields>): void => {
+          if (draft) setFields((prev) => ({ ...prev, [e.card.id]: { ...draft, ...patch } }))
+        }
+        return (
+          <li key={e.card.id} className={`assistant-card${e.gone ? ' gone' : ''}${draft ? ' has-fields' : ''}`}>
+            <span className="assistant-card-text">{e.gone ? t('app.assistant.card.expired') : cardSentence(t, label)}</span>
+            {!e.gone && (
+              <button
+                type="button"
+                className="btn-primary small assistant-card-go"
+                // An add card whose title main would not save keeps its button off.
+                disabled={busy || edit === null}
+                onClick={() => {
+                  if (edit === null) return
+                  setBusy(true)
+                  void onConfirm(e.card.id, edit)
+                    .catch(() => false)
+                    .then((ran) => (ran ? removeCard(e.card.id) : markCardGone(e.card.id)))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                {t(confirmKeyFor(e.card.kind))}
+              </button>
+            )}
             <button
               type="button"
-              className="btn-primary small assistant-card-go"
-              disabled={busy}
+              className="btn-ghost small assistant-card-x"
+              aria-label={t('app.assistant.card.dismiss')}
+              title={t('app.assistant.card.dismiss')}
               onClick={() => {
-                setBusy(true)
-                void onConfirm(e.card.id)
-                  .catch(() => false)
-                  .then((ran) => (ran ? removeCard(e.card.id) : markCardGone(e.card.id)))
-                  .finally(() => setBusy(false))
+                if (!e.gone) void window.electronAPI.assistantProposalDismiss(e.card.id).catch(() => undefined)
+                removeCard(e.card.id)
               }}
             >
-              {t('app.assistant.card.confirm')}
+              ×
             </button>
-          )}
-          <button
-            type="button"
-            className="btn-ghost small assistant-card-x"
-            aria-label={t('app.assistant.card.dismiss')}
-            title={t('app.assistant.card.dismiss')}
-            onClick={() => {
-              if (!e.gone) void window.electronAPI.assistantProposalDismiss(e.card.id).catch(() => undefined)
-              removeCard(e.card.id)
-            }}
-          >
-            ×
-          </button>
-        </li>
-      ))}
+            {draft && (
+              <div className="assistant-card-fields">
+                {/* No form and no key handler: Enter here confirms nothing. Never focused on its own. */}
+                <input
+                  type="text"
+                  className="text-input assistant-card-title"
+                  aria-label={t('app.assistant.card.todoTitle')}
+                  value={draft.title}
+                  maxLength={TODO_TITLE_MAX}
+                  disabled={busy}
+                  onChange={(ev) => setDraft({ title: ev.target.value })}
+                />
+                <Select
+                  className="assistant-card-due"
+                  aria-label={t('app.assistant.card.todoDue')}
+                  value={draft.due}
+                  disabled={busy}
+                  onChange={(ev) => {
+                    if (isTodoDueChoice(ev.target.value)) setDraft({ due: ev.target.value })
+                  }}
+                >
+                  {TODO_DUE_CHOICES.map((d) => (
+                    <option key={d} value={d}>
+                      {t(`app.assistant.card.due.${d}`)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
