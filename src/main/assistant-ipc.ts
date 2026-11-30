@@ -27,6 +27,7 @@ import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from './assistant-to
 import { assistantToolServer } from './assistant-tools'
 import { runAssistantQuestion } from './assistant-run'
 import type { AssistantPrefs } from './assistant-prefs-pure'
+import { interventionOutcome } from './ops-audit-pure'
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 //
@@ -41,7 +42,7 @@ import type { AssistantPrefs } from './assistant-prefs-pure'
 /** What main hands this module: the state it reads for the snapshot, and the env a run
  *  starts from. Read per question, never held. */
 export interface AssistantIpcDeps {
-  getOpsLedger: () => Pick<OpsLedger, 'listRuns' | 'readRun'>
+  getOpsLedger: () => Pick<OpsLedger, 'listRuns' | 'readRun' | 'readSession'>
   /** The folder of the chats' session files. */
   sessionsDir: string
   listTerminals: () => readonly { id: string }[]
@@ -213,4 +214,27 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
     }
     return prefs
   })
+
+  // How the intervention an app session last ran ended, for the notice and the caption that
+  // say "with things left for you". Said only from a run.end in the ledger (null while there
+  // is none, or for an unknown session); the sentence is fixed text on the other side.
+  ipcMain.handle(
+    'assistant:intervention-outcome',
+    async (_, appSessionId: unknown): Promise<{ outcome: 'finished' | 'finished-with-follow-ups' | 'failed' | 'stopped' } | null> => {
+      if (!assistantOn() || typeof appSessionId !== 'string' || !appSessionId || appSessionId.length > 200) return null
+      try {
+        const r = await deps.getOpsLedger().readSession(appSessionId)
+        if (!r.ok) return null
+        // The session's latest run: the last run.start in file order.
+        let runId: string | undefined
+        for (const l of r.lines) if (l.event.kind === 'run.start') runId = l.event.runId
+        if (!runId) return null
+        const o = interventionOutcome(r.lines, runId)
+        if (!o) return null
+        return { outcome: o.outcome === 'finished with follow-ups' ? 'finished-with-follow-ups' : o.outcome }
+      } catch {
+        return null
+      }
+    }
+  )
 }

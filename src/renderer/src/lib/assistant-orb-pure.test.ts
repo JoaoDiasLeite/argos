@@ -29,6 +29,26 @@ describe('orbView', () => {
     })
   })
 
+  it('says it finished with things left when the run left actions or requests unanswered', () => {
+    const view = (extra: OrbEventLine[]) =>
+      orbView({
+        running: false,
+        working: false,
+        waiting: null,
+        events: [line(0, { kind: 'run.start' }), ...extra, line(9, { kind: 'run.end', ok: true })],
+        now: T0
+      }).caption
+    const action = line(1, { kind: 'note', note: { kind: 'action', text: 'restart nginx' } })
+    expect(view([action])).toEqual({ kind: 'ended', outcome: 'followUps', text: undefined })
+    const asked = line(2, { kind: 'operator.asked', askId: 'a1' })
+    expect(view([asked])).toMatchObject({ outcome: 'followUps' })
+    expect(view([asked, line(3, { kind: 'operator.answered', askId: 'a1', output: 'ok' })])).toMatchObject({ outcome: 'ok' })
+    expect(view([asked, line(3, { kind: 'operator.answered', askId: 'a1', declined: true })])).toMatchObject({ outcome: 'followUps' })
+    // A stopped run never is.
+    const stopped = orbView({ running: false, working: false, waiting: null, events: [line(0, { kind: 'run.start' }), action, line(9, { kind: 'run.end', ok: false, aborted: true })], now: T0 })
+    expect(stopped.caption).toMatchObject({ outcome: 'stopped' })
+  })
+
   it('tells a failed run from a stopped one', () => {
     const ended = (extra: Record<string, unknown>) =>
       orbView({ running: false, working: false, waiting: null, events: [line(0, { kind: 'run.end', ...extra })], now: T0 }).caption

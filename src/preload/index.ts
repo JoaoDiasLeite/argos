@@ -200,6 +200,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Argos, the assistant (labs): ask, stop, and the answer as it streams.
   assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
   assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
+  assistantInterventionOutcome: (appSessionId: string) => ipcRenderer.invoke('assistant:intervention-outcome', appSessionId),
   onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
     const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)
     ipcRenderer.on('assistant:delta', fn)

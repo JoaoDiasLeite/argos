@@ -66,7 +66,7 @@ export function useReveal(text: string): string {
 export function noticeText(t: T, n: Notice): string {
   const name = n.name
   if (n.subject === 'intervention') {
-    if (n.kind === 'ended') return t('app.assistant.notice.intervention.ended', { name })
+    if (n.kind === 'ended') return t(n.followUps ? 'app.assistant.notice.intervention.followUps' : 'app.assistant.notice.intervention.ended', { name })
     if (n.waiting === 'plan') return t('app.assistant.notice.intervention.plan', { name })
     if (n.waiting === 'ask') return t('app.assistant.notice.intervention.ask', { name })
     if (n.waiting === 'approval') return t('app.assistant.notice.intervention.approval', { name })

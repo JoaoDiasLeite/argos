@@ -7,6 +7,7 @@ import {
   toSay,
   unseenCount,
   waitKind,
+  withFollowUps,
   type Notice,
   type Observed,
   type ObservedItem
@@ -28,6 +29,32 @@ describe('waitKind', () => {
   it('falls back to the terminal prompt, else nothing', () => {
     expect(waitKind('a', [{ appSessionId: 'b' }], [], true)).toBe('input')
     expect(waitKind('a', [], [], false)).toBeNull()
+  })
+})
+
+describe('withFollowUps', () => {
+  const ended = (): readonly Notice[] => fold(obs({ interventions: [item('opsterm_a', null, 'web-01')] }), obs(), [], 1000)
+
+  it('upgrades the notice it was asked for, and the fold keeps the flag', () => {
+    const list = withFollowUps(ended(), 'intervention:opsterm_a:ended', 1000)
+    expect(list[0].followUps).toBe(true)
+    // Another observation changes nothing; seen or not, the flag stays.
+    const same = obs({ chats: [item('c1')] })
+    expect(fold(same, same, list)).toBe(list)
+    expect(markSeen(list)[0].followUps).toBe(true)
+    const after = fold(obs({ chats: [item('c1')] }), obs(), list, 2000)
+    expect(after.find((n) => n.key === 'intervention:opsterm_a:ended')?.followUps).toBe(true)
+  })
+
+  it('is ignored when the notice under that key is another one by now', () => {
+    const list = ended()
+    // The same key was replaced by a newer end while main was answering.
+    const newer = fold(obs({ interventions: [item('opsterm_a', null, 'web-01')] }), obs(), list, 5000)
+    expect(withFollowUps(newer, 'intervention:opsterm_a:ended', 1000)).toBe(newer)
+    expect(newer[0].followUps).toBeUndefined()
+    // Or it is gone, or the key is not there.
+    expect(withFollowUps([], 'intervention:opsterm_a:ended', 1000)).toEqual([])
+    expect(withFollowUps(list, 'intervention:opsterm_b:ended', 1000)).toBe(list)
   })
 })
 

@@ -1839,6 +1839,11 @@ declare global {
       }) => Promise<AssistantAskResult>
       /** Stops the question in flight, if it is this one. */
       assistantStop: (askId: string) => Promise<{ ok: true }>
+      /** How the intervention of an app session last ended, from its run.end in the ledger;
+       *  null while there is none, or while labs or the assistant is off. */
+      assistantInterventionOutcome: (
+        appSessionId: string
+      ) => Promise<{ outcome: 'finished' | 'finished-with-follow-ups' | 'failed' | 'stopped' } | null>
       /** The answer as it streams, to the window that asked. */
       onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => () => void
       /** Argos is looking something up for the question in flight; what it had said so far
