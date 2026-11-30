@@ -336,13 +336,44 @@ export type AssistantAskFailure =
 /** `turnId` is there only when the turn was saved; `conversationId` goes back with the next
  *  question (mirror of main's assistant-ipc.ts). */
 export type AssistantAskResult =
-  | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string }
+  | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string; firstDeltaMs?: number }
   | {
       ok: false
       reason: AssistantAskFailure
       budgetUsd?: number
       spentUsd?: number
     }
+
+/** What the main window says about Argos, for the summon window and the mini orb (mirror of
+ *  main's assistant-presence-pure.ts). Enums and counts only: no caption, no name. */
+export interface AssistantPresence {
+  state: 'idle' | 'listen' | 'think' | 'speak'
+  /** Notices not seen yet, 0 to 999. */
+  unseen: number
+  /** Something waits for the user. */
+  needsYou: boolean
+}
+
+/** The counts the suggested questions and the morning line are picked from (mirror of main's
+ *  assistant-presence-pure.ts). Counts only: the text is fixed, from the dictionaries. */
+export interface AssistantGlance {
+  /** The local day ("YYYY-MM-DD") of these counts. */
+  day: string
+  /** 0 Sunday to 6 Saturday, local. */
+  weekday: number
+  /** Unanswered ops approvals and operator requests, and chats at an approval prompt. */
+  waiting: number
+  /** Interventions open now, and chats producing output. */
+  running: number
+  /** An intervention ended within the last two hours. */
+  endedRecently: boolean
+  /** Interventions that ended since 18:00 the day before. */
+  endedOvernight: number
+  /** Todos not done that are due today. */
+  dueToday: number
+  /** Questions asked of Argos today. */
+  askedToday: number
+}
 
 /** One saved question and answer (mirror of main's assistant-store-pure.ts). */
 export interface AssistantSavedTurn {
@@ -1922,6 +1953,9 @@ declare global {
         conversationId?: string
         /** A past exchange pinned to this question only; it goes in the prompt as data. */
         pinned?: { question: string; answer: string }
+        /** The user chose "Ask anyway" past today's budget: this one question is not refused
+         *  for it ('budget'), and its cost is counted as any other. */
+        acknowledgeBudget?: boolean
       }) => Promise<AssistantAskResult>
       /** Saved conversations; empty while labs or the assistant is off. */
       assistantHistoryList: () => Promise<AssistantHistoryList>
@@ -1937,6 +1971,24 @@ declare global {
       assistantFactsDelete: (id: string) => Promise<{ ok: boolean }>
       /** Argos's tally for the last `days` days (1 to 400), today included. */
       assistantUsage: (days: number) => Promise<AssistantUsageResult>
+      /** From the main window only: Argos's state, unseen count and whether something waits,
+       *  sent when one changes. Main cleans it and passes it to the summon window and the orb;
+       *  ignored from any other window and while the gate is off. */
+      assistantSetPresence: (presence: AssistantPresence) => void
+      /** The last presence the main window sent (idle before any); null while the gate is off. */
+      assistantPresence: () => Promise<AssistantPresence | null>
+      /** Fires in the summon window and the orb when the main window's presence changes. */
+      onAssistantPresence: (cb: (presence: AssistantPresence) => void) => () => void
+      /** The counts for the suggested questions and the morning line; null while the gate is off. */
+      assistantGlance: () => Promise<AssistantGlance | null>
+      /** Shows the summon window, or hides it when it shows (the orb's click). */
+      assistantSummonToggle: () => void
+      /** Hides the summon window (Escape, or after opening the main one). */
+      assistantSummonHide: () => void
+      /** Hides the summon window and brings the main window up on the assistant view. */
+      assistantOpenMain: () => void
+      /** The summon accelerator that registered, '' for none (empty, taken, or refused). */
+      assistantSummonShortcut: () => Promise<string>
       /** Stops the question in flight, if it is this one. */
       assistantStop: (askId: string) => Promise<{ ok: true }>
       /** How the intervention of an app session last ended, from its run.end in the ledger;

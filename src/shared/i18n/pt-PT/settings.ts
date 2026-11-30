@@ -457,8 +457,8 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.save.label': 'Guardar conversas',
   'assistant.save.hint': 'Ficam neste computador durante {n} dias e depois são apagadas.',
   'assistant.retention.label': 'Dias a guardá-las',
-  'assistant.budget.label': 'Orçamento diário (USD)',
-  'assistant.budget.hint': 'O Argos deixa de responder nesse dia quando o custo estimado chega a este valor. 0 é sem limite.',
+  'assistant.budget.label': 'Orçamento diário (USD, custo estimado)',
+  'assistant.budget.hint': 'Quando o custo estimado de hoje chega a este valor, o Argos pergunta-te antes de responder outra vez. 0 é sem limite.',
   'assistant.spend.label': 'Gasto hoje',
   'assistant.spend.value': '{spent} USD, {n} perguntas',
   'assistant.forget.label': 'Esquecer tudo',
@@ -470,7 +470,14 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.model.fast': 'Rápido',
   'assistant.model.balanced': 'Equilibrado (predefinido)',
   'assistant.model.app': 'O modelo predefinido da app',
-  'assistant.model.hint': 'O rápido responde mais cedo e pode falhar mais; o predefinido da app pode custar bastante mais.'
+  'assistant.model.hint': 'O rápido responde mais cedo e pode falhar mais; o predefinido da app pode custar bastante mais.',
+  'assistant.shortcut.label': 'Atalho para chamar o Argos',
+  'assistant.shortcut.hint': 'Abre uma pequena janela do Argos por cima do que estiver no ecrã. Vazio é nenhum.',
+  'assistant.shortcut.taken': '{shortcut} já está a ser usado, por isso não fica nenhum atalho.',
+  'assistant.miniOrb.label': 'Esfera pequena sempre visível',
+  'assistant.miniOrb.hint': 'Mostra só o estado e quantos avisos ainda não viste, nunca texto. Um clique abre o Argos.',
+  'assistant.morning.label': 'Uma frase na primeira abertura do dia',
+  'assistant.morning.hint': 'O que está à espera, o que terminou durante a noite e o que tens para hoje, tirado da própria app. Nenhum modelo é chamado.'
 }
 
 export default settings

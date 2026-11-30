@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -43,6 +43,17 @@ import {
   type SavedTurn,
   type UsageDay
 } from './assistant-store-pure'
+import {
+  ASSISTANT_PRESENCE_IDLE,
+  ASSISTANT_WINDOWS_NONE,
+  assistantWindowsWanted,
+  cleanPresence,
+  glanceOf,
+  samePresence,
+  type AssistantGlance,
+  type AssistantPresence,
+  type AssistantWindowsWanted
+} from './assistant-presence-pure'
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 //
@@ -73,6 +84,43 @@ export interface AssistantIpcDeps {
   /** Where Argos keeps what it keeps (userData/assistant). Read when first needed, so the
    *  userData migration at start-up has run by then. */
   assistantDir: () => string
+  /** The main window's renderer: the only one whose presence is taken. */
+  isMainWindow: (sender: WebContents) => boolean
+  /** Brings the main window up on the assistant view. */
+  showMainOnAssistant: () => void
+  /** The global shortcuts the app already holds (overlay, companion, dictation), so the
+   *  summon shortcut never takes one of them. */
+  takenShortcuts: () => readonly string[]
+  /** The summon window and the mini orb (phase 4.5 and 4.6). NO_ASSISTANT_WINDOWS until then. */
+  windows: AssistantWindows
+}
+
+/**
+ * The windows Argos has outside the main one, as main drives them: the summon window (a
+ * small window over whatever is on screen, page `assistant.html#summon`) and the mini orb
+ * (`assistant.html#orb`). assistant-ipc.ts decides when (the gate and the prefs) and the
+ * implementation does how; every call comes only while the gate is on, except `sync` with
+ * the gate off, which must destroy both windows and unregister the shortcut.
+ */
+export interface AssistantWindows {
+  /** Brings up or takes down what `want` says: the summon shortcut registered (or none), the
+   *  mini orb shown (or destroyed). Returns the accelerator that registered, '' for none.
+   *  Idempotent: it runs on every prefs save, on every overlay or companion shortcut change,
+   *  on every switch of the gate either way, and at start-up (gate off included). */
+  sync(want: AssistantWindowsWanted): string
+  /** Shows the summon window, focused on the line to ask, or hides it when it shows. */
+  toggleSummon(): void
+  hideSummon(): void
+  /** The renderers of the summon window and the orb that exist now: they hear presence. */
+  presenceTargets(): readonly WebContents[]
+}
+
+/** No windows yet (4.1): the contract stands, nothing is drawn. */
+export const NO_ASSISTANT_WINDOWS: AssistantWindows = {
+  sync: () => '',
+  toggleSummon: () => {},
+  hideSummon: () => {},
+  presenceTargets: () => []
 }
 
 /**
@@ -122,7 +170,18 @@ export type AssistantFactAddResult = { ok: true; fact: SavedFact } | { ok: false
 export interface AssistantIpcHandle {
   /** Deletes the conversations past retention. Called once userData is in place. */
   pruneOnStart(): void
+  /**
+   * Lines up what Argos has outside the main window with the gate and the prefs. Main calls
+   * it at start-up and whenever developer mode or the assistant's switch changes, either
+   * way; the prefs handler calls it itself. With the gate off it also stops the question in
+   * flight and forgets the presence, so nothing Argos opened outlives its switch.
+   */
+  syncWindows(): void
 }
+
+/** The counts the chips and the morning line are picked from (assistant-presence-pure.ts);
+ *  null while the gate is off. */
+export type AssistantGlanceResult = AssistantGlance | null
 
 const ASSISTANT_TIMEOUT_MS = 60_000
 
@@ -201,6 +260,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       history?: unknown
       conversationId?: unknown
       pinned?: unknown
+      acknowledgeBudget?: unknown
     }
     const askId = typeof p.askId === 'string' ? p.askId.slice(0, 64) : ''
     const question = typeof p.question === 'string' ? p.question.trim().slice(0, ASSISTANT_QUESTION_MAX) : ''
@@ -217,9 +277,11 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     if (providerId !== 'claude') return { ok: false, reason: 'provider' }
     if (assistantAsk) return { ok: false, reason: 'busy' }
     // The day's budget, from Argos's own tally (its runs leave no session for the Usage view
-    // to count). Checked here, before anything runs: nothing else starts a model.
+    // to count). Checked here, before anything runs: nothing else starts a model. The user
+    // may go past it for one question ("Ask anyway", acknowledgeBudget: true): that run is
+    // counted all the same.
     const budget = quietly('read the usage', () => budgetSpent(store().usageFile(), dayOf(Date.now()), prefs.dailyBudgetUsd))
-    if (budget?.spent) return { ok: false, reason: 'budget', budgetUsd: prefs.dailyBudgetUsd, spentUsd: budget.costUsd }
+    if (budget?.spent && p.acknowledgeBudget !== true) return { ok: false, reason: 'budget', budgetUsd: prefs.dailyBudgetUsd, spentUsd: budget.costUsd }
     // The renderer's id for the conversation it continues, or a new one. Only ever a value
     // in a turn, never a file name.
     const conversationId = isStoreId(p.conversationId) ? p.conversationId : newStoreId('conv')
@@ -335,6 +397,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send('config:assistant-prefs', prefs)
     }
+    // A new summon shortcut, or the mini orb switched, applies at once.
+    syncWindows()
     // A shorter retention applies at once, not at the next start.
     quietly('prune the conversations', () => store().prune(prefs.retentionDays))
     return prefs
@@ -419,7 +483,96 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     }
   )
 
+  // ─── Outside the main window (phase 4) ──────────────────────────────────────
+  // Presence, the glance, the summon window and the orb. Enums and counts only cross here:
+  // no name, title or model text (rules 8 and 10). Every handler refuses while the gate is
+  // off; syncWindows takes everything down when it goes off. The summon window asks through
+  // assistant:ask like the view does, so it shares the one question at a time (rule 9).
+
+  let presence: AssistantPresence = ASSISTANT_PRESENCE_IDLE
+  let summonShortcut = ''
+
+  const sendPresence = (): void => {
+    for (const wc of deps.windows.presenceTargets()) {
+      if (!wc.isDestroyed()) wc.send('assistant:presence', presence)
+    }
+  }
+
+  const syncWindows = (): void => {
+    const on = assistantOn()
+    if (!on) {
+      // Nothing Argos started outlives its switch: the question in flight stops, and the
+      // presence is forgotten so a window made later starts idle.
+      assistantAsk?.abort.abort('stopped')
+      presence = ASSISTANT_PRESENCE_IDLE
+    }
+    const want = on ? assistantWindowsWanted(true, getConfig().assistantPrefs, deps.takenShortcuts()) : ASSISTANT_WINDOWS_NONE
+    try {
+      summonShortcut = deps.windows.sync(want)
+    } catch (err: unknown) {
+      summonShortcut = ''
+      console.warn('[assistant] could not set up its windows:', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // From the main window only, whenever its orb state, its unseen count or what waits
+  // changes. Cleaned field by field, cached, and passed on to the summon window and the orb.
+  ipcMain.on('assistant:presence', (event, raw: unknown) => {
+    if (!assistantOn() || !deps.isMainWindow(event.sender)) return
+    const next = cleanPresence(raw)
+    if (!next || samePresence(next, presence)) return
+    presence = next
+    sendPresence()
+  })
+
+  // For a window that has just opened: the last presence the main window sent.
+  ipcMain.handle('assistant:presence-get', (): AssistantPresence | null => (assistantOn() ? presence : null))
+
+  // The counts the chips and the morning line pick their fixed text from. Never a model.
+  ipcMain.handle('assistant:glance', async (): Promise<AssistantGlanceResult> => {
+    if (!assistantOn()) return null
+    const now = Date.now()
+    const runs = await deps
+      .getOpsLedger()
+      .listRuns({ limit: SNAPSHOT_RUNS_READ })
+      .then((r) => (r.ok ? r.runs : []))
+      .catch(() => [])
+    // One entry per unanswered request, with its session when it has one.
+    const waitingOn = (pending: ReadonlyMap<string, { req: Record<string, unknown> }>): string[] =>
+      [...pending.values()].map((p) => (typeof p.req.appSessionId === 'string' ? p.req.appSessionId : ''))
+    const askedToday = quietly('read the usage', () => store().usageFile().days[dayOf(now)]?.questions) ?? 0
+    return glanceOf({
+      now,
+      runs,
+      terminalIds: deps.listTerminals().map((info) => info.id),
+      busyTerminalIds: deps.busyTerminals(),
+      waitingTerminalIds: deps.waitingTerminals(),
+      opsWaitingSessionIds: [...waitingOn(deps.pendingApprovals), ...waitingOn(deps.pendingOperatorAsks)],
+      todos: quietly('read the todos', () => deps.companionStore().listTodos()) ?? [],
+      askedToday
+    })
+  })
+
+  // The summon window: shown or hidden (the orb's click, the shortcut), hidden (Escape,
+  // blur), and the way back to the main window on the assistant view.
+  ipcMain.on('assistant:summon-toggle', () => {
+    if (assistantOn()) deps.windows.toggleSummon()
+  })
+  ipcMain.on('assistant:summon-hide', () => {
+    if (assistantOn()) deps.windows.hideSummon()
+  })
+  ipcMain.on('assistant:open-main', () => {
+    if (!assistantOn()) return
+    deps.windows.hideSummon()
+    deps.showMainOnAssistant()
+  })
+
+  // The summon accelerator that registered, '' for none (empty in the prefs, taken by the
+  // app, or refused by the system): what Settings shows beside the one asked for.
+  ipcMain.handle('assistant:summon-shortcut', (): string => (assistantOn() ? summonShortcut : ''))
+
   return {
+    syncWindows,
     // Retention is kept whatever the switches say: what was saved for N days is gone after N
     // days, even while the assistant is off. Nothing is created when nothing was saved.
     pruneOnStart: () => void quietly('prune the conversations', () => store().prune(getConfig().assistantPrefs.retentionDays))
