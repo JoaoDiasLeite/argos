@@ -114,6 +114,7 @@ export interface FileNode {
 export type { EnabledProviders, ProviderId } from '../../shared/providers'
 import type { EnabledProviders, ProviderId } from '../../shared/providers'
 import type { TodoDueChoice, TodoRemindOffset } from '../../shared/assistant-todo'
+import type { PlannerDayChoice } from '../../shared/assistant-planner'
 
 /** What a popped-out chat's window needs to attach to the chat's terminal (mirrors
  *  ChatPopoutSpec in src/main/chat-popout.ts). */
@@ -368,7 +369,17 @@ export type AssistantProposalView = 'servers' | 'planner' | 'companion' | 'usage
 export interface AssistantProposalCard {
   id: string
   askId: string
-  kind: 'open-chat' | 'open-intervention' | 'open-project' | 'open-settings' | 'open-view' | 'todo-add' | 'todo-done' | 'todo-remind'
+  kind:
+    | 'open-chat'
+    | 'open-intervention'
+    | 'open-project'
+    | 'open-settings'
+    | 'open-view'
+    | 'todo-add'
+    | 'todo-done'
+    | 'todo-remind'
+    | 'planner-task'
+    | 'sprint-move'
   label:
     | {
         key: 'app.assistant.card.openChat' | 'app.assistant.card.openIntervention' | 'app.assistant.card.openProject' | 'app.assistant.card.todoDone'
@@ -378,6 +389,8 @@ export interface AssistantProposalCard {
     | { key: 'app.assistant.card.openView'; params: { view: AssistantProposalView } }
     | { key: 'app.assistant.card.todoAdd'; params: { title: string; due: TodoDueChoice } }
     | { key: 'app.assistant.card.todoRemind'; params: { name: string; offset: TodoRemindOffset } }
+    | { key: 'app.assistant.card.plannerTask'; params: { title: string; day: PlannerDayChoice } }
+    | { key: 'app.assistant.card.sprintMove'; params: { name: string; to: string } }
   /** Epoch ms: past it, confirm answers null. */
   expiresAt: number
 }
@@ -392,11 +405,9 @@ export type AssistantProposalIntent =
   | { kind: 'open-settings'; section: AssistantProposalSection }
   | { kind: 'open-view'; view: AssistantProposalView }
 
-/** What the user may change on an add card before the click. */
-export interface AssistantCardEdit {
-  title: string
-  due: TodoDueChoice
-}
+/** What the user may change on an add card before the click: a todo's title and due, or a
+ *  Planner task's title and day. */
+export type AssistantCardEdit = { title: string; due: TodoDueChoice } | { title: string; day: PlannerDayChoice }
 
 /** What the main window says about Argos, for the summon window and the mini orb (mirror of
  *  main's assistant-presence-pure.ts). Enums and counts only: no caption, no name. */
@@ -2277,6 +2288,9 @@ declare global {
       // Planner
       plannerGet: (weekStart: string) => Promise<WeekPlan>
       plannerSave: (week: WeekPlan) => Promise<WeekPlan>
+      /** Main changed the week that starts on `weekStart` itself (a Planner card of Argos the
+       *  user confirmed). Returns the unsubscribe. */
+      onPlannerChanged: (cb: (weekStart: string) => void) => () => void
 
       plannerAssist: (payload: {
         mode: PlannerAssistMode
@@ -2290,6 +2304,9 @@ declare global {
       // Sprints (Scrum board / standups / burndown)
       sprintList: () => Promise<Sprint[]>
       sprintSave: (sprint: Sprint) => Promise<Sprint>
+      /** Main changed the sprints itself (a sprint move of Argos the user confirmed). Returns
+       *  the unsubscribe. */
+      onSprintsChanged: (cb: () => void) => () => void
       sprintDelete: (id: string) => Promise<Sprint[]>
       standupGenerate: (payload: {
         projectPath?: string

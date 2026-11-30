@@ -262,7 +262,8 @@ import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
 import { registerAssistantIpc } from './assistant-ipc'
-import type { CompanionIntent } from './assistant-proposals-pure'
+import type { CompanionIntent, PlannerIntent } from './assistant-proposals-pure'
+import { moveSprintItem, plannerDayIndex, withPlannerTask } from '../shared/assistant-planner'
 import { remindAtFor, todoFromAdd, withReminder } from './assistant-todo-pure'
 import { createAssistantWindows } from './assistant-window'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
@@ -3440,6 +3441,7 @@ const assistantIpc = registerAssistantIpc({
     sendToMainWindow('assistant:intent', intent)
   },
   applyCompanionIntent,
+  applyPlannerIntent,
   takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
   // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
   // prefs ask for it. The orb keeps its place in userData/assistant/window.json.
@@ -3984,16 +3986,56 @@ setSecretHintSink((id, kind) => send('remote-shell:secret-hint', { id, kind }))
 // ─── Planner ──────────────────────────────────────────────────────────────────
 
 ipcMain.handle('planner:get', (_, weekStart: string) => getWeek(weekStart))
-ipcMain.handle('planner:save', (_, week: WeekPlan) => saveWeek(week))
+/** `planner:save`: a week saved as given. Also what a confirmed Planner card of Argos saves through. */
+function plannerSave(week: WeekPlan): WeekPlan {
+  return saveWeek(week)
+}
+ipcMain.handle('planner:save', (_, week: WeekPlan) => plannerSave(week))
 
 // ─── Sprints (Scrum board / standups / burndown) ───────────────────────────────
 
 ipcMain.handle('sprint:list', () => listSprints())
-ipcMain.handle('sprint:save', (_, sprint: Sprint) => {
+/** `sprint:save`: a sprint saved as given, and the Companion told (its promoted todos read
+ *  through to the sprint). Also what a confirmed sprint move of Argos saves through. */
+function sprintSave(sprint: Sprint): Sprint {
   const saved = saveSprint(sprint)
   companionSprintChanged()
   return saved
-})
+}
+ipcMain.handle('sprint:save', (_, sprint: Sprint) => sprintSave(sprint))
+
+/**
+ * A Planner card of Argos the user confirmed (assistant-ipc.ts), run through the same paths
+ * as the Planner's own controls: the task is added as the Planner's "add a task" adds it and
+ * saved as `planner:save` saves; the item is moved as the sprint board's "move" moves it and
+ * both sprints saved as `sprint:save` saves (the shared edits are in
+ * src/shared/assistant-planner.ts). Everything is read again from disk at the click: an
+ * item that left its sprint, or a sprint closed or gone since, is not moved. The main
+ * window is told, so a Planner it shows reads the change instead of saving over it.
+ */
+function applyPlannerIntent(intent: PlannerIntent): boolean {
+  switch (intent.kind) {
+    case 'planner-task': {
+      const next = withPlannerTask(getWeek(intent.weekStart), { title: intent.title, day: plannerDayIndex(intent.day) }, randomUUID())
+      if (!next) return false
+      plannerSave(next)
+      sendToMainWindow('planner:changed', { weekStart: intent.weekStart })
+      return true
+    }
+    case 'sprint-move': {
+      const sprints = listSprints()
+      const from = sprints.find((s) => s.id === intent.fromSprintId)
+      const to = sprints.find((s) => s.id === intent.toSprintId)
+      const moved = from && to ? moveSprintItem(from, to, intent.itemId, Date.now()) : null
+      if (!moved) return false
+      // The target first: a failure between the two writes leaves the item in both, never in neither.
+      sprintSave(moved.to)
+      sprintSave(moved.from)
+      sendToMainWindow('sprints:changed')
+      return true
+    }
+  }
+}
 ipcMain.handle('sprint:delete', (_, id: string) => {
   const left = deleteSprint(id)
   companionSprintChanged()

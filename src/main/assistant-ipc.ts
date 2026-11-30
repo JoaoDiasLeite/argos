@@ -26,12 +26,16 @@ import {
   type SnapshotRefs,
   type SnapshotSources
 } from './assistant-pure'
-import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from './assistant-tools-pure'
+import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf, type AskedLookups } from './assistant-tools-pure'
 import { assistantToolServer } from './assistant-tools'
 import {
   assistantAllowedToolIds,
   isCompanionIntent,
+  isNavigationIntent,
+  isPlannerIntent,
   type CompanionIntent,
+  type PlannerIntent,
+  type ProposalIntent,
   type NavigationIntent,
   type ProposalCard,
   type ProposalToolName
@@ -106,6 +110,11 @@ export interface AssistantIpcDeps {
    *  the ones its view's controls call. False when it could not (the todo is gone or done,
    *  the title was refused, the write failed). Called only with an intent main confirmed. */
   applyCompanionIntent: (intent: CompanionIntent) => boolean
+  /** Runs a confirmed Planner card (a task added to this week's plan, a sprint item moved)
+   *  through the Planner's and the sprint board's own save paths. False when it could not
+   *  (the item or a sprint is gone or closed, the title was refused, the write failed).
+   *  Called only with an intent main confirmed. */
+  applyPlannerIntent: (intent: PlannerIntent) => boolean
   /** The global shortcuts the app already holds (overlay, companion, dictation), so the
    *  summon shortcut never takes one of them. */
   takenShortcuts: () => readonly string[]
@@ -364,11 +373,16 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
         pinned: cleanPinned(p.pinned)
       })
       const ledger = deps.getOpsLedger()
+      // What this question's lookups showed by position (the sprints), filled as the model
+      // looks, so a sprint move resolves against what it saw in this same answer.
+      const asked: AskedLookups = {}
       // Each proposal is checked against this question's snapshot, and refused once the gate
       // or the switch went off while the question ran.
       const propose = proposing
         ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> =>
-            proposalsOn() ? proposals.propose(askId, { snapshot, refs, question }, tool, input) : Promise.resolve({ error: 'proposals are off' })
+            proposalsOn()
+              ? proposals.propose(askId, { snapshot, refs, question, asked, now: Date.now() }, tool, input)
+              : Promise.resolve({ error: 'proposals are off' })
         : undefined
       const server = await assistantToolServer(
         refs.runIds,
@@ -382,7 +396,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
           cliUpdates: cliUpdatesState,
           now: Date.now
         },
-        propose
+        propose,
+        asked
       )
       const send = (channel: string, data: Record<string, unknown>): void => {
         if (!event.sender.isDestroyed()) event.sender.send(channel, { askId, ...data })
@@ -459,18 +474,26 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
 
   // ─── Proposals (phase 5) ────────────────────────────────────────────────────
   // The card's button and its dismiss. Confirm hands back the intent main resolved and
-  // logged, once; the view then runs what the app's own control runs. A todo card is run
-  // here instead, through the Companion's own store paths, and the view only hears that it
-  // ran: the todo's id never leaves main. Both refuse while the gate or the proposals switch
-  // is off (the cards were expired when it went off).
+  // logged, once; the view then runs what the app's own control runs. A todo card or a
+  // Planner card is run here instead, through the Companion's, the Planner's or the sprint
+  // board's own save paths, and the view only hears that it ran: the ids behind it never
+  // leave main. Both refuse while the gate or the proposals switch is off (the cards were
+  // expired when it went off).
 
-  /** A confirmed todo card, run; false when it could not be. The click is already logged as
-   *  confirmed, so the ledger may show a confirmation whose save then failed. */
-  const runCompanionIntent = (intent: CompanionIntent): boolean => {
+  /** A confirmed card main runs itself (a todo, a Planner task, a sprint move), run; null
+   *  when it is not one of those, false when it could not be. The click is already logged
+   *  as confirmed, so the ledger may show a confirmation whose save then failed. */
+  const runInMain = (intent: ProposalIntent): boolean | null => {
+    const apply = isCompanionIntent(intent)
+      ? () => deps.applyCompanionIntent(intent)
+      : isPlannerIntent(intent)
+        ? () => deps.applyPlannerIntent(intent)
+        : null
+    if (!apply) return null
     try {
-      return deps.applyCompanionIntent(intent)
+      return apply()
     } catch (err: unknown) {
-      console.warn('[assistant] a confirmed todo card could not be saved:', err instanceof Error ? err.message : String(err))
+      console.warn(`[assistant] a confirmed ${intent.kind} card could not be saved:`, err instanceof Error ? err.message : String(err))
       return false
     }
   }
@@ -479,8 +502,9 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     if (!proposalsOn()) return null
     const intent = await proposals.confirm(id, edit)
     if (!intent) return null
-    if (isCompanionIntent(intent)) return runCompanionIntent(intent) ? { kind: 'applied' } : null
-    return intent
+    const ran = runInMain(intent)
+    if (ran !== null) return ran ? { kind: 'applied' } : null
+    return isNavigationIntent(intent) ? intent : null
   })
 
   // A card clicked in the summon window, which is another renderer: main confirms it here, by
@@ -490,8 +514,10 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     if (!proposalsOn()) return false
     const intent = await proposals.confirm(id, edit)
     if (!intent) return false
-    // A todo card goes nowhere: it is saved here, and the summon window stays up.
-    if (isCompanionIntent(intent)) return runCompanionIntent(intent)
+    // A todo or Planner card goes nowhere: it is saved here, and the summon window stays up.
+    const ran = runInMain(intent)
+    if (ran !== null) return ran
+    if (!isNavigationIntent(intent)) return false
     deps.windows.hideSummon()
     deps.openIntentInMain(intent)
     return true

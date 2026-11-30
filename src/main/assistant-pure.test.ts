@@ -472,6 +472,8 @@ describe('selfLines', () => {
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('propose where to go in the app (propose_open)')
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('a change to the todos in Companion (add one, mark one done, set a reminder on one)')
     expect(selfLines(SELF).join('\n')).not.toContain('Companion (add one')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain("a task added to this week's plan in the Planner, and a sprint item moved to another sprint")
+    expect(selfLines(SELF).join('\n')).not.toContain('sprint item moved')
     expect(selfLines(SELF).join('\n')).toContain('You cannot act: you cannot run commands')
   })
 })
@@ -514,6 +516,19 @@ describe('buildAskPrompt: proposals', () => {
     expect(p).toMatch(/only\s+mentioning a task, or asking about one, is not asking to add it/)
     expect(p).toMatch(/Never say you added,\s+ticked or set anything/)
     expect(buildAskPrompt({ ...base, self: SELF })).not.toContain('propose_todo')
+  })
+
+  it('with proposals, says when a Planner task or a sprint move may be proposed, and how', () => {
+    const p = buildAskPrompt({ ...base, self: { ...SELF, canPropose: true } })
+    expect(p).toContain("PROPOSE a task for this week's plan in the Planner with propose_planner_task")
+    // "Task" alone stays a todo: the Planner only when the week, the plan or the Planner is named.
+    expect(p).toMatch(/a todo, a task or a reminder that names none of those is a\s+Companion todo/)
+    expect(p).toContain('PROPOSE moving one sprint item to another sprint with propose_sprint_move')
+    expect(p).toMatch(/Look the sprints up first, in the same\s+answer/)
+    expect(p).toMatch(/Asking about the week or the sprints is not asking to change them/)
+    const off = buildAskPrompt({ ...base, self: SELF })
+    expect(off).not.toContain('propose_planner_task')
+    expect(off).not.toContain('propose_sprint_move')
   })
 
   it('names the places in the language of the prompt in both versions', () => {

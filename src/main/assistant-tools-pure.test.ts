@@ -8,6 +8,7 @@ import {
   recentChatsView,
   redactText,
   runDetails,
+  sprintsLookup,
   sprintsView,
   toolNameOf,
   usageView,
@@ -223,18 +224,20 @@ describe('sprintsView', () => {
     const v = sprintsView([sprint({ name: 'Old', status: 'completed' }), sprint({ name: 'Next', status: 'planning', items: [] }), sprint()])
     expect(v.map((s) => s.name)).toEqual(['Sprint 12', 'Next'])
     expect(v[0]).toEqual({
+      n: 1,
       name: 'Sprint 12',
       status: 'active',
       goal: 'Migrar o staging',
       start: '2026-11-23',
       end: '2026-12-04',
       items: [
-        { title: 'Certificado', status: 'done', points: 2 },
-        { title: 'DNS', status: 'in-progress' },
-        { title: 'Runbook', status: 'todo', points: 3 }
+        { n: 1, title: 'Certificado', status: 'done', points: 2 },
+        { n: 2, title: 'DNS', status: 'in-progress' },
+        { n: 3, title: 'Runbook', status: 'todo', points: 3 }
       ],
       totals: { todo: 1, inProgress: 1, done: 1 }
     })
+    expect(v.map((s) => s.n)).toEqual([1, 2])
   })
 
   it('lets through only the fields it names', () => {
@@ -247,7 +250,45 @@ describe('sprintsView', () => {
       }) as never
     ])
     expectNoLeak(v)
-    expect(v[0].items).toEqual([{ title: 'DNS', status: 'todo' }])
+    expect(v[0].items).toEqual([{ n: 1, title: 'DNS', status: 'todo' }])
+    // The keys, exactly: an id is kept in the refs, never shown.
+    expect(Object.keys(v[0]).sort()).toEqual(['end', 'goal', 'items', 'n', 'name', 'start', 'status', 'totals'])
+    expect(Object.keys(v[0].items[0]).sort()).toEqual(['n', 'status', 'title'])
+  })
+
+  it('keeps the id behind each number in the refs, built in the same pass', () => {
+    const { view, refs } = sprintsLookup([
+      sprint({ id: 'sprint_old', name: 'Old', status: 'completed', items: [{ id: 'item_old', title: 'x', status: 'todo' }] }),
+      sprint({
+        id: 'sprint_a',
+        items: [
+          { id: 'item_1', title: 'Certificado', status: 'todo' },
+          { id: 'item_blank', title: '   ', status: 'todo' },
+          { title: 'No id', status: 'todo' },
+          { id: 'item_3', title: 'Runbook', status: 'done' }
+        ]
+      }),
+      sprint({ name: 'Next', status: 'planning', items: [], updatedAt: 0 })
+    ] as never)
+    expect(refs.sprintIds).toEqual(['sprint_a', ''])
+    // An item with no title is dropped, and the numbers count only what is shown.
+    expect(refs.itemIds).toEqual([['item_1', '', 'item_3'], []])
+    expect(view[0].items.map((i) => [i.n, i.title])).toEqual([
+      [1, 'Certificado'],
+      [2, 'No id'],
+      [3, 'Runbook']
+    ])
+    expect(JSON.stringify(view)).not.toMatch(/sprint_|item_/)
+  })
+
+  it('numbers only the items it shows', () => {
+    const items = Array.from({ length: 65 }, (_, i) => ({ id: `item_${i}`, title: `Item ${i}`, status: 'todo' }))
+    const { view, refs } = sprintsLookup([sprint({ id: 's', items })] as never)
+    expect(view[0].items).toHaveLength(60)
+    expect(refs.itemIds[0]).toHaveLength(60)
+    expect(view[0].items[59]).toEqual({ n: 60, title: 'Item 59', status: 'todo' })
+    expect(refs.itemIds[0][59]).toBe('item_59')
+    expect(view[0].itemsNotShown).toBe(5)
   })
 })
 

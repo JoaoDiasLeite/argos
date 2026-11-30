@@ -73,6 +73,8 @@ describe('todo cards', () => {
     expect(confirmKeyFor('todo-add')).toBe('app.assistant.card.confirmAdd')
     expect(confirmKeyFor('todo-done')).toBe('app.assistant.card.confirmDone')
     expect(confirmKeyFor('todo-remind')).toBe('app.assistant.card.confirmRemind')
+    expect(confirmKeyFor('planner-task')).toBe('app.assistant.card.confirmAdd')
+    expect(confirmKeyFor('sprint-move')).toBe('app.assistant.card.confirmMove')
   })
 
   it("sends an add card's fields as the user left them, and nothing for another card", () => {
@@ -87,6 +89,39 @@ describe('todo cards', () => {
 
   it('never navigates for a todo intent or a todo card main ran', () => {
     for (const intent of [{ kind: 'applied' }, { kind: 'todo-add', title: 'x', due: 'none' }, { kind: 'todo-done', todoId: 't' }, { kind: 'todo-remind', todoId: 't', offset: 'in_1h' }]) {
+      expect(navigationFor(intent)).toBeNull()
+    }
+  })
+})
+
+describe('Planner cards', () => {
+  const task: AssistantProposalCard = {
+    id: 'p',
+    askId: 'a',
+    kind: 'planner-task',
+    label: { key: 'app.assistant.card.plannerTask', params: { title: 'Review the PR', day: 'thu' } },
+    expiresAt: 9
+  }
+  const move: AssistantProposalCard = {
+    id: 'm',
+    askId: 'a',
+    kind: 'sprint-move',
+    label: { key: 'app.assistant.card.sprintMove', params: { name: 'DNS', to: 'Sprint 13' } },
+    expiresAt: 9
+  }
+
+  it("sends a task card's title and day as the user left them", () => {
+    expect(cardEditFor(task, undefined)).toEqual({ title: 'Review the PR', day: 'thu' })
+    expect(cardEditFor(task, { title: ' Review\nthe PR ', day: 'unscheduled' })).toEqual({ title: 'Review the PR', day: 'unscheduled' })
+    for (const title of ['', ' ', 'x'.repeat(501)]) expect(cardEditFor(task, { title, day: 'mon' })).toBeNull()
+  })
+
+  it('sends nothing with a move card, and never navigates for a Planner intent', () => {
+    expect(cardEditFor(move, undefined)).toBeUndefined()
+    for (const intent of [
+      { kind: 'planner-task', title: 'x', day: 'mon', weekStart: '2026-11-23' },
+      { kind: 'sprint-move', fromSprintId: 'a', itemId: 'i', toSprintId: 'b' }
+    ]) {
       expect(navigationFor(intent)).toBeNull()
     }
   })

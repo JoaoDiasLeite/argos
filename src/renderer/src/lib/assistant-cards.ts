@@ -1,6 +1,7 @@
 import type { AssistantCardEdit, AssistantProposalCard, AssistantProposalIntent, AssistantProposalSection, AssistantProposalView } from '../types'
 import { SETTINGS_SECTIONS } from '../../../shared/settings-section-ids'
 import { cleanTodoTitle, type TodoDueChoice } from '../../../shared/assistant-todo'
+import type { PlannerDayChoice } from '../../../shared/assistant-planner'
 
 // Argos's proposal cards (labs), the parts that need no React. A card is a sentence and one
 // button; the button runs `navigationFor(intent)` only with the intent main handed back
@@ -92,33 +93,57 @@ export function confirmKeyFor(kind: AssistantProposalCard['kind']):
   | 'app.assistant.card.confirm'
   | 'app.assistant.card.confirmAdd'
   | 'app.assistant.card.confirmDone'
-  | 'app.assistant.card.confirmRemind' {
+  | 'app.assistant.card.confirmRemind'
+  | 'app.assistant.card.confirmMove' {
   switch (kind) {
     case 'todo-add':
+    case 'planner-task':
       return 'app.assistant.card.confirmAdd'
     case 'todo-done':
       return 'app.assistant.card.confirmDone'
     case 'todo-remind':
       return 'app.assistant.card.confirmRemind'
+    case 'sprint-move':
+      return 'app.assistant.card.confirmMove'
     default:
       return 'app.assistant.card.confirm'
   }
 }
 
-/** What an add card's fields hold, as the user left them. */
+/** What a todo add card's fields hold, as the user left them. */
 export interface TodoDraftFields {
   title: string
   due: TodoDueChoice
 }
 
+/** What a Planner add card's fields hold, as the user left them. */
+export interface PlannerDraftFields {
+  title: string
+  day: PlannerDayChoice
+}
+
+export type DraftFields = TodoDraftFields | PlannerDraftFields
+
+/** The fields an add card starts with (main's proposal), or undefined for a card with none. */
+export function draftOf(card: AssistantProposalCard): DraftFields | undefined {
+  const label = card.label
+  if (label.key === 'app.assistant.card.todoAdd') return { title: label.params.title, due: label.params.due }
+  if (label.key === 'app.assistant.card.plannerTask') return { title: label.params.title, day: label.params.day }
+  return undefined
+}
+
 /**
- * What a click sends with an add card: the title and due as the user left them, or null
- * when the title is not one main would save (empty, more than one line's worth, too long),
- * in which case the button stays off. Main checks it again. Any other card sends nothing.
+ * What a click sends with an add card: the title and the due (a todo) or the day (a Planner
+ * task) as the user left them, or null when the title is not one main would save (empty,
+ * more than one line's worth, too long), in which case the button stays off. Main checks it
+ * again. Any other card sends nothing.
  */
-export function cardEditFor(card: AssistantProposalCard, fields: TodoDraftFields | undefined): AssistantCardEdit | undefined | null {
-  if (card.label.key !== 'app.assistant.card.todoAdd') return undefined
-  const f = fields ?? { title: card.label.params.title, due: card.label.params.due }
+export function cardEditFor(card: AssistantProposalCard, fields: DraftFields | undefined): AssistantCardEdit | undefined | null {
+  const start = draftOf(card)
+  if (!start) return undefined
+  const f = fields ?? start
   const title = cleanTodoTitle(f.title)
-  return title ? { title, due: f.due } : null
+  if (!title) return null
+  if ('day' in start) return { title, day: 'day' in f ? f.day : start.day }
+  return { title, due: 'due' in f ? f.due : start.due }
 }

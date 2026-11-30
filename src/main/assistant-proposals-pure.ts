@@ -19,10 +19,12 @@
 
 import { z } from 'zod'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../shared/settings-section-ids'
-import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS } from './assistant-tools-pure'
+import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, weekStartOf, type AskedLookups } from './assistant-tools-pure'
 import type { AssistantSnapshot, SnapshotRefs } from './assistant-pure'
 import type { OpsAuditEvent } from './ops-types'
 import { draftDue, todoDraftFromQuestion } from './assistant-todo-pure'
+import { draftDay, plannerDraftFromQuestion } from './assistant-planner-pure'
+import { PLANNER_DAY_CHOICES, cleanPlannerTitle, isPlannerDayChoice, type PlannerDayChoice } from '../shared/assistant-planner'
 import {
   TODO_DUE_CHOICES,
   TODO_REMIND_OFFSETS,
@@ -37,10 +39,10 @@ import {
 
 /**
  * Every kind of thing Argos may propose. Closed: a new kind is a decision, held by a test.
- * Step 1 of the roadmap's catalogue (go somewhere) and step 2 (the Companion's todos: add
- * one, mark one done, remind about one). Later steps add, each in its own pull request:
- * 'planner-task', 'sprint-move', 'chat-start', 'chat-stop', 'diagnosis-open'. None will
- * ever answer a gate.
+ * Step 1 of the roadmap's catalogue (go somewhere), step 2 (the Companion's todos: add
+ * one, mark one done, remind about one) and step 3 (the Planner: add a task to this week's
+ * plan, move a sprint item to another sprint). Later steps add, each in its own pull
+ * request: 'chat-start', 'chat-stop', 'diagnosis-open'. None will ever answer a gate.
  */
 export const PROPOSAL_KINDS = [
   'open-chat',
@@ -50,7 +52,9 @@ export const PROPOSAL_KINDS = [
   'open-view',
   'todo-add',
   'todo-done',
-  'todo-remind'
+  'todo-remind',
+  'planner-task',
+  'sprint-move'
 ] as const
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
 
@@ -69,17 +73,35 @@ export type ProposalIntent =
   | { kind: 'todo-add'; title: string; due: TodoDueChoice }
   | { kind: 'todo-done'; todoId: string }
   | { kind: 'todo-remind'; todoId: string; offset: TodoRemindOffset }
+  /** `title` is the user's, as for a todo; `weekStart` is the week main's clock was in when
+   *  it was proposed (the week the card names as "this week"). */
+  | { kind: 'planner-task'; title: string; day: PlannerDayChoice; weekStart: string }
+  | { kind: 'sprint-move'; fromSprintId: string; itemId: string; toSprintId: string }
 
 /** The intents the view runs itself (it goes somewhere); main hands these back on a click. */
 export type NavigationIntent = Extract<ProposalIntent, { kind: `open-${string}` }>
+export const isNavigationIntent = (i: ProposalIntent): i is NavigationIntent => i.kind.startsWith('open-')
+
 /** The intents main runs itself, through the Companion's own store paths, on a click. */
 export type CompanionIntent = Extract<ProposalIntent, { kind: `todo-${string}` }>
 
 export const isCompanionIntent = (i: ProposalIntent): i is CompanionIntent =>
   i.kind === 'todo-add' || i.kind === 'todo-done' || i.kind === 'todo-remind'
 
+/** The intents main runs itself, through the Planner's and the sprint board's own paths, on a click. */
+export type PlannerIntent = Extract<ProposalIntent, { kind: 'planner-task' | 'sprint-move' }>
+
+export const isPlannerIntent = (i: ProposalIntent): i is PlannerIntent => i.kind === 'planner-task' || i.kind === 'sprint-move'
+
 /** The proposal tools, by the name the model calls them. Closed, like the kinds. */
-export const PROPOSAL_TOOLS = ['propose_open', 'propose_todo_add', 'propose_todo_done', 'propose_todo_remind'] as const
+export const PROPOSAL_TOOLS = [
+  'propose_open',
+  'propose_todo_add',
+  'propose_todo_done',
+  'propose_todo_remind',
+  'propose_planner_task',
+  'propose_sprint_move'
+] as const
 export type ProposalToolName = (typeof PROPOSAL_TOOLS)[number]
 
 export const proposalToolId = (name: ProposalToolName): string => `mcp__${ASSISTANT_SERVER}__${name}`
@@ -130,6 +152,16 @@ export const PROPOSAL_TOOL_SHAPES = {
   propose_todo_remind: {
     n: z.number().int().min(1).max(POSITION_MAX),
     when: z.enum(TODO_REMIND_OFFSETS)
+  },
+  // No title either: the app takes it from the user's own question. Only which day.
+  propose_planner_task: {
+    day: z.enum(PLANNER_DAY_CHOICES).optional()
+  },
+  // Positions in what the sprints lookup of the same answer returned.
+  propose_sprint_move: {
+    sprint: z.number().int().min(1).max(POSITION_MAX),
+    item: z.number().int().min(1).max(POSITION_MAX),
+    to: z.number().int().min(1).max(POSITION_MAX)
   }
 } as const satisfies Record<ProposalToolName, z.ZodRawShape>
 
@@ -147,7 +179,15 @@ export const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalToolName, string> = {
     'Nothing happens unless the user confirms it with a click.',
   propose_todo_remind:
     "Propose a reminder on a todo, only when the user's own question asks to be reminded about it. `n`: that todo's \"n\" in STATE todos; " +
-    '`when`: "in_1h" (in an hour), "in_3h" (in three hours) or "tomorrow_morning". Nothing happens unless the user confirms it with a click.'
+    '`when`: "in_1h" (in an hour), "in_3h" (in three hours) or "tomorrow_morning". Nothing happens unless the user confirms it with a click.',
+  propose_planner_task:
+    "Propose to add a task to this week's plan in the Planner, only when the user's own question asks to add something to their week, their weekly plan or the Planner. " +
+    "You give no title: the app takes it from the user's question, and the user can edit it on the card before confirming. " +
+    '`day` (optional): "mon" to "sun" for that day of this week, or "unscheduled", only when the user said which day. Nothing happens unless the user confirms it with a click.',
+  propose_sprint_move:
+    "Propose to move one sprint item to another sprint, only when the user's own question asks to move it. Call the sprints lookup first in this answer: " +
+    '`sprint` is the "n" of the sprint the item is in, `item` the item\'s "n" in that sprint, and `to` the "n" of the sprint to move it to, all as that lookup returned them. ' +
+    'Nothing happens unless the user confirms it with a click.'
 }
 
 // ─── Validation and labels ──────────────────────────────────────────────────
@@ -156,9 +196,14 @@ export const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalToolName, string> = {
 export interface ProposalContext {
   snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects' | 'todos'>
   refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths' | 'todoIds'>
-  /** The user's question, as main received it: the only source of a new todo's title.
-   *  Absent: no todo can be added. */
+  /** The user's question, as main received it: the only source of a new todo's or a new
+   *  Planner task's title. Absent: neither can be added. */
   question?: string
+  /** What this question's lookups showed by position so far (the sprints), read when the
+   *  proposal comes. Absent or without sprints: no sprint item can be moved. */
+  asked?: AskedLookups
+  /** The clock this question reads "this week" and "today" on. Defaults to now. */
+  now?: number
 }
 
 /** The i18n key of each kind's card sentence (src/shared/i18n app.assistant.card.*). */
@@ -170,7 +215,9 @@ export const CARD_LABEL_KEYS = {
   'open-view': 'app.assistant.card.openView',
   'todo-add': 'app.assistant.card.todoAdd',
   'todo-done': 'app.assistant.card.todoDone',
-  'todo-remind': 'app.assistant.card.todoRemind'
+  'todo-remind': 'app.assistant.card.todoRemind',
+  'planner-task': 'app.assistant.card.plannerTask',
+  'sprint-move': 'app.assistant.card.sprintMove'
 } as const satisfies Record<ProposalKind, string>
 
 /**
@@ -186,6 +233,8 @@ export type CardLabel =
   | { key: (typeof CARD_LABEL_KEYS)['open-view']; params: { view: AssistantViewTarget } }
   | { key: (typeof CARD_LABEL_KEYS)['todo-add']; params: { title: string; due: TodoDueChoice } }
   | { key: (typeof CARD_LABEL_KEYS)['todo-remind']; params: { name: string; offset: TodoRemindOffset } }
+  | { key: (typeof CARD_LABEL_KEYS)['planner-task']; params: { title: string; day: PlannerDayChoice } }
+  | { key: (typeof CARD_LABEL_KEYS)['sprint-move']; params: { name: string; to: string } }
 
 export interface ResolvedProposal {
   intent: ProposalIntent
@@ -232,6 +281,10 @@ export function resolveProposal(tool: string, input: unknown, ctx: ProposalConte
     case 'propose_todo_done':
     case 'propose_todo_remind':
       return resolveTodo(tool, raw, ctx)
+    case 'propose_planner_task':
+      return resolvePlannerTask(raw, ctx)
+    case 'propose_sprint_move':
+      return resolveSprintMove(raw, ctx)
   }
 }
 
@@ -340,22 +393,89 @@ function resolveTodo(tool: keyof typeof TODO_FIELDS, raw: Record<string, unknown
   }
 }
 
-/** What the user may change on a card before the click: an add card's title and due. */
+/**
+ * A Planner proposal: a new task on this week's plan. Its title comes from the user's
+ * question (main's copy, never the model's), only a day enum from the model, and a day the
+ * user named wins. The week is the one main's clock is in now. The audit names it as fixed
+ * text only, as a new todo: its title is the user's question, which the ledger never holds.
+ */
+function resolvePlannerTask(raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
+  if (givenFields(raw).some((k) => k !== 'day')) return { ok: false, error: 'wrong fields for propose_planner_task' }
+  if (raw.day !== undefined && !isPlannerDayChoice(raw.day)) return { ok: false, error: 'no such day' }
+  const now = ctx.now ?? Date.now()
+  const draft = typeof ctx.question === 'string' ? plannerDraftFromQuestion(ctx.question, now) : null
+  if (!draft || !cleanPlannerTitle(draft.title)) return { ok: false, error: 'no question to take a title from' }
+  const day = draftDay(draft, raw.day as PlannerDayChoice | undefined)
+  return {
+    ok: true,
+    proposal: {
+      intent: { kind: 'planner-task', title: draft.title, day, weekStart: weekStartOf(now) },
+      label: { key: CARD_LABEL_KEYS['planner-task'], params: { title: draft.title, day } },
+      // Fixed: the title is the user's question, and the day may change on the card.
+      target: 'new planner task'
+    }
+  }
+}
+
+/**
+ * A sprint move: three positions in what the sprints lookup of this same question returned,
+ * resolved to the ids behind them. Without that lookup there is nothing to resolve against,
+ * and the model is told to look first. The card names the item and the sprint as the
+ * lookup read them from the app.
+ */
+function resolveSprintMove(raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
+  if (givenFields(raw).some((k) => k !== 'sprint' && k !== 'item' && k !== 'to')) return { ok: false, error: 'wrong fields for propose_sprint_move' }
+  const looked = ctx.asked?.sprints
+  if (!looked) return { ok: false, error: 'look up the sprints first, in this answer' }
+  const { view, refs } = looked
+  const sprints = Math.min(view.length, refs.sprintIds.length)
+  const s = isPosition(raw.sprint, sprints) ? raw.sprint : null
+  const fromSprintId = s ? refs.sprintIds[s - 1] : ''
+  if (!s || !fromSprintId) return { ok: false, error: 'no such sprint in the sprints lookup' }
+  const items = Math.min(view[s - 1].items.length, refs.itemIds[s - 1]?.length ?? 0)
+  const i = isPosition(raw.item, items) ? raw.item : null
+  const itemId = i ? refs.itemIds[s - 1][i - 1] : ''
+  if (!i || !itemId) return { ok: false, error: 'no such item in that sprint' }
+  const t = isPosition(raw.to, sprints) ? raw.to : null
+  const toSprintId = t ? refs.sprintIds[t - 1] : ''
+  if (!t || !toSprintId) return { ok: false, error: 'no such sprint to move it to' }
+  if (t === s) return { ok: false, error: 'the item is already in that sprint' }
+  const name = view[s - 1].items[i - 1].title
+  const to = view[t - 1].name
+  return {
+    ok: true,
+    proposal: {
+      intent: { kind: 'sprint-move', fromSprintId, itemId, toSprintId },
+      label: { key: CARD_LABEL_KEYS['sprint-move'], params: { name, to } },
+      target: `${name} (to ${to})`
+    }
+  }
+}
+
+/** What the user may change on a card before the click: an add card's title, and its due
+ *  (a todo) or its day (a Planner task). */
 export interface CardEdit {
   title?: unknown
   due?: unknown
+  day?: unknown
 }
 
 /**
  * The intent a click confirms, with the user's edit on the card. Only an add card takes
- * one: its title (one line, not empty, within the Companion's limit) and its due (one of
- * the enums). Any other card ignores it. Null when the edit is not one the card allows;
- * the card is then left as it was.
+ * one: its title (one line, not empty, within the limit) and its due (a todo) or its day
+ * (a Planner task), one of the enums. Any other card ignores it. Null when the edit is not
+ * one the card allows; the card is then left as it was.
  */
 export function withCardEdit(intent: ProposalIntent, edit: unknown): ProposalIntent | null {
-  if (intent.kind !== 'todo-add' || edit === undefined || edit === null) return intent
+  if ((intent.kind !== 'todo-add' && intent.kind !== 'planner-task') || edit === undefined || edit === null) return intent
   if (typeof edit !== 'object' || Array.isArray(edit)) return null
   const e = edit as CardEdit
+  if (intent.kind === 'planner-task') {
+    const title = e.title === undefined ? intent.title : cleanPlannerTitle(e.title)
+    if (!title) return null
+    if (e.day !== undefined && !isPlannerDayChoice(e.day)) return null
+    return { kind: 'planner-task', title, day: (e.day as PlannerDayChoice | undefined) ?? intent.day, weekStart: intent.weekStart }
+  }
   const title = e.title === undefined ? intent.title : cleanTodoTitle(e.title)
   if (!title) return null
   if (e.due !== undefined && !isTodoDueChoice(e.due)) return null

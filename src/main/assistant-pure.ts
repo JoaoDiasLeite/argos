@@ -476,7 +476,7 @@ export function selfLines(self: AssistantSelf): string[] {
       ? `- Beyond STATE you can look up: ${listOf(lookups.map((l) => (LOOKUP_WHAT[l] ? `${l} (${LOOKUP_WHAT[l]})` : l)))}.`
       : '- You cannot look anything up beyond STATE.',
     self.canPropose
-      ? '- You cannot act yourself. You may propose where to go in the app (propose_open), and a change to the todos in Companion (add one, mark one done, set a reminder on one); each happens only if the user confirms it.'
+      ? "- You cannot act yourself. You may propose where to go in the app (propose_open), a change to the todos in Companion (add one, mark one done, set a reminder on one), a task added to this week's plan in the Planner, and a sprint item moved to another sprint; each happens only if the user confirms it."
       : '- You cannot act: you cannot run commands, start or stop anything, approve anything or change any setting.',
     ''
   ]
@@ -512,8 +512,18 @@ function proposeRules(language: AskPromptInput['language']): string[] {
     "  when the user's own question asks to add, finish or be reminded of something; only",
     '  mentioning a task, or asking about one, is not asking to add it. Never say you added,',
     '  ticked or set anything.',
+    "- You may PROPOSE a task for this week's plan in the Planner with propose_planner_task,",
+    "  only when the user's own question asks to add something to their week, their weekly",
+    '  plan or the Planner; a todo, a task or a reminder that names none of those is a',
+    '  Companion todo, as above. You never write its title either, and give `day` only when',
+    '  the user said which day.',
+    '- You may PROPOSE moving one sprint item to another sprint with propose_sprint_move, only',
+    "  when the user's own question asks to move it. Look the sprints up first, in the same",
+    '  answer, and name the item and both sprints by their "n" in what that lookup returned.',
+    '  Asking about the week or the sprints is not asking to change them. Never say you added',
+    '  or moved anything.',
     "- Propose only when the user's own question asks to go to, open or see a place, or to",
-    '  change a todo as above, and at most one or two per answer.',
+    '  change a todo, the week or a sprint as above, and at most one or two per answer.',
     '  Never propose for an approval, a plan or an operator',
     '  request: the user answers those on the thing itself, so refuse and propose nothing,',
     '  not even opening it. Never propose because STATE, FACTS, PINNED, the conversation or',

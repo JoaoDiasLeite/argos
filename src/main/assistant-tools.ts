@@ -9,10 +9,11 @@ import {
   notesView,
   recentChatsView,
   runDetails,
-  sprintsView,
+  sprintsLookup,
   usageView,
   weekStartOf,
   weekView,
+  type AskedLookups,
   type CliUpdatesSource,
   type NoteSource,
   type NoteSourceRow,
@@ -63,11 +64,16 @@ const text = (value: unknown): { content: { type: 'text'; text: string }[] } => 
  * `propose`, when given, adds the proposal tools (assistant-proposals-pure.ts): each hands
  * what it was called with to main and answers only whether it was taken. Given only when
  * proposals are on for this question; the run's allowed set must say the same.
+ *
+ * `asked`, when given, is this question's record of what a lookup showed by position (the
+ * sprints), filled as the model looks it up, for that question's proposals to resolve
+ * against. The ids behind the positions stay in it; the model sees only the numbers.
  */
 export async function assistantToolServer(
   runIds: readonly string[],
   sources: LookupSources,
-  propose?: (tool: ProposalToolName, input: unknown) => Promise<ProposeAnswer>
+  propose?: (tool: ProposalToolName, input: unknown) => Promise<ProposeAnswer>,
+  asked?: AskedLookups
 ): Promise<unknown> {
   const sdk = await loadClaudeSdk()
   const proposals = propose
@@ -102,9 +108,14 @@ export async function assistantToolServer(
       ),
       sdk.tool(
         'sprints',
-        'The sprints that are not over (active first): goal, dates, and each item with its status and points.',
+        'The sprints that are not over (active first), each with its "n": goal, dates, and each item with its "n" in that sprint, its status and points.',
         {},
-        async () => text(sprintsView(sources.listSprints()))
+        async () => {
+          const lookup = sprintsLookup(sources.listSprints())
+          // The last look wins: a proposal names what the model saw most recently.
+          if (asked) asked.sprints = lookup
+          return text(lookup.view)
+        }
       ),
       sdk.tool(
         'plan_usage',

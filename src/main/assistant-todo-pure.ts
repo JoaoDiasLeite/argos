@@ -15,7 +15,7 @@ import { TODO_TITLE_MAX, cleanTodoTitle, type TodoDueChoice, type TodoRemindOffs
 
 const L = '\\p{L}'
 /** Not followed by a letter: \b knows no "õ" or "ã". */
-const END = `(?![${L}])`
+export const END = `(?![${L}])`
 
 /** Greetings and courtesy in front of the request: "Argos,", "please", "can you", "podes". */
 const COURTESY = new RegExp(
@@ -58,10 +58,10 @@ const DUE_OF: Record<string, TodoDueChoice> = { today: 'today', tonight: 'today'
 /** Punctuation and courtesy the title does not keep at its end. */
 const TAIL = new RegExp(`(?:[\\s,;:.!?…]+|\\s*,?\\s*(?:please|pls|por\\s+favor|obrigad[oa]|thanks|thank\\s+you)${END})+$`, 'iu')
 /** Quotes around the whole title. */
-const QUOTED = /^["“”'‘’«](.+)["“”'‘’»]$/u
+export const QUOTED = /^["“”'‘’«](.+)["“”'‘’»]$/u
 
-const oneLine = (s: string): string => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
-const trimTail = (s: string): string => {
+export const oneLine = (s: string): string => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+export const trimTail = (s: string): string => {
   for (;;) {
     const next = s.replace(TAIL, '')
     if (next === s) return s
@@ -69,8 +69,14 @@ const trimTail = (s: string): string => {
   }
 }
 /** Cut at a whole character (no half of a surrogate pair). */
-const clipTitle = (s: string): string => (s.length <= TODO_TITLE_MAX ? s : Array.from(s.slice(0, TODO_TITLE_MAX)).slice(0, -1).join('').trim())
-const capitalised = (s: string): string => (s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s)
+export const clipTitle = (s: string): string => (s.length <= TODO_TITLE_MAX ? s : Array.from(s.slice(0, TODO_TITLE_MAX)).slice(0, -1).join('').trim())
+export const capitalised = (s: string): string => (s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s)
+
+/** The question without the greeting and courtesy in front of the request. */
+export function withoutCourtesy(whole: string): string {
+  const rest = whole.replace(COURTESY, '')
+  return rest === whole ? whole.replace(COURTESY_ALONE, '') : rest
+}
 
 export interface TodoDraft {
   title: string
@@ -85,8 +91,7 @@ export interface TodoDraft {
  */
 export function todoDraftFromQuestion(question: string): TodoDraft {
   const whole = clipTitle(trimTail(oneLine(question)))
-  let rest = whole.replace(COURTESY, '')
-  if (rest === whole) rest = whole.replace(COURTESY_ALONE, '')
+  const rest = withoutCourtesy(whole)
   let title: string | null = null
   // A leading request first ("add a todo to send X to the list"), then the list at the end.
   const cut = rest.replace(EN_PREFIX, '').replace(PT_PREFIX, '')
