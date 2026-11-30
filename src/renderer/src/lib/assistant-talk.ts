@@ -1,14 +1,21 @@
 import { useSyncExternalStore } from 'react'
 import type { TalkState } from './assistant-orb-pure'
+import type { AssistantSavedTurn } from '../types'
 
 // The conversation with Argos, the assistant (labs). Held at module level, like the ops
 // event buffers, so leaving the assistant view does not lose it or the answer still on its
-// way: the subscription to the stream outlives any one mount. It lasts as long as the
-// window; nothing of it is saved.
+// way: the subscription to the stream outlives any one mount. Main saves each answered turn
+// when the user keeps conversations (Settings); this store holds the one on screen, its id
+// as main gave it, and a past exchange pinned to the next question.
 
 export interface TalkTurn {
   role: 'user' | 'assistant'
   text: string
+}
+
+export interface PinnedExchange {
+  question: string
+  answer: string
 }
 
 interface Store extends TalkState {
@@ -16,11 +23,18 @@ interface Store extends TalkState {
   turns: TalkTurn[]
   /** The question on screen: the one in flight, or the last one answered. */
   question: string
+  /** The conversation the next question continues: main's id, from the last answer or from
+   *  "Continue" on a saved one. Null starts a new one. */
+  conversationId: string | null
+  /** A past exchange that goes with the next question only. */
+  pinned: PinnedExchange | null
 }
 
 const HISTORY_SENT = 8
+/** How many saved exchanges "Continue" loads (the question sends the last 8 turns of them). */
+const CONTINUE_TURNS = 8
 
-let state: Store = { phase: 'idle', text: '', at: 0, turns: [], question: '' }
+let state: Store = { phase: 'idle', text: '', at: 0, turns: [], question: '', conversationId: null, pinned: null }
 let askId: string | null = null
 let subscribed = false
 const listeners = new Set<() => void>()
@@ -52,10 +66,18 @@ export async function askAssistant(raw: string): Promise<void> {
   const id = `ask_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   askId = id
   const history = state.turns.slice(-HISTORY_SENT)
+  const pinned = state.pinned
+  const conversationId = state.conversationId
   set({ phase: 'asking', text: '', error: undefined, lookup: undefined, question, at: Date.now() })
   let res: Awaited<ReturnType<typeof window.electronAPI.assistantAsk>>
   try {
-    res = await window.electronAPI.assistantAsk({ askId: id, question, history })
+    res = await window.electronAPI.assistantAsk({
+      askId: id,
+      question,
+      history,
+      ...(conversationId ? { conversationId } : {}),
+      ...(pinned ? { pinned } : {})
+    })
   } catch (err) {
     res = { ok: false, reason: 'error', error: err instanceof Error ? err.message : String(err) }
   }
@@ -69,7 +91,11 @@ export async function askAssistant(raw: string): Promise<void> {
       text,
       lookup: undefined,
       at: Date.now(),
-      turns: [...state.turns, { role: 'user', text: question }, { role: 'assistant', text }]
+      turns: [...state.turns, { role: 'user', text: question }, { role: 'assistant', text }],
+      conversationId: res.conversationId,
+      // A pin goes with one question: the one just answered. A pin set while it was in
+      // flight waits for the next. A failed question keeps it for the retry.
+      pinned: state.pinned === pinned ? null : state.pinned
     })
   } else if (res.reason === 'stopped') {
     // What had arrived stays on screen, but a cut answer is not kept as history.
@@ -82,6 +108,61 @@ export async function askAssistant(raw: string): Promise<void> {
 /** Stops the question in flight, if any. */
 export function stopAssistant(): void {
   if (askId) void window.electronAPI.assistantStop(askId).catch(() => undefined)
+}
+
+/** A saved conversation's last turns become the conversation on screen, its id kept, so the
+ *  next question continues it. False when it is gone (forgotten, pruned) or a question is
+ *  in flight. */
+export async function continueConversation(conversationId: string): Promise<boolean> {
+  if (askId) return false
+  let saved: AssistantSavedTurn[] = []
+  try {
+    saved = await window.electronAPI.assistantHistoryGet(conversationId)
+  } catch {
+    saved = []
+  }
+  if (askId || !saved.length) return false
+  const last = saved.slice(-CONTINUE_TURNS)
+  const end = last[last.length - 1]
+  set({
+    phase: 'done',
+    text: end.answer,
+    question: end.question,
+    error: undefined,
+    lookup: undefined,
+    at: Date.now(),
+    turns: last.flatMap((t): TalkTurn[] => [
+      { role: 'user', text: t.question },
+      { role: 'assistant', text: t.answer }
+    ]),
+    conversationId
+  })
+  return true
+}
+
+/** Pins a past exchange to the next question (one at a time; a new pin replaces it, null
+ *  unpins). */
+export function pinExchange(exchange: PinnedExchange | null): void {
+  set({ pinned: exchange && exchange.question.trim() && exchange.answer.trim() ? exchange : null })
+}
+
+/** Leaves the conversation on screen behind: the next question starts a new one. */
+export function newConversation(): void {
+  if (askId) return
+  set({ phase: 'idle', text: '', question: '', error: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null })
+}
+
+/** "Forget all": main deletes every saved conversation and fact, and the conversation on
+ *  screen goes with them. */
+export async function forgetAll(): Promise<boolean> {
+  let ok = false
+  try {
+    ok = (await window.electronAPI.assistantHistoryForget()).ok
+  } catch {
+    ok = false
+  }
+  if (ok) newConversation()
+  return ok
 }
 
 function subscribe(listener: () => void): () => void {
