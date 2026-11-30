@@ -1,24 +1,59 @@
 /* ── PendingRuns.css ─────────────────────────────────────────────────────────
-   The strip of chats still in flight, between the titlebar and the app body so it is
-   seen from every view. Routine, so untinted: quiet 8 px pills, each with its own state mark (draggable onto the panes, clickable to open). Only a run waiting for the
+   The strip of chats that need a look, between the titlebar and the app body so it is
+   seen from every view. One line, a fixed 38 px, never wraps: live chats get a chip each
+   (draggable onto the panes, clickable to open), what does not fit goes behind "+N", and
+   finished chats fold into one pill at the end. Routine, so untinted: quiet 8 px pills
+   (rounded means clickable), each with its own state mark. Only a run waiting for the
    operator takes a colour, --warn text and border, never a fill. ───────────────── */
 .pending-runs {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
   background: var(--bg-1);
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   flex-shrink: 0;
+  position: relative;
+  min-width: 0;
+}
+
+/* The live chips. Clips rather than wraps; fitChips keeps anything from being cut. The gap
+   is GAP in PendingRuns.tsx. */
+.pending-runs-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Out of sight, at natural width, for measuring only. Zero-sized and clipped so its
+   contents never widen the window; the chips inside do not shrink, so they still lay out
+   at the width they would have on the bar. */
+.pending-runs-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  display: flex;
+  gap: 6px;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .pending-run {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   height: 26px;
-  max-width: 280px;
+  max-width: 240px;
   padding: 0 2px 0 10px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
@@ -26,17 +61,6 @@
   transition: background 0.14s;
 }
 .pending-run:hover { background: var(--bg-2); }
-/* Finished chats sit after the live ones, set apart by a thin rule. */
-.pending-run.first-done { position: relative; margin-left: 10px; }
-.pending-run.first-done::before {
-  content: '';
-  position: absolute;
-  left: -10px;
-  top: 5px;
-  bottom: 5px;
-  width: 1px;
-  background: var(--border-light);
-}
 
 .pending-run-dot {
   width: 7px;
@@ -46,7 +70,8 @@
   background: var(--success);
   animation: pending-run-halo 1.8s ease-out infinite;
 }
-.pending-run.attention .pending-run-dot {
+.pending-run.attention .pending-run-dot,
+.pending-pop-row.attention .pending-run-dot {
   background: var(--warn);
   animation-name: pending-run-halo-warn;
 }
@@ -78,7 +103,6 @@
 }
 .pending-run-open:hover { color: var(--text-0); }
 .pending-run.attention .pending-run-open { color: var(--warn); }
-.pending-run.done .pending-run-open { color: var(--text-2); }
 
 /* The name gives way on a long chat, never the account beside it. */
 .pending-run-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -103,3 +127,102 @@
   background: transparent;
 }
 .pending-run-close:hover { color: var(--text-0); background: var(--bg-3); }
+
+/* "+N" and "N finished": pills that open a list. */
+.pending-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+.pending-pill:hover,
+.pending-pill.open { background: var(--bg-2); color: var(--text-0); }
+.pending-more.attention {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.pending-finished { position: relative; color: var(--text-2); }
+.pending-finished svg:last-child { opacity: 0.8; }
+/* Set apart from the live chips by a thin rule, as finished chats always were (halfway
+   across the bar's 10 px gap). */
+.pending-finished.after-live::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 5px;
+  bottom: 5px;
+  width: 1px;
+  background: var(--border-light);
+}
+
+/* The list a pill opens: the app's popover surface (see Menu.css), fixed under the pill so
+   the clipping track cannot cut it. */
+.pending-pop {
+  position: fixed;
+  z-index: 60;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.pending-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 6px 8px;
+}
+.pending-pop-all {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pending-pop-all:hover { background: var(--bg-2); color: var(--text-0); }
+
+.pending-pop-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-surface);
+  padding-right: 4px;
+  transition: background 0.12s;
+}
+.pending-pop-row:hover { background: var(--bg-2); }
+.pending-pop-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--text-1);
+  white-space: nowrap;
+  text-align: left;
+  background: transparent;
+}
+.pending-pop-open:hover { color: var(--text-0); }
+.pending-pop-row.attention .pending-pop-open { color: var(--warn); }

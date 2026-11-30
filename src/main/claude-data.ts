@@ -1060,6 +1060,10 @@ export interface ChatTranscript {
    *  yet. The fallback name of a conversation the CLI never titled. */
   preview: string
   messages: CCTranscriptMessage[]
+  /** False when the read stopped short of the end of the file (see `readSessionChecked`).
+   *  `messages` is then a prefix of the conversation, not all of it, and its length says
+   *  nothing about whether the chat moved. */
+  complete: boolean
 }
 
 /**
@@ -1084,6 +1088,7 @@ export async function readChatTranscript(
     let aiTitle = ''
     let customTitle = ''
     let preview = ''
+    let titleComplete = true
     if (full) {
       try {
         for await (const obj of iterJsonl(full)) {
@@ -1099,12 +1104,26 @@ export async function readChatTranscript(
         }
       } catch {
         // Whatever title was read before the failure still stands.
+        titleComplete = false
       }
     }
-    const messages = await readSession(sourceId, encodedDir, sessionId)
+    // Read the file resolveChatSource has just found without checking again that it is
+    // there: a miss now is the share hiccuping (a `\\wsl.localhost` path drops out for a
+    // moment), and reading it anyway turns that into a failed, incomplete read instead of
+    // the "no file, no messages" a plain readSession would answer.
+    const read = full
+      ? await readTranscriptFile(full)
+      : await readSessionChecked(sourceId, encodedDir, sessionId)
     // Empty, never a fallback to the session id — the caller needs to be able to tell
     // "not titled yet" from "titled".
-    return { sourceId, encodedDir, title: customTitle || aiTitle || '', preview, messages }
+    return {
+      sourceId,
+      encodedDir,
+      title: customTitle || aiTitle || '',
+      preview,
+      messages: read.messages,
+      complete: read.complete && titleComplete
+    }
   } catch {
     return null
   }
@@ -1116,13 +1135,47 @@ export async function readSession(
   sessionId: string,
   archived = false
 ): Promise<CCTranscriptMessage[]> {
+  return (await readSessionChecked(sourceId, encodedDir, sessionId, archived)).messages
+}
+
+/**
+ * A transcript read that says whether it got to the end of the file.
+ *
+ * `messages` is what `readSession` returns, partial or not: a pane would rather show
+ * half a conversation than an empty one. `complete` is false when the read stopped
+ * short (the file vanished between finding it and opening it, or the stream failed
+ * mid-way, which `\\wsl.localhost` does now and then). A caller that compares lengths
+ * across reads (the terminal sync's "it grew" check) must ignore such a read: a short
+ * read followed by a full one looks exactly like a conversation that moved.
+ */
+export interface CheckedTranscript {
+  messages: CCTranscriptMessage[]
+  complete: boolean
+}
+
+export async function readSessionChecked(
+  sourceId: string,
+  encodedDir: string,
+  sessionId: string,
+  archived = false
+): Promise<CheckedTranscript> {
   // Same reason as `readSessionPeek`: Codex transcripts are not addressable through
   // `safeSessionPath`, and a Codex conversation still has to be readable.
   const codex = await resolveCodexFor(sourceId)
-  if (codex) return codexTranscript(codex, sessionId)
+  if (codex) return { messages: await codexTranscript(codex, sessionId), complete: true }
   const full = await safeSessionPath(sourceId, encodedDir, sessionId, archived)
-  if (!full || !fs.existsSync(full)) return []
+  // No path, or no file there: the session has no transcript, which is a complete answer
+  // for a plain read. (readChatTranscript, which has just seen the file, skips this check
+  // so that a miss there reads as a failed read.)
+  if (!full || !fs.existsSync(full)) return { messages: [], complete: true }
+  return readTranscriptFile(full)
+}
+
+/** The parse behind `readSessionChecked`, on a path already resolved and vetted. Exported
+ *  for the tests, which need a file that fails to read part-way. */
+export async function readTranscriptFile(full: string): Promise<CheckedTranscript> {
   const messages: CCTranscriptMessage[] = []
+  let complete = true
   const toolResults = new Map<string, { result: string; isError: boolean }>()
 
   // A tool_result always appears after the tool_use it answers, so results are
@@ -1168,13 +1221,15 @@ export async function readSession(
     }
   } catch {
     // Unreadable transcript. Return whatever was parsed before the failure rather
-    // than nothing: a truncated conversation still reads, an empty pane doesn't.
+    // than nothing: a truncated conversation still reads, an empty pane doesn't. But
+    // say so, for the callers that must not take this length at face value.
+    complete = false
   }
 
   for (const m of messages) {
     m.toolCalls = m.toolCalls.map((t) => ({ ...t, ...(toolResults.get(t.id) ?? {}) }))
   }
-  return withDecisions(messages)
+  return { messages: withDecisions(messages), complete }
 }
 
 // ─── Usage ────────────────────────────────────────────────────────────────────
