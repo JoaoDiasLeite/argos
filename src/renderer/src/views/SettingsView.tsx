@@ -59,6 +59,7 @@ import {
   settingsSectionOf as sectionOf,
   type SettingsSectionId
 } from '../lib/settings-sections'
+import AssistantSettings from './AssistantSettings'
 import { searchSettings, type SettingsHit } from '../lib/settings-index'
 
 type SectionId = SettingsSectionId
@@ -964,6 +965,7 @@ export default function SettingsView({
                 </label>
               </div>
               <span className="help">{t('settings.about.assistant.hint')}</span>
+              {assistantOn && <AssistantSettings />}
             </>
           )}
           <span className="help settings-credits">

@@ -90,7 +90,31 @@ const app: Record<keyof typeof en, string> = {
   'assistant.notice.more.other': 'E mais {n}.',
   'assistant.notices.title': 'O que se passou',
   'assistant.notices.open': 'Abrir',
-  'assistant.open': 'Abrir a intervenção'
+  'assistant.open': 'Abrir a intervenção',
+  'assistant.history.title': 'Conversas anteriores',
+  'assistant.history.today': 'Hoje',
+  'assistant.history.yesterday': 'Ontem',
+  'assistant.history.earlier': 'Antes',
+  'assistant.history.continue': 'Continuar',
+  'assistant.history.pin': 'Usar na próxima pergunta',
+  'assistant.history.pinned': 'Fixado na tua próxima pergunta',
+  'assistant.history.unpin': 'Tirar o que está fixado',
+  'assistant.history.empty': 'Ainda não há nada guardado.',
+  'assistant.history.new': 'Nova conversa',
+  'assistant.history.close': 'Fechar',
+  'assistant.history.back': 'Voltar à lista',
+  'assistant.history.you': 'Tu',
+  'assistant.history.turns.one': '{n} pergunta',
+  'assistant.history.turns.other': '{n} perguntas',
+  'assistant.history.gone': 'Essa conversa já não está guardada.',
+  'assistant.fact.card': 'Guardar isto?',
+  'assistant.fact.hint': 'Vai com cada pergunta, para o modelo.',
+  'assistant.fact.save': 'Guardar',
+  'assistant.fact.dismiss': 'Não',
+  'assistant.fact.full': 'Já tens 50 factos guardados. Apaga um nas Definições primeiro.',
+  'assistant.fact.failed': 'Não consegui guardar. Tenta outra vez.',
+  'assistant.fact.edit': 'Texto a guardar',
+  'assistant.ask.budget': 'Já gastaste {spent} $ do orçamento diário de {budget} $, por isso hoje não respondo mais. Muda-o nas Definições, Acerca.'
 }
 
 export default app

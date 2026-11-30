@@ -28,6 +28,8 @@ interface Store extends TalkState {
   conversationId: string | null
   /** A past exchange that goes with the next question only. */
   pinned: PinnedExchange | null
+  /** Set with a 'budget' refusal: what was spent today and the daily budget, in USD. */
+  budget?: { spentUsd: number; budgetUsd: number }
 }
 
 const HISTORY_SENT = 8
@@ -68,7 +70,7 @@ export async function askAssistant(raw: string): Promise<void> {
   const history = state.turns.slice(-HISTORY_SENT)
   const pinned = state.pinned
   const conversationId = state.conversationId
-  set({ phase: 'asking', text: '', error: undefined, lookup: undefined, question, at: Date.now() })
+  set({ phase: 'asking', text: '', error: undefined, budget: undefined, lookup: undefined, question, at: Date.now() })
   let res: Awaited<ReturnType<typeof window.electronAPI.assistantAsk>>
   try {
     res = await window.electronAPI.assistantAsk({
@@ -101,7 +103,13 @@ export async function askAssistant(raw: string): Promise<void> {
     // What had arrived stays on screen, but a cut answer is not kept as history.
     set({ phase: state.text ? 'done' : 'idle', at: Date.now() })
   } else {
-    set({ phase: 'error', error: res.reason, text: '', at: Date.now() })
+    set({
+      phase: 'error',
+      error: res.reason,
+      budget: res.reason === 'budget' ? { spentUsd: res.spentUsd ?? 0, budgetUsd: res.budgetUsd ?? 0 } : undefined,
+      text: '',
+      at: Date.now()
+    })
   }
 }
 
@@ -149,7 +157,7 @@ export function pinExchange(exchange: PinnedExchange | null): void {
 /** Leaves the conversation on screen behind: the next question starts a new one. */
 export function newConversation(): void {
   if (askId) return
-  set({ phase: 'idle', text: '', question: '', error: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null })
+  set({ phase: 'idle', text: '', question: '', error: undefined, budget: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null })
 }
 
 /** "Forget all": main deletes every saved conversation and fact, and the conversation on
