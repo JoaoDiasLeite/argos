@@ -105,6 +105,12 @@ const ops: Record<keyof typeof en, string> = {
   'pending.hide': 'Ocultar desta barra (o chat continua em execução)',
   'pending.markReadAria': 'Marcar {name} como lido',
   'pending.hideAria': 'Ocultar {name} da barra de pendentes',
+  'pending.finished.one': '{n} terminado',
+  'pending.finished.other': '{n} terminados',
+  'pending.finishedTitle': 'Terminados, ainda não lidos',
+  'pending.markAllRead': 'Marcar todos como lidos',
+  'pending.more.one': 'Mais {n} chat',
+  'pending.more.other': 'Mais {n} chats',
   // lib/ops-timeline
   'timeline.exit.noProcess': 'sem processo',
   'timeline.exit.noMatch': 'sem correspondência',
