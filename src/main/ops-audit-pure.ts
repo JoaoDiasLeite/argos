@@ -469,6 +469,13 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
         else if (!r.runIds.includes(e.refRunId)) r.runIds.push(e.refRunId)
         break
       }
+      // The assistant's lines have their own runId, with no run.start: they never reach
+      // here through runEvents. Named so a new kind is a decision here too.
+      case 'assistant.proposed':
+      case 'assistant.confirmed':
+      case 'assistant.dismissed':
+      case 'assistant.expired':
+        break
       case 'run.end':
         s.endedAt = at
         s.ok = e.ok

@@ -3,6 +3,7 @@ import {
   ASSISTANT_HISTORY_TURNS,
   buildAskPrompt,
   buildSnapshot,
+  buildSnapshotWithRefs,
   classifyAskError,
   cleanHistory,
   cleanPinned,
@@ -124,9 +125,9 @@ describe('buildSnapshot', () => {
       })
     )
     expect(s.chats.map(({ updated: _, ...c }) => c)).toEqual([
-      { name: 'deploy', project: 'shop', state: 'waiting for the user' },
-      { name: 'tests', state: 'working' },
-      { name: 'old', state: 'idle' }
+      { n: 1, name: 'deploy', project: 'shop', state: 'waiting for the user' },
+      { n: 2, name: 'tests', state: 'working' },
+      { n: 3, name: 'old', state: 'idle' }
     ])
   })
 
@@ -142,7 +143,11 @@ describe('buildSnapshot', () => {
         ]
       })
     )
-    expect(s.todos).toEqual([{ title: 'renew', due: '2026-11-28' }, { title: 'call', due: '2026-11-29 14:00' }, { title: 'someday' }])
+    expect(s.todos).toEqual([
+      { n: 1, title: 'renew', due: '2026-11-28' },
+      { n: 2, title: 'call', due: '2026-11-29 14:00' },
+      { n: 3, title: 'someday' }
+    ])
   })
 
   it('lets through only the fields it names', () => {
@@ -174,7 +179,9 @@ describe('buildSnapshot', () => {
     for (const leak of ['10.0.0.7', '2222', 'root', 'id_ed25519', 'hunter2', 'shadow', 'someone@', '3f1c', 'runbooks', '1234', 'private', 'Users']) {
       expect(text).not.toContain(leak)
     }
-    expect(s.servers).toEqual([{ name: 'db1', production: true }])
+    expect(s.servers).toEqual([{ n: 1, name: 'db1', production: true }])
+    // A project is named by its folder's last segment, never by its path.
+    expect(s.projects).toEqual([{ n: 1, name: 'shop' }])
     expect(s.interventions[0].outcome).toBe('Tudo normal.')
   })
 })
@@ -205,14 +212,15 @@ describe('buildSnapshot: what each item carries', () => {
       })
     )
     const keys = (o: object): string[] => Object.keys(o).sort()
-    expect(keys(s)).toEqual(['chats', 'interventions', 'now', 'servers', 'today', 'todos'])
+    expect(keys(s)).toEqual(['chats', 'interventions', 'now', 'projects', 'servers', 'today', 'todos'])
     expect(keys(s.interventions[0])).toEqual(['activity', 'commands', 'n', 'runbook', 'servers', 'started', 'status'])
     expect(keys(s.interventions[1])).toEqual(
       ['commands', 'ended', 'followUps', 'n', 'outcome', 'runbook', 'servers', 'started', 'status'].sort()
     )
-    expect(keys(s.chats[0])).toEqual(['name', 'project', 'state', 'updated'])
-    expect(keys(s.servers[0])).toEqual(['name', 'production'])
-    expect(keys(s.todos[0])).toEqual(['due', 'title'])
+    expect(keys(s.chats[0])).toEqual(['n', 'name', 'project', 'state', 'updated'])
+    expect(keys(s.projects[0])).toEqual(['n', 'name'])
+    expect(keys(s.servers[0])).toEqual(['n', 'name', 'production'])
+    expect(keys(s.todos[0])).toEqual(['due', 'n', 'title'])
     expect(keys(s.today)).toEqual(['chatsTouched', 'interventions', 'todosDone', 'todosDue'])
     expect(keys(s.today.interventions)).toEqual(['failed', 'finished', 'open', 'started', 'stopped', 'withFollowUps'])
     for (const title of [...s.today.todosDone, ...s.today.todosDue]) expect(typeof title).toBe('string')
@@ -584,5 +592,91 @@ describe('classifyAskError', () => {
     ['', 'claude', 'error']
   ] as const)('%s (%s) is %s', (text, provider, reason) => {
     expect(classifyAskError({ text }, provider)).toBe(reason)
+  })
+})
+
+describe('buildSnapshotWithRefs: each number resolves to the item it shows', () => {
+  it('lines up every list with its refs, unnamed items dropped first', () => {
+    const { snapshot, refs } = buildSnapshotWithRefs(
+      sources({
+        runs: Array.from({ length: 10 }, (_, i) => run({ runId: `run_${i}`, appSessionId: `opsterm_${i}`, runbook: `rb${i}` })),
+        chats: [
+          { id: 'c_old', name: 'old', projectPath: 'C:\\repos\\shop', updatedAt: 1 },
+          { id: 'c_unnamed', name: '   ', projectPath: 'C:\\repos\\hidden', updatedAt: 9 },
+          { id: 'c_new', name: 'new', projectPath: '/home/x/api', updatedAt: 5 },
+          { id: 'c_mid', name: 'mid', projectPath: 'C:\\repos\\shop', updatedAt: 3 },
+          { id: 'c_other_shop', name: 'other', projectPath: 'D:\\work\\shop', updatedAt: 2 }
+        ],
+        servers: [
+          { id: 'h1', name: 'web-01', production: true },
+          { id: 'h2', name: '' },
+          { id: 'h3', name: 'db-03' },
+          { name: 'no-id' }
+        ],
+        todos: [
+          { id: 't_done', title: 'done', done: true },
+          { id: 't_late', title: 'later', done: false, dueAt: 200 },
+          { id: 't_blank', title: ' ', done: false, dueAt: 50 },
+          { id: 't_soon', title: 'soon', done: false, dueAt: 100 }
+        ]
+      })
+    )
+    snapshot.interventions.forEach((item, i) => {
+      expect(item.n).toBe(i + 1)
+      expect(refs.runIds[item.n - 1]).toBe(`run_${i}`)
+      expect(item.runbook).toBe(`rb${i}`)
+    })
+    expect(refs.runIds).toHaveLength(snapshot.interventions.length)
+
+    // The unnamed chat is dropped before numbering: chat 1 is the newest named one.
+    expect(snapshot.chats.map((c) => [c.n, c.name])).toEqual([
+      [1, 'new'],
+      [2, 'mid'],
+      [3, 'other'],
+      [4, 'old']
+    ])
+    expect(refs.chatIds).toEqual(['c_new', 'c_mid', 'c_other_shop', 'c_old'])
+
+    // Each folder once, by path: two folders named "shop" are two projects. The unnamed
+    // chat's folder is still a project the user works in.
+    expect(snapshot.projects).toEqual([
+      { n: 1, name: 'hidden' },
+      { n: 2, name: 'api' },
+      { n: 3, name: 'shop' },
+      { n: 4, name: 'shop' }
+    ])
+    expect(refs.projectPaths).toEqual(['C:\\repos\\hidden', '/home/x/api', 'C:\\repos\\shop', 'D:\\work\\shop'])
+
+    expect(snapshot.servers.map((s) => [s.n, s.name])).toEqual([
+      [1, 'web-01'],
+      [2, 'db-03'],
+      [3, 'no-id']
+    ])
+    // A source with no id stands as '' and resolves to nothing.
+    expect(refs.serverIds).toEqual(['h1', 'h3', ''])
+
+    expect(snapshot.todos.map((t) => [t.n, t.title])).toEqual([
+      [1, 'soon'],
+      [2, 'later']
+    ])
+    expect(refs.todoIds).toEqual(['t_soon', 't_late'])
+
+    // The refs never travel with the snapshot.
+    const text = JSON.stringify(snapshot)
+    for (const leak of ['run_', 'c_new', 'h1', 't_soon', 'repos', 'home']) expect(text).not.toContain(leak)
+  })
+
+  it('is the same snapshot buildSnapshot gives', () => {
+    const src = sources({ runs: [run()], chats: [{ id: 'c', name: 'x', projectPath: '/p/q', updatedAt: 1 }], servers: [{ id: 'h', name: 's' }] })
+    expect(buildSnapshotWithRefs(src).snapshot).toEqual(buildSnapshot(src))
+  })
+
+  it('cuts the projects at fifteen, the most recently moved first', () => {
+    const chats = Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, name: `chat ${i}`, projectPath: `/repos/p${i}`, updatedAt: i }))
+    const { snapshot, refs } = buildSnapshotWithRefs(sources({ chats }))
+    expect(snapshot.projects).toHaveLength(15)
+    expect(snapshot.projects[0]).toEqual({ n: 1, name: 'p19' })
+    expect(refs.projectPaths[0]).toBe('/repos/p19')
+    expect(refs.projectPaths).toHaveLength(15)
   })
 })

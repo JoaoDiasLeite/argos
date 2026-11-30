@@ -4,9 +4,10 @@
 // lists one entry per section, and importing the list from the view would pull the whole
 // screen into the main bundle.
 
-export const SETTINGS_SECTIONS = ['appearance', 'general', 'system', 'companion', 'ops'] as const
+import { SETTINGS_SECTIONS, type SettingsSectionId } from '../../../shared/settings-section-ids'
 
-export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]
+// The list itself lives in src/shared, so main can name a section too (an assistant proposal).
+export { SETTINGS_SECTIONS, type SettingsSectionId }
 
 /**
  * Sections that were folded into others, by where their rows went. A deep link or a

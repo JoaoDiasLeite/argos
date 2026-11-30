@@ -336,13 +336,53 @@ export type AssistantAskFailure =
 /** `turnId` is there only when the turn was saved; `conversationId` goes back with the next
  *  question (mirror of main's assistant-ipc.ts). */
 export type AssistantAskResult =
-  | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string; firstDeltaMs?: number }
+  | {
+      ok: true
+      text: string
+      costUsd: number
+      model: string
+      conversationId: string
+      turnId?: string
+      firstDeltaMs?: number
+      /** What Argos proposed with this answer (at most two). Absent when it proposed nothing. */
+      cards?: AssistantProposalCard[]
+    }
   | {
       ok: false
       reason: AssistantAskFailure
       budgetUsd?: number
       spentUsd?: number
     }
+
+/** The Settings sections and the places a proposal may open (mirror of main's
+ *  assistant-proposals-pure.ts). */
+export type AssistantProposalSection = 'appearance' | 'general' | 'system' | 'companion' | 'ops'
+export type AssistantProposalView = 'servers' | 'planner' | 'companion' | 'usage' | 'sprints'
+
+/** A proposal card (mirror of main's ProposalCard). Its sentence is built by main from the
+ *  app's state: `name` is a chat's, an intervention's or a project's name as the app holds
+ *  it, `section` and `view` are ids to translate. No intent: that comes back only from
+ *  assistantProposalConfirm, once. */
+export interface AssistantProposalCard {
+  id: string
+  askId: string
+  kind: 'open-chat' | 'open-intervention' | 'open-project' | 'open-settings' | 'open-view'
+  label:
+    | { key: 'app.assistant.card.openChat' | 'app.assistant.card.openIntervention' | 'app.assistant.card.openProject'; params: { name: string } }
+    | { key: 'app.assistant.card.openSettings'; params: { section: AssistantProposalSection } }
+    | { key: 'app.assistant.card.openView'; params: { view: AssistantProposalView } }
+  /** Epoch ms: past it, confirm answers null. */
+  expiresAt: number
+}
+
+/** What a confirmed card does (mirror of main's ProposalIntent): run with the same functions
+ *  the app's own controls use, and only when assistantProposalConfirm handed it back. */
+export type AssistantProposalIntent =
+  | { kind: 'open-chat'; chatId: string }
+  | { kind: 'open-intervention'; runId: string }
+  | { kind: 'open-project'; projectPath: string }
+  | { kind: 'open-settings'; section: AssistantProposalSection }
+  | { kind: 'open-view'; view: AssistantProposalView }
 
 /** What the main window says about Argos, for the summon window and the mini orb (mirror of
  *  main's assistant-presence-pure.ts). Enums and counts only: no caption, no name. */
@@ -1994,6 +2034,12 @@ declare global {
       assistantSummonShortcut: () => Promise<string>
       /** Stops the question in flight, if it is this one. */
       assistantStop: (askId: string) => Promise<{ ok: true }>
+      /** A proposal card's button: the intent main resolved and logged, once; null when the
+       *  card is unknown, used, expired, could not be logged, or proposals or the gate are off.
+       *  Run the intent only when it is not null. */
+      assistantProposalConfirm: (id: string) => Promise<AssistantProposalIntent | null>
+      /** A proposal card's dismiss; logged. `ok: false` for a card unknown, used or expired. */
+      assistantProposalDismiss: (id: string) => Promise<{ ok: boolean }>
       /** How the intervention of an app session last ended, from its run.end in the ledger;
        *  null while there is none, or while labs or the assistant is off. */
       assistantInterventionOutcome: (

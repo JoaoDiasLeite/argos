@@ -207,6 +207,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Argos, the assistant (labs): ask, stop, and the answer as it streams.
   assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
   assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
+  // A proposal card's button and its dismiss (phase 5): the intent comes back once, or null.
+  assistantProposalConfirm: (id: string) => ipcRenderer.invoke('assistant:proposal-confirm', id),
+  assistantProposalDismiss: (id: string) => ipcRenderer.invoke('assistant:proposal-dismiss', id),
   assistantInterventionOutcome: (appSessionId: string) => ipcRenderer.invoke('assistant:intervention-outcome', appSessionId),
   // What Argos keeps: saved conversations, the user's facts, its own usage tally.
   assistantHistoryList: () => ipcRenderer.invoke('assistant:history-list'),

@@ -1,6 +1,7 @@
 import type { AiEngine } from './providers/types'
 import type { ResolvedPolicy } from './ai-policy'
 import { foreignTools, toolNameOf } from './assistant-tools-pure'
+import { proposalToolNameOf } from './assistant-proposals-pure'
 
 // One question to Argos, the assistant (labs), run to its answer: the engine started under
 // the assistant's fences, its stream folded into text, and the check at init that makes
@@ -38,7 +39,8 @@ export interface AssistantRunOutput {
   errorCode?: string
   /** The tools the run started with that it must not hold; set only when it was stopped for them. */
   foreign?: string[]
-  /** Every lookup the run made, in order, by short name (or the engine's name for one this build does not know). */
+  /** Every tool call the run made, in order, by short name: its lookups, and its proposals
+   *  (propose_*). The engine's own name for one this build does not know. */
   lookups: string[]
   /** Milliseconds from the start to the first piece of the answer, when one came. */
   firstDeltaMs?: number
@@ -100,6 +102,13 @@ export async function runAssistantQuestion(i: AssistantRunInput): Promise<Assist
             break
           }
         } else if (message.type === 'tool-use') {
+          // A proposal is not a lookup: what was said around it stays the answer, and the
+          // view is not told anything is being looked up. It is only recorded.
+          const proposal = proposalToolNameOf(message.name)
+          if (proposal) {
+            lookups.push(proposal)
+            continue
+          }
           // Whatever it said before looking something up is not the answer: start over,
           // and let the caller say what is being looked up.
           text = ''

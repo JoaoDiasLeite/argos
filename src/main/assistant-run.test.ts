@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { FOREIGN_TOOLS_ERROR, runAssistantQuestion, type AssistantRunInput } from './assistant-run'
 import { ASSISTANT_TOOL_IDS, assistantToolId } from './assistant-tools-pure'
+import { assistantAllowedToolIds, proposalToolId } from './assistant-proposals-pure'
 import type { AiEngine, EngineMessage, EngineRequest } from './providers/types'
 import { ZERO_USAGE } from './providers/types'
 import type { ResolvedPolicy } from './ai-policy'
@@ -185,5 +186,34 @@ describe('runAssistantQuestion', () => {
     abort.abort('stopped')
     const out = await runAssistantQuestion(input(fakeEngine([{ type: 'text-delta', text: 'x' }, result(1)]), { abort }))
     expect(out.aborted).toBe(true)
+  })
+
+  it('stops a run that holds a proposal tool while proposals are off', async () => {
+    const tools = [...OWN, proposalToolId('propose_open')]
+    const off = await runAssistantQuestion(input(fakeEngine([{ type: 'init', tools }, result(0)])))
+    expect(off.foreign).toEqual(['mcp__argos__propose_open'])
+    const on = await runAssistantQuestion(
+      input(fakeEngine([{ type: 'init', tools }, { type: 'text-delta', text: 'ok' }, result(0)]), { allowedToolIds: assistantAllowedToolIds(true) })
+    )
+    expect(on.foreign).toBeUndefined()
+    expect(on.text).toBe('ok')
+  })
+
+  it('records a proposal by its short name, and keeps the answer around it', async () => {
+    const run = input(
+      fakeEngine([
+        { type: 'init', tools: [...OWN, proposalToolId('propose_open')] },
+        { type: 'text-delta', text: 'The chat is there. ' },
+        { type: 'tool-use', id: 't1', name: proposalToolId('propose_open'), input: { target: 'chat', n: 1 } },
+        { type: 'text-delta', text: 'Want me to open it?' },
+        result(0)
+      ]),
+      { allowedToolIds: assistantAllowedToolIds(true) }
+    )
+    const out = await runAssistantQuestion(run)
+    expect(out.lookups).toEqual(['propose_open'])
+    // Not a lookup: the view is not told one began, and nothing said is voided.
+    expect(run.lookupsSeen).toEqual([])
+    expect(out.text).toBe('The chat is there. Want me to open it?')
   })
 })

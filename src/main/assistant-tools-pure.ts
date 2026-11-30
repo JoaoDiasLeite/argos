@@ -9,7 +9,7 @@
 // (a forge's issue text). A lookup only ever reads what Argos already holds; none of them
 // reaches a server.
 
-import { chatRows, clip, stamp, type AssistantSnapshot, type SnapshotSources } from './assistant-pure'
+import { chatRows, clip, stamp, type ChatRow, type SnapshotSources } from './assistant-pure'
 
 const TITLE_MAX = 160
 const NOTE_MAX = 500
@@ -404,7 +404,7 @@ const RECENT_CHATS_MAX = 40
 const CHAT_NAME_MAX = 80
 
 export interface RecentChatsView {
-  chats: AssistantSnapshot['chats']
+  chats: ChatRow[]
   /** How many chats there are past the ones listed. */
   notShown?: number
 }

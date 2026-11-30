@@ -25,6 +25,7 @@ const SERVERS_MAX = 40
 const TODOS_MAX = 15
 const TODO_TITLE_MAX = 160
 const TODAY_TITLES_MAX = 10
+const PROJECTS_MAX = 15
 
 /** One line, trimmed and cut: nothing in the snapshot keeps a newline of its own. */
 export function clip(value: unknown, max: number): string | undefined {
@@ -100,8 +101,11 @@ export interface SnapshotSources {
   /** appSessionId of each ops approval and operator request still unanswered. */
   opsWaitingSessionIds: readonly string[]
   chats: readonly { id: string; name?: unknown; projectPath?: unknown; updatedAt?: unknown }[]
-  servers: readonly { name: string; production?: boolean }[]
+  /** `id` is the stored host's: main always sets it, and it never reaches the model (refs). */
+  servers: readonly { id?: string; name: string; production?: boolean }[]
   todos: readonly {
+    /** The Companion's id for it: main always sets it, and it never reaches the model (refs). */
+    id?: string
     title: string
     done: boolean
     dueAt?: number | null
@@ -128,15 +132,12 @@ export interface AssistantSnapshot {
     followUps?: number
     outcome?: string
   }[]
-  chats: {
-    name: string
-    project?: string
-    state: 'working' | 'waiting for the user' | 'idle'
-    /** When it last moved: a new turn in its transcript, or a rename. */
-    updated?: string
-  }[]
-  servers: { name: string; production?: true }[]
-  todos: { title: string; due?: string }[]
+  /** Each numbered, like the interventions: a proposal names one by its "n". */
+  chats: ({ n: number } & ChatRow)[]
+  /** The chats' project folders, each once, by the last segment of its path (never the path). */
+  projects: { n: number; name: string }[]
+  servers: { n: number; name: string; production?: true }[]
+  todos: { n: number; title: string; due?: string }[]
   /** The local day of "now", in counts and todo titles only. */
   today: {
     /** Chats that moved today (a turn or a rename), all of them, not only those listed. */
@@ -148,6 +149,32 @@ export interface AssistantSnapshot {
     todosDone: string[]
     todosDue: string[]
   }
+}
+
+/** A chat as the snapshot and the recent_chats lookup show it. The lookup's rows carry no
+ *  "n": only the snapshot's numbers resolve to a chat. */
+export interface ChatRow {
+  name: string
+  project?: string
+  state: 'working' | 'waiting for the user' | 'idle'
+  /** When it last moved: a new turn in its transcript, or a rename. */
+  updated?: string
+}
+
+/**
+ * What stands behind each numbered item of a snapshot, in its order: `runIds[n - 1]` is
+ * the run of intervention `n`, `chatIds[n - 1]` the chat of chat `n`, and so on. Built in
+ * the same pass as the snapshot, so the two cannot disagree. Kept by main and never sent:
+ * the model names an item by its number and main resolves it here, so a lookup or a
+ * proposal can only ever reach something the question's snapshot showed. A server or a
+ * todo whose source had no id stands as '' and resolves to nothing.
+ */
+export interface SnapshotRefs {
+  runIds: string[]
+  chatIds: string[]
+  serverIds: string[]
+  todoIds: string[]
+  projectPaths: string[]
 }
 
 const CHAT_TERMINAL_PREFIX = 'chatterm_'
@@ -193,7 +220,16 @@ export function chatRows(
   src: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'>,
   max: number,
   nameOf: (name: unknown) => string | undefined = (n) => clip(n, NAME_MAX)
-): AssistantSnapshot['chats'] {
+): ChatRow[] {
+  return chatRowsWithSources(src, max, nameOf).map((r) => r.row)
+}
+
+/** chatRows with the source chat beside each row, in the same order. */
+function chatRowsWithSources(
+  src: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'>,
+  max: number,
+  nameOf: (name: unknown) => string | undefined
+): { row: ChatRow; chat: SnapshotSources['chats'][number] }[] {
   const busy = new Set(src.busyTerminalIds)
   const waiting = new Set(src.waitingTerminalIds)
   return [...src.chats]
@@ -203,18 +239,47 @@ export function chatRows(
       const name = nameOf(c.name)
       if (!name) return []
       const tid = `${CHAT_TERMINAL_PREFIX}${c.id}`
-      const chat: AssistantSnapshot['chats'][number] = {
+      const row: ChatRow = {
         name,
         state: waiting.has(tid) ? 'waiting for the user' : busy.has(tid) ? 'working' : 'idle'
       }
       const project = lastSegment(c.projectPath)
-      if (project) chat.project = project
-      if (finite(c.updatedAt)) chat.updated = stamp(c.updatedAt)
-      return [chat]
+      if (project) row.project = project
+      if (finite(c.updatedAt)) row.updated = stamp(c.updatedAt)
+      return [{ row, chat: c }]
     })
 }
 
+/**
+ * The project folders behind the chats, most recently moved first, each path once (two
+ * folders with the same last segment are two projects), cut at `max`. A chat with no
+ * project folder, or one whose path has no segment to name it by, adds none.
+ */
+function projectRows(src: Pick<SnapshotSources, 'chats'>, max: number): { name: string; path: string }[] {
+  const seen = new Set<string>()
+  const out: { name: string; path: string }[] = []
+  for (const c of [...src.chats].sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))) {
+    if (out.length >= max) break
+    if (typeof c.projectPath !== 'string' || seen.has(c.projectPath)) continue
+    const name = lastSegment(c.projectPath)
+    if (!name) continue
+    seen.add(c.projectPath)
+    out.push({ name, path: c.projectPath })
+  }
+  return out
+}
+
+/** The snapshot alone, for a caller with no use for the refs (the eval, the tests). */
 export function buildSnapshot(src: SnapshotSources): AssistantSnapshot {
+  return buildSnapshotWithRefs(src).snapshot
+}
+
+/**
+ * The snapshot and what stands behind each of its numbered items, in one pass: every list
+ * is cut and has its unnamed items dropped once, and both the numbers and the refs are
+ * taken from that one result.
+ */
+export function buildSnapshotWithRefs(src: SnapshotSources): { snapshot: AssistantSnapshot; refs: SnapshotRefs } {
   const alive = new Set(src.terminalIds)
   const busy = new Set(src.busyTerminalIds)
   const opsWaiting = new Set(src.opsWaitingSessionIds)
@@ -258,23 +323,31 @@ export function buildSnapshot(src: SnapshotSources): AssistantSnapshot {
     return item
   })
 
-  const chats = chatRows(src, CHATS_MAX)
+  const chatsSeen = chatRowsWithSources(src, CHATS_MAX, (n) => clip(n, NAME_MAX))
+  const chats = chatsSeen.map(({ row }, i) => ({ n: i + 1, ...row }))
 
-  const servers = src.servers.slice(0, SERVERS_MAX).flatMap((s) => {
+  const projectsSeen = projectRows(src, PROJECTS_MAX)
+  const projects = projectsSeen.map((p, i) => ({ n: i + 1, name: p.name }))
+
+  const serversSeen = src.servers.slice(0, SERVERS_MAX).flatMap((s) => {
     const name = clip(s.name, NAME_MAX)
-    if (!name) return []
-    return [s.production ? { name, production: true as const } : { name }]
+    return name ? [{ name, source: s }] : []
   })
+  const servers = serversSeen.map(({ name, source }, i) =>
+    source.production ? { n: i + 1, name, production: true as const } : { n: i + 1, name }
+  )
 
-  const todos = src.todos
+  const todosSeen = src.todos
     .filter((t) => !t.done)
     .sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity))
     .slice(0, TODOS_MAX)
     .flatMap((t) => {
       const title = clip(t.title, TODO_TITLE_MAX)
-      if (!title) return []
-      return [typeof t.dueAt === 'number' ? { title, due: stamp(t.dueAt, t.duePrecision === 'day') } : { title }]
+      return title ? [{ title, source: t }] : []
     })
+  const todos = todosSeen.map(({ title, source: t }, i) =>
+    typeof t.dueAt === 'number' ? { n: i + 1, title, due: stamp(t.dueAt, t.duePrecision === 'day') } : { n: i + 1, title }
+  )
 
   const titles = (list: readonly { title: string }[]): string[] =>
     list.flatMap((t) => clip(t.title, TODO_TITLE_MAX) ?? []).slice(0, TODAY_TITLES_MAX)
@@ -296,7 +369,14 @@ export function buildSnapshot(src: SnapshotSources): AssistantSnapshot {
     todosDue: titles(src.todos.filter((t) => !t.done && isToday(t.dueAt)).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0)))
   }
 
-  return { now: stamp(src.now), interventions, chats, servers, todos, today }
+  const refs: SnapshotRefs = {
+    runIds: src.runs.slice(0, RUNS_MAX).map((r) => r.runId),
+    chatIds: chatsSeen.map(({ chat }) => chat.id),
+    serverIds: serversSeen.map(({ source }) => (typeof source.id === 'string' ? source.id : '')),
+    todoIds: todosSeen.map(({ source }) => (typeof source.id === 'string' ? source.id : '')),
+    projectPaths: projectsSeen.map((p) => p.path)
+  }
+  return { snapshot: { now: stamp(src.now), interventions, chats, projects, servers, todos, today }, refs }
 }
 
 // ─── The prompt ─────────────────────────────────────────────────────────────

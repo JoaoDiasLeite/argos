@@ -17,17 +17,19 @@ import type { Language } from '../shared/i18n'
 import {
   ASSISTANT_QUESTION_MAX,
   buildAskPrompt,
-  buildSnapshot,
+  buildSnapshotWithRefs,
   classifyAskError,
   cleanHistory,
   cleanPinned,
   mayAskAssistant,
-  snapshotRunIds,
   type AssistantSnapshot,
+  type SnapshotRefs,
   type SnapshotSources
 } from './assistant-pure'
 import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from './assistant-tools-pure'
 import { assistantToolServer } from './assistant-tools'
+import { assistantAllowedToolIds, type ProposalCard, type ProposalIntent, type ProposalToolName } from './assistant-proposals-pure'
+import { createAssistantProposals, type ProposeAnswer } from './assistant-proposals'
 import { runAssistantQuestion } from './assistant-run'
 import type { AssistantPrefs } from './assistant-prefs-pure'
 import { interventionOutcome } from './ops-audit-pure'
@@ -68,7 +70,9 @@ import {
 /** What main hands this module: the state it reads for the snapshot, and the env a run
  *  starts from. Read per question, never held. */
 export interface AssistantIpcDeps {
-  getOpsLedger: () => Pick<OpsLedger, 'listRuns' | 'readRun' | 'readSession'>
+  /** The app's one ledger: Argos's proposal lines are appended to it (a second ledger on
+   *  the same folder would break the hash chain). */
+  getOpsLedger: () => Pick<OpsLedger, 'listRuns' | 'readRun' | 'readSession' | 'append'>
   /** The folder of the chats' session files. */
   sessionsDir: string
   listTerminals: () => readonly { id: string }[]
@@ -155,7 +159,18 @@ export type AssistantAskFailure =
   | 'error'
 
 export type AssistantAskResult =
-  | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string; firstDeltaMs?: number }
+  | {
+      ok: true
+      text: string
+      costUsd: number
+      model: string
+      conversationId: string
+      turnId?: string
+      firstDeltaMs?: number
+      /** What Argos proposed with this answer (at most two), each confirmed only by a click
+       *  (assistant:proposal-confirm). Absent when it proposed nothing. */
+      cards?: ProposalCard[]
+    }
   | {
       ok: false
       reason: AssistantAskFailure
@@ -200,7 +215,7 @@ const assistantOn = (): boolean => mayAskAssistant(isDevModeOn(), getConfig().as
  *  and the run behind each intervention it numbers, for the lookups to resolve. */
 async function assistantSnapshot(
   deps: AssistantIpcDeps
-): Promise<{ snapshot: AssistantSnapshot; runIds: string[]; chats: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'> }> {
+): Promise<{ snapshot: AssistantSnapshot; refs: SnapshotRefs; chats: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'> }> {
   const runs = await deps
     .getOpsLedger()
     .listRuns({ limit: SNAPSHOT_RUNS_READ })
@@ -226,7 +241,7 @@ async function assistantSnapshot(
     [...pending.values()].flatMap((p) => (typeof p.req.appSessionId === 'string' ? [p.req.appSessionId] : []))
   const busyTerminalIds = deps.busyTerminals()
   const waitingTerminalIds = deps.waitingTerminals()
-  const snapshot = buildSnapshot({
+  const { snapshot, refs } = buildSnapshotWithRefs({
     now: Date.now(),
     runs,
     terminalIds: deps.listTerminals().map((info) => info.id),
@@ -234,16 +249,20 @@ async function assistantSnapshot(
     waitingTerminalIds,
     opsWaitingSessionIds: [...waitingOn(deps.pendingApprovals), ...waitingOn(deps.pendingOperatorAsks)],
     chats,
-    servers: deps.listHosts().map((h) => ({ name: h.name, production: h.production })),
+    servers: deps.listHosts().map((h) => ({ id: h.id, name: h.name, production: h.production })),
     todos: deps.companionStore().listTodos()
   })
   // The same read serves the recent_chats lookup: what it lists is what this question saw.
-  return { snapshot, runIds: snapshotRunIds({ runs }), chats: { chats, busyTerminalIds, waitingTerminalIds } }
+  return { snapshot, refs, chats: { chats, busyTerminalIds, waitingTerminalIds } }
 }
 
 export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle {
   let assistantAsk: { askId: string; abort: AbortController } | null = null
   let storeCache: AssistantStore | null = null
+  // The cards Argos proposed, and their lines in the ops ledger (assistant-proposals.ts).
+  const proposals = createAssistantProposals({ append: (e) => deps.getOpsLedger().append(e) })
+  /** Proposals are on: the gate, and the user's switch for them. A Claude model is the ask's check. */
+  const proposalsOn = (): boolean => assistantOn() && getConfig().assistantPrefs.proposals === true
   const store = (): AssistantStore => (storeCache ??= createAssistantStore(deps.assistantDir()))
 
   /** Store reads and writes: whatever fails is logged and never turns a paid answer into an
@@ -293,13 +312,19 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
 
     const abort = new AbortController()
     assistantAsk = { askId, abort }
+    // Decided once for the question: what the run is handed, what it may hold and what it is
+    // told about itself all say the same. Only a Claude model gets here.
+    const proposing = prefs.proposals === true
+    let delivered = false
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
       abort.abort('timeout')
     }, ASSISTANT_TIMEOUT_MS)
     try {
-      const { snapshot, runIds, chats } = await assistantSnapshot(deps)
+      // The cards of the last answer die with it: they were checked against its snapshot.
+      await proposals.beginAsk(askId)
+      const { snapshot, refs, chats } = await assistantSnapshot(deps)
       const prompt = buildAskPrompt({
         snapshot,
         history: cleanHistory(p.history),
@@ -313,22 +338,32 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
           lookups: [...ASSISTANT_TOOL_IDS].flatMap((id) => toolNameOf(id) ?? []),
           memory: prefs.saveConversations ? 'saved' : 'none',
           retentionDays: prefs.retentionDays,
-          canPropose: false
+          canPropose: proposing
         },
         facts: quietly('read the facts', () => store().listFacts().map((f) => f.text)) ?? [],
         pinned: cleanPinned(p.pinned)
       })
       const ledger = deps.getOpsLedger()
-      const server = await assistantToolServer(runIds, {
-        readRun: (runId, around) => ledger.readRun(runId, around),
-        getWeek,
-        listSprints,
-        lastPlanUsage,
-        listChats: () => chats,
-        listNotes: () => deps.companionStore().listNotes(),
-        cliUpdates: cliUpdatesState,
-        now: Date.now
-      })
+      // Each proposal is checked against this question's snapshot, and refused once the gate
+      // or the switch went off while the question ran.
+      const propose = proposing
+        ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> =>
+            proposalsOn() ? proposals.propose(askId, { snapshot, refs }, tool, input) : Promise.resolve({ error: 'proposals are off' })
+        : undefined
+      const server = await assistantToolServer(
+        refs.runIds,
+        {
+          readRun: (runId, around) => ledger.readRun(runId, around),
+          getWeek,
+          listSprints,
+          lastPlanUsage,
+          listChats: () => chats,
+          listNotes: () => deps.companionStore().listNotes(),
+          cliUpdates: cliUpdatesState,
+          now: Date.now
+        },
+        propose
+      )
       const send = (channel: string, data: Record<string, unknown>): void => {
         if (!event.sender.isDestroyed()) event.sender.send(channel, { askId, ...data })
       }
@@ -340,7 +375,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
         cwd: os.homedir(),
         abort,
         mcpServers: { [ASSISTANT_SERVER]: server },
-        allowedToolIds: ASSISTANT_TOOL_IDS,
+        allowedToolIds: assistantAllowedToolIds(proposing),
         onDelta: (text) => send('assistant:delta', { text }),
         onLookup: (tool) => send('assistant:lookup', { tool })
       })
@@ -375,7 +410,18 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
         }
         if (quietly('save the turn', () => store().appendTurn(turn, prefs.retentionDays))) turnId = turn.id
       }
-      return { ok: true, text, costUsd: out.costUsd, model: policy.model, conversationId, ...(turnId ? { turnId } : {}), firstDeltaMs: out.firstDeltaMs }
+      const cards = proposalsOn() ? proposals.cardsFor(askId) : []
+      delivered = true
+      return {
+        ok: true,
+        text,
+        costUsd: out.costUsd,
+        model: policy.model,
+        conversationId,
+        ...(turnId ? { turnId } : {}),
+        firstDeltaMs: out.firstDeltaMs,
+        ...(cards.length ? { cards } : {})
+      }
     } catch (err: unknown) {
       if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
       const error = err instanceof Error ? err.message : String(err)
@@ -385,7 +431,25 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     } finally {
       clearTimeout(timer)
       if (assistantAsk?.askId === askId) assistantAsk = null
+      // The question is over: a late proposal (an engine still going after a stop) is
+      // refused, and one that did not answer shows no card: what it proposed expires unseen.
+      await proposals.endAsk(askId, delivered)
     }
+  })
+
+  // ─── Proposals (phase 5) ────────────────────────────────────────────────────
+  // The card's button and its dismiss. Confirm hands back the intent main resolved and
+  // logged, once; the view then runs what the app's own control runs. Both refuse while
+  // the gate or the proposals switch is off (the cards were expired when it went off).
+
+  ipcMain.handle('assistant:proposal-confirm', async (_, id: unknown): Promise<ProposalIntent | null> => {
+    if (!proposalsOn()) return null
+    return proposals.confirm(id)
+  })
+
+  ipcMain.handle('assistant:proposal-dismiss', async (_, id: unknown): Promise<{ ok: boolean }> => {
+    if (!proposalsOn()) return { ok: false }
+    return { ok: await proposals.dismiss(id) }
   })
 
   ipcMain.handle('assistant:stop', (_, askId: unknown) => {
@@ -399,6 +463,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   ipcMain.handle('config:set-assistant-prefs', (_, patch: unknown): AssistantPrefs => {
     if (!assistantOn()) return getConfig().assistantPrefs
     const prefs = setAssistantPrefs(patch)
+    // Proposals switched off: every card still shown dies now, not at its time.
+    if (!prefs.proposals) void proposals.expireAll('proposals-off')
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send('config:assistant-prefs', prefs)
     }
@@ -510,6 +576,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       // presence is forgotten so a window made later starts idle.
       assistantAsk?.abort.abort('stopped')
       presence = ASSISTANT_PRESENCE_IDLE
+      // No card outlives the gate either.
+      void proposals.expireAll('gate')
     }
     const want = on ? assistantWindowsWanted(true, getConfig().assistantPrefs, deps.takenShortcuts()) : ASSISTANT_WINDOWS_NONE
     try {
