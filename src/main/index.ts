@@ -262,6 +262,7 @@ import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
 import { registerAssistantIpc } from './assistant-ipc'
+import { createAssistantWindows } from './assistant-window'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
 import { snooze, type DueReminder, type SnoozeOption } from './companion-schedule-pure'
@@ -937,6 +938,8 @@ app.whenReady().then(async () => {
   })
   registerCompanionShortcut(getConfig().companion.shortcut)
   registerVoiceShortcut(getConfig().companion.voice, getConfig().companion.voiceShortcut)
+  // After the app's own shortcuts, so Argos's summon key never takes one of theirs.
+  assistantIpc.syncWindows()
   installMicrophonePermission()
   // Still muted from before the restart: he comes up with the crescent.
   if (companionQuietUntil() !== null) setPetState('shh')
@@ -3361,15 +3364,19 @@ ipcMain.handle('config:set-dev-mode', (_, on: unknown) => {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('config:dev-mode', devMode)
   }
+  // Argos's gate is developer mode and its own switch: its shortcut and windows follow.
+  assistantIpc.syncWindows()
   return devMode
 })
-// The assistant orb's own switch, beside labs in the Alpha menu. Renderer-only for now: main does nothing
-// with it but keep it and tell every window.
+// Argos's own switch, beside labs in the Alpha menu. Every window hears it; off, its question
+// in flight stops and its shortcut and windows outside the main one go (assistant-ipc.ts);
+// on again, they come back as the settings say.
 ipcMain.handle('config:set-assistant', (_, on: unknown) => {
   const assistant = setAssistant(on === true)
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('config:assistant', assistant)
   }
+  assistantIpc.syncWindows()
   return assistant
 })
 
@@ -3387,7 +3394,16 @@ const assistantIpc = registerAssistantIpc({
   listHosts,
   companionStore,
   currentLanguage,
-  buildSubprocessEnv
+  buildSubprocessEnv,
+  isMainWindow: (sender) => !!mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents,
+  showMainOnAssistant: () => {
+    showMainWindow()
+    sendToMainWindow('app:open-view', 'assistant')
+  },
+  takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
+  // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
+  // prefs ask for it. The orb keeps its place in userData/assistant/window.json.
+  windows: createAssistantWindows({ assistantDir: () => path.join(app.getPath('userData'), 'assistant') })
 })
 
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
@@ -3418,6 +3434,8 @@ ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
   if (prefs.overlayShortcut !== undefined && prefs.overlayShortcut !== prevShortcut) {
     const registered = reregisterOverlayShortcut(system.overlayShortcut)
     updateTrayShortcutLabel(registered)
+    // Argos's summon key steps aside from a key the overlay now holds.
+    assistantIpc.syncWindows()
   }
 
   return { system, registeredShortcut: overlayShortcut() }
@@ -3432,6 +3450,8 @@ ipcMain.handle('config:set-companion', (_, patch: unknown) => {
   if (companion.shortcut !== prev.shortcut || companion.voice !== prev.voice || companion.voiceShortcut !== prev.voiceShortcut) {
     registerVoiceShortcut(companion.voice, companion.voiceShortcut)
   }
+  // Argos's summon key steps aside from a key the companion now holds.
+  assistantIpc.syncWindows()
   return { companion, registeredShortcut: companionShortcut(), registeredVoiceShortcut: companionVoiceShortcut() }
 })
 // The ops folders (reports, handovers, runbooks) and the loose runbooks: null or '' resets

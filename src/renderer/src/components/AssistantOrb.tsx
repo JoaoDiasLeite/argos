@@ -9,6 +9,9 @@ import type { OrbState } from '../lib/assistant-orb-pure'
 // No voice yet: "listen" stands for "waiting on you" and pulses on its own, and "speak"
 // simulates its level. The colours are the theme's tokens, re-read now and then so a theme
 // change follows.
+//
+// Under reduced motion there is no loop: one still frame is drawn, and drawn again when the
+// state or the size changes (a resize clears the canvas).
 
 interface Props {
   state: OrbState
@@ -50,6 +53,7 @@ export default function AssistantOrb({ state }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stateRef = useRef<OrbState>(state)
   stateRef.current = state
+  const redrawRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     const wrap = wrapRef.current
@@ -57,7 +61,8 @@ export default function AssistantOrb({ state }: Props) {
     const ctx = cv?.getContext('2d')
     if (!wrap || !cv || !ctx) return
 
-    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    const calm = reduced ? 0.35 : 1
     const colors = { dust: '#888', accent: '#888', warn: '#888' }
     const readColors = (): void => {
       const cs = getComputedStyle(wrap)
@@ -76,7 +81,10 @@ export default function AssistantOrb({ state }: Props) {
       cv.height = Math.max(1, Math.round(H * d))
       ctx.setTransform(d, 0, 0, d, 0, 0)
     }
-    const ro = new ResizeObserver(size)
+    const ro = new ResizeObserver(() => {
+      size()
+      if (reduced) frame(0)
+    })
     ro.observe(wrap)
     size()
     readColors()
@@ -90,8 +98,10 @@ export default function AssistantOrb({ state }: Props) {
       mouse.x = null
       mouse.y = null
     }
-    wrap.addEventListener('mousemove', onMove)
-    wrap.addEventListener('mouseleave', onLeave)
+    if (!reduced) {
+      wrap.addEventListener('mousemove', onMove)
+      wrap.addEventListener('mouseleave', onLeave)
+    }
 
     const core = { x: 0, y: 0, r: 1 }
     let ang = 0
@@ -101,20 +111,20 @@ export default function AssistantOrb({ state }: Props) {
     let raf = 0
 
     const frame = (ts: number): void => {
-      raf = requestAnimationFrame(frame)
-      if (document.hidden) return
+      if (!reduced) raf = requestAnimationFrame(frame)
+      if (document.hidden && !reduced) return
       const t = ts / 1000
       const dt = Math.min(0.05, last ? t - last : 0)
       last = t
       const s = stateRef.current
       const c = TUNING[s]
       ang += c.speed * calm * dt
-      if (++tick % 60 === 0) readColors()
+      if (reduced || ++tick % 60 === 0) readColors()
 
       // Waiting pulses slowly; speaking simulates a voice level until there is one.
       const target =
         s === 'speak' ? Math.abs(Math.sin(t * 7) * Math.sin(t * 3.1)) : s === 'listen' ? 0.35 + 0.25 * Math.sin(t * 2.4) : 0
-      amp += (target - amp) * 0.2
+      amp = reduced ? target : amp + (target - amp) * 0.2
 
       ctx.clearRect(0, 0, W, H)
       // From the smaller side, with a floor so the orb never collapses in a short window.
@@ -244,9 +254,13 @@ export default function AssistantOrb({ state }: Props) {
       }
       ctx.globalAlpha = 1
     }
-    raf = requestAnimationFrame(frame)
+    if (reduced) {
+      frame(0)
+      redrawRef.current = () => frame(0)
+    } else raf = requestAnimationFrame(frame)
 
     return () => {
+      redrawRef.current = null
       cancelAnimationFrame(raf)
       ro.disconnect()
       wrap.removeEventListener('mousemove', onMove)
@@ -254,8 +268,11 @@ export default function AssistantOrb({ state }: Props) {
     }
   }, [])
 
+  // A still orb does not loop, so a new state is drawn here.
+  useEffect(() => redrawRef.current?.(), [state])
+
   return (
-    <div ref={wrapRef} className="assistant-orb">
+    <div ref={wrapRef} className="assistant-orb" aria-hidden="true">
       <canvas ref={canvasRef} aria-hidden="true" />
     </div>
   )

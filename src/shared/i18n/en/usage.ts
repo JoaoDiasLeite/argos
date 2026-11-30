@@ -79,5 +79,9 @@ export default {
   'budgets.none': 'no budget',
   'others.title': 'Other accounts · {n}',
   'others.session': '{pct}% session',
-  'others.week': '{cost} this week'
+  'others.week': '{cost} this week',
+  'argos.title': 'Argos, the assistant',
+  'argos.row.one': '{n} question · about {cost}',
+  'argos.row.other': '{n} questions · about {cost}',
+  'argos.empty': 'No questions to Argos in this period.'
 } satisfies Record<string, string>

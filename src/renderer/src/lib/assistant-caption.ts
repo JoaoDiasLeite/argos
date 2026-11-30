@@ -10,11 +10,13 @@ import type { Notice } from './assistant-notices-pure'
 
 type T = ReturnType<typeof useT>
 
-/** Types `text` out, a character every 35 ms, restarting when it changes. */
+/** Types `text` out, a character every 35 ms, restarting when it changes. Under reduced
+ *  motion it is not typed: the whole text is there at once. */
 export function useTypewriter(text: string, on: boolean): string {
-  const [n, setN] = useState(on ? 0 : text.length)
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  const [n, setN] = useState(on && !still ? 0 : text.length)
   useEffect(() => {
-    if (!on) {
+    if (!on || still) {
       setN(text.length)
       return
     }
@@ -29,7 +31,7 @@ export function useTypewriter(text: string, on: boolean): string {
       })
     }, 35)
     return () => clearInterval(id)
-  }, [text, on])
+  }, [text, on, still])
   return text.slice(0, n)
 }
 

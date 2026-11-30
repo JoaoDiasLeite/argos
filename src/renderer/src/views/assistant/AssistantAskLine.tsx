@@ -10,10 +10,17 @@ interface Props {
   asking: boolean
   /** A past exchange that goes with the next question. */
   pinned?: PinnedExchange | null
+  /** The last question was refused for today's budget: offer to ask it anyway. */
+  budgetRefused?: boolean
+}
+
+/** Puts the caret back on the line to ask, for what closes or vanishes under the focus. */
+export function focusAskLine(): void {
+  document.querySelector<HTMLInputElement>('input[data-assistant-ask]')?.focus()
 }
 
 /** The question echoed and the line to ask Argos: always on screen. */
-export default function AssistantAskLine({ question, asking, pinned }: Props) {
+export default function AssistantAskLine({ question, asking, pinned, budgetRefused }: Props) {
   const t = useT()
   const [draft, setDraft] = useState('')
   // "Remember that …" asks nothing: it opens a card with the user's own words.
@@ -28,18 +35,42 @@ export default function AssistantAskLine({ question, asking, pinned }: Props) {
   }
   return (
     <div className="assistant-ask">
-      {fact !== null && <AssistantFactCard key={fact} initial={fact} onDone={() => setFact(null)} />}
+      {fact !== null && (
+        <AssistantFactCard
+          key={fact}
+          initial={fact}
+          onDone={() => {
+            setFact(null)
+            focusAskLine()
+          }}
+        />
+      )}
       {pinned && (
         <p className="assistant-pin" title={pinned.question}>
           <span className="assistant-pin-label">{t('app.assistant.history.pinned')}</span>
           <span className="assistant-pin-text">{pinned.question}</span>
-          <button type="button" className="btn-ghost" onClick={() => pinExchange(null)} aria-label={t('app.assistant.history.unpin')}>
+          <button type="button" className="btn-ghost" onClick={() => {
+              pinExchange(null)
+              focusAskLine()
+            }}
+            aria-label={t('app.assistant.history.unpin')}>
             ×
           </button>
         </p>
       )}
       <form onSubmit={submit}>
         {question && <p className="assistant-asked">{question}</p>}
+        {budgetRefused && question && !asking && (
+          <p className="assistant-anyway">
+            <button type="button" className="btn-ghost" onClick={() => {
+                void askAssistant(question, { acknowledgeBudget: true })
+                focusAskLine()
+              }}
+            >
+              {t('app.assistant.ask.anyway')}
+            </button>
+          </p>
+        )}
         <div className="assistant-ask-row">
           <input
             type="text"
@@ -49,10 +80,15 @@ export default function AssistantAskLine({ question, asking, pinned }: Props) {
             placeholder={t('app.assistant.ask.placeholder')}
             aria-label={t('app.assistant.ask.placeholder')}
             maxLength={1000}
+            data-assistant-ask=""
             autoFocus
           />
           {asking ? (
-            <button type="button" className="btn-ghost" onClick={stopAssistant}>
+            <button type="button" className="btn-ghost" onClick={() => {
+                stopAssistant()
+                focusAskLine()
+              }}
+            >
               {t('app.assistant.ask.stop')}
             </button>
           ) : (

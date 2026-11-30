@@ -30,6 +30,8 @@ interface Store extends TalkState {
   pinned: PinnedExchange | null
   /** Set with a 'budget' refusal: what was spent today and the daily budget, in USD. */
   budget?: { spentUsd: number; budgetUsd: number }
+  /** The answer on screen: the model that gave it and what it cost, estimated, in USD. */
+  cost?: { model: string; costUsd: number }
 }
 
 const HISTORY_SENT = 8
@@ -61,7 +63,7 @@ function ensureSubscribed(): void {
 }
 
 /** Asks Argos. A question while one is in flight is dropped: one at a time. */
-export async function askAssistant(raw: string): Promise<void> {
+export async function askAssistant(raw: string, opts: { acknowledgeBudget?: boolean } = {}): Promise<void> {
   const question = raw.trim()
   if (!question || askId) return
   ensureSubscribed()
@@ -70,7 +72,7 @@ export async function askAssistant(raw: string): Promise<void> {
   const history = state.turns.slice(-HISTORY_SENT)
   const pinned = state.pinned
   const conversationId = state.conversationId
-  set({ phase: 'asking', text: '', error: undefined, budget: undefined, lookup: undefined, question, at: Date.now() })
+  set({ phase: 'asking', text: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, question, at: Date.now() })
   let res: Awaited<ReturnType<typeof window.electronAPI.assistantAsk>>
   try {
     res = await window.electronAPI.assistantAsk({
@@ -78,7 +80,8 @@ export async function askAssistant(raw: string): Promise<void> {
       question,
       history,
       ...(conversationId ? { conversationId } : {}),
-      ...(pinned ? { pinned } : {})
+      ...(pinned ? { pinned } : {}),
+      ...(opts.acknowledgeBudget ? { acknowledgeBudget: true } : {})
     })
   } catch {
     // What went wrong on the way is not shown: the view has one line for it.
@@ -96,6 +99,7 @@ export async function askAssistant(raw: string): Promise<void> {
       at: Date.now(),
       turns: [...state.turns, { role: 'user', text: question }, { role: 'assistant', text }],
       conversationId: res.conversationId,
+      cost: res.model ? { model: res.model, costUsd: res.costUsd } : undefined,
       // A pin goes with one question: the one just answered. A pin set while it was in
       // flight waits for the next. A failed question keeps it for the retry.
       pinned: state.pinned === pinned ? null : state.pinned
@@ -139,6 +143,7 @@ export async function continueConversation(conversationId: string): Promise<bool
     text: end.answer,
     question: end.question,
     error: undefined,
+    cost: end.model ? { model: end.model, costUsd: end.costUsd } : undefined,
     lookup: undefined,
     at: Date.now(),
     turns: last.flatMap((t): TalkTurn[] => [
@@ -159,7 +164,7 @@ export function pinExchange(exchange: PinnedExchange | null): void {
 /** Leaves the conversation on screen behind: the next question starts a new one. */
 export function newConversation(): void {
   if (askId) return
-  set({ phase: 'idle', text: '', question: '', error: undefined, budget: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null })
+  set({ phase: 'idle', text: '', question: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null })
 }
 
 /** "Forget all": main deletes every saved conversation and fact, and the conversation on

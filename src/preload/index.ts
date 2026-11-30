@@ -216,6 +216,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   assistantFactsAdd: (text: string) => ipcRenderer.invoke('assistant:facts-add', text),
   assistantFactsDelete: (id: string) => ipcRenderer.invoke('assistant:facts-delete', id),
   assistantUsage: (days: number) => ipcRenderer.invoke('assistant:usage', days),
+  // Outside the main view (phase 4): presence (the main window says it, the summon window
+  // and the orb hear it), the counts for the chips and the morning line, the summon window.
+  assistantSetPresence: (presence: unknown) => ipcRenderer.send('assistant:presence', presence),
+  assistantPresence: () => ipcRenderer.invoke('assistant:presence-get'),
+  onAssistantPresence: (cb: (presence: unknown) => void) => {
+    const fn = (_: unknown, presence: unknown) => cb(presence)
+    ipcRenderer.on('assistant:presence', fn)
+    return () => ipcRenderer.removeListener('assistant:presence', fn)
+  },
+  assistantGlance: () => ipcRenderer.invoke('assistant:glance'),
+  assistantSummonToggle: () => ipcRenderer.send('assistant:summon-toggle'),
+  assistantSummonHide: () => ipcRenderer.send('assistant:summon-hide'),
+  assistantOpenMain: () => ipcRenderer.send('assistant:open-main'),
+  assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => ipcRenderer.send('assistant:orb-drag', phase),
+  assistantSummonShortcut: () => ipcRenderer.invoke('assistant:summon-shortcut'),
   onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
     const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)
     ipcRenderer.on('assistant:delta', fn)
