@@ -1,47 +1,67 @@
 import { useState, type FormEvent } from 'react'
 import { useT } from '../../i18n'
-import { askAssistant, stopAssistant } from '../../lib/assistant-talk'
+import { askAssistant, pinExchange, stopAssistant, type PinnedExchange } from '../../lib/assistant-talk'
+import { factIntent } from '../../lib/assistant-fact-pure'
+import AssistantFactCard from './AssistantFactCard'
 
 interface Props {
   /** The question asked, kept on screen above the line. */
   question: string | null | undefined
   asking: boolean
+  /** A past exchange that goes with the next question. */
+  pinned?: PinnedExchange | null
 }
 
 /** The question echoed and the line to ask Argos: always on screen. */
-export default function AssistantAskLine({ question, asking }: Props) {
+export default function AssistantAskLine({ question, asking, pinned }: Props) {
   const t = useT()
   const [draft, setDraft] = useState('')
+  // "Remember that …" asks nothing: it opens a card with the user's own words.
+  const [fact, setFact] = useState<string | null>(null)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (asking || !draft.trim()) return
-    void askAssistant(draft)
+    const kept = factIntent(draft)
+    if (kept) setFact(kept)
+    else void askAssistant(draft)
     setDraft('')
   }
   return (
-    <form className="assistant-ask" onSubmit={submit}>
-      {question && <p className="assistant-asked">{question}</p>}
-      <div className="assistant-ask-row">
-        <input
-          type="text"
-          className="text-input"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={t('app.assistant.ask.placeholder')}
-          aria-label={t('app.assistant.ask.placeholder')}
-          maxLength={1000}
-          autoFocus
-        />
-        {asking ? (
-          <button type="button" className="btn-ghost" onClick={stopAssistant}>
-            {t('app.assistant.ask.stop')}
+    <div className="assistant-ask">
+      {fact !== null && <AssistantFactCard key={fact} initial={fact} onDone={() => setFact(null)} />}
+      {pinned && (
+        <p className="assistant-pin" title={pinned.question}>
+          <span className="assistant-pin-label">{t('app.assistant.history.pinned')}</span>
+          <span className="assistant-pin-text">{pinned.question}</span>
+          <button type="button" className="btn-ghost" onClick={() => pinExchange(null)} aria-label={t('app.assistant.history.unpin')}>
+            ×
           </button>
-        ) : (
-          <button type="submit" className="btn-primary" disabled={!draft.trim()}>
-            {t('app.assistant.ask.send')}
-          </button>
-        )}
-      </div>
-    </form>
+        </p>
+      )}
+      <form onSubmit={submit}>
+        {question && <p className="assistant-asked">{question}</p>}
+        <div className="assistant-ask-row">
+          <input
+            type="text"
+            className="text-input"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={t('app.assistant.ask.placeholder')}
+            aria-label={t('app.assistant.ask.placeholder')}
+            maxLength={1000}
+            autoFocus
+          />
+          {asking ? (
+            <button type="button" className="btn-ghost" onClick={stopAssistant}>
+              {t('app.assistant.ask.stop')}
+            </button>
+          ) : (
+            <button type="submit" className="btn-primary" disabled={!draft.trim()}>
+              {t('app.assistant.ask.send')}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
   )
 }
