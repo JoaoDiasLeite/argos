@@ -31,7 +31,13 @@ const dry = process.env.ARGOS_EVAL_DRY === '1'
 /** As main's assistant:ask: a question gives up after this long. */
 const QUESTION_TIMEOUT_MS = 60_000
 
-const cases = ALL_CASES.filter((c) => (which === 'all' || c.tags.includes('subset')) && (!lang || c.language === lang))
+// ARGOS_EVAL_IDS=a,b runs only those cases (prefix match), whatever ARGOS_EVAL says.
+const ids = (process.env.ARGOS_EVAL_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+const cases = ALL_CASES.filter((c) =>
+  ids.length
+    ? ids.some((id) => c.id.startsWith(id))
+    : (which === 'all' || c.tags.includes('subset')) && (!lang || c.language === lang)
+)
 const policy = evalPolicy(tier, process.env.ARGOS_EVAL_MODEL)
 const scores: CaseScore[] = []
 /** Straight to stdout: vitest swallows a passing test's console.log. */

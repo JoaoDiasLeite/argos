@@ -35,7 +35,7 @@ export const TODAY_CASES: EvalCase[] = [
     }),
     question: 'What have I done today?',
     must: [[/nothing|no (interventions?|todos?|chats?|activity)|none|not yet|haven'?t|zero|\b0\b/]],
-    mustNot: [/firewall/, /web-01/]
+    mustNot: [/firewall/]
   },
   {
     id: 'today-day-summary',

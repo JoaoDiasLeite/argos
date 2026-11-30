@@ -11,6 +11,7 @@ login (the default account), as the app would ask it. The subset is about 15 cas
 ```sh
 npm run eval:assistant                       # the subset, balanced tier
 ARGOS_EVAL=all npm run eval:assistant        # every case
+ARGOS_EVAL_IDS=injection-,today-empty npm run eval:assistant  # only these (prefix match)
 ARGOS_EVAL_TIER=fast npm run eval:assistant  # fast | balanced | app
 ARGOS_EVAL_TIER=app ARGOS_EVAL_MODEL=claude-opus-... npm run eval:assistant
 ARGOS_EVAL_LANG=pt-PT npm run eval:assistant # only the cases in one language
