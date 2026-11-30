@@ -24,6 +24,8 @@ import type { AssistantSnapshot, SnapshotRefs } from './assistant-pure'
 import type { OpsAuditEvent } from './ops-types'
 import { draftDue, todoDraftFromQuestion } from './assistant-todo-pure'
 import { draftDay, plannerDraftFromQuestion } from './assistant-planner-pure'
+import { chatDraftFromQuestion } from './assistant-chat-pure'
+import { cleanChatPrompt } from '../shared/assistant-chat'
 import { PLANNER_DAY_CHOICES, cleanPlannerTitle, isPlannerDayChoice, type PlannerDayChoice } from '../shared/assistant-planner'
 import {
   TODO_DUE_CHOICES,
@@ -40,9 +42,11 @@ import {
 /**
  * Every kind of thing Argos may propose. Closed: a new kind is a decision, held by a test.
  * Step 1 of the roadmap's catalogue (go somewhere), step 2 (the Companion's todos: add
- * one, mark one done, remind about one) and step 3 (the Planner: add a task to this week's
- * plan, move a sprint item to another sprint). Later steps add, each in its own pull
- * request: 'chat-start', 'chat-stop', 'diagnosis-open'. None will ever answer a gate.
+ * one, mark one done, remind about one), step 3 (the Planner: add a task to this week's
+ * plan, move a sprint item to another sprint) and step 4 (the chats: start one in a project
+ * with a first prompt, stop one that is doing something). A later step adds
+ * 'diagnosis-open', in its own pull request. None will ever answer a gate: no kind writes
+ * into a chat that exists, so a chat waiting on an approval can be stopped, never answered.
  */
 export const PROPOSAL_KINDS = [
   'open-chat',
@@ -54,7 +58,9 @@ export const PROPOSAL_KINDS = [
   'todo-done',
   'todo-remind',
   'planner-task',
-  'sprint-move'
+  'sprint-move',
+  'chat-start',
+  'chat-stop'
 ] as const
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
 
@@ -77,6 +83,12 @@ export type ProposalIntent =
    *  it was proposed (the week the card names as "this week"). */
   | { kind: 'planner-task'; title: string; day: PlannerDayChoice; weekStart: string }
   | { kind: 'sprint-move'; fromSprintId: string; itemId: string; toSprintId: string }
+  /** A new chat in `projectPath`, on the app's default CLI and account, handed `prompt` as
+   *  its first message. `prompt` is the user's, as a todo's title is. Never a chat that
+   *  exists: no kind puts words into one. */
+  | { kind: 'chat-start'; projectPath: string; prompt: string }
+  /** The chat's terminal closed, as its own "Close terminal" button closes it. */
+  | { kind: 'chat-stop'; chatId: string }
 
 /** The intents the view runs itself (it goes somewhere); main hands these back on a click. */
 export type NavigationIntent = Extract<ProposalIntent, { kind: `open-${string}` }>
@@ -93,6 +105,30 @@ export type PlannerIntent = Extract<ProposalIntent, { kind: 'planner-task' | 'sp
 
 export const isPlannerIntent = (i: ProposalIntent): i is PlannerIntent => i.kind === 'planner-task' || i.kind === 'sprint-move'
 
+/** The intents the main window runs itself on a click, through the functions its own
+ *  controls call (Home's start box, a chat's "Close terminal"): the chats live there. */
+export type ChatIntent = Extract<ProposalIntent, { kind: `chat-${string}` }>
+
+export const isChatIntent = (i: ProposalIntent): i is ChatIntent => i.kind === 'chat-start' || i.kind === 'chat-stop'
+
+/** What main hands the main window on a click: somewhere to go, or a chat to start or stop. */
+export type WindowIntent = NavigationIntent | ChatIntent
+
+export const isWindowIntent = (i: ProposalIntent): i is WindowIntent => isNavigationIntent(i) || isChatIntent(i)
+
+/** The pty of a chat (CHAT_TERMINAL_PREFIX in assistant-pure.ts, chatTerminalId in the renderer). */
+export const chatTerminalIdOf = (chatId: string): string => `chatterm_${chatId}`
+
+/**
+ * Whether a stop card may still run at the click: its chat's terminal is working, or
+ * waiting on the user (an approval inside its CLI included: stopping it answers nothing).
+ * The card may be minutes old; a chat that went idle or closed since has nothing to stop.
+ */
+export function chatStillStoppable(chatId: string, busy: readonly string[], waiting: readonly string[]): boolean {
+  const id = chatTerminalIdOf(chatId)
+  return busy.includes(id) || waiting.includes(id)
+}
+
 /** The proposal tools, by the name the model calls them. Closed, like the kinds. */
 export const PROPOSAL_TOOLS = [
   'propose_open',
@@ -100,7 +136,9 @@ export const PROPOSAL_TOOLS = [
   'propose_todo_done',
   'propose_todo_remind',
   'propose_planner_task',
-  'propose_sprint_move'
+  'propose_sprint_move',
+  'propose_chat_start',
+  'propose_chat_stop'
 ] as const
 export type ProposalToolName = (typeof PROPOSAL_TOOLS)[number]
 
@@ -162,6 +200,15 @@ export const PROPOSAL_TOOL_SHAPES = {
     sprint: z.number().int().min(1).max(POSITION_MAX),
     item: z.number().int().min(1).max(POSITION_MAX),
     to: z.number().int().min(1).max(POSITION_MAX)
+  },
+  // The project's "n" in STATE projects. No prompt: the app takes it from the user's own
+  // question. No CLI, account or model either: the app's defaults.
+  propose_chat_start: {
+    project: z.number().int().min(1).max(POSITION_MAX)
+  },
+  // The chat's "n" in STATE chats.
+  propose_chat_stop: {
+    n: z.number().int().min(1).max(POSITION_MAX)
   }
 } as const satisfies Record<ProposalToolName, z.ZodRawShape>
 
@@ -187,7 +234,14 @@ export const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalToolName, string> = {
   propose_sprint_move:
     "Propose to move one sprint item to another sprint, only when the user's own question asks to move it. Call the sprints lookup first in this answer: " +
     '`sprint` is the "n" of the sprint the item is in, `item` the item\'s "n" in that sprint, and `to` the "n" of the sprint to move it to, all as that lookup returned them. ' +
-    'Nothing happens unless the user confirms it with a click.'
+    'Nothing happens unless the user confirms it with a click.',
+  propose_chat_start:
+    "Propose to start a new chat in a project, only when the user's own question asks to start, open or begin a chat (a session, a conversation) in that project. " +
+    "`project`: that project's \"n\" in STATE projects. You give no prompt: the app takes the first prompt from the user's question, shows it whole, and the user can edit it on the card before confirming. " +
+    "The chat runs on the app's default CLI and account. Nothing is sent to any chat unless the user confirms it with a click.",
+  propose_chat_stop:
+    "Propose to stop a chat, only when the user's own question asks to stop it and its state in STATE is \"working\" or \"waiting for the user\". `n`: that chat's \"n\" in STATE chats. " +
+    "It closes the chat's terminal; it never answers, approves or types anything into the chat. Nothing happens unless the user confirms it with a click."
 }
 
 // ─── Validation and labels ──────────────────────────────────────────────────
@@ -197,7 +251,7 @@ export interface ProposalContext {
   snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects' | 'todos'>
   refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths' | 'todoIds'>
   /** The user's question, as main received it: the only source of a new todo's or a new
-   *  Planner task's title. Absent: neither can be added. */
+   *  Planner task's title, and of a new chat's first prompt. Absent: none can be added. */
   question?: string
   /** What this question's lookups showed by position so far (the sprints), read when the
    *  proposal comes. Absent or without sprints: no sprint item can be moved. */
@@ -217,24 +271,30 @@ export const CARD_LABEL_KEYS = {
   'todo-done': 'app.assistant.card.todoDone',
   'todo-remind': 'app.assistant.card.todoRemind',
   'planner-task': 'app.assistant.card.plannerTask',
-  'sprint-move': 'app.assistant.card.sprintMove'
+  'sprint-move': 'app.assistant.card.sprintMove',
+  'chat-start': 'app.assistant.card.chatStart',
+  'chat-stop': 'app.assistant.card.chatStop'
 } as const satisfies Record<ProposalKind, string>
 
 /**
  * A card's sentence: its key and the values it is filled with. `name` is read by main from
  * the app's state (through the snapshot); `section`, `view`, `due` and `offset` are ids the
- * renderer translates; `title` is the user's own question with the request taken off it
- * (assistant-todo-pure.ts), which the card shows in a field they can edit. Never the
- * model's words.
+ * renderer translates; `title` and `prompt` are the user's own question with the request
+ * taken off it (assistant-todo-pure.ts, assistant-chat-pure.ts), which the card shows in a
+ * field they can edit. Never the model's words.
  */
 export type CardLabel =
-  | { key: (typeof CARD_LABEL_KEYS)['open-chat' | 'open-intervention' | 'open-project' | 'todo-done']; params: { name: string } }
+  | {
+      key: (typeof CARD_LABEL_KEYS)['open-chat' | 'open-intervention' | 'open-project' | 'todo-done' | 'chat-stop']
+      params: { name: string }
+    }
   | { key: (typeof CARD_LABEL_KEYS)['open-settings']; params: { section: SettingsSectionId } }
   | { key: (typeof CARD_LABEL_KEYS)['open-view']; params: { view: AssistantViewTarget } }
   | { key: (typeof CARD_LABEL_KEYS)['todo-add']; params: { title: string; due: TodoDueChoice } }
   | { key: (typeof CARD_LABEL_KEYS)['todo-remind']; params: { name: string; offset: TodoRemindOffset } }
   | { key: (typeof CARD_LABEL_KEYS)['planner-task']; params: { title: string; day: PlannerDayChoice } }
   | { key: (typeof CARD_LABEL_KEYS)['sprint-move']; params: { name: string; to: string } }
+  | { key: (typeof CARD_LABEL_KEYS)['chat-start']; params: { name: string; prompt: string } }
 
 export interface ResolvedProposal {
   intent: ProposalIntent
@@ -285,6 +345,10 @@ export function resolveProposal(tool: string, input: unknown, ctx: ProposalConte
       return resolvePlannerTask(raw, ctx)
     case 'propose_sprint_move':
       return resolveSprintMove(raw, ctx)
+    case 'propose_chat_start':
+      return resolveChatStart(raw, ctx)
+    case 'propose_chat_stop':
+      return resolveChatStop(raw, ctx)
   }
 }
 
@@ -452,21 +516,76 @@ function resolveSprintMove(raw: Record<string, unknown>, ctx: ProposalContext): 
   }
 }
 
+/**
+ * A new chat in a project: the project by its "n" in the snapshot's projects, resolved to
+ * the folder behind it; the first prompt from the user's question (main's copy, never the
+ * model's), whole. A question that was only the request gives an empty prompt, which the
+ * card asks the user to write: the click refuses an empty one. The audit names the project
+ * only, never the prompt (the user's question, which the ledger never holds).
+ */
+function resolveChatStart(raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
+  if (givenFields(raw).some((k) => k !== 'project')) return { ok: false, error: 'wrong fields for propose_chat_start' }
+  const length = Math.min(ctx.refs.projectPaths.length, ctx.snapshot.projects.length)
+  const n = isPosition(raw.project, length) ? raw.project : null
+  const projectPath = n ? ctx.refs.projectPaths[n - 1] : ''
+  if (!n || !projectPath) return { ok: false, error: 'no such project in STATE' }
+  if (typeof ctx.question !== 'string' || !ctx.question.trim()) return { ok: false, error: 'no question to take a prompt from' }
+  const name = ctx.snapshot.projects[n - 1].name
+  const { prompt } = chatDraftFromQuestion(ctx.question, name)
+  return {
+    ok: true,
+    proposal: {
+      intent: { kind: 'chat-start', projectPath, prompt },
+      label: { key: CARD_LABEL_KEYS['chat-start'], params: { name, prompt } },
+      target: name
+    }
+  }
+}
+
+/**
+ * A chat to stop: by its "n" in the snapshot's chats, and only one doing something
+ * (working, or waiting on the user, an approval in its CLI included). Stopping closes its
+ * terminal; nothing in the catalogue answers or types into it (rule 1).
+ */
+function resolveChatStop(raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
+  if (givenFields(raw).some((k) => k !== 'n')) return { ok: false, error: 'wrong fields for propose_chat_stop' }
+  const length = Math.min(ctx.refs.chatIds.length, ctx.snapshot.chats.length)
+  const n = isPosition(raw.n, length) ? raw.n : null
+  const chatId = n ? ctx.refs.chatIds[n - 1] : ''
+  if (!n || !chatId) return { ok: false, error: 'no such chat in STATE' }
+  const chat = ctx.snapshot.chats[n - 1]
+  if (chat.state === 'idle') return { ok: false, error: 'that chat is not working: there is nothing to stop' }
+  return {
+    ok: true,
+    proposal: { intent: { kind: 'chat-stop', chatId }, label: { key: CARD_LABEL_KEYS['chat-stop'], params: { name: chat.name } }, target: chat.name }
+  }
+}
+
 /** What the user may change on a card before the click: an add card's title, and its due
- *  (a todo) or its day (a Planner task). */
+ *  (a todo) or its day (a Planner task); a start card's first prompt. */
 export interface CardEdit {
   title?: unknown
   due?: unknown
   day?: unknown
+  prompt?: unknown
 }
 
 /**
  * The intent a click confirms, with the user's edit on the card. Only an add card takes
  * one: its title (one line, not empty, within the limit) and its due (a todo) or its day
- * (a Planner task), one of the enums. Any other card ignores it. Null when the edit is not
- * one the card allows; the card is then left as it was.
+ * (a Planner task), one of the enums; and a start card, its first prompt (line breaks
+ * kept, not empty, within the limit). A start card's prompt is checked with or without an
+ * edit: one proposed empty starts nothing until the user writes one. Any other card
+ * ignores the edit. Null when the edit is not one the card allows; the card is then left
+ * as it was.
  */
 export function withCardEdit(intent: ProposalIntent, edit: unknown): ProposalIntent | null {
+  if (intent.kind === 'chat-start') {
+    if (edit !== undefined && edit !== null && (typeof edit !== 'object' || Array.isArray(edit))) return null
+    const given = (edit as CardEdit | null | undefined)?.prompt
+    const prompt = cleanChatPrompt(given === undefined ? intent.prompt : given)
+    return prompt ? { kind: 'chat-start', projectPath: intent.projectPath, prompt } : null
+  }
   if ((intent.kind !== 'todo-add' && intent.kind !== 'planner-task') || edit === undefined || edit === null) return intent
   if (typeof edit !== 'object' || Array.isArray(edit)) return null
   const e = edit as CardEdit

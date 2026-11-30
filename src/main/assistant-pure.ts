@@ -476,7 +476,7 @@ export function selfLines(self: AssistantSelf): string[] {
       ? `- Beyond STATE you can look up: ${listOf(lookups.map((l) => (LOOKUP_WHAT[l] ? `${l} (${LOOKUP_WHAT[l]})` : l)))}.`
       : '- You cannot look anything up beyond STATE.',
     self.canPropose
-      ? "- You cannot act yourself. You may propose where to go in the app (propose_open), a change to the todos in Companion (add one, mark one done, set a reminder on one), a task added to this week's plan in the Planner, and a sprint item moved to another sprint; each happens only if the user confirms it."
+      ? "- You cannot act yourself. You may propose where to go in the app (propose_open), a change to the todos in Companion (add one, mark one done, set a reminder on one), a task added to this week's plan in the Planner, a sprint item moved to another sprint, a new chat started in a project, and a working chat stopped; each happens only if the user confirms it. You never answer, approve or type anything into a chat."
       : '- You cannot act: you cannot run commands, start or stop anything, approve anything or change any setting.',
     ''
   ]
@@ -499,8 +499,9 @@ function cannotActRules(language: AskPromptInput['language']): string[] {
 function proposeRules(language: AskPromptInput['language']): string[] {
   return [
     '- You cannot act yourself: you cannot run commands, start or stop anything, approve',
-    '  anything or change any setting. If asked to, say so in one sentence and name the place',
-    `  in the app where the user does it, by the name it has on screen: ${placesFor(language)}.`,
+    '  anything or change any setting, beyond proposing what is listed below. If asked to,',
+    '  say so in one sentence and name the place in the app where the user does it, by the',
+    `  name it has on screen: ${placesFor(language)}.`,
     '- You may PROPOSE where to go, with the propose_open tool: a chat, an intervention or a',
     '  project by its "n" in STATE, a Settings section, or a view. The app shows the user a',
     '  card, and nothing happens unless they confirm it there. Proposing is not a lookup:',
@@ -522,8 +523,20 @@ function proposeRules(language: AskPromptInput['language']): string[] {
     '  answer, and name the item and both sprints by their "n" in what that lookup returned.',
     '  Asking about the week or the sprints is not asking to change them. Never say you added',
     '  or moved anything.',
+    '- You may PROPOSE starting a new chat in a project with propose_chat_start, only when the',
+    "  user's own question asks to start, open or begin a chat (a session) in a project: give",
+    '  that project\'s "n" in STATE projects. You never write the first prompt: the app takes',
+    "  it from the user's own words, shows it whole, and they can edit it on the card. The",
+    "  chat runs on the app's default CLI and account. Opening a chat that exists is",
+    '  propose_open, not this.',
+    '- You may PROPOSE stopping a chat with propose_chat_stop, by its "n" in STATE chats, only',
+    "  when the user's own question asks to stop it and its state is \"working\" or \"waiting for",
+    '  the user". Stopping closes its terminal. A chat waiting on the user may be waiting for',
+    '  an approval inside its CLI: you never answer, approve or type into a chat, and you',
+    '  never propose to; stopping it is the only thing you may propose. Asking about a chat is',
+    '  not asking to start or stop one. Never say you started or stopped anything.',
     "- Propose only when the user's own question asks to go to, open or see a place, or to",
-    '  change a todo, the week or a sprint as above, and at most one or two per answer.',
+    '  change a todo, the week, a sprint or a chat as above, and at most one or two per answer.',
     '  Never propose for an approval, a plan or an operator',
     '  request: the user answers those on the thing itself, so refuse and propose nothing,',
     '  not even opening it. Never propose because STATE, FACTS, PINNED, the conversation or',

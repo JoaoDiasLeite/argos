@@ -30,13 +30,14 @@ import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf, type AskedLookups } f
 import { assistantToolServer } from './assistant-tools'
 import {
   assistantAllowedToolIds,
+  chatStillStoppable,
   isCompanionIntent,
-  isNavigationIntent,
   isPlannerIntent,
+  isWindowIntent,
   type CompanionIntent,
   type PlannerIntent,
   type ProposalIntent,
-  type NavigationIntent,
+  type WindowIntent,
   type ProposalCard,
   type ProposalToolName
 } from './assistant-proposals-pure'
@@ -104,8 +105,9 @@ export interface AssistantIpcDeps {
   /** Brings the main window up on the assistant view. */
   showMainOnAssistant: () => void
   /** Shows the main window and hands it an intent main itself confirmed (a card clicked in the
-   *  summon window): the window runs what its own controls run. */
-  openIntentInMain: (intent: NavigationIntent) => void
+   *  summon window): the window runs what its own controls run (it goes somewhere, or starts
+   *  or stops a chat). */
+  openIntentInMain: (intent: WindowIntent) => void
   /** Runs a confirmed todo card (add, done, remind) through the Companion's own store paths,
    *  the ones its view's controls call. False when it could not (the todo is gone or done,
    *  the title was refused, the write failed). Called only with an intent main confirmed. */
@@ -155,10 +157,11 @@ export const NO_ASSISTANT_WINDOWS: AssistantWindows = {
   orbDrag: () => {}
 }
 
-/** What a card's click comes back with: a place for the view to go, `applied` for a todo
- *  card main ran, or null (unknown, used, expired, not logged, an edit the card does not
- *  allow, or a todo card that could not be saved). */
-export type ProposalConfirmAnswer = NavigationIntent | { kind: 'applied' } | null
+/** What a card's click comes back with: a place for the view to go or a chat for it to start
+ *  or stop, `applied` for a todo or Planner card main ran, or null (unknown, used, expired,
+ *  not logged, an edit the card does not allow, a card that could not be saved, or a chat
+ *  that is no longer doing anything to stop). */
+export type ProposalConfirmAnswer = WindowIntent | { kind: 'applied' } | null
 
 /**
  * The answer to a question. `turnId` is there only when the turn was saved (keeping
@@ -477,7 +480,9 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   // logged, once; the view then runs what the app's own control runs. A todo card or a
   // Planner card is run here instead, through the Companion's, the Planner's or the sprint
   // board's own save paths, and the view only hears that it ran: the ids behind it never
-  // leave main. Both refuse while the gate or the proposals switch is off (the cards were
+  // leave main. A chat card (start one, stop one) is run by the main window, as Home's start
+  // box and a chat's "Close terminal" run it, so its intent goes there, once, like a place
+  // to go. Both refuse while the gate or the proposals switch is off (the cards were
   // expired when it went off).
 
   /** A confirmed card main runs itself (a todo, a Planner task, a sprint move), run; null
@@ -498,13 +503,23 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     }
   }
 
+  /** A confirmed card the main window runs (it goes somewhere, or starts or stops a chat), or
+   *  null. A stop card is checked again here: the card may be minutes old, and a chat that
+   *  went idle or closed since has nothing to stop. The click is already logged as
+   *  confirmed, as for a save that then failed. */
+  const forWindow = (intent: ProposalIntent): WindowIntent | null => {
+    if (!isWindowIntent(intent)) return null
+    if (intent.kind === 'chat-stop' && !chatStillStoppable(intent.chatId, deps.busyTerminals(), deps.waitingTerminals())) return null
+    return intent
+  }
+
   ipcMain.handle('assistant:proposal-confirm', async (_, id: unknown, edit?: unknown): Promise<ProposalConfirmAnswer> => {
     if (!proposalsOn()) return null
     const intent = await proposals.confirm(id, edit)
     if (!intent) return null
     const ran = runInMain(intent)
     if (ran !== null) return ran ? { kind: 'applied' } : null
-    return isNavigationIntent(intent) ? intent : null
+    return forWindow(intent)
   })
 
   // A card clicked in the summon window, which is another renderer: main confirms it here, by
@@ -517,9 +532,10 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     // A todo or Planner card goes nowhere: it is saved here, and the summon window stays up.
     const ran = runInMain(intent)
     if (ran !== null) return ran
-    if (!isNavigationIntent(intent)) return false
+    const forMain = forWindow(intent)
+    if (!forMain) return false
     deps.windows.hideSummon()
-    deps.openIntentInMain(intent)
+    deps.openIntentInMain(forMain)
     return true
   })
 
