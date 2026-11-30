@@ -4,7 +4,7 @@ import * as path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import Anthropic from '@anthropic-ai/sdk'
-import { HIDDEN_PROVIDERS, MODELS, ModelInfo, setCatalog } from './config'
+import { MODELS, ModelInfo, isProviderEnabled, setCatalog } from './config'
 import { resolveCodex } from './providers/cli-resolve'
 import { readJsonFile } from './json-file'
 import { DiscoveredModel, mergeCatalog } from './models-catalog-pure'
@@ -139,24 +139,46 @@ let cached: { at: number; models: ModelInfo[] } | null = null
  * Result is memoized for CATALOG_TTL_MS; pass `force` to re-probe now.
  */
 export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
-  if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.models
+  if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) return offered(cached.models)
 
   // Run both discovery calls concurrently — one CLI/API being slow (or
-  // hanging up to its own timeout) shouldn't serialize with the other.
-  const [codex, claude] = await Promise.all([discoverCodexModels(), discoverClaudeModels()])
+  // hanging up to its own timeout) shouldn't serialize with the other. Codex is
+  // not probed while it is switched off: that would spawn its CLI in the
+  // background for a tool the user turned off.
+  const codexOn = isProviderEnabled('codex')
+  const [codex, claude] = await Promise.all([
+    codexOn ? discoverCodexModels() : Promise.resolve([]),
+    discoverClaudeModels()
+  ])
   const live = [...claude, ...codex]
 
   // A pass that found nothing (offline, not logged in) must not erase what we
-  // knew last time, so fall back to the cache instead of an empty list.
+  // knew last time, so fall back to the cache instead of an empty list. When Codex
+  // was skipped, its cached entries ride along with whatever else was found, so
+  // saving the cache doesn't drop them and old Codex chats still price.
+  const cache = loadDiscoveryCache()
   let discovered = live
-  if (live.length > 0) saveDiscoveryCache(live)
-  else discovered = loadDiscoveryCache()
+  if (live.length > 0) {
+    if (!codexOn) discovered = [...live, ...cache.filter((m) => m.provider === 'codex')]
+    saveDiscoveryCache(discovered)
+  } else discovered = cache
 
   const all = mergeCatalog(MODELS, loadOverrides(), discovered)
   // Publish the full catalog to config.ts so cost math uses override/discovered
-  // pricing too, hidden providers included, so their old chats still price.
+  // pricing too, the CLIs that are switched off included, so their old chats still price.
   setCatalog(all)
-  const models = all.filter((m) => !HIDDEN_PROVIDERS.includes(m.provider))
-  cached = { at: Date.now(), models }
-  return models
+  cached = { at: Date.now(), models: all }
+  return offered(all)
+}
+
+/** Drops the memoized catalog so the next read rebuilds it. Called when an agent CLI is
+ *  switched on, because a catalog built while it was off holds none of its fresh discovery. */
+export function invalidateModelsCatalog(): void {
+  cached = null
+}
+
+/** The models of the agent CLIs that are on. Filtered on the way out, never in the cache,
+ *  so switching a CLI in Settings shows in the next read without another discovery pass. */
+function offered(all: ModelInfo[]): ModelInfo[] {
+  return all.filter((m) => isProviderEnabled(m.provider))
 }

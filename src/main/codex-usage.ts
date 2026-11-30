@@ -1,6 +1,7 @@
 import { spawn } from 'child_process'
 import { resolveCodex } from './providers/cli-resolve'
 import { getProviderAccounts } from './provider-accounts'
+import { isProviderEnabled } from './config'
 
 // Codex plan-usage badge — the Codex analog of plan-usage.ts's Claude fetch, but
 // sourced from `codex app-server` (JSON-RPC 2.0 over stdio) instead of an HTTP
@@ -106,6 +107,11 @@ async function readCodexRateLimits(configDir: string | null): Promise<CodexAccou
 
       child.on('exit', () => finish(null))
 
+      // A codex that exits before reading (a broken install, one being reinstalled) fails
+      // these writes later, as an 'error' on the stream that try/catch never sees. Left
+      // unheard it is an uncaught exception, and Electron stops the app on a dialog.
+      child.stdin?.on('error', () => {})
+
       try {
         child.stdin?.write(
           JSON.stringify({
@@ -135,6 +141,9 @@ async function readCodexRateLimits(configDir: string | null): Promise<CodexAccou
  * ambient badge. Cached for CACHE_TTL_MS; pass `force` to bypass the cache.
  */
 export async function getCodexAccountsUsage(force = false): Promise<Record<string, CodexAccountUsage>> {
+  // Switched off in Settings: no `codex app-server` in the background. Not cached, so
+  // turning Codex back on reads fresh instead of an empty answer.
+  if (!isProviderEnabled('codex')) return {}
   if (!force && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.data
 
   const data: Record<string, CodexAccountUsage> = {}

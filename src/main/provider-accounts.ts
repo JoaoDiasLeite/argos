@@ -7,6 +7,7 @@ import { loadJsonFileGuarded, writeJsonFileAtomic } from './json-file'
 import { isPlainObject } from './json-load-pure'
 import { isStrictlyInside } from './path-contain-pure'
 import { checkCodexStatus } from './agent-clis'
+import { isProviderEnabled } from './config'
 import { openLinuxTerminal } from './linux-desktop'
 import { openMacTerminal } from './mac-terminal'
 import { shownCommand } from './mac-terminal-pure'
@@ -323,6 +324,12 @@ export async function listProviderAccountStatus(
     }
   }
   const g = group(provider)
+  // Switched off in Settings: the accounts are still listed, by name, but none is asked
+  // for its login. That lookup starts the CLI once per account, in the background, for a
+  // tool the user turned off. The renderer reads the list again when it is turned on.
+  if (!isProviderEnabled(provider)) {
+    return { accounts: g.accounts.map((account) => ({ ...account, loggedIn: false })), defaultAccountId: g.defaultAccountId }
+  }
   // Each account's login status is a live CLI spawn (`codex login status`), ~1s
   // apiece — run them concurrently so N accounts don't load in N seconds.
   const accounts = await Promise.all(

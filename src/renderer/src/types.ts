@@ -111,7 +111,8 @@ export interface FileNode {
   type: 'file' | 'directory'
 }
 
-export type ProviderId = 'claude' | 'codex' | 'gemini'
+export type { EnabledProviders, ProviderId } from '../../shared/providers'
+import type { EnabledProviders, ProviderId } from '../../shared/providers'
 
 /** What a popped-out chat's window needs to attach to the chat's terminal (mirrors
  *  ChatPopoutSpec in src/main/chat-popout.ts). */
@@ -277,6 +278,8 @@ export interface AppConfig {
   ops: OpsPrefs
   companion: CompanionPrefs
   claudeSettings: Record<string, unknown>
+  /** Which agent CLIs the app offers. Read through useEnabledProviders(). */
+  providers: EnabledProviders
   /** The hidden "experimental features" switch. Absent is off. Read through useLabs(). */
   labs?: boolean
   /** The assistant orb's switch, under labs. Absent is off. Read through useAssistant(). */
@@ -286,6 +289,24 @@ export interface AppConfig {
 export type AssistantAskResult =
   | { ok: true; text: string; costUsd: number }
   | { ok: false; reason: 'labs-off' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+
+/** One agent CLI in one environment after an update run (main's cli-updates-pure.ts). */
+export interface CliUpdateResult {
+  /** 'local' for this machine, or a WSL distro's name. */
+  env: string
+  cli: 'claude' | 'codex' | 'agy' | 'gemini'
+  status: 'updated' | 'current' | 'missing' | 'skipped' | 'failed' | 'busy'
+  from?: string
+  to?: string
+  detail?: string
+}
+
+export interface CliUpdatesState {
+  auto: boolean
+  running: boolean
+  at: number | null
+  results: CliUpdateResult[]
+}
 
 export interface SourceAccount {
   email?: string
@@ -1765,6 +1786,11 @@ declare global {
       getConfig: () => Promise<AppConfig>
       getModels: () => Promise<ModelInfo[]>
       setDefaultModel: (modelId: string) => Promise<{ defaultModel: string }>
+      cliUpdatesState: () => Promise<CliUpdatesState>
+      cliUpdatesSetAuto: (on: boolean) => Promise<CliUpdatesState>
+      cliUpdatesWait: () => Promise<CliUpdatesState>
+      cliUpdatesRun: () => Promise<CliUpdatesState>
+      setProviderEnabled: (id: ProviderId, on: boolean) => Promise<{ providers: EnabledProviders; defaultModel: string }>
       setLimits: (limits: Partial<UsageLimits>) => Promise<UsageLimits>
       setUiPrefs: (prefs: UiPrefsPatch) => Promise<UiPrefs>
       /**
