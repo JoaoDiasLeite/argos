@@ -2371,6 +2371,8 @@ const opsExplainInFlight = new Map<string, Promise<{ ok: true; text: string } | 
 async function explainOpsCommand(argv: string[], language: OpsExplainLanguage): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const abort = new AbortController()
   const env = buildSubprocessEnv()
+  // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
+  env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
   const policy = resolvePolicy({ profile: 'headless-reasoning' })
   const providerId = providerFor(policy.model)
   if (providerId !== 'claude') Object.assign(env, providerAccountEnv(providerId))
@@ -4246,6 +4248,8 @@ async function askModelForWhen(
   abort: AbortController
 ): Promise<ParsedCapture | null> {
   const env = buildSubprocessEnv()
+  // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
+  env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
   const policy = resolvePolicy({ profile: 'headless-reasoning' })
   const providerId = providerFor(policy.model)
   if (providerId !== 'claude') Object.assign(env, providerAccountEnv(providerId))
@@ -4306,6 +4310,8 @@ ipcMain.handle(
   ) => {
     const abort = new AbortController()
     const env = buildSubprocessEnv()
+    // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
     const policy = resolvePolicy({ profile: 'headless-reasoning', requestedModel: payload.model })
     // Account env depends on which provider the resolved model belongs to — `accountId` is
     // interpreted as an account of THAT provider, not always Claude.
@@ -4391,6 +4397,8 @@ ipcMain.handle(
   ) => {
     const abort = new AbortController()
     const env = buildSubprocessEnv()
+    // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
     const policy = resolvePolicy({ profile: 'headless-reasoning', requestedModel: payload.model })
     // Account env depends on which provider the resolved model belongs to — `accountId` is
     // interpreted as an account of THAT provider, not always Claude.
@@ -4491,6 +4499,7 @@ ipcMain.handle(
         // `tools` is what removes the other built-ins; `allowedTools` only auto-approves.
         tools: ['Read', 'Grep', 'Glob'],
         allowedTools: [`mcp__${forgeServer.name}`, 'Read', 'Grep', 'Glob'],
+        noAccountConnectors: true,
         cwd,
         timeoutMs: 180000
       })
@@ -4507,8 +4516,13 @@ ipcMain.handle(
 
     // ── Local MCP: SDK path with the project's (+ global) mcpServers.
     const mcpServers = mcpServersForProject(payload.projectPath)
+    // The policy is strict, so the picked forge server must be in the set passed in, even
+    // when ~/.claude.json keeps it under another project's key.
+    if (!(forgeServer.name in mcpServers) && forgeServer.config) mcpServers[forgeServer.name] = forgeServer.config
     const abort = new AbortController()
     const env = buildSubprocessEnv()
+    // No claude.ai connectors: the forge server comes from ~/.claude.json, never the account.
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
     const policy = resolvePolicy({
       profile: 'mcp-ask',
       requestedModel: payload.model,
