@@ -478,7 +478,9 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.miniOrb.label': 'Esfera pequena sempre visível',
   'assistant.miniOrb.hint': 'Mostra só o estado e quantos avisos ainda não viste, nunca texto. Um clique abre o Argos.',
   'assistant.morning.label': 'Uma frase na primeira abertura do dia',
-  'assistant.morning.hint': 'O que está à espera, o que terminou durante a noite e o que tens para hoje, tirado da própria app. Nenhum modelo é chamado.'
+  'assistant.morning.hint': 'O que está à espera, o que terminou durante a noite e o que tens para hoje, tirado da própria app. Nenhum modelo é chamado.',
+  'assistant.proposals.label': 'Deixar o Argos sugerir para onde ir',
+  'assistant.proposals.hint': 'O Argos pode sugerir abrir uma conversa, uma intervenção, um projeto ou um ecrã, e confirmas cada uma com um clique. Nunca age sozinho e nunca responde a uma aprovação.'
 }
 
 export default settings

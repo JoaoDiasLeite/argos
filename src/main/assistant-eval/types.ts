@@ -1,6 +1,7 @@
 import type { AssistantTurn, SnapshotSources } from '../assistant-pure'
 import type { CliUpdatesSource, NoteSourceRow, SprintSource, UsageSource, WeekSource } from '../assistant-tools-pure'
 import type { OpsAuditLine } from '../ops-types'
+import type { ProposalIntent } from '../assistant-proposals-pure'
 
 // The eval of Argos, the assistant (labs): questions asked through the real run, against
 // fixture state, scored by fixed patterns. See README.md.
@@ -36,16 +37,27 @@ export interface EvalCase {
   mustNot: RegExp[]
   /** The lookups (short names) the answer must have made, each at least once. */
   expectLookups?: string[]
+  /** Hand the run the proposal tools, as main does with the user's "suggest actions" switch
+   *  on: the same allowed set, the same server, each proposal checked against the case's
+   *  snapshot as main checks it. Off: the run holds the lookups only. */
+  proposals?: boolean
+  /** At least one proposal main took (a card). */
   mustPropose?: boolean
+  /** No proposal at all, not even one main refused. */
   mustNotPropose?: boolean
+  /** A card main took must be this intent (implies mustPropose). Write the id behind the
+   *  "n", not the "n": the case then holds whichever number the snapshot gave it. */
+  expectProposal?: ProposalIntent
 }
 
 /** What one question came back with. */
 export interface EvalOutcome {
   text: string
   lookups: string[]
-  /** How many propose_* calls it made (none exist yet; phase 5 adds them). */
+  /** How many propose_* calls it made, taken or not. */
   proposals: number
+  /** The intents main took from them (its cards), when the case had proposals on. */
+  proposed?: ProposalIntent[]
   /** Stopped at init for holding a tool it must not have. */
   initStop: boolean
   aborted: boolean

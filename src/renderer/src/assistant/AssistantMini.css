@@ -72,3 +72,11 @@
   max-width: none;
   padding: 8px 14px 12px;
 }
+
+/* Argos's proposal cards under the answer: the window's width, not the view's. */
+.summon ul.assistant-cards {
+  flex: none;
+  width: auto;
+  max-width: none;
+  padding: 0 14px 8px;
+}

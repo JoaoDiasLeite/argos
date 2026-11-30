@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { TalkState } from './assistant-orb-pure'
 import type { AssistantSavedTurn } from '../types'
+import { entriesOf, type CardEntry } from './assistant-cards'
 
 // The conversation with Argos, the assistant (labs). Held at module level, like the ops
 // event buffers, so leaving the assistant view does not lose it or the answer still on its
@@ -32,13 +33,16 @@ interface Store extends TalkState {
   budget?: { spentUsd: number; budgetUsd: number }
   /** The answer on screen: the model that gave it and what it cost, estimated, in USD. */
   cost?: { model: string; costUsd: number }
+  /** What Argos proposed with the answer on screen: gone at the next question, when
+   *  dismissed or used, or when main's expiry passes (the view looks at the clock). */
+  cards: CardEntry[]
 }
 
 const HISTORY_SENT = 8
 /** How many saved exchanges "Continue" loads (the question sends the last 8 turns of them). */
 const CONTINUE_TURNS = 8
 
-let state: Store = { phase: 'idle', text: '', at: 0, turns: [], question: '', conversationId: null, pinned: null }
+let state: Store = { phase: 'idle', text: '', at: 0, turns: [], question: '', conversationId: null, pinned: null, cards: [] }
 let askId: string | null = null
 let subscribed = false
 const listeners = new Set<() => void>()
@@ -72,7 +76,7 @@ export async function askAssistant(raw: string, opts: { acknowledgeBudget?: bool
   const history = state.turns.slice(-HISTORY_SENT)
   const pinned = state.pinned
   const conversationId = state.conversationId
-  set({ phase: 'asking', text: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, question, at: Date.now() })
+  set({ phase: 'asking', text: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, question, at: Date.now(), cards: [] })
   let res: Awaited<ReturnType<typeof window.electronAPI.assistantAsk>>
   try {
     res = await window.electronAPI.assistantAsk({
@@ -100,6 +104,7 @@ export async function askAssistant(raw: string, opts: { acknowledgeBudget?: bool
       turns: [...state.turns, { role: 'user', text: question }, { role: 'assistant', text }],
       conversationId: res.conversationId,
       cost: res.model ? { model: res.model, costUsd: res.costUsd } : undefined,
+      cards: entriesOf(res.cards),
       // A pin goes with one question: the one just answered. A pin set while it was in
       // flight waits for the next. A failed question keeps it for the retry.
       pinned: state.pinned === pinned ? null : state.pinned
@@ -107,7 +112,7 @@ export async function askAssistant(raw: string, opts: { acknowledgeBudget?: bool
   } else if (res.reason === 'stopped' && state.text) {
     // What had arrived stays on screen, but a cut answer is not kept as history. A stop
     // before any word came says so in its own line, below.
-    set({ phase: 'done', at: Date.now() })
+    set({ phase: 'done', at: Date.now(), cards: [] })
   } else {
     set({
       phase: 'error',
@@ -145,6 +150,7 @@ export async function continueConversation(conversationId: string): Promise<bool
     error: undefined,
     cost: end.model ? { model: end.model, costUsd: end.costUsd } : undefined,
     lookup: undefined,
+    cards: [],
     at: Date.now(),
     turns: last.flatMap((t): TalkTurn[] => [
       { role: 'user', text: t.question },
@@ -164,7 +170,17 @@ export function pinExchange(exchange: PinnedExchange | null): void {
 /** Leaves the conversation on screen behind: the next question starts a new one. */
 export function newConversation(): void {
   if (askId) return
-  set({ phase: 'idle', text: '', question: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null })
+  set({ phase: 'idle', text: '', question: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, turns: [], conversationId: null, pinned: null, cards: [] })
+}
+
+/** A card is done with: dismissed, or used. */
+export function removeCard(id: string): void {
+  if (state.cards.some((e) => e.card.id === id)) set({ cards: state.cards.filter((e) => e.card.id !== id) })
+}
+
+/** A card whose click came back empty (expired, used, or the switch went off): it says so. */
+export function markCardGone(id: string): void {
+  set({ cards: state.cards.map((e) => (e.card.id === id ? { ...e, gone: true as const } : e)) })
 }
 
 /** "Forget all": main deletes every saved conversation and fact, and the conversation on

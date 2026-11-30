@@ -1,0 +1,361 @@
+// Argos, the assistant (labs), proposes; it never acts (docs/ASSISTANT_PLAN.md, rules 1, 2
+// and 4). A proposal tool returns nothing but whether it was taken; main validates what the
+// model asked for against the snapshot that question used, keeps the resolved intent, and
+// hands the view a card: a sentence built from the app's own state and one button. Nothing
+// runs until the user clicks it, and then the view runs the same thing the app's own
+// control runs. Pure: the catalogue, the tools' shapes, the validation, the labels, the
+// cards' lifetime and the audit lines, so each can be tested without electron.
+//
+// What holds the rules here:
+// - The catalogue is closed (PROPOSAL_KINDS, PROPOSAL_TOOLS). There is no kind and no tool
+//   for an approval, a plan or an operator request: those are answered by a click on the
+//   thing itself, never through Argos (rule 1).
+// - A tool takes a position in one of the snapshot's lists or a fixed enum, never free
+//   text, an id, a path or a date (rule 4). Main resolves the position against the refs of
+//   that question's snapshot, so a proposal can only ever reach what the snapshot showed.
+// - A card's words are main's: the name of the chat, the intervention or the project as
+//   the snapshot read it from the app, or a section or view id the renderer translates.
+//   Nothing the model wrote reaches a card (rule 2).
+
+import { z } from 'zod'
+import { SETTINGS_SECTIONS, type SettingsSectionId } from '../shared/settings-section-ids'
+import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS } from './assistant-tools-pure'
+import type { AssistantSnapshot, SnapshotRefs } from './assistant-pure'
+import type { OpsAuditEvent } from './ops-types'
+
+// ─── The catalogue ──────────────────────────────────────────────────────────
+
+/**
+ * Every kind of thing Argos may propose. Closed: a new kind is a decision, held by a test.
+ * Step 1 of the roadmap's catalogue (go somewhere). Later steps add, each in its own pull
+ * request: 'todo-add', 'todo-done', 'planner-task', 'sprint-move', 'chat-start',
+ * 'chat-stop', 'diagnosis-open'. None will ever answer a gate.
+ */
+export const PROPOSAL_KINDS = ['open-chat', 'open-intervention', 'open-project', 'open-settings', 'open-view'] as const
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
+
+/** The places a proposal may open by name. The renderer maps each to its own view (and tab). */
+export const ASSISTANT_VIEW_TARGETS = ['servers', 'planner', 'companion', 'usage', 'sprints'] as const
+export type AssistantViewTarget = (typeof ASSISTANT_VIEW_TARGETS)[number]
+
+/** What the user confirms. Leaves main only through assistant:proposal-confirm, once. */
+export type ProposalIntent =
+  | { kind: 'open-chat'; chatId: string }
+  | { kind: 'open-intervention'; runId: string }
+  | { kind: 'open-project'; projectPath: string }
+  | { kind: 'open-settings'; section: SettingsSectionId }
+  | { kind: 'open-view'; view: AssistantViewTarget }
+
+/** The proposal tools, by the name the model calls them. Closed, like the kinds. */
+export const PROPOSAL_TOOLS = ['propose_open'] as const
+export type ProposalToolName = (typeof PROPOSAL_TOOLS)[number]
+
+export const proposalToolId = (name: ProposalToolName): string => `mcp__${ASSISTANT_SERVER}__${name}`
+export const PROPOSAL_TOOL_IDS: ReadonlySet<string> = new Set<string>(PROPOSAL_TOOLS.map(proposalToolId))
+
+/** The short name of a proposal tool as the engine reports it, or null. */
+export function proposalToolNameOf(id: string): ProposalToolName | null {
+  const prefix = `mcp__${ASSISTANT_SERVER}__`
+  if (!id.startsWith(prefix)) return null
+  const name = id.slice(prefix.length)
+  return (PROPOSAL_TOOLS as readonly string[]).includes(name) ? (name as ProposalToolName) : null
+}
+
+/**
+ * The tools a run may hold, exactly: the lookups, plus the proposal tools when proposals
+ * are on for that question (the pref, a Claude model, the gate). Anything else stops the
+ * run at init (assistant-run.ts).
+ */
+export function assistantAllowedToolIds(proposals: boolean): ReadonlySet<string> {
+  return proposals ? new Set<string>([...ASSISTANT_TOOL_IDS, ...PROPOSAL_TOOL_IDS]) : ASSISTANT_TOOL_IDS
+}
+
+/** What propose_open may open: one of the snapshot's lists by position, or a fixed place. */
+export const OPEN_TARGETS = ['chat', 'intervention', 'project', 'settings', 'view'] as const
+export type OpenTarget = (typeof OPEN_TARGETS)[number]
+
+/** Above every list's length in a snapshot; the real bound is the list's, checked by main. */
+const POSITION_MAX = 99
+
+/**
+ * Each tool's input, as the engine is told it. Only whole numbers (a position) and enums
+ * (rule 4): no string a model could fill with an id, a path, a date or an instruction.
+ */
+export const PROPOSAL_TOOL_SHAPES = {
+  propose_open: {
+    target: z.enum(OPEN_TARGETS),
+    n: z.number().int().min(1).max(POSITION_MAX).optional(),
+    section: z.enum(SETTINGS_SECTIONS).optional(),
+    view: z.enum(ASSISTANT_VIEW_TARGETS).optional()
+  }
+} as const satisfies Record<ProposalToolName, z.ZodRawShape>
+
+export const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalToolName, string> = {
+  propose_open:
+    'Propose to open a place in the app for the user. Nothing happens unless the user confirms it with a click. ' +
+    '`target`: "chat", "intervention" or "project" with `n`, that item\'s "n" in STATE (chats, interventions, projects); ' +
+    '"settings" with `section`; "view" with `view`. At most two proposals per answer. Never for an approval, a plan or an operator request.'
+}
+
+// ─── Validation and labels ──────────────────────────────────────────────────
+
+/** What a proposal is checked against: the snapshot that question used, and its refs. */
+export interface ProposalContext {
+  snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects'>
+  refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths'>
+}
+
+/** The i18n key of each kind's card sentence (src/shared/i18n app.assistant.card.*). */
+export const CARD_LABEL_KEYS = {
+  'open-chat': 'app.assistant.card.openChat',
+  'open-intervention': 'app.assistant.card.openIntervention',
+  'open-project': 'app.assistant.card.openProject',
+  'open-settings': 'app.assistant.card.openSettings',
+  'open-view': 'app.assistant.card.openView'
+} as const satisfies Record<ProposalKind, string>
+
+/**
+ * A card's sentence: its key and the values it is filled with. `name` is read by main from
+ * the app's state (through the snapshot); `section` and `view` are ids the renderer
+ * translates. Never the model's words.
+ */
+export type CardLabel =
+  | { key: (typeof CARD_LABEL_KEYS)['open-chat' | 'open-intervention' | 'open-project']; params: { name: string } }
+  | { key: (typeof CARD_LABEL_KEYS)['open-settings']; params: { section: SettingsSectionId } }
+  | { key: (typeof CARD_LABEL_KEYS)['open-view']; params: { view: AssistantViewTarget } }
+
+export interface ResolvedProposal {
+  intent: ProposalIntent
+  label: CardLabel
+  /** What the audit line names: the label's name, or the section or view id. */
+  target: string
+}
+
+export type ResolveResult = { ok: true; proposal: ResolvedProposal } | { ok: false; error: string }
+
+const isPosition = (v: unknown, length: number): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= length
+
+const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
+
+/** An intervention as its card names it: its runbook, and the servers it was about. */
+function interventionName(i: AssistantSnapshot['interventions'][number]): string {
+  return i.servers.length ? `${i.runbook} (${i.servers.join(', ')})` : i.runbook
+}
+
+/** Fields each target takes; any other field is refused, so an intent is never ambiguous. */
+const FIELDS: Record<OpenTarget, readonly string[]> = {
+  chat: ['target', 'n'],
+  intervention: ['target', 'n'],
+  project: ['target', 'n'],
+  settings: ['target', 'section'],
+  view: ['target', 'view']
+}
+
+/**
+ * What a proposal tool was called with, checked again here whatever the engine checked:
+ * a known tool, an object of known fields only, a target from the catalogue, and a
+ * position inside the list that question's snapshot showed. The answer's `error` goes back
+ * to the model, so it is fixed text.
+ */
+export function resolveProposal(tool: string, input: unknown, ctx: ProposalContext): ResolveResult {
+  if (!isOneOf(PROPOSAL_TOOLS, tool)) return { ok: false, error: 'no such proposal' }
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return { ok: false, error: 'bad input' }
+  const raw = input as Record<string, unknown>
+  const target = raw.target
+  if (!isOneOf(OPEN_TARGETS, target)) return { ok: false, error: 'no such target' }
+  // undefined counts as absent: an engine may hand optional fields back unset.
+  const given = Object.keys(raw).filter((k) => raw[k] !== undefined)
+  if (given.some((k) => !FIELDS[target].includes(k))) return { ok: false, error: `wrong fields for target "${target}"` }
+
+  const listed = (length: number): number | null => (isPosition(raw.n, length) ? raw.n : null)
+  switch (target) {
+    case 'chat': {
+      const n = listed(Math.min(ctx.refs.chatIds.length, ctx.snapshot.chats.length))
+      const chatId = n ? ctx.refs.chatIds[n - 1] : ''
+      if (!n || !chatId) return { ok: false, error: 'no such chat in STATE' }
+      const name = ctx.snapshot.chats[n - 1].name
+      return { ok: true, proposal: { intent: { kind: 'open-chat', chatId }, label: { key: CARD_LABEL_KEYS['open-chat'], params: { name } }, target: name } }
+    }
+    case 'intervention': {
+      const n = listed(Math.min(ctx.refs.runIds.length, ctx.snapshot.interventions.length))
+      const runId = n ? ctx.refs.runIds[n - 1] : ''
+      if (!n || !runId) return { ok: false, error: 'no such intervention in STATE' }
+      const name = interventionName(ctx.snapshot.interventions[n - 1])
+      return {
+        ok: true,
+        proposal: { intent: { kind: 'open-intervention', runId }, label: { key: CARD_LABEL_KEYS['open-intervention'], params: { name } }, target: name }
+      }
+    }
+    case 'project': {
+      const n = listed(Math.min(ctx.refs.projectPaths.length, ctx.snapshot.projects.length))
+      const projectPath = n ? ctx.refs.projectPaths[n - 1] : ''
+      if (!n || !projectPath) return { ok: false, error: 'no such project in STATE' }
+      const name = ctx.snapshot.projects[n - 1].name
+      return {
+        ok: true,
+        proposal: { intent: { kind: 'open-project', projectPath }, label: { key: CARD_LABEL_KEYS['open-project'], params: { name } }, target: name }
+      }
+    }
+    case 'settings': {
+      const section = raw.section
+      if (!isOneOf(SETTINGS_SECTIONS, section)) return { ok: false, error: 'no such Settings section' }
+      return {
+        ok: true,
+        proposal: { intent: { kind: 'open-settings', section }, label: { key: CARD_LABEL_KEYS['open-settings'], params: { section } }, target: section }
+      }
+    }
+    case 'view': {
+      const view = raw.view
+      if (!isOneOf(ASSISTANT_VIEW_TARGETS, view)) return { ok: false, error: 'no such view' }
+      return { ok: true, proposal: { intent: { kind: 'open-view', view }, label: { key: CARD_LABEL_KEYS['open-view'], params: { view } }, target: view } }
+    }
+  }
+}
+
+/** Two intents that would do the same thing. */
+export function sameIntent(a: ProposalIntent, b: ProposalIntent): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+// ─── Cards ──────────────────────────────────────────────────────────────────
+
+/** At most this many proposals in one answer: a third is refused. */
+export const PROPOSALS_PER_ASK = 2
+/** A card dies this long after it was made, or at the next question, whichever comes first. */
+export const PROPOSAL_TTL_MS = 5 * 60_000
+
+/**
+ * What the view is handed: the sentence and when it stops being good. No intent: the id or
+ * path behind it leaves main only when the user confirms (assistant:proposal-confirm).
+ */
+export interface ProposalCard {
+  /** Random, minted by main: never derived from anything the model or the user wrote. */
+  id: string
+  askId: string
+  kind: ProposalKind
+  label: CardLabel
+  /** Epoch ms. */
+  expiresAt: number
+}
+
+export type ExpiredBy = NonNullable<Extract<OpsAuditEvent, { runId: 'argos-assistant' }>['expiredBy']>
+
+/** A card with what main keeps behind it. */
+export interface HeldProposal {
+  card: ProposalCard
+  intent: ProposalIntent
+  target: string
+}
+
+export type TakeResult = { ok: true; held: HeldProposal } | { ok: false; expired?: HeldProposal }
+
+export interface ProposalBook {
+  /** A question starts: every card of an earlier one dies. Returns those, for the audit. */
+  begin(askId: string): HeldProposal[]
+  /** The question is over (answered, failed or stopped): it takes no more cards, even
+   *  from an engine that keeps going after a stop. Its cards stay until they expire. */
+  end(askId: string): void
+  /** A resolved proposal of the question in flight becomes a card, or is refused. */
+  add(askId: string, proposal: ResolvedProposal): { ok: true; held: HeldProposal } | { ok: false; error: string }
+  /** Drops a card that was just added (its audit line could not be written). */
+  remove(id: string): void
+  cardsFor(askId: string): ProposalCard[]
+  /** Single use: the card is gone after this whatever it returns. `expired` when it was past its time. */
+  take(id: string): TakeResult
+  /** Single use too: the dismissed card, or `expired` when it was past its time. */
+  dismiss(id: string): TakeResult
+  /** Every card of `askId` (or every card at all) dies; returns them. */
+  expire(askId?: string): HeldProposal[]
+  /** The cards past their time die; returns them. */
+  sweep(): HeldProposal[]
+}
+
+/**
+ * The cards main holds. `now` and `newId` are handed in, so the tests drive the clock and
+ * main uses Date.now and a random id.
+ */
+export function createProposalBook(opts: { now: () => number; newId: () => string }): ProposalBook {
+  const held = new Map<string, HeldProposal>()
+  let currentAsk: string | null = null
+
+  const drop = (pred: (h: HeldProposal) => boolean): HeldProposal[] => {
+    const out: HeldProposal[] = []
+    for (const [id, h] of held) {
+      if (pred(h)) {
+        held.delete(id)
+        out.push(h)
+      }
+    }
+    return out
+  }
+
+  const take = (id: string): TakeResult => {
+    const h = typeof id === 'string' ? held.get(id) : undefined
+    if (!h) return { ok: false }
+    held.delete(id)
+    if (opts.now() >= h.card.expiresAt) return { ok: false, expired: h }
+    return { ok: true, held: h }
+  }
+
+  return {
+    begin(askId) {
+      currentAsk = askId
+      return drop((h) => h.card.askId !== askId)
+    },
+    end(askId) {
+      if (currentAsk === askId) currentAsk = null
+    },
+    add(askId, proposal) {
+      if (askId !== currentAsk) return { ok: false, error: 'that question is over' }
+      const mine = [...held.values()].filter((h) => h.card.askId === askId)
+      if (mine.some((h) => sameIntent(h.intent, proposal.intent))) return { ok: false, error: 'already proposed' }
+      if (mine.length >= PROPOSALS_PER_ASK) return { ok: false, error: `at most ${PROPOSALS_PER_ASK} proposals per answer` }
+      const card: ProposalCard = {
+        id: opts.newId(),
+        askId,
+        kind: proposal.intent.kind,
+        label: proposal.label,
+        expiresAt: opts.now() + PROPOSAL_TTL_MS
+      }
+      const h: HeldProposal = { card, intent: proposal.intent, target: proposal.target }
+      held.set(card.id, h)
+      return { ok: true, held: h }
+    },
+    remove(id) {
+      held.delete(id)
+    },
+    cardsFor(askId) {
+      return [...held.values()].filter((h) => h.card.askId === askId).map((h) => h.card)
+    },
+    take,
+    dismiss: take,
+    expire(askId) {
+      return drop((h) => askId === undefined || h.card.askId === askId)
+    },
+    sweep() {
+      const t = opts.now()
+      return drop((h) => t >= h.card.expiresAt)
+    }
+  }
+}
+
+// ─── The audit ──────────────────────────────────────────────────────────────
+
+/** The one runId every assistant line in the ops ledger carries. Never a run's: there is
+ *  no run.start for it, so nothing that lists runs or reads a session shows these lines. */
+export const ASSISTANT_AUDIT_RUN_ID = 'argos-assistant' as const
+
+export type ProposalAuditKind = Extract<OpsAuditEvent, { runId: typeof ASSISTANT_AUDIT_RUN_ID }>['kind']
+
+/** A ledger line for a card: its id, its kind and what it named. No question text, no id or path behind it. */
+export function proposalAuditEvent(kind: ProposalAuditKind, h: HeldProposal, expiredBy?: ExpiredBy): OpsAuditEvent {
+  return {
+    kind,
+    runId: ASSISTANT_AUDIT_RUN_ID,
+    proposalId: h.card.id,
+    intentKind: h.card.kind,
+    target: h.target,
+    ...(kind === 'assistant.expired' && expiredBy ? { expiredBy } : {})
+  }
+}

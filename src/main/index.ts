@@ -3400,6 +3400,10 @@ const assistantIpc = registerAssistantIpc({
     showMainWindow()
     sendToMainWindow('app:open-view', 'assistant')
   },
+  openIntentInMain: (intent) => {
+    showMainWindow()
+    sendToMainWindow('assistant:intent', intent)
+  },
   takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
   // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
   // prefs ask for it. The orb keeps its place in userData/assistant/window.json.

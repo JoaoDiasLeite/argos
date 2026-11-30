@@ -1,0 +1,29 @@
+/* Argos's proposal cards: a plain sentence, one button, a dismiss. Under the answer. */
+.assistant-cards {
+  width: min(40rem, 100% - 48px);
+  margin: 0;
+  padding: 0 0 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+.assistant-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.assistant-card-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-0);
+  overflow-wrap: anywhere;
+}
+.assistant-card.gone .assistant-card-text { color: var(--text-1); }
+.assistant-card-go { flex: none; }
+.assistant-card-x { flex: none; min-width: 28px; padding: 0 8px; font-size: 16px; line-height: 1; }

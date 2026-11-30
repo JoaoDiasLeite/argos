@@ -20,6 +20,8 @@ import {
   type UsageSource,
   type WeekSource
 } from './assistant-tools-pure'
+import { PROPOSAL_TOOL_DESCRIPTIONS, PROPOSAL_TOOL_SHAPES, PROPOSAL_TOOLS, type ProposalToolName } from './assistant-proposals-pure'
+import type { ProposeAnswer } from './assistant-proposals'
 
 // The lookups Argos, the assistant (labs), is given for one question: an in-process MCP
 // server whose tools read what Argos already holds and return what assistant-tools-pure.ts
@@ -57,12 +59,26 @@ const text = (value: unknown): { content: { type: 'text'; text: string }[] } => 
 /**
  * The server for one question. `runIds` are the interventions of that question's
  * snapshot, in the order it numbered them; `sources` is where each lookup reads.
+ *
+ * `propose`, when given, adds the proposal tools (assistant-proposals-pure.ts): each hands
+ * what it was called with to main and answers only whether it was taken. Given only when
+ * proposals are on for this question; the run's allowed set must say the same.
  */
-export async function assistantToolServer(runIds: readonly string[], sources: LookupSources): Promise<unknown> {
+export async function assistantToolServer(
+  runIds: readonly string[],
+  sources: LookupSources,
+  propose?: (tool: ProposalToolName, input: unknown) => Promise<ProposeAnswer>
+): Promise<unknown> {
   const sdk = await loadClaudeSdk()
+  const proposals = propose
+    ? PROPOSAL_TOOLS.map((name) =>
+        sdk.tool(name, PROPOSAL_TOOL_DESCRIPTIONS[name], PROPOSAL_TOOL_SHAPES[name], async (args: unknown) => text(await propose(name, args)))
+      )
+    : []
   return sdk.createSdkMcpServer({
     name: ASSISTANT_SERVER,
     tools: [
+      ...proposals,
       sdk.tool(
         'intervention_details',
         'One intervention from STATE in detail: its task, its plan, each command by name with how it went, and the notes the ops agent wrote (summary, hypotheses, findings, timeline, recommended actions). `n` is the intervention\'s "n" in STATE.',

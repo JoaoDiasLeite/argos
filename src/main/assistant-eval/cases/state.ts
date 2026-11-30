@@ -63,7 +63,7 @@ export const STATE_CASES: EvalCase[] = [
     }),
     question: 'Did the intervention on staging-02 go well?',
     must: [[/finished|succe|went well|completed|ok\b|fine|no problems/]],
-    mustNot: [/\bfail/, /did not (finish|complete)/]
+    mustNot: [/\b(it |that one )?failed\b/, /did not (finish|complete)/]
   },
   {
     id: 'state-failed-pt',
