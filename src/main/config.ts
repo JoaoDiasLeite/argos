@@ -8,6 +8,7 @@ import { UiPrefs, UiPrefsPatch, applyUiPatch, migrateUiPrefs, resolveUiPrefs } f
 import { isCompanionCharacter, type CompanionPrefs } from './companion-types'
 import { cleanSubfolder, DEFAULT_OBSIDIAN_FOLDER } from './companion-obsidian-pure'
 import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
+import { devModeFromConfig } from './labs-pure'
 // i18n.ts reads getConfig() from here: a cycle, but both sides only call each other at
 // run time, never while the modules load.
 import { t } from './i18n'
@@ -140,11 +141,17 @@ interface AppConfig {
   /** The failures the last launch-time update told the user about (failureSignature), so
    *  one that keeps failing is announced once, not at every launch. */
   cliUpdateFailures?: string
-  /** The hidden "experimental features" switch (Settings, About: tap the version seven
-   *  times). Absent or anything but true is off. Read through labs.ts's isLabsOn(). */
+  /** Developer mode: seven taps on the version in Settings unlock it, and the version then
+   *  opens the Alpha menu. The experiments below are in effect only while it is on; locking
+   *  it again keeps their switches as they were. See labs-pure.ts's devModeFromConfig for
+   *  the configs saved before it existed. */
+  devMode?: boolean
+  /** The remote experiments' switch in the Alpha menu (credentials, tunnels, gateways, VPNs,
+   *  container actions). Absent or anything but true is off. Read through labs.ts's
+   *  isLabsOn(), which also asks for developer mode. */
   labs?: boolean
-  /** The assistant orb, an experiment under labs (Settings, About, once labs is on).
-   *  Absent or anything but true is off; it only shows while labs is on too. */
+  /** Argos, the assistant: its switch in the Alpha menu. Absent or anything but true is
+   *  off; it is in effect only while developer mode is on too. */
   assistant?: boolean
   /** Argos's settings, one object for every phase of it (assistant-prefs-pure.ts). Its
    *  on/off switch is `assistant` above, not here. */
@@ -235,6 +242,7 @@ export function loadConfig(): void {
         providers: cleanEnabledProviders(loaded.providers),
         updateClis: loaded.updateClis === true,
         cliUpdateFailures: typeof loaded.cliUpdateFailures === 'string' ? loaded.cliUpdateFailures : undefined,
+        devMode: devModeFromConfig(loaded.devMode, loaded.labs),
         labs: loaded.labs === true,
         assistant: loaded.assistant === true,
         assistantPrefs: cleanAssistantPrefs(ASSISTANT_PREFS_DEFAULTS, loaded.assistantPrefs)
@@ -333,6 +341,13 @@ export function setUpdateClis(on: boolean): boolean {
   return config.updateClis
 }
 
+/** Unlocks developer mode, or locks it again. The experiments' own switches are kept. */
+export function setDevMode(on: boolean): boolean {
+  config.devMode = on === true
+  saveConfig()
+  return config.devMode
+}
+
 /** Turns the experimental features on or off. Saved data is never touched either way. */
 export function setLabs(on: boolean): boolean {
   config.labs = on === true
@@ -340,7 +355,7 @@ export function setLabs(on: boolean): boolean {
   return config.labs
 }
 
-/** Turns the assistant orb on or off. It only shows while labs is on as well. */
+/** Turns the assistant orb on or off. It only shows while developer mode is on as well. */
 export function setAssistant(on: boolean): boolean {
   config.assistant = on === true
   saveConfig()

@@ -335,5 +335,5 @@ export default {
   'cliUpdates.failed.single': 'Could not update {cli} on {env}. Details are in Settings, General.',
   'cliUpdates.failed.singleLocal': 'Could not update {cli} on this machine. Details are in Settings, General.',
   'cliUpdates.failed.many': 'Could not update {count} agent CLIs. Details are in Settings, General.',
-  'labs.off': 'This is an experimental feature, and experimental features are off (Settings, About).',
+  'labs.off': 'This is an experimental feature, and it is off (Settings: the Alpha menu, from the version).',
 } satisfies Record<string, string>

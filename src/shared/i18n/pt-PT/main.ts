@@ -336,7 +336,7 @@ const main: Record<keyof typeof en, string> = {
   'cliUpdates.failed.single': 'Não foi possível atualizar o {cli} em {env}. Os detalhes estão em Definições, Geral.',
   'cliUpdates.failed.singleLocal': 'Não foi possível atualizar o {cli} neste computador. Os detalhes estão em Definições, Geral.',
   'cliUpdates.failed.many': 'Não foi possível atualizar {count} CLIs de agente. Os detalhes estão em Definições, Geral.',
-  'labs.off': 'Esta é uma funcionalidade experimental, e as funcionalidades experimentais estão desligadas (Definições, Acerca).'
+  'labs.off': 'Esta é uma funcionalidade experimental, e está desligada (Definições: o menu Alpha, a partir da versão).'
 }
 
 export default main

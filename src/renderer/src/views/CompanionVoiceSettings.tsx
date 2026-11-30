@@ -1,6 +1,8 @@
-// Settings → Companheiro, the dictation rows (docs/COMPANION_PLAN.md §4.2): the dictation
-// shortcut, where the speech model comes from (meeting-notes' copy, or Argos's own after
-// a one-time 564 MB download), and the line that says the audio stays on this computer.
+// Settings → Companheiro, the dictation rows under Voice dictation (docs/COMPANION_PLAN.md
+// §4.2): the dictation shortcut, and where the speech model comes from (meeting-notes'
+// copy, or Argos's own after a one-time 564 MB download). Both step in under the switch
+// and are disabled while it is off (SYSTEM-DESIGN.md §10); the model's state is on its
+// label line, and Download is its button only while the model is missing.
 import type { CompanionPrefs } from '../types'
 import { useT } from '../i18n'
 import Hint from '../components/Hint'
@@ -24,49 +26,67 @@ export default function CompanionVoiceSettings({
   onChange: (patch: Partial<CompanionPrefs>) => void
 }) {
   const t = useT()
-  const [status, refresh] = useVoiceStatus(true)
+  const off = !prefs.voice
+  // Not probed while dictation is off: the first probe loads the speech engine.
+  const [status, refresh] = useVoiceStatus(!off)
 
-  const modelLine = ((): { text: string; error?: boolean } => {
-    if (!status) return { text: t('settings.companion.voice.model.checking') }
-    if (!status.platformSupported) return { text: t('settings.companion.voice.model.unsupported'), error: true }
-    if (status.modelSource === 'meeting-notes') return { text: t('settings.companion.voice.model.meetingNotes') }
-    if (status.modelSource === 'argos' && status.modelDir) return { text: t('settings.companion.voice.model.own', { dir: status.modelDir }) }
-    if (status.error && !status.downloading) return { text: t('settings.companion.voice.model.failed', { error: status.error }), error: true }
-    return { text: t('settings.companion.voice.model.missing') }
+  // The model's state for the label line, with a dot for a health state; a folder (the
+  // one second line a row has) or a failure goes under it.
+  const model = ((): { value: string; state?: 'ok' | 'err'; dir?: string; error?: string } => {
+    if (!status) return { value: off ? '' : t('settings.companion.voice.model.checking') }
+    if (!status.platformSupported) return { value: t('settings.companion.voice.model.unsupported'), state: 'err' }
+    if (status.modelSource === 'meeting-notes') return { value: t('settings.companion.voice.model.meetingNotes'), state: 'ok' }
+    if (status.modelSource === 'argos' && status.modelDir) return { value: t('settings.companion.voice.model.ready'), state: 'ok', dir: status.modelDir }
+    if (status.error && !status.downloading)
+      return { value: t('settings.companion.voice.model.missing'), error: t('settings.companion.voice.model.failed', { error: status.error }) }
+    return { value: t('settings.companion.voice.model.missing') }
   })()
 
   const p = status?.downloading ? status.progress : null
 
   return (
     <>
-      <div className="srow">
+      <div className={`srow sub${off ? ' off' : ''}`}>
         <div className="srow-text">
           <span className="srow-label">{t('settings.companion.voice.shortcut.label')}<Hint text={t('settings.companion.voice.shortcut.hint')} /></span>
-          {registeredShortcut ? (
-            <span className="help">{t('settings.companion.voice.shortcut.registered', { shortcut: displayAccelerator(registeredShortcut) })}</span>
-          ) : (
-            <span className="help settings-error">{t('settings.companion.voice.shortcut.failed')}</span>
-          )}
+          {/* Said only when it needs saying: none could be registered, or the OS handed out
+              another combination than the one chosen. */}
+          {!off && !registeredShortcut && <span className="help settings-error">{t('settings.companion.voice.shortcut.failed')}</span>}
+          {!off &&
+            registeredShortcut &&
+            displayAccelerator(registeredShortcut) !== displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT) && (
+              <span className="help settings-warn" role="status">
+                {t('settings.shortcut.busy', {
+                  wanted: displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT),
+                  shortcut: displayAccelerator(registeredShortcut)
+                })}
+              </span>
+            )}
         </div>
         {/* Never one of Teams' Ctrl+Shift letters (M/A/S/E/K/O/D/H/B). */}
-        <Select
-          className="settings-select"
-          value={prefs.voiceShortcut}
-          disabled={busy}
-          onChange={(e) => onChange({ voiceShortcut: e.target.value })}
-          aria-label={t('settings.companion.voice.shortcut.label')}
-        >
-          <option value="">{t('settings.companion.voice.shortcut.auto', { shortcut: displayAccelerator(AUTO_DICTATION_SHORTCUT) })}</option>
-          <option value="Ctrl+Alt+S">{displayAccelerator('Ctrl+Alt+S')}</option>
-          <option value="Ctrl+Shift+Alt+S">{displayAccelerator('Ctrl+Shift+Alt+S')}</option>
-          <option value="Ctrl+Alt+V">{displayAccelerator('Ctrl+Alt+V')}</option>
-          <option value="Ctrl+Alt+M">{displayAccelerator('Ctrl+Alt+M')}</option>
-        </Select>
+        <div className="srow-end">
+          <Select
+            value={prefs.voiceShortcut}
+            disabled={busy || off}
+            onChange={(e) => onChange({ voiceShortcut: e.target.value })}
+            aria-label={t('settings.companion.voice.shortcut.label')}
+          >
+            <option value="">{t('settings.companion.voice.shortcut.auto', { shortcut: displayAccelerator(AUTO_DICTATION_SHORTCUT) })}</option>
+            <option value="Ctrl+Alt+S">{displayAccelerator('Ctrl+Alt+S')}</option>
+            <option value="Ctrl+Shift+Alt+S">{displayAccelerator('Ctrl+Shift+Alt+S')}</option>
+            <option value="Ctrl+Alt+V">{displayAccelerator('Ctrl+Alt+V')}</option>
+            <option value="Ctrl+Alt+M">{displayAccelerator('Ctrl+Alt+M')}</option>
+          </Select>
+        </div>
       </div>
-      <div className="srow">
+      <div className={`srow sub${off ? ' off' : ''}`}>
         <div className="srow-text">
-          <span className="srow-label">{t('settings.companion.voice.model.label')}</span>
-          <span className={`help${modelLine.error ? ' settings-error' : ''} settings-voice-model`}>{modelLine.text}</span>
+          <span className="srow-label">
+            {t('settings.companion.voice.model.label')}
+            {model.value && <span className={`srow-value${model.state ? ' ' + model.state : ''}`}>{model.value}</span>}
+          </span>
+          {model.dir && <code className="settings-path">{model.dir}</code>}
+          {model.error && <span className="help settings-error settings-voice-model">{model.error}</span>}
           {p && (
             <span className="settings-voice-progress">
               <span
@@ -87,23 +107,19 @@ export default function CompanionVoiceSettings({
           )}
         </div>
         {status?.downloading ? (
-          <button type="button" className="btn-ghost" onClick={() => void api.voiceCancelInstall().then(refresh)}>
-            {t('settings.companion.voice.model.cancel')}
-          </button>
-        ) : status?.modelPresent ? (
-          <span className="settings-voice-ready">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M5 12l5 5 9-10" />
-            </svg>
-            {t('settings.companion.voice.model.ready')}
-          </span>
-        ) : status?.platformSupported ? (
-          <button type="button" className="btn-ghost" onClick={() => void api.voiceInstall().then(refresh)}>
-            {t('settings.companion.voice.model.download')}
-          </button>
+          <div className="srow-end">
+            <button type="button" className="btn-ghost small" onClick={() => void api.voiceCancelInstall().then(refresh)}>
+              {t('settings.companion.voice.model.cancel')}
+            </button>
+          </div>
+        ) : status && !status.modelPresent && status.platformSupported ? (
+          <div className="srow-end">
+            <button type="button" className="btn-ghost small" disabled={off} onClick={() => void api.voiceInstall().then(refresh)}>
+              {t('settings.companion.voice.model.download')}
+            </button>
+          </div>
         ) : null}
       </div>
-      <p className="help settings-voice-privacy">{t('settings.companion.voice.privacy')}</p>
     </>
   )
 }

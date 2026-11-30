@@ -1614,6 +1614,13 @@ export default function ChangelogModal({ onClose }: Props) {
             </div>
           ))}
         </div>
+
+        {/* Credits and licence: they moved here from the foot of the Settings nav, which is
+            one line now (SYSTEM-DESIGN.md §10). */}
+        <div className="changelog-credits">
+          <span>{t('settings.about.author')}</span>
+          <span>{t('settings.about.license')}</span>
+        </div>
       </div>
     </div>
   )

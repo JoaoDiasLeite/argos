@@ -26,7 +26,7 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
 import { cliFailureNotice, failureSignature } from './cli-updates-pure'
@@ -3343,13 +3343,25 @@ ipcMain.handle('config:set-labs', (_, on: unknown) => {
   const labs = setLabs(on === true)
   // A running tunnel would be left with no button to stop it: they close with the switch.
   // Their settings stay on the hosts.
-  if (wasOn && !labs) stopAllForwards()
+  if (wasOn && !isLabsOn()) stopAllForwards()
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('config:labs', labs)
   }
   return labs
 })
-// The assistant orb's own switch, under labs. Renderer-only for now: main does nothing
+// Developer mode: unlocked by seven taps on the version, locked again from the Alpha menu.
+// Locking turns every experiment off at once (labs.ts, mayAskAssistant) but keeps their
+// switches, so unlocking again brings back what was on. Tunnels close as with labs.
+ipcMain.handle('config:set-dev-mode', (_, on: unknown) => {
+  const wasOn = isLabsOn()
+  const devMode = setDevMode(on === true)
+  if (wasOn && !isLabsOn()) stopAllForwards()
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('config:dev-mode', devMode)
+  }
+  return devMode
+})
+// The assistant orb's own switch, beside labs in the Alpha menu. Renderer-only for now: main does nothing
 // with it but keep it and tell every window.
 ipcMain.handle('config:set-assistant', (_, on: unknown) => {
   const assistant = setAssistant(on === true)

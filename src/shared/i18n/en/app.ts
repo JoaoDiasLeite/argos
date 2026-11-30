@@ -68,7 +68,7 @@ export default {
   'assistant.ask.send': 'Ask',
   'assistant.ask.stop': 'Stop',
   'assistant.ask.timeout': 'That took too long. Try again.',
-  'assistant.ask.off': 'The assistant is turned off (Settings, About).',
+  'assistant.ask.off': 'The assistant is turned off (Settings: the Alpha menu, from the version).',
   'assistant.ask.busy': 'One question at a time: another one is still being answered.',
   'assistant.ask.failed': 'I could not answer that. Try again.',
   'assistant.lookup.intervention': 'Looking at that intervention…',

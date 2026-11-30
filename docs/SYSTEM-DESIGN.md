@@ -73,17 +73,22 @@ icon-only control carries `aria-label`.
 
 ## 6. Controls
 
+- **Sizes**: controls in sheets and forms are 36–40 px tall; at the end of a settings
+  row they are 28 px (§10). Both figures below are the sheet and form size.
 - **Primary button**: `--accent` fill, dark text, 8 px, 36–40 px tall, one per screen,
   may carry a small icon before the label (play on Start).
 - **Quiet button**: transparent, 1 px `--border-light`, `--text-1`, 8 px, same height.
-- **Danger**: text in `--error` with no fill, or a quiet button with an `--error` border;
-  never a red fill.
-- **Segmented control**: one 8 px frame, the active segment on `--bg-2`.
+  `.small` is the 28 px size, the only button at the end of a settings row.
+- **Danger**: text in `--error` with no fill, or a quiet button with an `--error` border
+  (`.btn-ghost.danger`); never a red fill.
+- **Segmented control**: one 8 px frame, the active segment on `--bg-2`; 28 px tall in a
+  settings row.
 - **Select**: a 4 px input-shaped surface with the value, optional muted detail, and a
   chevron at the right, 10 px from the edge; opens a 4 px list below with the same rows.
+  At the end of a settings row it is always 220 × 28.
 - **Inputs and textareas**: 4 px, `--bg-1`, 1 px `--border`, `--border-light` on focus,
-  36–40 px tall, 12 px side padding. Labels above at 12 px, 600, `--text-1`; "optional"
-  in `--text-2` 400 after the label, never an asterisk.
+  36–40 px tall (28 at the end of a settings row), 12 px side padding. Labels above at
+  12 px, 600, `--text-1`; "optional" in `--text-2` 400 after the label, never an asterisk.
 - **Keyboard**: Enter confirms the primary action, Esc the quiet one; say so in a helper
   line under the buttons ("Enter approves · Esc rejects"). Ignore Enter for the first
   400 ms after a decision appears, so a keystroke meant for the terminal cannot approve it.
@@ -125,3 +130,33 @@ Two rules were added along the way and belong here:
   disappearing.
 - **A footer sits under the content**, never pinned to the bottom of a column with nothing
   above it.
+
+## 10. Settings and choices
+
+- **One control per kind of choice.** On or off: the toggle switch. One of two to
+  four short, fixed options: the segmented control. One of five or more, or a list
+  that changes: the select. Several of a set whose order matters: chips with a
+  grip (8 px, they are pressed). Nothing else; a pill is never a switch.
+- **A settings row is one line.** Label on the left, one cluster of controls on
+  the right, every cluster ending at the same edge. The explanation sits behind
+  the "i"; the current state follows the label after a middle dot, with a 6 px dot
+  in its state colour when it is a health state. A path is the only second line.
+  One setting per row: no captions over controls.
+- **Sizes at the end of a row.** Controls are 28 px tall. A select is 220 px wide,
+  always. Buttons take the width of their label.
+- **Row buttons.** The small quiet button, labelled with a verb: no arrow, no
+  ellipsis. At most three in a row, the destructive one last, as danger. The
+  primary fill appears in Settings only when something waits for the operator
+  (an update ready to install).
+- **Icon-only buttons** are for actions everyone knows (refresh, changes, close),
+  28 px, no border, with aria-label and a tooltip.
+- **A row that depends on another** steps in 18 px under it and is disabled while
+  the other is off; it does not disappear.
+- **Groups.** An eyebrow, then two to six rows, 28 px above the eyebrow. A single
+  row joins the nearest group rather than getting a header of its own.
+- **No prose in a navigation column.** A column of navigation holds names and one
+  line of state. Explanations go behind an "i", or as one help line inside a menu
+  or sheet.
+- **Alpha.** Unfinished features are listed only in the Alpha menu, opened from
+  the version once developer mode is unlocked. Each has its own switch and one
+  sentence. The wrench is the only mark of developer mode in the chrome.
