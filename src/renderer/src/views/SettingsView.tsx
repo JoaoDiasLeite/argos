@@ -52,6 +52,7 @@ import './SettingsView.css'
 import Select from '../components/Select'
 import { migrateRecentRunbooks } from '../lib/runbook-library'
 import { useT } from '../i18n'
+import { useAssistant } from '../hooks/useLabs'
 import { IS_DARWIN, displayAccelerator } from '../lib/platform'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
 import { useEnabledProviders } from '../lib/cli-providers'
@@ -63,6 +64,7 @@ import {
   settingsSectionOf as sectionOf,
   type SettingsSectionId
 } from '../lib/settings-sections'
+import AssistantSettings from './AssistantSettings'
 import { searchSettings, type SettingsHit } from '../lib/settings-index'
 
 type SectionId = SettingsSectionId
@@ -205,6 +207,8 @@ export default function SettingsView({
   const t = useT()
   const pane = useRef<HTMLDivElement>(null)
   // A deep link wins; otherwise Settings reopens on the section it was last on.
+  // In effect, not just switched on: developer mode and the assistant's own switch.
+  const assistantOn = useAssistant() === true
   const [section, setSection] = useState<SectionId>(
     () => sectionOf(target?.section) ?? lastSettingsSection() ?? 'appearance'
   )
@@ -944,6 +948,14 @@ export default function SettingsView({
                 () => setShowNotifyHook(true),
                 t('common.edit'),
                 notifyInstalled ? 'ok' : 'idle'
+              )}
+              {/* Argos, the assistant: what it keeps and what it may spend. Only while it is
+                  in effect (developer mode and its switch in the Alpha menu). */}
+              {assistantOn && (
+                <>
+                  <div className="eyebrow settings-eyebrow">{t('settings.about.assistant.label')}</div>
+                  <AssistantSettings />
+                </>
               )}
             </>
           )}

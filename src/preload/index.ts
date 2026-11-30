@@ -208,6 +208,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
   assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
   assistantInterventionOutcome: (appSessionId: string) => ipcRenderer.invoke('assistant:intervention-outcome', appSessionId),
+  // What Argos keeps: saved conversations, the user's facts, its own usage tally.
+  assistantHistoryList: () => ipcRenderer.invoke('assistant:history-list'),
+  assistantHistoryGet: (conversationId: string) => ipcRenderer.invoke('assistant:history-get', conversationId),
+  assistantHistoryForget: () => ipcRenderer.invoke('assistant:history-forget'),
+  assistantFactsList: () => ipcRenderer.invoke('assistant:facts-list'),
+  assistantFactsAdd: (text: string) => ipcRenderer.invoke('assistant:facts-add', text),
+  assistantFactsDelete: (id: string) => ipcRenderer.invoke('assistant:facts-delete', id),
+  assistantUsage: (days: number) => ipcRenderer.invoke('assistant:usage', days),
   onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
     const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)
     ipcRenderer.on('assistant:delta', fn)

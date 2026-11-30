@@ -18,6 +18,7 @@ import {
   buildAskPrompt,
   buildSnapshot,
   cleanHistory,
+  cleanPinned,
   mayAskAssistant,
   snapshotRunIds,
   type AssistantSnapshot,
@@ -28,6 +29,18 @@ import { assistantToolServer } from './assistant-tools'
 import { runAssistantQuestion } from './assistant-run'
 import type { AssistantPrefs } from './assistant-prefs-pure'
 import { interventionOutcome } from './ops-audit-pure'
+import { createAssistantStore, newStoreId, type AssistantStore } from './assistant-store'
+import {
+  USAGE_DAYS_KEPT,
+  budgetSpent,
+  dayBefore,
+  dayOf,
+  isStoreId,
+  type HistoryList,
+  type SavedFact,
+  type SavedTurn,
+  type UsageDay
+} from './assistant-store-pure'
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 //
@@ -55,11 +68,40 @@ export interface AssistantIpcDeps {
   companionStore: () => Pick<CompanionStore, 'listTodos'>
   currentLanguage: () => Language
   buildSubprocessEnv: () => Record<string, string | undefined>
+  /** Where Argos keeps what it keeps (userData/assistant). Read when first needed, so the
+   *  userData migration at start-up has run by then. */
+  assistantDir: () => string
 }
 
+/**
+ * The answer to a question. `turnId` is there only when the turn was saved (keeping
+ * conversations is on and the write went through). `conversationId` is the one the
+ * renderer sent, or one main minted for a new conversation: the renderer sends it back with
+ * the next question. 'budget': today's estimated cost has reached the daily budget.
+ */
 export type AssistantAskResult =
-  | { ok: true; text: string; costUsd: number }
-  | { ok: false; reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+  | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string }
+  | {
+      ok: false
+      reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'budget' | 'error'
+      error?: string
+      /** 'budget' only: the daily budget, and what today has cost so far (USD, estimated). */
+      budgetUsd?: number
+      spentUsd?: number
+    }
+
+export interface AssistantUsageResult {
+  days: ({ day: string } & UsageDay)[]
+  today: { day: string; costUsd: number; budgetUsd: number }
+}
+
+export type AssistantFactAddResult = { ok: true; fact: SavedFact } | { ok: false; reason: 'labs-off' | 'empty' | 'full' | 'locked' }
+
+/** What `registerAssistantIpc` hands back to main for start-up. */
+export interface AssistantIpcHandle {
+  /** Deletes the conversations past retention. Called once userData is in place. */
+  pruneOnStart(): void
+}
 
 const ASSISTANT_TIMEOUT_MS = 60_000
 
@@ -109,12 +151,31 @@ async function assistantSnapshot(deps: AssistantIpcDeps): Promise<{ snapshot: As
   return { snapshot, runIds: snapshotRunIds({ runs }) }
 }
 
-export function registerAssistantIpc(deps: AssistantIpcDeps): void {
+export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle {
   let assistantAsk: { askId: string; abort: AbortController } | null = null
+  let storeCache: AssistantStore | null = null
+  const store = (): AssistantStore => (storeCache ??= createAssistantStore(deps.assistantDir()))
+
+  /** Store reads and writes: whatever fails is logged and never turns a paid answer into an
+   *  error. */
+  const quietly = <T>(what: string, fn: () => T): T | undefined => {
+    try {
+      return fn()
+    } catch (err: unknown) {
+      console.warn(`[assistant] could not ${what}:`, err instanceof Error ? err.message : String(err))
+      return undefined
+    }
+  }
 
   ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<AssistantAskResult> => {
     if (!assistantOn()) return { ok: false, reason: 'labs-off' }
-    const p = (payload && typeof payload === 'object' ? payload : {}) as { askId?: unknown; question?: unknown; history?: unknown }
+    const p = (payload && typeof payload === 'object' ? payload : {}) as {
+      askId?: unknown
+      question?: unknown
+      history?: unknown
+      conversationId?: unknown
+      pinned?: unknown
+    }
     const askId = typeof p.askId === 'string' ? p.askId.slice(0, 64) : ''
     const question = typeof p.question === 'string' ? p.question.trim().slice(0, ASSISTANT_QUESTION_MAX) : ''
     if (!askId || !question) return { ok: false, reason: 'empty' }
@@ -126,6 +187,14 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
     const providerId = providerFor(policy.model)
     if (providerId !== 'claude') return { ok: false, reason: 'provider' }
     if (assistantAsk) return { ok: false, reason: 'busy' }
+    const prefs = getConfig().assistantPrefs
+    // The day's budget, from Argos's own tally (its runs leave no session for the Usage view
+    // to count). Checked here, before anything runs: nothing else starts a model.
+    const budget = quietly('read the usage', () => budgetSpent(store().usageFile(), dayOf(Date.now()), prefs.dailyBudgetUsd))
+    if (budget?.spent) return { ok: false, reason: 'budget', budgetUsd: prefs.dailyBudgetUsd, spentUsd: budget.costUsd }
+    // The renderer's id for the conversation it continues, or a new one. Only ever a value
+    // in a turn, never a file name.
+    const conversationId = isStoreId(p.conversationId) ? p.conversationId : newStoreId('conv')
 
     const abort = new AbortController()
     assistantAsk = { askId, abort }
@@ -142,15 +211,17 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
         question,
         language: deps.currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en',
         // What it says about itself is what this run is: the model it starts with, the
-        // lookups it is handed below. Nothing is saved yet, whatever the prefs say: phase 2
-        // flips memory when conversations are kept.
+        // lookups it is handed below, and whether this exchange is kept (the prefs).
         self: {
           model: policy.model,
           provider: providerId,
           lookups: [...ASSISTANT_TOOL_IDS].flatMap((id) => toolNameOf(id) ?? []),
-          memory: 'none',
+          memory: prefs.saveConversations ? 'saved' : 'none',
+          retentionDays: prefs.retentionDays,
           canPropose: false
-        }
+        },
+        facts: quietly('read the facts', () => store().listFacts().map((f) => f.text)) ?? [],
+        pinned: cleanPinned(p.pinned)
       })
       const ledger = deps.getOpsLedger()
       const server = await assistantToolServer(runIds, {
@@ -175,6 +246,9 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
         onDelta: (text) => send('assistant:delta', { text }),
         onLookup: (tool) => send('assistant:lookup', { tool })
       })
+      // Every run that reached the engine is counted, with what it reported it cost, whether
+      // it answered, was stopped or failed: the budget must see what was spent.
+      if (!out.foreign) quietly('add to the usage', () => store().addUsage(dayOf(Date.now()), policy.model, out.costUsd))
       // A run stopped for its tools is an error, not a stop the user asked for.
       if (out.foreign) {
         console.warn('[assistant] stopped a run that held other tools:', out.foreign.join(', '))
@@ -186,7 +260,22 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
         console.warn('[assistant] the question failed:', out.error)
         return { ok: false, reason: 'error', error: out.error }
       }
-      return { ok: true, text: out.text.trim(), costUsd: out.costUsd }
+      const text = out.text.trim()
+      let turnId: string | undefined
+      if (prefs.saveConversations && text) {
+        const turn: SavedTurn = {
+          id: newStoreId('turn'),
+          conversationId,
+          at: Date.now(),
+          question,
+          answer: text,
+          model: policy.model,
+          lookups: out.lookups,
+          costUsd: out.costUsd
+        }
+        if (quietly('save the turn', () => store().appendTurn(turn, prefs.retentionDays))) turnId = turn.id
+      }
+      return { ok: true, text, costUsd: out.costUsd, model: policy.model, conversationId, ...(turnId ? { turnId } : {}) }
     } catch (err: unknown) {
       if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
       const error = err instanceof Error ? err.message : String(err)
@@ -212,7 +301,65 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send('config:assistant-prefs', prefs)
     }
+    // A shorter retention applies at once, not at the next start.
+    quietly('prune the conversations', () => store().prune(prefs.retentionDays))
     return prefs
+  })
+
+  // ─── What Argos keeps (assistant-store.ts) ──────────────────────────────────
+  // Read and deleted only at the user's hand; none of these starts a model (rule 8). Each
+  // answers empty, or refuses, while labs or the assistant's switch is off.
+
+  ipcMain.handle('assistant:history-list', (): HistoryList => {
+    if (!assistantOn()) return { days: [] }
+    return quietly('read the history', () => store().history()) ?? { days: [] }
+  })
+
+  ipcMain.handle('assistant:history-get', (_, id: unknown): SavedTurn[] => {
+    if (!assistantOn() || !isStoreId(id)) return []
+    return quietly('read a conversation', () => store().getConversation(id)) ?? []
+  })
+
+  // "Forget all": every conversation and every fact. The usage tally stays, since the daily
+  // budget reads it, and it holds no words.
+  ipcMain.handle('assistant:history-forget', (): { ok: boolean } => {
+    if (!assistantOn()) return { ok: false }
+    const done = quietly('forget', () => {
+      store().forgetAll()
+      return true
+    })
+    return { ok: done === true }
+  })
+
+  ipcMain.handle('assistant:facts-list', (): SavedFact[] => {
+    if (!assistantOn()) return []
+    return quietly('read the facts', () => store().listFacts()) ?? []
+  })
+
+  // Called from the fact card's Save only: the text is the user's own words, edited on the
+  // card. No model writes a fact.
+  ipcMain.handle('assistant:facts-add', (_, text: unknown): AssistantFactAddResult => {
+    if (!assistantOn()) return { ok: false, reason: 'labs-off' }
+    const r = quietly('save the fact', () => store().addFact(text))
+    if (!r) return { ok: false, reason: 'locked' }
+    return r.ok ? { ok: true, fact: r.fact } : { ok: false, reason: r.reason }
+  })
+
+  ipcMain.handle('assistant:facts-delete', (_, id: unknown): { ok: boolean } => {
+    if (!assistantOn() || !isStoreId(id)) return { ok: false }
+    return { ok: quietly('delete the fact', () => store().deleteFact(id)) === true }
+  })
+
+  // Argos's tally for the last `days` days (today included, 1 to 400; 30 when not a number),
+  // newest first, and where today stands against the budget.
+  ipcMain.handle('assistant:usage', (_, days: unknown): AssistantUsageResult => {
+    const now = Date.now()
+    const today = dayOf(now)
+    const budgetUsd = getConfig().assistantPrefs.dailyBudgetUsd
+    if (!assistantOn()) return { days: [], today: { day: today, costUsd: 0, budgetUsd } }
+    const n = typeof days === 'number' && Number.isFinite(days) ? Math.min(USAGE_DAYS_KEPT, Math.max(1, Math.round(days))) : 30
+    const list = quietly('read the usage', () => store().usage(dayBefore(now, n - 1))) ?? []
+    return { days: list, today: { day: today, costUsd: list.find((d) => d.day === today)?.costUsd ?? 0, budgetUsd } }
   })
 
   // How the intervention an app session last ran ended, for the notice and the caption that
@@ -237,4 +384,10 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
       }
     }
   )
+
+  return {
+    // Retention is kept whatever the switches say: what was saved for N days is gone after N
+    // days, even while the assistant is off. Nothing is created when nothing was saved.
+    pruneOnStart: () => void quietly('prune the conversations', () => store().prune(getConfig().assistantPrefs.retentionDays))
+  }
 }

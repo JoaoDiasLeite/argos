@@ -414,6 +414,8 @@ const settings: Record<keyof typeof en, string> = {
   'export.selectNone': 'Limpar seleção',
   'export.remote.label': 'Conversas em servidores remotos (SSH)',
   'export.remote.hint': 'Estas conversas não têm pasta nesta máquina. Ficam guardadas no próprio Argos.',
+  'export.assistant.label': 'Incluir as conversas e os factos do Argos',
+  'export.assistant.hint': 'Ficam de fora, a não ser que marques isto. O que ele gastou fica nesta máquina.',
   'export.passphrase.title': 'Proteger os segredos',
   'export.passphrase.hint': 'Com uma frase-passe, as palavras-passe dos servidores e a chave de API viajam cifradas. Sem ela ficam para trás e voltas a introduzi-las na nova máquina.',
   'export.passphrase.confirm': 'Confirmar frase-passe',
@@ -443,6 +445,7 @@ const settings: Record<keyof typeof en, string> = {
   'import.status.tooLong': 'Ignorado: o nome da pasta é demasiado longo para o Windows (mais de 255 caracteres)',
   'import.accounts.title': 'Contas',
   'import.accounts.note': 'Os inícios de sessão não viajam. Volta a iniciar sessão em Contas depois da importação.',
+  'import.assistant': 'Este ficheiro traz também conversas com o Argos e o que ele sabe de cor. As que já cá estão ficam, e os dias para lá da retenção não são repostos.',
   'import.passphrase.hint': 'Este ficheiro leva as palavras-passe dos servidores e a chave de API. Introduz a frase-passe para as importar, ou deixa vazio para importar sem elas.',
   'import.passphrase.bad': 'Frase-passe errada.',
   'import.info': 'As conversas que já estão nesta máquina são mantidas. As preferências são substituídas, depois de feita uma cópia de segurança do perfil atual. O Argos reinicia quando a importação terminar.',
@@ -450,7 +453,19 @@ const settings: Record<keyof typeof en, string> = {
   'import.busy': 'A importar…',
   'import.failed': 'A importação falhou: {error}',
   'import.skipped.intro': 'A importação terminou, mas estes itens ficaram de fora. O resto já está no sítio; reinicia o Argos para o usar.',
-  'import.skipped.restart': 'Reiniciar o Argos'
+  'import.skipped.restart': 'Reiniciar o Argos',
+  'assistant.save.label': 'Guardar conversas',
+  'assistant.save.hint': 'Ficam neste computador durante {n} dias e depois são apagadas.',
+  'assistant.retention.label': 'Dias a guardá-las',
+  'assistant.budget.label': 'Orçamento diário (USD)',
+  'assistant.budget.hint': 'O Argos deixa de responder nesse dia quando o custo estimado chega a este valor. 0 é sem limite.',
+  'assistant.spend.label': 'Gasto hoje',
+  'assistant.spend.value': '{spent} USD, {n} perguntas',
+  'assistant.forget.label': 'Esquecer tudo',
+  'assistant.forget.confirm': 'Apagar todas as conversas e factos guardados?',
+  'assistant.facts.title': 'O que o Argos sabe de cor',
+  'assistant.facts.empty': 'Nada. Diz "lembra-te que…" para acrescentar.',
+  'assistant.facts.delete': 'Apagar'
 }
 
 export default settings

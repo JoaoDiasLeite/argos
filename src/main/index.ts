@@ -848,6 +848,8 @@ app.whenReady().then(async () => {
   loadAccounts()
   loadProviderAccounts()
   loadConfig()
+  // Argos's saved conversations past their retention go now, whatever the switches say.
+  assistantIpc.pruneOnStart()
   // Follow the OS's light/dark for `ui.mode === 'system'`. nativeTheme fires 'updated'
   // for more than that (accent colour, high-contrast), and it fires regardless of the
   // user's mode, so reresolveUiPrefs decides whether anything actually moved and only
@@ -3373,7 +3375,8 @@ ipcMain.handle('config:set-assistant', (_, on: unknown) => {
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 // Its questions, its stop and its settings: assistant-ipc.ts, fed what main holds.
-registerAssistantIpc({
+const assistantIpc = registerAssistantIpc({
+  assistantDir: () => path.join(app.getPath('userData'), 'assistant'),
   getOpsLedger,
   sessionsDir,
   listTerminals,

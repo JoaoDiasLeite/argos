@@ -43,10 +43,14 @@ import { groupsFromFile, mergeGroups } from './ssh-group-pure'
 import { getApiKey, setApiKey, loadAuthState } from './auth'
 import { loadAccounts } from './accounts'
 import { loadProviderAccounts } from './provider-accounts'
-import { loadConfig } from './config'
+import { getConfig, loadConfig } from './config'
+import { isDevModeOn } from './labs'
+import { mayAskAssistant } from './assistant-pure'
 import { reloadStore } from './store'
 import { listDistros, wslHome, wslShareRoot } from './wsl'
 import {
+  ASSISTANT_DIR,
+  ASSISTANT_FACTS_FILE,
   BACKUP_FILES,
   BUNDLE_FORMAT,
   BUNDLE_VERSION,
@@ -58,6 +62,10 @@ import {
   MAX_NAME_LENGTH,
   PROFILE_DIRS,
   PROFILE_JSON_FILES,
+  assistantDayKept,
+  assistantDayRel,
+  assistantPrefsAfterImport,
+  assistantRel,
   candidateKey,
   childDirInside,
   decryptSecrets,
@@ -68,6 +76,8 @@ import {
   isTranscriptRel,
   makePathRemapper,
   mergeAccountGroup,
+  mergeAssistantDay,
+  mergeAssistantFacts,
   mergeCompanionList,
   mergeHosts,
   mergeStore,
@@ -275,11 +285,56 @@ async function collectCandidates(withSizes = true): Promise<CandidateWithSource[
 }
 
 export async function listExportCandidates(): Promise<ExportCandidates> {
-  const [candidates, records] = await Promise.all([collectCandidates(), readChatRecords()])
+  const [candidates, records, assistant] = await Promise.all([collectCandidates(), readChatRecords(), readAssistantFiles()])
   return {
     projects: candidates.map((c) => c.candidate),
-    remoteChatCount: records.filter(isRemoteChat).length
+    remoteChatCount: records.filter(isRemoteChat).length,
+    ...(assistant
+      ? {
+          assistant: {
+            days: Object.keys(assistant).filter((rel) => assistantRel(rel)?.kind === 'day').length,
+            facts: countFacts(assistant[ASSISTANT_FACTS_FILE])
+          }
+        }
+      : {})
   }
+}
+
+/** Labs and the assistant's own switch, read live: the assistant's data is offered, and
+ *  exported, only while both are on. */
+const assistantOn = (): boolean => mayAskAssistant(isDevModeOn(), getConfig().assistant === true)
+
+function countFacts(text: string | undefined): number {
+  if (text === undefined) return 0
+  try {
+    const v = JSON.parse(text) as unknown
+    return isPlainObject(v) && Array.isArray(v.facts) ? v.facts.length : 0
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * The assistant's files that may travel, by bundle-relative path: facts.json and the day
+ * files still inside retention. Never usage.json, a corrupt copy kept aside or a temp file.
+ * null while the assistant is off.
+ */
+async function readAssistantFiles(): Promise<Record<string, string> | null> {
+  if (!assistantOn()) return null
+  const root = path.join(userData(), ASSISTANT_DIR)
+  const retentionDays = getConfig().assistantPrefs.retentionDays
+  const now = Date.now()
+  const files: Record<string, string> = {}
+  for (const f of await walkFiles(root, 1)) {
+    const kind = assistantRel(f.rel)
+    if (!kind || (kind.kind === 'day' && !assistantDayKept(kind.day, now, retentionDays))) continue
+    try {
+      files[f.rel] = await fs.promises.readFile(f.abs, 'utf8')
+    } catch {
+      // unreadable (locked): left behind
+    }
+  }
+  return files
 }
 
 // ─── Export ───────────────────────────────────────────────────────────────────
@@ -329,6 +384,11 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
       json[name] = name === 'store.json' && isPlainObject(value) ? stripLocalStoreKeys(value) : value
     }
     const dirs = await readProfileDirs()
+    // Argos's conversations and facts: only when ticked, and only while it is on.
+    if (req.includeAssistant === true) {
+      const assistant = await readAssistantFiles()
+      if (assistant && Object.keys(assistant).length) dirs[ASSISTANT_DIR] = assistant
+    }
 
     // Servers travel without their secrets; those go in the envelope, if any.
     const hostsRead = readHostsWithSecrets()
@@ -717,13 +777,28 @@ export async function previewImport(win: BrowserWindow | null): Promise<ImportPr
         sprints: Object.keys(profile.dirs.sprints ?? {}).length,
         servers: profile.sshHosts.length,
         accounts: accountNames,
-        hasSecrets: !!profile.secrets
+        hasSecrets: !!profile.secrets,
+        ...assistantPreview(profile)
       }
     }
   } catch (e) {
     await opened.lines.return(undefined).catch(() => undefined)
     return { ok: false, error: e instanceof BundleError ? bundleErrorText(e, file) : t('main.profile.error.import', { error: errMsg(e) }) }
   }
+}
+
+/** What of Argos's data the bundle carries, for the preview; nothing when it carries none. */
+function assistantPreview(profile: ProfileLine): { assistant?: { days: number; facts: number } } {
+  const files = profile.dirs[ASSISTANT_DIR]
+  if (!isPlainObject(files)) return {}
+  let days = 0
+  let facts = 0
+  for (const [rel, text] of Object.entries(files)) {
+    const kind = assistantRel(rel)
+    if (kind?.kind === 'day') days++
+    else if (kind?.kind === 'facts' && typeof text === 'string') facts = countFacts(text)
+  }
+  return days || facts ? { assistant: { days, facts } } : {}
 }
 
 // ─── Import: applying ─────────────────────────────────────────────────────────
@@ -916,6 +991,68 @@ async function applyCompanion(ctx: ImportContext, files: Record<string, unknown>
   }
 }
 
+/** A file's text, null when it does not exist; throws when it exists and cannot be read. */
+async function readTextOrNull(file: string): Promise<string | null> {
+  try {
+    return await fs.promises.readFile(file, 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
+  }
+}
+
+/**
+ * Argos's conversations and facts, when the bundle carries them: facts merged by id and text
+ * up to the cap, conversations merged turn by turn into their day's file, the ones here kept.
+ * A day past the retention that applies after the import is not restored, and no day is while
+ * saving conversations is off. A file here that cannot be read or parsed is left alone. The
+ * file names are rebuilt from the day, never taken from the bundle.
+ */
+async function applyAssistant(ctx: ImportContext, skipped: ImportSkip[]): Promise<void> {
+  const files = ctx.profile.dirs[ASSISTANT_DIR]
+  if (!isPlainObject(files)) return
+  const prefs = assistantPrefsAfterImport(ctx.profile.json['config.json'], getConfig().assistantPrefs)
+  const root = path.join(userData(), ASSISTANT_DIR)
+  const now = Date.now()
+  const refused = (kind: 'bad-local' | 'bad-import'): string =>
+    t(kind === 'bad-local' ? 'main.profile.assistantLocalUnreadable' : 'main.profile.assistantImportBad')
+  for (const [rel, text] of Object.entries(files)) {
+    const kind = assistantRel(rel)
+    if (!kind || typeof text !== 'string') continue
+    const name = `${ASSISTANT_DIR}/${kind.kind === 'facts' ? ASSISTANT_FACTS_FILE : assistantDayRel(kind.day)}`
+    try {
+      if (kind.kind === 'facts') {
+        const file = path.join(root, ASSISTANT_FACTS_FILE)
+        const r = mergeAssistantFacts(await readTextOrNull(file), text)
+        if (r.kind === 'bad-local' || r.kind === 'bad-import') {
+          skipped.push({ name, reason: refused(r.kind) })
+          continue
+        }
+        if (r.kind === 'write') {
+          await fs.promises.mkdir(root, { recursive: true })
+          await writeJsonAtomic(file, r.file)
+        }
+        if (r.dropped) skipped.push({ name, reason: t('main.profile.assistantFactsFull', { n: r.dropped }) })
+        continue
+      }
+      if (!prefs.saveConversations || !assistantDayKept(kind.day, now, prefs.retentionDays)) continue
+      const dir = path.join(root, 'conversations')
+      const file = path.join(dir, path.basename(assistantDayRel(kind.day)))
+      const r = mergeAssistantDay(await readTextOrNull(file), text, kind.day)
+      if (r.kind === 'bad-local' || r.kind === 'bad-import') {
+        skipped.push({ name, reason: refused(r.kind) })
+        continue
+      }
+      if (r.kind === 'write') {
+        await fs.promises.mkdir(dir, { recursive: true })
+        await writeJsonAtomic(file, r.file)
+      }
+    } catch (e) {
+      skipped.push({ name, reason: errMsg(e) })
+    }
+  }
+}
+
 /** One chat record (and its archived transcript): add-only by id. */
 async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<void> {
   const record = chat.record
@@ -1000,6 +1137,7 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
     const ctx = await planProfile(opened.header, profile)
     await applyProfile(ctx, secrets, importedHosts, importedCredentials)
     await applyProfileDirs(ctx, skipped, path.basename(req.path))
+    await applyAssistant(ctx, skipped)
 
     const projects = new Map<number, ProjectState>()
     for await (const line of opened.lines) {
