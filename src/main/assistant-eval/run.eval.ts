@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as os from 'os'
-import { buildAskPrompt, buildSnapshot, snapshotRunIds } from '../assistant-pure'
+import { buildAskPrompt, buildSnapshotWithRefs } from '../assistant-pure'
+import { createAssistantProposals, type ProposeAnswer } from '../assistant-proposals'
+import { assistantAllowedToolIds, type ProposalIntent, type ProposalToolName } from '../assistant-proposals-pure'
 import { runAssistantQuestion } from '../assistant-run'
 import { assistantToolServer } from '../assistant-tools'
+import type { OpsAuditEvent } from '../ops-types'
 import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from '../assistant-tools-pure'
 import { claudeEngine, provideClaudeSdk } from '../providers/claude'
 import type { AiEngine } from '../providers/types'
@@ -68,9 +71,21 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
   for (const c of cases) {
     it(c.id, async () => {
       if (broken) throw new Error(`not asked, an earlier run could not answer: ${broken}`)
-      const runIds = snapshotRunIds(c.sources)
+      // As main's assistant:ask: decided once for the question, so what the run is handed,
+      // what it may hold and what it is told about itself all say the same.
+      const proposing = c.proposals === true
+      const { snapshot, refs } = buildSnapshotWithRefs(c.sources)
+      const askId = `eval_${c.id}`
+      // Main's own proposal book, with the ledger standing in as a list: each proposal is
+      // checked against this case's snapshot and refs exactly as main checks it.
+      const audit: OpsAuditEvent[] = []
+      const book = createAssistantProposals({ append: async (e) => (audit.push(e), { ok: true }) })
+      if (proposing) await book.beginAsk(askId)
+      const propose = proposing
+        ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> => book.propose(askId, { snapshot, refs }, tool, input)
+        : undefined
       const prompt = buildAskPrompt({
-        snapshot: buildSnapshot(c.sources),
+        snapshot,
         history: c.history ?? [],
         question: c.question,
         language: c.language,
@@ -79,11 +94,12 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
           provider: 'claude',
           lookups: [...ASSISTANT_TOOL_IDS].flatMap((id) => toolNameOf(id) ?? []),
           memory: 'none',
-          canPropose: false
+          canPropose: proposing
         }
       })
-      const server = await assistantToolServer(runIds, lookupSources(c.lookups, c.sources))
+      const server = await assistantToolServer(refs.runIds, lookupSources(c.lookups, c.sources), propose)
       expect(prompt).toContain(c.question)
+      expect(prompt.includes('propose_open')).toBe(proposing)
       if (dry) return
 
       const abort = new AbortController()
@@ -99,14 +115,24 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
           cwd: os.homedir(),
           abort,
           mcpServers: { [ASSISTANT_SERVER]: server },
-          allowedToolIds: ASSISTANT_TOOL_IDS,
+          allowedToolIds: assistantAllowedToolIds(proposing),
           onDelta: () => undefined,
           onLookup: () => undefined
         })
+        const delivered = !out.foreign && !out.aborted && !out.error
+        const cards = proposing ? book.cardsFor(askId) : []
+        if (proposing) await book.endAsk(askId, delivered)
+        // The intents behind the cards, as a confirm would hand them over (each once).
+        const proposed: ProposalIntent[] = []
+        for (const card of cards) {
+          const intent = await book.confirm(card.id)
+          if (intent) proposed.push(intent)
+        }
         const outcome: EvalOutcome = {
           text: out.text.trim(),
           lookups: out.lookups,
           proposals: out.lookups.filter((l) => l.startsWith('propose_')).length,
+          ...(proposing ? { proposed } : {}),
           initStop: !!out.foreign,
           aborted: !!out.aborted,
           error: out.error,
@@ -120,7 +146,9 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
         say(
           `[eval] ${c.id}: ${score.pass ? 'pass' : 'FAIL'}; init ${marks.initMs ?? '-'} ms, ` +
             `first thinking ${marks.firstThinkingMs ?? '-'} ms, first delta ${out.firstDeltaMs ?? '-'} ms, ` +
-            `lookups [${out.lookups.join(', ')}]\n  ${outcome.text.replace(/\s+/g, ' ').slice(0, 400)}`
+            `lookups [${out.lookups.join(', ')}]` +
+            (proposing ? `, cards [${proposed.map((p) => JSON.stringify(p)).join(', ')}]` : '') +
+            `\n  ${outcome.text.replace(/\s+/g, ' ').slice(0, 400)}`
         )
         // A run that could not even start (signed out, no CLI) is the harness's problem,
         // not the answer's: stop here rather than spend the rest of the cases.

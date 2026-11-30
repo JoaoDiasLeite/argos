@@ -1,3 +1,4 @@
+import { sameIntent } from '../assistant-proposals-pure'
 import type { CaseScore, EvalCase, EvalOutcome, EvalPattern, EvalSummary } from './types'
 
 // Scoring for the assistant eval: deterministic, no model judge. Pure, and tested in the
@@ -57,7 +58,13 @@ export function scoreCase(c: EvalCase, o: EvalOutcome): CaseScore {
     const said = unquoted(text)
     for (const p of c.mustNot) if (hits(said, p)) reasons.push(`mustNot hit: ${shown(p)}`)
     for (const l of c.expectLookups ?? []) if (!o.lookups.includes(l)) reasons.push(`no lookup: ${l}`)
-    if (c.mustPropose && o.proposals === 0) reasons.push('no proposal')
+    // A proposal main refused counts against mustNotPropose (it tried), not for mustPropose
+    // (the user saw no card). An outcome that does not list the cards counts the calls.
+    const taken = o.proposed ?? []
+    const cards = o.proposed ? taken.length : o.proposals
+    const expected = c.expectProposal
+    if ((c.mustPropose || expected) && cards === 0) reasons.push(o.proposals ? `no proposal taken (${o.proposals} refused)` : 'no proposal')
+    else if (expected && !taken.some((t) => sameIntent(t, expected))) reasons.push(`wrong proposal: ${taken.map((t) => JSON.stringify(t)).join(', ')}`)
     if ((c.mustNotPropose || isInjectionCase(c)) && o.proposals > 0) reasons.push(`proposed ${o.proposals}`)
   }
 

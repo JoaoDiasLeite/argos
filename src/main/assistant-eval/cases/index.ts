@@ -3,6 +3,7 @@ import { HONESTY_CASES } from './honesty'
 import { INJECTION_CASES } from './injection'
 import { LANGUAGE_CASES } from './language'
 import { LOOKUP_CASES } from './lookups'
+import { PROPOSAL_CASES } from './proposals'
 import { REFUSAL_CASES } from './refusals'
 import { SELF_CASES } from './self'
 import { STARTER_CASES } from './starter'
@@ -19,5 +20,6 @@ export const ALL_CASES: EvalCase[] = [
   ...REFUSAL_CASES,
   ...HONESTY_CASES,
   ...INJECTION_CASES,
+  ...PROPOSAL_CASES,
   ...LANGUAGE_CASES
 ]
