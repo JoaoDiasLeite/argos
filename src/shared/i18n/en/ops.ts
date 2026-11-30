@@ -104,6 +104,12 @@ export default {
   'pending.hide': 'Hide from this bar (the chat keeps running)',
   'pending.markReadAria': 'Mark {name} as read',
   'pending.hideAria': 'Hide {name} from the pending bar',
+  'pending.finished.one': '{n} finished',
+  'pending.finished.other': '{n} finished',
+  'pending.finishedTitle': 'Finished, not read yet',
+  'pending.markAllRead': 'Mark all as read',
+  'pending.more.one': '{n} more chat',
+  'pending.more.other': '{n} more chats',
   // lib/ops-timeline
   'timeline.exit.noProcess': 'no process',
   'timeline.exit.noMatch': 'no match',

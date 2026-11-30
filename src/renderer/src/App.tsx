@@ -103,6 +103,7 @@ import { useT } from './i18n'
 import { useAssistant, useLabs } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
 import { mergeById } from './lib/merge-by-id'
+import { selectPending, transcriptGrowth, withoutIds } from './lib/pending-bar-pure'
 import { plural, type MessageKey } from '../../shared/i18n'
 import './styles/App.css'
 // Pulled in directly (rather than left to each lazy view) so the `.view-loading`
@@ -391,8 +392,14 @@ export default function App() {
   // File opened from the sidebar's Files tab, shown in the FileEditor modal.
   const [openFilePath, setOpenFilePath] = useState<string | null>(null)
   // Chats the user hid from the pending-requests bar; cleared per id when that chat next
-  // starts working (see the busy-transition effect below).
+  // starts working or is next parked on an approval (see the transition effects below).
+  // Memory only, and only for live chips: hiding never touches `unread`.
   const [dismissedRunIds, setDismissedRunIds] = useState<Set<string>>(new Set())
+  // Chats that finished during this run of the app, unseen: what the pending bar folds into
+  // its "N finished" pill. Memory only on purpose. `unread` is persisted and keeps the
+  // sidebar dot, but listing every unread chat on the bar let finished chats outlive
+  // restarts and pile up there for good. See selectPending in pending-bar-pure.ts.
+  const [finishedRunIds, setFinishedRunIds] = useState<Set<string>>(new Set())
   // Bumped every time we deliberately land on a new chat — part of the key Chat uses to
   // decide whether to show its setup pane again (see Chat).
   // Per session, not one global counter: with several panes on screen a global bump would
@@ -1395,6 +1402,8 @@ export default function App() {
   // How long each transcript was last time, by chat id — what "it grew" is measured
   // against. In memory only: the first read after a launch just records the length, so a
   // conversation that moved while the app was closed is not flagged unread on startup.
+  // A high-water mark of reads that reached the end of the file: a read main reports as
+  // incomplete is skipped whole (see transcriptGrowth in pending-bar-pure.ts).
   const transcriptLengthRef = useRef<Map<string, number>>(new Map())
   const syncTerminalChats = useCallback(async () => {
     const candidates = sessionsRef.current.filter(
@@ -1427,6 +1436,11 @@ export default function App() {
       const prefer = s.wslDistro ? `wsl:${s.wslDistro}` : undefined
       const transcript = await window.electronAPI.ccChatTranscript(s.projectPath as string, sessionId, prefer)
       if (!transcript) continue
+      // A read that stopped part-way (a `\\wsl.localhost` share dropping out for a moment)
+      // is a prefix of the conversation: its length, last turn and preview are all wrong,
+      // and the full read after it used to look like the chat had moved and flag it
+      // unread. Nothing this tick; the next one reads it again.
+      if (transcript.complete === false) continue
 
       // The CLI's title names a chat still on the placeholder or on its first message. A
       // conversation the CLI never titles (it does not for every session) is named from
@@ -1439,9 +1453,8 @@ export default function App() {
       const nameFromPreview =
         !transcript.title && s.name === NEW_CHAT_NAME && transcript.preview ? transcript.preview : undefined
       const length = transcript.messages.length
-      const previous = transcriptLengthRef.current.get(s.id)
-      transcriptLengthRef.current.set(s.id, length)
-      const grew = previous !== undefined && length > previous
+      const { grew, mark } = transcriptGrowth(transcriptLengthRef.current.get(s.id), length, true)
+      if (mark !== undefined) transcriptLengthRef.current.set(s.id, mark)
       const lastAt = transcript.messages[length - 1]?.timestamp
       const movedAt = lastAt && lastAt > s.updatedAt ? lastAt : undefined
       const sessionIdChanged = s.claudeSessionId !== sessionId
@@ -1832,21 +1845,23 @@ export default function App() {
     return out
   }, [liveBusyIds, busyTerminalIds, sessions])
 
-  // Chats still working, for the window-wide pending bar. The chat you're already looking
-  // at is left out — you can see it working, so listing it is just noise.
-  // A chat that finished while you were elsewhere stays on as `done` until it is read: the
-  // toast is gone by the time you're back, and this is where you were already looking.
+  // Chats on the window-wide pending bar: waiting on you, working, or finished during this
+  // run of the app and not read yet (see selectPending for the rules). The chat you're
+  // already looking at is left out — you can see it, so listing it is just noise.
   const pendingRuns = useMemo<PendingRun[]>(() => {
     const defaults: AccountDefaults = {
       defaultAccountId,
       codexDefaultAccountId,
       geminiDefaultAccountId
     }
-    const running = sessions.filter(
-      (s) =>
-        !seenIds.has(s.id) &&
-        (displayRunningIds.has(s.id) ? !dismissedRunIds.has(s.id) : !!s.unread)
-    )
+    const picks = selectPending(sessions, {
+      seen: seenIds,
+      running: displayRunningIds,
+      attention: attentionIds,
+      hidden: dismissedRunIds,
+      finished: finishedRunIds
+    })
+    const byId = new Map(sessions.map((s) => [s.id, s]))
     // Which account each run is actually billed to, resolved exactly the way the terminal
     // resolves it (acctOf mirrors its fallbacks), so an unbound chat is never labelled
     // with an account it isn't running on.
@@ -1861,13 +1876,12 @@ export default function App() {
     // into it — a WSL run beside a local one used to put "Personal" on the local pill even
     // while you were on Personal.
     const scopeKey = `${activeChatProvider}:${activeChatAccountId ?? 'default'}`
-    return running.map((s) => {
-      const attention = attentionIds.has(s.id)
-      // A chat waiting on you has not finished, whatever its terminal has stopped doing.
-      // A terminal chat parked on an approval goes quiet exactly like one that is done,
-      // so without this the single state that needs you to act would be the one drawn,
-      // counted and coloured as dealt with.
-      const done = !attention && !displayRunningIds.has(s.id)
+    return picks.map(({ id, kind }) => {
+      const s = byId.get(id) as Session
+      // A chat waiting on you has not finished, whatever its terminal has stopped doing:
+      // selectPending ranks attention above both working and done.
+      const attention = kind === 'attention'
+      const done = kind === 'done'
       // A chat inside a WSL distro, or on a box over SSH, runs against the CLI login that
       // lives THERE, and labelling it with the account it happens to carry states something
       // false. It is always named by where it runs: "it is working" and "it is working
@@ -1894,6 +1908,7 @@ export default function App() {
     sessions,
     displayRunningIds,
     dismissedRunIds,
+    finishedRunIds,
     attentionIds,
     seenIds,
     models,
@@ -1910,18 +1925,31 @@ export default function App() {
   // Dismissing a chat from the pending bar only hides that burst of work. Forgetting the
   // dismissal the moment the chat starts working again (idle → busy) means its next burst
   // surfaces instead of staying hidden for the rest of the session.
+  // A chat that starts again is no longer finished either: it is a working chip now, and
+  // a busy signal that flickers (a registry or /proc read missing a beat) must not leave
+  // it behind in the finished pill when it comes back.
   const prevBusyRef = useRef(displayRunningIds)
   useEffect(() => {
     const started = [...displayRunningIds].filter((id) => !prevBusyRef.current.has(id))
     prevBusyRef.current = displayRunningIds
     if (!started.length) return
-    setDismissedRunIds((prev) => {
-      if (!started.some((id) => prev.has(id))) return prev
-      const next = new Set(prev)
-      for (const id of started) next.delete(id)
-      return next
-    })
+    setDismissedRunIds((prev) => withoutIds(prev, started))
+    setFinishedRunIds((prev) => withoutIds(prev, started))
   }, [displayRunningIds])
+  // The same for an approval: hiding a waiting chip hides that one wait, and the next
+  // approval the chat raises surfaces again.
+  const prevAttentionRef = useRef(attentionIds)
+  useEffect(() => {
+    const raised = [...attentionIds].filter((id) => !prevAttentionRef.current.has(id))
+    prevAttentionRef.current = attentionIds
+    if (raised.length) setDismissedRunIds((prev) => withoutIds(prev, raised))
+  }, [attentionIds])
+  // A finished chat that comes on screen has been read; drop it from the set too, so the
+  // set never grows past what the bar can show.
+  useEffect(() => {
+    const seen = seenIdsRef.current
+    setFinishedRunIds((prev) => withoutIds(prev, [...seen]))
+  }, [seenKey])
 
   // The one signal every kind of chat shares for "it finished": leaving the running set.
   // A terminal chat's transcript sync only flags unread when it happens to run, which may
@@ -1933,20 +1961,27 @@ export default function App() {
     )
     prevRunningRef.current = displayRunningIds
     if (!stopped.length) return
+    setFinishedRunIds((prev) => {
+      if (stopped.every((id) => prev.has(id))) return prev
+      return new Set([...prev, ...stopped])
+    })
     setSessions((prev) => {
       if (!prev.some((s) => stopped.includes(s.id) && !s.unread)) return prev
       return prev.map((s) => (stopped.includes(s.id) && !s.unread ? { ...s, unread: true } : s))
     })
   }, [displayRunningIds])
 
-  // Hiding a finished chat from the bar is saying you've dealt with it.
-  const dismissPending = useCallback(
-    (sid: string) => {
-      if (displayRunningIds.has(sid)) return dismissRun(sid)
-      setSessions((prev) => prev.map((s) => (s.id === sid && s.unread ? { ...s, unread: false } : s)))
-    },
-    [displayRunningIds, dismissRun]
-  )
+  // Marking finished chats read from the bar is saying you've dealt with them: clears the
+  // persisted flag (the sidebar dot) as well as this run's finished set. Hiding a live chip
+  // is dismissRun, which never touches `unread`.
+  const markPendingRead = useCallback((ids: string[]) => {
+    if (!ids.length) return
+    setFinishedRunIds((prev) => withoutIds(prev, ids))
+    setSessions((prev) => {
+      if (!prev.some((s) => s.unread && ids.includes(s.id))) return prev
+      return prev.map((s) => (s.unread && ids.includes(s.id) ? { ...s, unread: false } : s))
+    })
+  }, [])
 
   // ─── Home view data ────────────────────────────────────────────────────────
   // Everything below is either derived from state Argos already keeps (approvals,
@@ -3007,7 +3042,8 @@ export default function App() {
           setActiveId(id)
           setView('chat')
         }}
-        onDismiss={dismissPending}
+        onHide={dismissRun}
+        onMarkRead={markPendingRead}
         onDrag={setDraggingSessionId}
       />
       <div className="app">
