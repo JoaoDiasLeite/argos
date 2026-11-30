@@ -466,6 +466,7 @@ export default {
   'assistant.facts.title': 'What Argos remembers',
   'assistant.facts.empty': 'Nothing. Say "remember that…" to add one.',
   'assistant.facts.delete': 'Delete',
+  'assistant.facts.deleteOne': 'Delete "{text}"',
   'assistant.model.label': "Argos's model",
   'assistant.model.fast': 'Fast',
   'assistant.model.balanced': 'Balanced (default)',

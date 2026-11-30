@@ -265,6 +265,7 @@ export default function AssistantSettings() {
             <button
               type="button"
               className="btn-ghost small"
+              aria-label={t('settings.assistant.facts.deleteOne', { text: f.text })}
               onClick={() => void window.electronAPI.assistantFactsDelete(f.id).then(refresh, refresh)}
             >
               {t('settings.assistant.facts.delete')}

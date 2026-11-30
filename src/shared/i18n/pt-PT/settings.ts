@@ -466,6 +466,7 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.facts.title': 'O que o Argos sabe de cor',
   'assistant.facts.empty': 'Nada. Diz "lembra-te que…" para acrescentar.',
   'assistant.facts.delete': 'Apagar',
+  'assistant.facts.deleteOne': 'Apagar "{text}"',
   'assistant.model.label': 'Modelo do Argos',
   'assistant.model.fast': 'Rápido',
   'assistant.model.balanced': 'Equilibrado (predefinido)',

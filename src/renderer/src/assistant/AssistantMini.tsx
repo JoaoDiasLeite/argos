@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { continueConversation, useAssistantTalk } from '../lib/assistant-talk'
 import { withTalk } from '../lib/assistant-orb-pure'
+import { announcementFor } from '../lib/assistant-announce-pure'
 import { captionFor } from '../lib/assistant-caption'
 import AssistantCaption from '../views/assistant/AssistantCaption'
 import AssistantAskLine from '../views/assistant/AssistantAskLine'
@@ -103,7 +104,12 @@ export default function AssistantMini() {
         </button>
       </header>
       <div className="summon-body">
-        <AssistantCaption text={captionText} loud={view.caption.kind === 'answer'} streaming={streaming} />
+        <AssistantCaption
+          text={captionText}
+          loud={view.caption.kind === 'answer'}
+          streaming={streaming}
+          announce={announcementFor(view.caption, captionText)}
+        />
       </div>
       <AssistantAskLine
         question={talk.question}

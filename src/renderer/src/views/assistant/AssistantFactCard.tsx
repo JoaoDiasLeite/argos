@@ -34,7 +34,16 @@ export default function AssistantFactCard({ initial, onDone }: Props) {
   }
 
   return (
-    <form className="assistant-fact" onSubmit={(e) => void save(e)}>
+    <form
+      className="assistant-fact"
+      aria-label={t('app.assistant.fact.card')}
+      onSubmit={(e) => void save(e)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.stopPropagation()
+        onDone()
+      }}
+    >
       <p className="assistant-fact-title">
         {t('app.assistant.fact.card')} <span className="assistant-fact-hint">{t('app.assistant.fact.hint')}</span>
       </p>

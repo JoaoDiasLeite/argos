@@ -4,6 +4,7 @@ import { plural } from '../../../../shared/i18n'
 import type { AssistantHistoryList, AssistantSavedTurn } from '../../types'
 import { continueConversation, pinExchange } from '../../lib/assistant-talk'
 import { groupHistory } from '../../lib/assistant-history-pure'
+import { focusAskLine } from './AssistantAskLine'
 
 /** The earlier conversations, collapsed under the line to ask: today, yesterday, earlier.
  *  One opens read-only; "Continue" makes it the conversation on screen, and an answer can be
@@ -33,6 +34,12 @@ export default function AssistantHistory() {
       setViewId(null)
     }
   }
+  // Closed from inside the panel (Escape, or a choice that leaves it): the caret goes back to
+  // the line to ask, since the control that had it is gone.
+  const close = () => {
+    toggle(false)
+    focusAskLine()
+  }
   const openOne = async (id: string) => {
     let turns: AssistantSavedTurn[] = []
     try {
@@ -50,7 +57,7 @@ export default function AssistantHistory() {
     setViewId(id)
   }
   const goOn = async () => {
-    if (viewId && (await continueConversation(viewId))) toggle(false)
+    if (viewId && (await continueConversation(viewId))) close()
     else {
       setViewing(null)
       setGone(true)
@@ -62,7 +69,16 @@ export default function AssistantHistory() {
   const time = (at: number) => new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 
   return (
-    <details className="assistant-history" open={open} onToggle={(e) => toggle(e.currentTarget.open)}>
+    <details
+      className="assistant-history"
+      open={open}
+      onToggle={(e) => toggle(e.currentTarget.open)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return
+        e.stopPropagation()
+        close()
+      }}
+    >
       <summary>{t('app.assistant.history.title')}</summary>
       <div className="assistant-history-panel">
         {gone && <p className="assistant-history-empty">{t('app.assistant.history.gone')}</p>}
@@ -88,7 +104,7 @@ export default function AssistantHistory() {
                     className="btn-ghost"
                     onClick={() => {
                       pinExchange({ question: turn.question, answer: turn.answer })
-                      toggle(false)
+                      close()
                     }}
                   >
                     {t('app.assistant.history.pin')}

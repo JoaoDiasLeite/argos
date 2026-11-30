@@ -7,6 +7,7 @@ import { orbView, speakMs, withNotice, withTalk, type OrbPending } from '../lib/
 import type { Notice } from '../lib/assistant-notices-pure'
 import { sayUnseenNotices, useAssistantNotices } from '../lib/assistant-notices'
 import { newConversation, useAssistantTalk } from '../lib/assistant-talk'
+import { announcementFor } from '../lib/assistant-announce-pure'
 import { captionFor, noticeText, useTypewriter } from '../lib/assistant-caption'
 import { useAssistantPrefs } from '../hooks/useLabs'
 import { useAssistantGlance } from '../lib/assistant-glance'
@@ -134,6 +135,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
         text={speaking ? typed : captionText}
         loud={loud}
         streaming={streaming}
+        announce={announcementFor(view.caption, captionText)}
         footer={
           view.caption.kind === 'answer' && !streaming && talk.cost
             ? t('app.assistant.cost', { model: shortModel(talk.cost.model), cost: `$${talk.cost.costUsd.toFixed(3)}` })

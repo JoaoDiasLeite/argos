@@ -24,7 +24,7 @@
   font-size: 13px;
 }
 .summon-title { color: var(--text-0); font-weight: 600; }
-.summon-state { color: var(--text-2); font-size: 12px; }
+.summon-state { color: var(--text-1); font-size: 12px; }
 .summon-state.listen { color: var(--warn); }
 .summon-spacer { flex: 1; }
 .summon-close { min-width: 28px; padding: 0 8px; font-size: 16px; line-height: 1; }
