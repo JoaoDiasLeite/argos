@@ -29,6 +29,9 @@ export const ALL_VIEWS = [
   // 'remote-session'. Reached by deep link it has no runbook to show and falls back to
   // the list (see App.tsx).
   'ops-workspace',
+  // The assistant orb: an experiment, in the rail only with labs and its own switch on
+  // (Settings, About). A deep link to it with either off lands on Home (see App.tsx).
+  'assistant',
   // A full screen rather than a modal, so it is a view like any other — and being in
   // this list is what makes it reachable from a deep link. It is deliberately absent
   // from RAIL below: its entry lives at the bottom of the rail, next to Changelog,
@@ -60,6 +63,12 @@ interface Props {
   opsRunningCount?: number
   /** One of them is waiting on an approval: the pip turns to the warning colour. */
   opsNeedsYou?: boolean
+  /** The assistant orb is on (labs and its own switch): its entry shows. */
+  assistantOn?: boolean
+  /** The intervention the orb follows waits on the operator: its entry gets the warning pip. */
+  assistantNeedsYou?: boolean
+  /** What Argos has to tell that has not been seen yet: a quiet count on its entry. */
+  assistantUnseen?: number
   /** Entries switched off in Settings → General (ui.hiddenNavItems). Their views stay
       reachable from the command palette and deep links; only the button goes. */
   hidden?: readonly NavItemId[]
@@ -115,6 +124,14 @@ const ICONS: Record<string, JSX.Element> = {
       <path d="M5 9l-3 3 3 3M19 9l3 3-3 3M14 4l-4 16" />
     </>
   ),
+  // A sphere: a circle and two arcs of latitude, with a dot for its core.
+  assistant: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3.5 9.5c5 1.6 12 1.6 17 0M3.5 14.5c5-1.6 12-1.6 17 0" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    </>
+  ),
   // A clipboard with a checklist: a runbook is a list of steps someone signs off on.
   ops: (
     <>
@@ -163,6 +180,11 @@ const RAIL: RailEntry[] = [
   { kind: 'group', id: 'servers', group: VIEW_GROUPS[0] }
 ]
 
+/** Argos's entry. Labs only (App passes assistantOn), so it is not one of the ids
+    Settings → General hides or moves: it always comes last, after the others. */
+type ShownEntry = RailEntry | { kind: 'single'; id: 'assistant'; view: 'assistant'; label: MessageKey }
+const ASSISTANT_ENTRY: ShownEntry = { kind: 'single', id: 'assistant', view: 'assistant', label: 'sidebar.nav.assistant' }
+
 /** The rail's entries in their stored order (ui.navOrder), hidden ones included. */
 function orderedRail(order: readonly NavItemId[] | undefined): RailEntry[] {
   return orderNavItems(order).flatMap((id) => RAIL.filter((e) => e.id === id))
@@ -210,6 +232,9 @@ export default function NavRail({
   opsRunningCount = 0,
   opsNeedsYou = false,
   chatListHidden = false,
+  assistantOn = false,
+  assistantNeedsYou = false,
+  assistantUnseen = 0,
   hidden,
   order
 }: Props) {
@@ -217,7 +242,7 @@ export default function NavRail({
   return (
     <div className="nav-rail">
       <div className="nav-items">
-        {orderedRail(order).filter((entry) => !hidden?.includes(entry.id)).map((entry) => {
+        {[...orderedRail(order).filter((entry) => !hidden?.includes(entry.id)), ...(assistantOn ? [ASSISTANT_ENTRY] : [])].map((entry: ShownEntry) => {
           if (entry.kind === 'single') {
             return (
               <button
@@ -240,6 +265,16 @@ export default function NavRail({
                     aria-label={plural(t, 'sidebar.nav.chatsRunning', chatRunningCount)}
                   >
                     {chatRunningCount}
+                  </span>
+                )}
+                {entry.view === 'assistant' && assistantNeedsYou && (
+                  <span className="nav-item-badge warn live" aria-label={t('sidebar.nav.assistantWaiting')}>
+                    !
+                  </span>
+                )}
+                {entry.view === 'assistant' && !assistantNeedsYou && assistantUnseen > 0 && (
+                  <span className="nav-item-badge" aria-label={plural(t, 'sidebar.nav.assistantNotices', assistantUnseen)}>
+                    {assistantUnseen}
                   </span>
                 )}
                 {entry.view === 'home' && attentionCount > 0 && (

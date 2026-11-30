@@ -1,42 +1,82 @@
 import { useSyncExternalStore } from 'react'
+import type { AppConfig } from '../types'
 
 // The hidden "experimental features" switch (config.json `labs`), as every component reads
 // it. One store per window rather than a provider: the main window, the pop-outs and any
 // other window that renders a gated component each hear `config:labs` on their own, and a
 // component needs no wrapper to ask. Read once from the config, then followed, so turning it
 // on or off in Settings shows or hides the gated UI everywhere without a restart.
+//
+// The assistant orb's own switch (config.json `assistant`) sits under labs and is kept the
+// same way, so both come from one small store factory.
 
-let current = false
-let started = false
-const listeners = new Set<() => void>()
+type Api = typeof window.electronAPI
 
-function set(next: boolean): void {
-  if (next === current) return
-  current = next
-  for (const l of listeners) l()
+interface FlagStore {
+  subscribe: (listener: () => void) => () => void
+  /** null until the config has been read (or a broadcast heard). */
+  snapshot: () => boolean | null
 }
 
-function start(): void {
-  if (started) return
-  started = true
-  const api = window.electronAPI
-  if (!api) return
-  api.onLabs((on) => set(on))
-  api
-    .getConfig()
-    .then((config) => set(config.labs === true))
-    .catch(() => undefined)
+function flagStore(read: (config: AppConfig) => boolean, follow: (api: Api, set: (on: boolean) => void) => void): FlagStore {
+  let current: boolean | null = null
+  let started = false
+  const listeners = new Set<() => void>()
+  const set = (next: boolean): void => {
+    if (next === current) return
+    current = next
+    for (const l of listeners) l()
+  }
+  const start = (): void => {
+    if (started) return
+    started = true
+    const api = window.electronAPI
+    if (!api) return
+    follow(api, set)
+    api
+      .getConfig()
+      .then((config) => set(read(config)))
+      .catch(() => undefined)
+  }
+  return {
+    subscribe: (listener) => {
+      start()
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    snapshot: () => current
+  }
 }
 
-function subscribe(listener: () => void): () => void {
-  start()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+const labsStore = flagStore(
+  (config) => config.labs === true,
+  (api, set) => api.onLabs(set)
+)
 
-const snapshot = (): boolean => current
+const assistantStore = flagStore(
+  (config) => config.assistant === true,
+  (api, set) => api.onAssistant(set)
+)
 
 /** Whether the experimental features are on. False until the config has been read. */
 export function useLabs(): boolean {
-  return useSyncExternalStore(subscribe, snapshot)
+  return useSyncExternalStore(labsStore.subscribe, labsStore.snapshot) === true
+}
+
+/** The assistant orb's own switch, whatever labs says: what Settings shows as set. */
+export function useAssistantSwitch(): boolean {
+  return useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot) === true
+}
+
+/**
+ * Whether the assistant orb shows: its own switch on AND labs on. null while either is
+ * still unread, so a caller that sends the user away when it is off (a deep link landing
+ * before the config is read) can wait rather than bounce.
+ */
+export function useAssistant(): boolean | null {
+  const labs = useSyncExternalStore(labsStore.subscribe, labsStore.snapshot)
+  const on = useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot)
+  if (labs === false || on === false) return false
+  if (labs === null || on === null) return null
+  return true
 }

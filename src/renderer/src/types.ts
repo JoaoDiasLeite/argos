@@ -282,7 +282,13 @@ export interface AppConfig {
   providers: EnabledProviders
   /** The hidden "experimental features" switch. Absent is off. Read through useLabs(). */
   labs?: boolean
+  /** The assistant orb's switch, under labs. Absent is off. Read through useAssistant(). */
+  assistant?: boolean
 }
+
+export type AssistantAskResult =
+  | { ok: true; text: string; costUsd: number }
+  | { ok: false; reason: 'labs-off' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
 
 /** One agent CLI in one environment after an update run (main's cli-updates-pure.ts). */
 export interface CliUpdateResult {
@@ -1797,6 +1803,24 @@ declare global {
       setLabs: (on: boolean) => Promise<boolean>
       /** Fires in every window when the experimental features are turned on or off. */
       onLabs: (cb: (on: boolean) => void) => () => void
+      /** Ask Argos, the assistant (labs). It answers from a snapshot of the app's state and
+       *  can act on nothing. Refused ('labs-off') unless labs and its switch are both on. */
+      assistantAsk: (payload: {
+        askId: string
+        question: string
+        history: { role: 'user' | 'assistant'; text: string }[]
+      }) => Promise<AssistantAskResult>
+      /** Stops the question in flight, if it is this one. */
+      assistantStop: (askId: string) => Promise<{ ok: true }>
+      /** The answer as it streams, to the window that asked. */
+      onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => () => void
+      /** Argos is looking something up for the question in flight; what it had said so far
+       *  is void. `tool` is one of its lookups, or null for one this build does not name. */
+      onAssistantLookup: (cb: (data: { askId: string; tool: string | null }) => void) => () => void
+      /** Turns the assistant orb on or off (it shows only while labs is on); resolves to the saved value. */
+      setAssistant: (on: boolean) => Promise<boolean>
+      /** Fires in every window when the assistant orb is turned on or off. */
+      onAssistant: (cb: (on: boolean) => void) => () => void
       setSystemPrefs: (
         prefs: Partial<SystemPrefs>
       ) => Promise<{ system: SystemPrefs; registeredShortcut: string }>

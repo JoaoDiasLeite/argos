@@ -48,7 +48,7 @@ import { migrateRecentRunbooks } from '../lib/runbook-library'
 import { useT } from '../i18n'
 import { IS_DARWIN, displayAccelerator } from '../lib/platform'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
-import { useLabs } from '../hooks/useLabs'
+import { useAssistantSwitch, useLabs } from '../hooks/useLabs'
 import { useEnabledProviders } from '../lib/cli-providers'
 import { PROVIDER_IDS, isLastEnabledProvider } from '../../../shared/providers'
 import { NO_TAPS, tapVersion } from '../lib/labs-unlock'
@@ -604,6 +604,17 @@ export default function SettingsView({
   const [tapsLeft, setTapsLeft] = useState<number | null>(null)
   const tapsHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [labsBusy, setLabsBusy] = useState(false)
+  // The assistant orb's own switch, shown under labs only while labs is on.
+  const assistantOn = useAssistantSwitch()
+  const [assistantBusy, setAssistantBusy] = useState(false)
+  const setAssistant = async (on: boolean) => {
+    setAssistantBusy(true)
+    try {
+      await window.electronAPI.setAssistant(on)
+    } finally {
+      setAssistantBusy(false)
+    }
+  }
   useEffect(() => () => {
     if (tapsHintTimer.current) clearTimeout(tapsHintTimer.current)
   }, [])
@@ -930,6 +941,29 @@ export default function SettingsView({
                 </label>
               </div>
               <span className="help">{t('settings.about.labs.hint')}</span>
+            </>
+          )}
+          {/* The assistant's own switch: a second gate, shown only while labs is on. */}
+          {labs && (
+            <>
+              <div className="srow">
+                <div className="srow-text">
+                  <span className="srow-label">{t('settings.about.assistant.label')}</span>
+                </div>
+                <label className="toggle-switch">
+                  <input
+                    type="checkbox"
+                    checked={assistantOn}
+                    disabled={assistantBusy}
+                    onChange={(e) => void setAssistant(e.target.checked)}
+                    aria-label={t('settings.about.assistant.label')}
+                  />
+                  <span className="toggle-track">
+                    <span className="toggle-thumb" />
+                  </span>
+                </label>
+              </div>
+              <span className="help">{t('settings.about.assistant.hint')}</span>
             </>
           )}
           <span className="help settings-credits">

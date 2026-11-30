@@ -1,0 +1,111 @@
+/* The assistant orb (labs): status line, the orb filling the middle, the caption under it. */
+.view.assistant {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+  justify-items: center;
+  -webkit-app-region: drag;
+}
+
+.assistant-status {
+  margin: 0;
+  padding: 22px 16px 0;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: var(--text-1);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.assistant-status.listen { color: var(--warn); }
+.assistant-count { color: var(--text-2); font-size: 12px; }
+
+.assistant-orb {
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  -webkit-app-region: no-drag;
+}
+.assistant-orb canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.assistant-caption {
+  margin: 0;
+  padding: 0 24px 12px;
+  min-height: 4.6em;
+  /* A summary note runs to 1500 characters: past a few lines it scrolls, so the orb and
+     the Open button under it keep their room. */
+  max-height: 9em;
+  overflow-y: auto;
+  -webkit-app-region: no-drag;
+  max-width: 40rem;
+  text-align: center;
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--text-0);
+  overflow-wrap: anywhere;
+}
+.assistant-caption.quiet { color: var(--text-1); font-style: italic; }
+
+.assistant-actions {
+  min-height: 44px;
+  padding: 0 16px 12px;
+  display: flex;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+/* The line to ask Argos, with the question on screen above it. */
+.assistant-ask {
+  width: min(40rem, 100% - 48px);
+  padding: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+.assistant-asked {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-ask-row { display: flex; gap: 8px; }
+.assistant-ask-row .text-input { flex: 1; min-width: 0; }
+
+/* What Argos said unasked, the last few: small, under the line to ask. */
+.assistant-notices {
+  width: min(40rem, 100% - 48px);
+  margin: 0;
+  padding: 0 0 14px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+  -webkit-app-region: no-drag;
+}
+.assistant-notices li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 24px;
+}
+.assistant-notices time { font-variant-numeric: tabular-nums; flex: none; }
+.assistant-notices span {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-notices .btn-ghost { flex: none; min-height: 22px; padding: 0 8px; font-size: 12px; }

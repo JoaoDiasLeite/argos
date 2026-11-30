@@ -41,6 +41,9 @@ import { distinctTitles, interventionLabel, type OpsLabelInfo } from './lib/inte
 import { samePath, useBaseRunbook, useBuiltinRunbook } from './lib/builtin-runbook'
 import { useSshHostNames } from './lib/ssh-host-names'
 import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet } from './lib/ops-running'
+import { orbFocus, pendingForOrb } from './lib/assistant-orb-pure'
+import { observedKey, unseenCount, waitKind, type Notice, type Observed } from './lib/assistant-notices-pure'
+import { observeForAssistant, resetAssistantNotices, useAssistantNotices } from './lib/assistant-notices'
 import { CLI_PROVIDERS, setEnabledProviders, useEnabledProviders } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
@@ -97,7 +100,7 @@ import { SESSION_DRAG_TYPE, type DropPlan } from './lib/pane-drop'
 // fallback (`ViewLoading`) rendered while each view's chunk is fetched.
 import { SshHostPublic, RemoteTarget, type ContainerTabMode, type RemoteContainerTarget } from './types'
 import { useT } from './i18n'
-import { useLabs } from './hooks/useLabs'
+import { useAssistant, useLabs } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
 import { mergeById } from './lib/merge-by-id'
 import { plural, type MessageKey } from '../../shared/i18n'
@@ -118,6 +121,7 @@ const InterventionStart = lazy(() => import('./views/InterventionStart'))
 const OpsWorkspace = lazy(() => import('./views/OpsWorkspace'))
 const SettingsView = lazy(() => import('./views/SettingsView'))
 const HomeView = lazy(() => import('./views/HomeView'))
+const AssistantView = lazy(() => import('./views/AssistantView'))
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed'
 
@@ -239,6 +243,11 @@ export default function App() {
   const t = useT()
   // The experimental features: the PROD marker on server tabs is one of them.
   const labs = useLabs()
+  // The assistant orb (labs + its own switch). Off, its view is unreachable: the rail hides
+  // it, the palette leaves it out, and a deep link or a switch turned off mid-view lands on
+  // Home (the effect below), once the switches are known: null until the config is read.
+  const assistantGate = useAssistant()
+  const assistantOn = assistantGate === true
   // Read from inside long-lived effects and intervals, which must not restart when the
   // language changes.
   const tRef = useRef(t)
@@ -2489,6 +2498,9 @@ export default function App() {
   const reportOpsRunning = useCallback((id: string) => setOpsRunning((prev) => markOpsRunning(prev, id)), [])
   useEffect(() => window.electronAPI.onTerminalExit((e) => setOpsRunning((prev) => markOpsEnded(prev, e.id))), [])
   const opsSummary = summarizeOpsRunning(opsRunning, approvalQueue)
+  useEffect(() => {
+    if (view === 'assistant' && assistantGate === false) setView('home')
+  }, [view, assistantGate])
   // The tabs: every running intervention, plus the one on screen even once it has ended
   // (Stop keeps it there, greyed); it drops out when the operator leaves it.
   const opsOnScreenId = view === 'ops-workspace' && opsWorkspace ? opsTerminalIdFor(opsWorkspace) : null
@@ -2598,6 +2610,57 @@ export default function App() {
   const selectOpsTab = (iv: OpsIntervention) => {
     setOpsWorkspace(iv)
     setView('ops-workspace')
+  }
+  // The intervention the assistant orb follows: one waiting on the operator first, else the
+  // most recently started; and what it waits on, for the orb's caption.
+  const assistantFocus = orbFocus(
+    [...opsRunning],
+    new Set([...approvalQueue.filter((r) => r.ops).map((r) => r.appSessionId), ...operatorRequests.map((r) => r.appSessionId)])
+  )
+  const assistantWaiting = pendingForOrb(assistantFocus, approvalQueue, operatorRequests)
+  // The one last followed, remembered once it ends: at rest the orb says how it went.
+  const [assistantLast, setAssistantLast] = useState<string | null>(null)
+  useEffect(() => {
+    if (assistantFocus) setAssistantLast(assistantFocus)
+  }, [assistantFocus])
+  const assistantIntervention = assistantFocus ? opsOpen.find((iv) => opsTerminalIdFor(iv) === assistantFocus) : undefined
+  // What Argos tells unasked: App hands it what it already tracks (who works, who waits,
+  // what is on screen) and the store folds the changes into notices. Only while it is on.
+  const assistantObserved: Observed = {
+    interventions: opsTabs
+      .filter((it) => !it.ended)
+      .map((it) => {
+        const id = opsTerminalIdFor(it.intervention)
+        return { id, name: it.label.title, waiting: waitKind(id, approvalQueue, operatorRequests, false) }
+      }),
+    chats: sessions
+      .filter((s) => displayRunningIds.has(s.id) || attentionIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        name: chatDisplayName(s.name, t),
+        waiting: waitKind(s.id, approvalQueue, [], attentionIds.has(s.id))
+      })),
+    onScreen: [...seenIds, ...(opsOnScreenId ? [opsOnScreenId] : [])],
+    followed: assistantFocus
+  }
+  const assistantObservedRef = useRef(assistantObserved)
+  assistantObservedRef.current = assistantObserved
+  const assistantObservedKey = assistantOn ? observedKey(assistantObserved) : ''
+  useEffect(() => {
+    if (assistantOn) observeForAssistant(assistantObservedRef.current)
+    else resetAssistantNotices()
+  }, [assistantOn, assistantObservedKey])
+  const assistantNotices = useAssistantNotices()
+  const openAssistantNotice = (n: Notice): (() => void) | undefined => {
+    if (n.subject === 'chat') {
+      if (!sessions.some((s) => s.id === n.subjectId)) return undefined
+      return () => {
+        setActiveId(n.subjectId)
+        setView('chat')
+      }
+    }
+    const iv = opsOpen.find((o) => opsTerminalIdFor(o) === n.subjectId)
+    return iv ? () => selectOpsTab(iv) : undefined
   }
   // An ended intervention is no longer running, so the rail badge drops it at once. Stop
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
@@ -2779,7 +2842,8 @@ export default function App() {
       { v: 'usage', label: 'sidebar.nav.usage' },
       { v: 'mcp', label: 'app.views.mcp' },
       { v: 'remote', label: IS_DARWIN ? 'app.views.remoteMac' : 'app.views.remote' },
-      { v: 'ops', label: 'app.views.ops' }
+      { v: 'ops', label: 'app.views.ops' },
+      ...(assistantOn ? [{ v: 'assistant' as const, label: 'sidebar.nav.assistant' as const }] : [])
     ]
     for (const { v, label } of views) {
       items.push({
@@ -2825,7 +2889,7 @@ export default function App() {
       })
     }
     return items
-  }, [sessions, accounts, t])
+  }, [sessions, accounts, t, assistantOn])
 
   // What the Remote & WSL list's SSH dots are allowed to claim. A host counts as reachable
   // only once one of its sessions has actually connected; a host whose sessions have all
@@ -2956,6 +3020,9 @@ export default function App() {
           attentionCount={approvalQueue.length}
           opsRunningCount={opsSummary.count}
           opsNeedsYou={opsSummary.needsYou}
+          assistantOn={assistantOn}
+          assistantNeedsYou={assistantWaiting !== null}
+          assistantUnseen={assistantOn && view !== 'assistant' ? unseenCount(assistantNotices.list) : 0}
           chatListHidden={sidebarCollapsed}
           hidden={ui?.hiddenNavItems}
           order={ui?.navOrder}
@@ -3126,6 +3193,19 @@ export default function App() {
       {view === 'usage' && (
         <Suspense fallback={<ViewLoading />}>
           <UsageView />
+        </Suspense>
+      )}
+      {view === 'assistant' && assistantOn && (
+        <Suspense fallback={<ViewLoading />}>
+          <AssistantView
+            focusId={assistantFocus}
+            lastId={assistantLast}
+            waiting={assistantWaiting}
+            working={assistantFocus !== null && busyTerminalIds.has(assistantFocus)}
+            runningCount={opsRunning.size}
+            onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}
+            openNotice={openAssistantNotice}
+          />
         </Suspense>
       )}
       {view === 'companion' && (

@@ -303,6 +303,8 @@ export default {
   'about.changelog.button': 'See changes',
   'about.labs.label': 'Experimental features',
   'about.labs.hint': 'Unfinished remote features: credentials, tunnels, gateways and VPNs. Turning them off hides them, but servers already set up keep connecting as they are.',
+  'about.assistant.label': 'Argos, the assistant',
+  'about.assistant.hint': 'An experiment: a sphere that shows what the ops agent is doing, and a line to ask Argos about what is running. It answers from the names and states of your interventions, chats, servers and todos, and can look up the notes of an intervention, the plan for the week, the sprints and the plan usage; that goes to the model of your default account. It cannot act. No voice yet.',
   'about.labs.tapsLeft.one': '{n} more tap',
   'about.labs.tapsLeft.other': '{n} more taps',
   'about.author': 'Made by João Dias Leite',

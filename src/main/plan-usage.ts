@@ -480,6 +480,11 @@ function pickPrimary(accounts: AccountPlanUsage[]): string | undefined {
 
 let lastReport: PlanUsageReport | null = null
 
+/** The last report built, or null before the first: a read that never reaches the network. */
+export function lastPlanUsage(): PlanUsageReport | null {
+  return lastReport
+}
+
 /** `wake`: may reading a stopped WSL distro's credentials start it. False for the
  *  background poll, true when the user asked. */
 export async function getPlanUsage(force = false, wake = true): Promise<PlanUsageReport> {

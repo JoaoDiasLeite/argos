@@ -26,7 +26,7 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
 import { cliFailureNotice, failureSignature } from './cli-updates-pure'
@@ -261,6 +261,17 @@ import { noteTerminalBusy } from './run-indicators-pure'
 import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
+import {
+  ASSISTANT_QUESTION_MAX,
+  buildAskPrompt,
+  buildSnapshot,
+  cleanHistory,
+  mayAskAssistant,
+  snapshotRunIds,
+  type AssistantSnapshot
+} from './assistant-pure'
+import { ASSISTANT_SERVER, foreignTools, toolNameOf } from './assistant-tools-pure'
+import { assistantToolServer } from './assistant-tools'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
 import { snooze, type DueReminder, type SnoozeOption } from './companion-schedule-pure'
@@ -3346,6 +3357,188 @@ ipcMain.handle('config:set-labs', (_, on: unknown) => {
   }
   return labs
 })
+// The assistant orb's own switch, under labs. Renderer-only for now: main does nothing
+// with it but keep it and tell every window.
+ipcMain.handle('config:set-assistant', (_, on: unknown) => {
+  const assistant = setAssistant(on === true)
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('config:assistant', assistant)
+  }
+  return assistant
+})
+
+// ─── Argos, the assistant (labs) ──────────────────────────────────────────────
+//
+// A question typed in the assistant view, answered by a headless run with no built-in tool:
+// it reads a snapshot of the app's state written into its prompt (assistant-pure.ts) and,
+// on a Claude model, may look a few things up through an in-process server of read-only
+// tools (assistant-tools.ts). It can reach nothing else: the run is stopped if it starts
+// with any tool that is not one of those. Hidden is main's promise too, so the handler
+// refuses unless labs and the assistant's own switch are both on. One question at a time;
+// the answer streams to the window that asked.
+
+const ASSISTANT_TIMEOUT_MS = 60_000
+let assistantAsk: { askId: string; abort: AbortController } | null = null
+
+/** What Argos is told about the app right now (read here, picked field by field there),
+ *  and the run behind each intervention it numbers, for the lookups to resolve. */
+async function assistantSnapshot(): Promise<{ snapshot: AssistantSnapshot; runIds: string[] }> {
+  const runs = await getOpsLedger()
+    .listRuns({ limit: 8 })
+    .then((r) => (r.ok ? r.runs : []))
+    .catch(() => [])
+  let chats: { id: string; name?: unknown; projectPath?: unknown; updatedAt?: unknown }[] = []
+  try {
+    chats = fs
+      .readdirSync(sessionsDir)
+      .filter((f) => f.endsWith('.json'))
+      .flatMap((f) => {
+        try {
+          const s = readJsonFile<Record<string, unknown>>(path.join(sessionsDir, f))
+          return typeof s?.id === 'string' ? [{ id: s.id, name: s.name, projectPath: s.projectPath, updatedAt: s.updatedAt }] : []
+        } catch {
+          return []
+        }
+      })
+  } catch {
+    // No sessions folder yet: no chats.
+  }
+  const waitingOn = (pending: Map<string, { req: Record<string, unknown> }>): string[] =>
+    [...pending.values()].flatMap((p) => (typeof p.req.appSessionId === 'string' ? [p.req.appSessionId] : []))
+  const snapshot = buildSnapshot({
+    now: Date.now(),
+    runs,
+    terminalIds: listTerminals().map((info) => info.id),
+    busyTerminalIds: busyTerminals(),
+    waitingTerminalIds: waitingTerminals(),
+    opsWaitingSessionIds: [...waitingOn(pendingApprovals), ...waitingOn(pendingOperatorAsks)],
+    chats,
+    servers: listHosts().map((h) => ({ name: h.name, production: h.production })),
+    todos: companionStore().listTodos()
+  })
+  return { snapshot, runIds: snapshotRunIds({ runs }) }
+}
+
+type AssistantAskResult =
+  | { ok: true; text: string; costUsd: number }
+  | { ok: false; reason: 'labs-off' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+
+ipcMain.handle('assistant:ask', async (event, payload: unknown): Promise<AssistantAskResult> => {
+  if (!mayAskAssistant(isLabsOn(), getConfig().assistant === true)) return { ok: false, reason: 'labs-off' }
+  const p = (payload && typeof payload === 'object' ? payload : {}) as { askId?: unknown; question?: unknown; history?: unknown }
+  const askId = typeof p.askId === 'string' ? p.askId.slice(0, 64) : ''
+  const question = typeof p.question === 'string' ? p.question.trim().slice(0, ASSISTANT_QUESTION_MAX) : ''
+  if (!askId || !question) return { ok: false, reason: 'empty' }
+  if (assistantAsk) return { ok: false, reason: 'busy' }
+
+  const abort = new AbortController()
+  assistantAsk = { askId, abort }
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    abort.abort('timeout')
+  }, ASSISTANT_TIMEOUT_MS)
+  // An engine that ignores the abort must not hold the question past the timeout or a stop.
+  const aborted = new Promise<null>((resolve) => {
+    abort.signal.addEventListener('abort', () => resolve(null), { once: true })
+  })
+  try {
+    const env = buildSubprocessEnv()
+    // The account's claude.ai connectors (Drive, Atlassian, ...) are not Argos's to hand to
+    // this run. They attach by themselves when they connect before the run starts, which
+    // is some of the time; told not to here, and by strictMcpConfig below. The check at
+    // init stays as the backstop for whichever way one still gets in.
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
+    // The lookups are an in-process SDK server, which only the Claude engine can take:
+    // on another provider Argos answers from the snapshot alone.
+    const lookups = providerFor(resolvePolicy({ profile: 'assistant' }).model) === 'claude'
+    const policy = resolvePolicy({ profile: 'assistant', ...(lookups ? { mcpServerNames: [ASSISTANT_SERVER] } : {}) })
+    const providerId = providerFor(policy.model)
+    if (providerId !== 'claude') Object.assign(env, providerAccountEnv(providerId))
+    const { snapshot, runIds } = await assistantSnapshot()
+    const prompt = buildAskPrompt({
+      snapshot,
+      history: cleanHistory(p.history),
+      question,
+      language: currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en',
+      lookups
+    })
+    const stream = getEngine(providerId).run({
+      prompt,
+      ...policy,
+      cwd: os.homedir(),
+      env,
+      abortController: abort,
+      permissionMode: 'bypassPermissions',
+      persistSession: false,
+      strictMcpConfig: true,
+      // An empty set when there are no lookups: strict then means no server at all.
+      ...(lookups ? { mcpServers: { [ASSISTANT_SERVER]: await assistantToolServer(runIds, getOpsLedger()) } } : {})
+    })
+    const send = (channel: string, data: Record<string, unknown>): void => {
+      if (!event.sender.isDestroyed()) event.sender.send(channel, { askId, ...data })
+    }
+    const run = (async () => {
+      let text = ''
+      let costUsd = 0
+      let error: string | undefined
+      for await (const message of stream) {
+        if (abort.signal.aborted) break
+        if (message.type === 'init') {
+          // The run has permissions bypassed, so what it may do is exactly the tools it
+          // holds. Anything but Argos's own lookups, and it is stopped before it can take
+          // a turn: this is what makes "it cannot act" true, whatever the prompt says.
+          const foreign = foreignTools(message.tools)
+          if (foreign.length) {
+            console.warn('[assistant] stopped a run that held other tools:', foreign.join(', '))
+            abort.abort('foreign-tools')
+            return { text: '', costUsd: 0, error: 'the run started with tools it must not have' }
+          }
+        } else if (message.type === 'tool-use') {
+          // Whatever it said before looking something up is not the answer: start over,
+          // and let the view say what is being looked up.
+          text = ''
+          send('assistant:lookup', { tool: toolNameOf(message.name) })
+        } else if (message.type === 'text-delta') {
+          text += message.text
+          send('assistant:delta', { text: message.text })
+        } else if (message.type === 'result') {
+          costUsd = message.costUsd
+          if (message.isError) error = message.errorText || 'model error'
+        } else if (message.type === 'error') {
+          error = message.message
+        }
+      }
+      return { text, costUsd, error }
+    })()
+    // Lost to the timeout or a stop, its later rejection is nobody's to handle.
+    run.catch(() => {})
+    const out = await Promise.race([run, aborted])
+    // A run stopped for its tools is an error, not a stop the user asked for.
+    if (abort.signal.reason === 'foreign-tools') return { ok: false, reason: 'error', error: 'the run started with tools it must not have' }
+    if (!out || abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
+    if (out.error) {
+      // The view only says it could not answer; why is for the log.
+      console.warn('[assistant] the question failed:', out.error)
+      return { ok: false, reason: 'error', error: out.error }
+    }
+    return { ok: true, text: out.text.trim(), costUsd: out.costUsd }
+  } catch (err: unknown) {
+    if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
+    const error = err instanceof Error ? err.message : String(err)
+    console.warn('[assistant] the question failed:', error)
+    return { ok: false, reason: 'error', error }
+  } finally {
+    clearTimeout(timer)
+    if (assistantAsk?.askId === askId) assistantAsk = null
+  }
+})
+
+ipcMain.handle('assistant:stop', (_, askId: unknown) => {
+  if (assistantAsk && assistantAsk.askId === askId) assistantAsk.abort.abort('stopped')
+  return { ok: true as const }
+})
+
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
   const prevOpenAtLogin = getConfig().system.openAtLogin
   const prevShortcut = getConfig().system.overlayShortcut

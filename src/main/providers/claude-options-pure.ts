@@ -33,6 +33,8 @@ export function buildClaudeSdkOptions(req: EngineRequest, base: Partial<ClaudeSd
     ...(req.maxTurns !== undefined ? { maxTurns: req.maxTurns } : {}),
     ...(req.mcpServers ? { mcpServers: req.mcpServers as Record<string, never> } : {}),
     ...(req.systemPrompt ? { systemPrompt: req.systemPrompt } : {}),
-    ...(req.resume ? { resume: req.resume } : {})
+    ...(req.resume ? { resume: req.resume } : {}),
+    ...(req.persistSession === false ? { persistSession: false } : {}),
+    ...(req.strictMcpConfig ? { strictMcpConfig: true } : {})
   }
 }
