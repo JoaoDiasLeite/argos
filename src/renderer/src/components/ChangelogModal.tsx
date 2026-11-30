@@ -20,7 +20,7 @@ const CHANGELOG: Entry[] = [
   {
     version: '3.14.0',
     date: '2026-11-30',
-    tag: 'new',
+    tag: 'latest',
     sections: [
       {
         title: 'Agent CLIs',
@@ -41,7 +41,6 @@ const CHANGELOG: Entry[] = [
   {
     version: '3.13.0',
     date: '2026-11-28',
-    tag: 'latest',
     sections: [
       {
         title: 'Settings',
