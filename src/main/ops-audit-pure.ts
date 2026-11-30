@@ -23,6 +23,7 @@ import type {
   OpsToolName,
   OpsUnansweredCause
 } from './ops-types'
+import { foldNotes, type FoldedNotes } from './ops-notes-pure'
 
 export function sha256Hex(data: string | Uint8Array): string {
   return createHash('sha256').update(data).digest('hex')
@@ -518,6 +519,10 @@ export interface OpsRunListItem {
   hypotheses?: number
   /** Hypotheses whose last note left them open: what a resume would pick up. */
   openHypotheses?: number
+  /** Actions the model noted (now or later): what is left to do after it. */
+  followUps?: number
+  /** Operator requests never answered, or declined (a stopped run declines its open ones). */
+  unansweredAsks?: number
 }
 
 /** The ids of the hosts a run was about, in the sense of OpsRunListItem.hostNames. */
@@ -538,7 +543,7 @@ export function runTouchesHost(s: OpsRunSummary, hostId: string): boolean {
 export function runListItem(
   s: OpsRunSummary,
   appSessionId: string,
-  notes?: { headline?: string; findings: number; hypotheses: number; openHypotheses?: number }
+  notes?: { headline?: string; findings: number; hypotheses: number; openHypotheses?: number; followUps?: number; unansweredAsks?: number }
 ): OpsRunListItem {
   const nameOf = (id: string): string =>
     s.hosts.find((h) => h.id === id)?.name ?? s.calls.find((c) => c.hostId === id)?.host ?? s.hostAnswers?.find((a) => a.hostId === id)?.host ?? id
@@ -564,6 +569,55 @@ export function runListItem(
     ...(notes?.headline ? { headline: notes.headline } : {}),
     ...(notes?.findings ? { findings: notes.findings } : {}),
     ...(notes?.hypotheses ? { hypotheses: notes.hypotheses } : {}),
-    ...(notes?.openHypotheses ? { openHypotheses: notes.openHypotheses } : {})
+    ...(notes?.openHypotheses ? { openHypotheses: notes.openHypotheses } : {}),
+    ...(notes?.followUps ? { followUps: notes.followUps } : {}),
+    ...(notes?.unansweredAsks ? { unansweredAsks: notes.unansweredAsks } : {})
   }
+}
+
+// ─── How a run went (the assistant's snapshot and notices) ───────────────────────
+
+/** Operator requests with no answer, or declined: on an ended run, asks left open. */
+export function unansweredAskCount(f: Pick<FoldedNotes, 'asks'>): number {
+  return f.asks.filter((a) => !a.answered || a.answered.declined === true).length
+}
+
+export type OpsRunOutcome = 'open' | 'finished' | 'finished with follow-ups' | 'failed' | 'stopped' | 'ended'
+
+/**
+ * How a run went, in the assistant's words. Whether it is still open is the caller's to
+ * say (a live terminal, not the ledger: a terminal that dies logs no run.end). An ended
+ * run is "finished with follow-ups" only when its run.end said ok and it left actions or
+ * an operator request unanswered or declined; a stopped run never is.
+ */
+export function outcomeOf(
+  r: Pick<OpsRunListItem, 'endedAt' | 'ok' | 'aborted' | 'followUps' | 'unansweredAsks'>,
+  open = false
+): OpsRunOutcome {
+  if (open) return 'open'
+  if (r.aborted) return 'stopped'
+  if (r.ok === true) {
+    const left = (r.followUps ?? 0) + (r.unansweredAsks ?? 0)
+    return r.endedAt !== undefined && left > 0 ? 'finished with follow-ups' : 'finished'
+  }
+  if (r.ok === false) return 'failed'
+  return 'ended'
+}
+
+/**
+ * How one run ended, from its own lines, or null while the ledger holds no run.end for it
+ * (or no run.start): a claim about how a run went is made only on that line.
+ */
+export function interventionOutcome(
+  lines: OpsAuditLine[],
+  runId: string
+): { outcome: Exclude<OpsRunOutcome, 'open' | 'ended'>; followUps: number; unansweredAsks: number } | null {
+  const s = summarizeRun(lines, runId)
+  if (!s || s.endedAt === undefined) return null
+  const f = foldNotes(lines, runId)
+  const followUps = f.actions.length
+  const unansweredAsks = unansweredAskCount(f)
+  const outcome = outcomeOf({ endedAt: s.endedAt, ok: s.ok, aborted: s.aborted, followUps, unansweredAsks })
+  // A run.end always carries ok, so 'ended' cannot come out of it; read it as failed if it did.
+  return { outcome: outcome === 'open' || outcome === 'ended' ? 'failed' : outcome, followUps, unansweredAsks }
 }

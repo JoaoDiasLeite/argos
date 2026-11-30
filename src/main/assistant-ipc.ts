@@ -23,7 +23,7 @@ import {
   type AssistantSnapshot,
   type SnapshotSources
 } from './assistant-pure'
-import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS } from './assistant-tools-pure'
+import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from './assistant-tools-pure'
 import { assistantToolServer } from './assistant-tools'
 import { runAssistantQuestion } from './assistant-run'
 import type { AssistantPrefs } from './assistant-prefs-pure'
@@ -62,6 +62,10 @@ export type AssistantAskResult =
 
 const ASSISTANT_TIMEOUT_MS = 60_000
 
+/** How many runs the snapshot reads: the list shows the newest eight, but today's counts
+ *  are taken over all of these, so a busy day is not cut at eight. */
+const SNAPSHOT_RUNS_READ = 50
+
 const assistantOn = (): boolean => mayAskAssistant(isLabsOn(), getConfig().assistant === true)
 
 /** What Argos is told about the app right now (read here, picked field by field there),
@@ -69,7 +73,7 @@ const assistantOn = (): boolean => mayAskAssistant(isLabsOn(), getConfig().assis
 async function assistantSnapshot(deps: AssistantIpcDeps): Promise<{ snapshot: AssistantSnapshot; runIds: string[] }> {
   const runs = await deps
     .getOpsLedger()
-    .listRuns({ limit: 8 })
+    .listRuns({ limit: SNAPSHOT_RUNS_READ })
     .then((r) => (r.ok ? r.runs : []))
     .catch(() => [])
   let chats: { id: string; name?: unknown; projectPath?: unknown; updatedAt?: unknown }[] = []
@@ -136,7 +140,16 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): void {
         history: cleanHistory(p.history),
         question,
         language: deps.currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en',
-        lookups: true
+        // What it says about itself is what this run is: the model it starts with, the
+        // lookups it is handed below. Nothing is saved yet, whatever the prefs say: phase 2
+        // flips memory when conversations are kept.
+        self: {
+          model: policy.model,
+          provider: providerId,
+          lookups: [...ASSISTANT_TOOL_IDS].flatMap((id) => toolNameOf(id) ?? []),
+          memory: 'none',
+          canPropose: false
+        }
       })
       const ledger = deps.getOpsLedger()
       const server = await assistantToolServer(runIds, {

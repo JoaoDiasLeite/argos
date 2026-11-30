@@ -4,9 +4,12 @@ import {
   DECIDED_MISSING,
   GENESIS,
   importedLedgerDate,
+  interventionOutcome,
+  outcomeOf,
   parseImportManifest,
   parseLedger,
   runEvents,
+  runListItem,
   serializeImportManifest,
   sha256Hex,
   summarizeRun,
@@ -385,5 +388,77 @@ ${good.raws[0]}
     expect(verifyDay(null, broken)).toMatchObject({ ok: false, brokenAt: 1, imported: { lines: 0 } })
     const entry = { importedAt: 'x', archive: 'a.argos', sha256: sha256Hex('something else') }
     expect(verifyDay(null, good.text, entry)).toMatchObject({ ok: false, imported: { archive: 'a.argos' } })
+  })
+})
+
+describe('how a run went', () => {
+  const lines = (events: OpsAuditEvent[]): OpsAuditLine[] => parseLedger(ledger(events).text).lines
+  const note = (kind: 'action' | 'finding', text = 'x'): OpsAuditEvent => ({
+    kind: 'note',
+    runId: 'r1',
+    note: kind === 'action' ? { kind, text, when: 'later' } : { kind, text }
+  })
+  const asked = (askId: string): OpsAuditEvent => ({ kind: 'operator.asked', runId: 'r1', askId, cmd: 'df -h', why: 'disk' })
+  const end = (over: Partial<{ ok: boolean; aborted: boolean }> = {}): OpsAuditEvent => ({
+    kind: 'run.end',
+    runId: 'r1',
+    ok: true,
+    costUsd: 0.1,
+    ...over
+  })
+
+  it('says nothing until run.end is in the ledger', () => {
+    expect(interventionOutcome(lines([start(), note('action')]), 'r1')).toBeNull()
+    expect(interventionOutcome(lines([end()]), 'r1')).toBeNull()
+    expect(interventionOutcome(lines([start(), end()]), 'other')).toBeNull()
+  })
+
+  it('an ok run with actions finished with follow-ups; without, finished', () => {
+    expect(interventionOutcome(lines([start(), note('finding'), end()]), 'r1')).toEqual({
+      outcome: 'finished',
+      followUps: 0,
+      unansweredAsks: 0
+    })
+    expect(interventionOutcome(lines([start(), note('action'), note('action'), end()]), 'r1')).toEqual({
+      outcome: 'finished with follow-ups',
+      followUps: 2,
+      unansweredAsks: 0
+    })
+  })
+
+  it('counts an operator request never answered, or declined, but not an answered one', () => {
+    const answered: OpsAuditEvent = { kind: 'operator.answered', runId: 'r1', askId: 'a1', output: 'ok' }
+    const declined: OpsAuditEvent = { kind: 'operator.answered', runId: 'r1', askId: 'a2', declined: true }
+    expect(interventionOutcome(lines([start(), asked('a1'), answered, end()]), 'r1')?.outcome).toBe('finished')
+    expect(interventionOutcome(lines([start(), asked('a1'), answered, asked('a2'), declined, asked('a3'), end()]), 'r1')).toEqual({
+      outcome: 'finished with follow-ups',
+      followUps: 0,
+      unansweredAsks: 2
+    })
+  })
+
+  it('a stopped or failed run never has follow-ups', () => {
+    expect(interventionOutcome(lines([start(), note('action'), end({ ok: false, aborted: true })]), 'r1')?.outcome).toBe('stopped')
+    expect(interventionOutcome(lines([start(), note('action'), end({ ok: true, aborted: true })]), 'r1')?.outcome).toBe('stopped')
+    expect(interventionOutcome(lines([start(), note('action'), end({ ok: false })]), 'r1')?.outcome).toBe('failed')
+  })
+
+  it("outcomeOf: open is the caller's to say, and follow-ups need an end", () => {
+    expect(outcomeOf({ followUps: 3 }, true)).toBe('open')
+    expect(outcomeOf({})).toBe('ended')
+    expect(outcomeOf({ ok: true, followUps: 1 })).toBe('finished')
+    expect(outcomeOf({ endedAt: 'x', ok: true, unansweredAsks: 1 })).toBe('finished with follow-ups')
+    expect(outcomeOf({ endedAt: 'x', ok: true, aborted: true, followUps: 1 })).toBe('stopped')
+  })
+
+  it('the list row carries the counts, and leaves out a zero', () => {
+    const s = summarizeRun(lines([start(), end()]), 'r1')!
+    expect(runListItem(s, 's1', { findings: 0, hypotheses: 0, followUps: 2, unansweredAsks: 1 })).toMatchObject({
+      followUps: 2,
+      unansweredAsks: 1
+    })
+    const none = runListItem(s, 's1', { findings: 0, hypotheses: 0, followUps: 0, unansweredAsks: 0 })
+    expect('followUps' in none).toBe(false)
+    expect('unansweredAsks' in none).toBe(false)
   })
 })
