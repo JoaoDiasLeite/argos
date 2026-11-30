@@ -28,9 +28,9 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
   existing chats still open and its logins are kept.
 - **Updates**: with "Update them when Argos opens" on (same place in Settings, off by
   default), the CLIs that are on are updated in the background at each launch, on this
-  machine and in each WSL distro Argos reads chats from. Claude Code and Antigravity
-  update themselves (`claude update`, `agy update`); Codex and the Gemini CLI are
-  reinstalled with npm, only when npm installed them. SSH hosts are never updated. A row
+  machine and in each WSL distro Argos reads chats from. Claude Code, Codex and
+  Antigravity update themselves (`claude update`, `codex update`, `agy update`); the
+  Gemini CLI is reinstalled with npm, only when npm installed it. SSH hosts are never updated. A row
   in Settings shows what the last run did and has an "Update now" button.
 - **Projects** lists the real sessions on disk, local and in every WSL distro, grouped by
   project, with full-text search and resume.

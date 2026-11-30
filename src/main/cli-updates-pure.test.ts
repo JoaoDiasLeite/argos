@@ -72,7 +72,39 @@ describe('updateCli', () => {
     expect((await updateCli(run, 'local', 'claude')).status).toBe('current')
   })
 
-  it('reinstalls Codex with npm when npm installed it', async () => {
+  it('lets Codex update itself, whichever way it was installed', async () => {
+    const { run, asked } = fake({
+      'codex --version': [ok('codex-cli 0.163.0'), ok('codex-cli 0.172.0')],
+      'codex update': ok()
+    })
+    expect(await updateCli(run, 'local', 'codex')).toEqual({
+      env: 'local',
+      cli: 'codex',
+      status: 'updated',
+      from: '0.163.0',
+      to: '0.172.0'
+    })
+    expect(asked).toEqual(['codex --version', 'codex update', 'codex --version'])
+  })
+
+  it('reports Codex failing to update itself when npm did not install it either', async () => {
+    const { run, asked } = fake({
+      'codex --version': ok('codex-cli 0.163.0'),
+      'codex update': fail('Error: could not replace codex.exe'),
+      'npm ls -g --depth=0 @openai/codex': fail()
+    })
+    expect(await updateCli(run, 'local', 'codex')).toEqual({
+      env: 'local',
+      cli: 'codex',
+      status: 'failed',
+      from: '0.163.0',
+      detail: 'Error: could not replace codex.exe'
+    })
+    expect(asked).not.toContain('npm install -g @openai/codex@latest')
+  })
+
+  // An older Codex has no `codex update`: the fake runner answers it with "command not found".
+  it('reinstalls an older Codex with npm when npm installed it', async () => {
     const { run, asked } = fake({
       'codex --version': [ok('codex-cli 0.50.0'), ok('codex-cli 0.51.0')],
       'npm ls -g --depth=0 @openai/codex': ok(),
@@ -83,7 +115,7 @@ describe('updateCli', () => {
     expect(asked).toContain('npm install -g @openai/codex@latest')
   })
 
-  it('does not reinstall a package that is already the newest', async () => {
+  it('does not reinstall an older Codex that is already the newest on npm', async () => {
     const { run, asked } = fake({
       'codex --version': ok('codex-cli 0.51.0'),
       'npm ls -g --depth=0 @openai/codex': ok(),
@@ -177,8 +209,12 @@ describe('cliBusy', () => {
     expect(cliBusy([], 'local', 'codex')).toBe(false)
   })
 
-  it('never holds back a CLI that updates itself', () => {
+  it('never holds back Claude Code, which updates while it runs', () => {
     expect(cliBusy([{ env: 'local', provider: 'claude' }], 'local', 'claude')).toBe(false)
+  })
+
+  it('holds back Codex even though it updates itself: its binary is replaced', () => {
+    expect(cliBusy([{ env: 'local', provider: 'codex' }], 'local', 'codex')).toBe(true)
   })
 
   it('counts an Antigravity terminal for the Gemini CLI, which npm reinstalls', () => {

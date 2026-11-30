@@ -8,9 +8,12 @@
  *
  * - Claude Code updates itself: `claude update` works for the native installer and for
  *   an npm install alike.
- * - Codex and the Gemini CLI have no such command. They are reinstalled with npm, and only
- *   when npm is how they got there (`npm ls -g` lists the package); one installed another
- *   way (Homebrew, a downloaded binary) is left alone and reported as skipped.
+ * - So does Codex, with `codex update`, whichever way it was installed (the Windows
+ *   installer, the standalone binary in ~/.local/bin, npm). An older Codex without that
+ *   command falls back to npm, when npm is how it got there.
+ * - The Gemini CLI has no such command. It is reinstalled with npm, and only when npm is
+ *   how it got there (`npm ls -g` lists the package); one installed another way is left
+ *   alone and reported as skipped.
  * - The `gemini` provider is two tools: Antigravity's `agy`, which a chat runs and which
  *   updates itself with `agy update`, and the Gemini CLI that background tasks use. `agy`
  *   also updates on its own while it runs, and answers "update already in progress" when
@@ -22,17 +25,23 @@ export interface CliUpdateSpec {
   bin: string
   /** A command of the CLI's own that updates it in place. */
   selfUpdate?: string
-  /** The npm package a global install of it comes from. */
+  /** The npm package a global install of it comes from; for a CLI with a `selfUpdate`, the
+      way back when that command fails (a version from before it existed). */
   npmPackage?: string
+  /** Its own update is built to run under a live session of it (Claude Code and agy update
+      in the background of one), so a terminal running it does not hold the update back. */
+  updatesWhileRunning?: true
 }
 
 /** The tools that can be updated. `agy` and `gemini` both belong to the gemini provider. */
 export type UpdatableCli = 'claude' | 'codex' | 'agy' | 'gemini'
 
 export const CLI_UPDATE_SPECS: Record<UpdatableCli, CliUpdateSpec> = {
-  claude: { bin: 'claude', selfUpdate: 'claude update' },
-  codex: { bin: 'codex', npmPackage: '@openai/codex' },
-  agy: { bin: 'agy', selfUpdate: 'agy update' },
+  claude: { bin: 'claude', selfUpdate: 'claude update', updatesWhileRunning: true },
+  // `codex update` replaces the binary, which a running codex.exe holds locked on Windows,
+  // so a live Codex terminal still holds it back.
+  codex: { bin: 'codex', selfUpdate: 'codex update', npmPackage: '@openai/codex' },
+  agy: { bin: 'agy', selfUpdate: 'agy update', updatesWhileRunning: true },
   gemini: { bin: 'gemini', npmPackage: '@google/gemini-cli' }
 }
 
@@ -115,30 +124,41 @@ async function readVersion(run: Runner, bin: string): Promise<string | undefined
   return r.ok ? parseVersion(r.output) : undefined
 }
 
+/** The CLI's own background updater holds the lock: it is being taken care of. */
+const inProgress = (output: string): boolean => /already in progress/i.test(output)
+
 /** Brings one CLI up to date in one environment and says what happened. */
 export async function updateCli(run: Runner, env: string, cli: UpdatableCli): Promise<CliUpdateResult> {
   const spec = CLI_UPDATE_SPECS[cli]
   const from = await readVersion(run, spec.bin)
   if (!from) return { env, cli, status: 'missing' }
 
-  let update: RunOutput
+  let update: RunOutput | undefined
+  // When the CLI's own command fails and npm is tried instead, this is what it said: the
+  // answer if npm cannot help either.
+  let selfFailed: RunOutput | undefined
   if (spec.selfUpdate) {
-    update = await run(spec.selfUpdate, UPDATE_TIMEOUT_MS)
-  } else if (spec.npmPackage) {
+    const self = await run(spec.selfUpdate, UPDATE_TIMEOUT_MS)
+    if (self.ok || inProgress(self.output) || !spec.npmPackage) update = self
+    else selfFailed = self
+  }
+  if (!update && spec.npmPackage) {
     const listed = await run(`npm ls -g --depth=0 ${spec.npmPackage}`, VERSION_TIMEOUT_MS)
-    if (!listed.ok) return { env, cli, status: 'skipped', from }
+    if (!listed.ok) {
+      if (selfFailed) return { env, cli, status: 'failed', from, detail: lastLine(selfFailed.output) }
+      return { env, cli, status: 'skipped', from }
+    }
     // Ask the registry first: reinstalling a package that is already the newest would
     // download and rewrite it at every launch. When the registry cannot be asked, the
     // install is tried anyway and reports for itself.
     const latest = await run(`npm view ${spec.npmPackage} version`, VERSION_TIMEOUT_MS)
     if (latest.ok && parseVersion(latest.output) === from) return { env, cli, status: 'current', from, to: from }
     update = await run(`npm install -g ${spec.npmPackage}@latest`, UPDATE_TIMEOUT_MS)
-  } else {
-    return { env, cli, status: 'skipped', from }
   }
+  if (!update) return { env, cli, status: 'skipped', from }
   if (!update.ok) {
     // The CLI's own background updater holds the lock: it is being taken care of.
-    if (/already in progress/i.test(update.output)) return { env, cli, status: 'current', from, to: from }
+    if (inProgress(update.output)) return { env, cli, status: 'current', from, to: from }
     return { env, cli, status: 'failed', from, detail: lastLine(update.output) }
   }
 
@@ -158,11 +178,11 @@ export interface LiveTerminal {
  * provider, and holding it back is cheaper than guessing which one a terminal started.
  */
 export function cliBusy(live: readonly LiveTerminal[], env: string, cli: UpdatableCli): boolean {
-  // A CLI that updates itself is built to do so while it runs (Claude Code and agy both
-  // update in the background of a live session), and its terminal stays alive for as long
-  // as the chat does, so holding it back would mean it is never updated. Only a CLI that
-  // npm reinstalls has its files replaced under the running process.
-  if (CLI_UPDATE_SPECS[cli].selfUpdate) return false
+  // Claude Code and agy are built to update while they run (both do it in the background of
+  // a live session), and their terminals stay alive for as long as the chat does, so holding
+  // them back would mean they are never updated. The others have their files replaced
+  // under the running process.
+  if (CLI_UPDATE_SPECS[cli].updatesWhileRunning) return false
   // A distro's name is not case-sensitive, and a terminal opened on a share path carries
   // it as typed there.
   const here = env.toLowerCase()
