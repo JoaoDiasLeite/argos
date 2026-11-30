@@ -198,7 +198,9 @@ const app: Record<keyof typeof en, string> = {
   'assistant.card.chatPromptEmpty': 'Escreve o que a nova conversa deve fazer.',
   'assistant.card.confirmStart': 'Começar',
   'assistant.card.chatStop': 'Parar a conversa "{name}"',
-  'assistant.card.confirmStop': 'Parar'
+  'assistant.card.confirmStop': 'Parar',
+  'assistant.card.diagnosis': 'Abrir um despiste (só leitura) em "{name}". És tu que o inicias lá.',
+  'assistant.card.production': 'Este servidor está marcado como produção.'
 }
 
 export default app

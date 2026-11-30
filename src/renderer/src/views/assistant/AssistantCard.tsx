@@ -34,6 +34,12 @@ export function cardSentence(t: T, label: AssistantProposalCard['label']): strin
   }
 }
 
+/** A line the card adds under its sentence, in plain words: a diagnosis on a server marked
+ *  production says so (read by main from the app's own flag, never from the model). */
+export function cardWarning(t: T, label: AssistantProposalCard['label']): string | null {
+  return label.key === 'app.assistant.card.diagnosis' && label.params.production === true ? t('app.assistant.card.production') : null
+}
+
 interface Props {
   entries: CardEntry[]
   /** Runs the card's click: asks main to confirm it (with `edit`, an add card's title and due
@@ -80,9 +86,13 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
         }
         // A Planner task's day, or a todo's due: the choices and their words.
         const planner = !!draft && 'day' in draft
+        const warning = e.gone ? null : cardWarning(t, label)
         return (
           <li key={e.card.id} className={`assistant-card${e.gone ? ' gone' : ''}${draft ? ' has-fields' : ''}`}>
-            <span className="assistant-card-text">{e.gone ? t('app.assistant.card.expired') : cardSentence(t, label)}</span>
+            <span className="assistant-card-text">
+              {e.gone ? t('app.assistant.card.expired') : cardSentence(t, label)}
+              {warning && <span className="assistant-card-warn">{warning}</span>}
+            </span>
             {!e.gone && (
               <button
                 type="button"

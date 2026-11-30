@@ -43,10 +43,12 @@ import {
  * Every kind of thing Argos may propose. Closed: a new kind is a decision, held by a test.
  * Step 1 of the roadmap's catalogue (go somewhere), step 2 (the Companion's todos: add
  * one, mark one done, remind about one), step 3 (the Planner: add a task to this week's
- * plan, move a sprint item to another sprint) and step 4 (the chats: start one in a project
- * with a first prompt, stop one that is doing something). A later step adds
- * 'diagnosis-open', in its own pull request. None will ever answer a gate: no kind writes
- * into a chat that exists, so a chat waiting on an approval can be stopped, never answered.
+ * plan, move a sprint item to another sprint), step 4 (the chats: start one in a project
+ * with a first prompt, stop one that is doing something) and step 5 (a diagnosis: the
+ * intervention start screen opened on a server, in its read-only mode, where the user
+ * presses Start). None will ever answer a gate: no kind writes into a chat that exists, so
+ * a chat waiting on an approval can be stopped, never answered; and none starts an
+ * intervention, names a runbook or answers anything an intervention asks.
  */
 export const PROPOSAL_KINDS = [
   'open-chat',
@@ -60,7 +62,8 @@ export const PROPOSAL_KINDS = [
   'planner-task',
   'sprint-move',
   'chat-start',
-  'chat-stop'
+  'chat-stop',
+  'diagnosis-open'
 ] as const
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
 
@@ -89,6 +92,11 @@ export type ProposalIntent =
   | { kind: 'chat-start'; projectPath: string; prompt: string }
   /** The chat's terminal closed, as its own "Close terminal" button closes it. */
   | { kind: 'chat-stop'; chatId: string }
+  /** The intervention start screen (Servers > Operations) opened with this stored host
+   *  chosen, in its read-only diagnosis mode. Nothing starts: the user presses Start there.
+   *  No runbook, mode or task rides along: the screen's own default (the built-in
+   *  read-only runbook) is what it shows. */
+  | { kind: 'diagnosis-open'; hostId: string }
 
 /** The intents the view runs itself (it goes somewhere); main hands these back on a click. */
 export type NavigationIntent = Extract<ProposalIntent, { kind: `open-${string}` }>
@@ -111,10 +119,22 @@ export type ChatIntent = Extract<ProposalIntent, { kind: `chat-${string}` }>
 
 export const isChatIntent = (i: ProposalIntent): i is ChatIntent => i.kind === 'chat-start' || i.kind === 'chat-stop'
 
-/** What main hands the main window on a click: somewhere to go, or a chat to start or stop. */
-export type WindowIntent = NavigationIntent | ChatIntent
+/** The intent the main window runs by opening its intervention start screen on a server. */
+export type DiagnosisIntent = Extract<ProposalIntent, { kind: 'diagnosis-open' }>
 
-export const isWindowIntent = (i: ProposalIntent): i is WindowIntent => isNavigationIntent(i) || isChatIntent(i)
+export const isDiagnosisIntent = (i: ProposalIntent): i is DiagnosisIntent => i.kind === 'diagnosis-open'
+
+/** What main hands the main window on a click: somewhere to go, a chat to start or stop, or
+ *  the start screen of a diagnosis on a server. */
+export type WindowIntent = NavigationIntent | ChatIntent | DiagnosisIntent
+
+export const isWindowIntent = (i: ProposalIntent): i is WindowIntent => isNavigationIntent(i) || isChatIntent(i) || isDiagnosisIntent(i)
+
+/** Whether a diagnosis card may still open at the click: its server is still stored (it
+ *  may have been removed in the minutes since the card was made). */
+export function diagnosisHostStillThere(hostId: string, hostIds: readonly string[]): boolean {
+  return hostId !== '' && hostIds.includes(hostId)
+}
 
 /** The pty of a chat (CHAT_TERMINAL_PREFIX in assistant-pure.ts, chatTerminalId in the renderer). */
 export const chatTerminalIdOf = (chatId: string): string => `chatterm_${chatId}`
@@ -138,7 +158,8 @@ export const PROPOSAL_TOOLS = [
   'propose_planner_task',
   'propose_sprint_move',
   'propose_chat_start',
-  'propose_chat_stop'
+  'propose_chat_stop',
+  'propose_diagnosis'
 ] as const
 export type ProposalToolName = (typeof PROPOSAL_TOOLS)[number]
 
@@ -209,6 +230,11 @@ export const PROPOSAL_TOOL_SHAPES = {
   // The chat's "n" in STATE chats.
   propose_chat_stop: {
     n: z.number().int().min(1).max(POSITION_MAX)
+  },
+  // The server's "n" in STATE servers. No runbook, mode, task or symptom: the start screen
+  // opens in its read-only mode, and the user presses Start there.
+  propose_diagnosis: {
+    server: z.number().int().min(1).max(POSITION_MAX)
   }
 } as const satisfies Record<ProposalToolName, z.ZodRawShape>
 
@@ -241,15 +267,20 @@ export const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalToolName, string> = {
     "The chat runs on the app's default CLI and account. Nothing is sent to any chat unless the user confirms it with a click.",
   propose_chat_stop:
     "Propose to stop a chat, only when the user's own question asks to stop it and its state in STATE is \"working\" or \"waiting for the user\". `n`: that chat's \"n\" in STATE chats. " +
-    "It closes the chat's terminal; it never answers, approves or types anything into the chat. Nothing happens unless the user confirms it with a click."
+    "It closes the chat's terminal; it never answers, approves or types anything into the chat. Nothing happens unless the user confirms it with a click.",
+  propose_diagnosis:
+    "Propose a read-only diagnosis of a server, only when the user's own question asks to diagnose, check, investigate or find out what is wrong with that server. " +
+    '`server`: that server\'s "n" in STATE servers. The click only opens the intervention start screen on that server in its read-only diagnosis mode, ' +
+    'and the user starts it there. It changes nothing on the server and starts nothing. Never for a change (restart, deploy, fix, clean up), never for an approval or an operator request, ' +
+    'and never when the user only asks how a server or an intervention stands.'
 }
 
 // ─── Validation and labels ──────────────────────────────────────────────────
 
 /** What a proposal is checked against: the snapshot that question used, and its refs. */
 export interface ProposalContext {
-  snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects' | 'todos'>
-  refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths' | 'todoIds'>
+  snapshot: Pick<AssistantSnapshot, 'chats' | 'interventions' | 'projects' | 'todos' | 'servers'>
+  refs: Pick<SnapshotRefs, 'chatIds' | 'runIds' | 'projectPaths' | 'todoIds' | 'serverIds'>
   /** The user's question, as main received it: the only source of a new todo's or a new
    *  Planner task's title, and of a new chat's first prompt. Absent: none can be added. */
   question?: string
@@ -273,7 +304,8 @@ export const CARD_LABEL_KEYS = {
   'planner-task': 'app.assistant.card.plannerTask',
   'sprint-move': 'app.assistant.card.sprintMove',
   'chat-start': 'app.assistant.card.chatStart',
-  'chat-stop': 'app.assistant.card.chatStop'
+  'chat-stop': 'app.assistant.card.chatStop',
+  'diagnosis-open': 'app.assistant.card.diagnosis'
 } as const satisfies Record<ProposalKind, string>
 
 /**
@@ -295,6 +327,9 @@ export type CardLabel =
   | { key: (typeof CARD_LABEL_KEYS)['planner-task']; params: { title: string; day: PlannerDayChoice } }
   | { key: (typeof CARD_LABEL_KEYS)['sprint-move']; params: { name: string; to: string } }
   | { key: (typeof CARD_LABEL_KEYS)['chat-start']; params: { name: string; prompt: string } }
+  /** `production`: the server is marked production in the app (its red pill), read from
+   *  the snapshot; the card then says so in a sentence of its own. */
+  | { key: (typeof CARD_LABEL_KEYS)['diagnosis-open']; params: { name: string; production: boolean } }
 
 export interface ResolvedProposal {
   intent: ProposalIntent
@@ -349,6 +384,8 @@ export function resolveProposal(tool: string, input: unknown, ctx: ProposalConte
       return resolveChatStart(raw, ctx)
     case 'propose_chat_stop':
       return resolveChatStop(raw, ctx)
+    case 'propose_diagnosis':
+      return resolveDiagnosis(raw, ctx)
   }
 }
 
@@ -558,6 +595,30 @@ function resolveChatStop(raw: Record<string, unknown>, ctx: ProposalContext): Re
   return {
     ok: true,
     proposal: { intent: { kind: 'chat-stop', chatId }, label: { key: CARD_LABEL_KEYS['chat-stop'], params: { name: chat.name } }, target: chat.name }
+  }
+}
+
+/**
+ * A diagnosis: the server by its "n" in the snapshot's servers, resolved to the stored host
+ * behind it. The click opens the intervention start screen on it in the read-only mode,
+ * and the user presses Start there: nothing here names a runbook, a mode or a task, and
+ * nothing starts a run. The card says plainly when the server is marked production. The
+ * audit names the server.
+ */
+function resolveDiagnosis(raw: Record<string, unknown>, ctx: ProposalContext): ResolveResult {
+  if (givenFields(raw).some((k) => k !== 'server')) return { ok: false, error: 'wrong fields for propose_diagnosis' }
+  const length = Math.min(ctx.refs.serverIds.length, ctx.snapshot.servers.length)
+  const n = isPosition(raw.server, length) ? raw.server : null
+  const hostId = n ? ctx.refs.serverIds[n - 1] : ''
+  if (!n || !hostId) return { ok: false, error: 'no such server in STATE' }
+  const server = ctx.snapshot.servers[n - 1]
+  return {
+    ok: true,
+    proposal: {
+      intent: { kind: 'diagnosis-open', hostId },
+      label: { key: CARD_LABEL_KEYS['diagnosis-open'], params: { name: server.name, production: server.production === true } },
+      target: server.name
+    }
   }
 }
 

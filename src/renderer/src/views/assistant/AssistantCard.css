@@ -25,6 +25,8 @@
   overflow-wrap: anywhere;
 }
 .assistant-card.gone .assistant-card-text { color: var(--text-1); }
+/* A diagnosis on a production server: said in a sentence of its own, under the card's. */
+.assistant-card-warn { display: block; margin-top: 2px; color: var(--error); font-weight: 600; }
 .assistant-card-go { flex: none; }
 .assistant-card-x { flex: none; min-width: 28px; padding: 0 8px; font-size: 16px; line-height: 1; }
 /* An add card: its fields (the todo's title, when it is due) wrap under the sentence. */

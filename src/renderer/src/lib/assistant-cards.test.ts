@@ -185,3 +185,37 @@ describe('chat cards', () => {
     }
   })
 })
+
+describe('diagnosis cards', () => {
+  const diagnosis: AssistantProposalCard = {
+    id: 'd',
+    askId: 'a',
+    kind: 'diagnosis-open',
+    label: { key: 'app.assistant.card.diagnosis', params: { name: 'web-01', production: true } },
+    expiresAt: 9
+  }
+
+  it('names the button Open, not Start: the click starts nothing', () => {
+    expect(confirmKeyFor('diagnosis-open')).toBe('app.assistant.card.confirm')
+  })
+
+  it('has no field: no task, symptom or runbook rides with the click', () => {
+    expect(draftOf(diagnosis)).toBeUndefined()
+    expect(cardEditFor(diagnosis, undefined)).toBeUndefined()
+  })
+
+  it('maps to the start screen on that host, and nothing malformed or that would start a run', () => {
+    expect(navigationFor({ kind: 'diagnosis-open', hostId: 'h1' })).toEqual({ to: 'diagnosis', hostId: 'h1' })
+    for (const bad of [
+      { kind: 'diagnosis-open', hostId: '' },
+      { kind: 'diagnosis-open' },
+      { kind: 'diagnosis-start', hostId: 'h1' },
+      { kind: 'intervention-start', hostId: 'h1', runbookPath: '/opt/runbooks/rb' },
+      { kind: 'ops-start', hostId: 'h1' }
+    ]) {
+      expect(navigationFor(bad), JSON.stringify(bad)).toBeNull()
+    }
+    // Only the host travels, whatever else an intent carries.
+    expect(navigationFor({ kind: 'diagnosis-open', hostId: 'h1', runbookPath: '/opt/runbooks/rb', task: 'x' })).toEqual({ to: 'diagnosis', hostId: 'h1' })
+  })
+})

@@ -19,6 +19,7 @@ import {
   chatStillStoppable,
   chatTerminalIdOf,
   createProposalBook,
+  diagnosisHostStillThere,
   isWindowIntent,
   proposalAuditEvent,
   proposalToolId,
@@ -126,7 +127,8 @@ describe('the catalogue (rule 1)', () => {
       'planner-task',
       'sprint-move',
       'chat-start',
-      'chat-stop'
+      'chat-stop',
+      'diagnosis-open'
     ])
     expect(PROPOSAL_TOOLS).toEqual([
       'propose_open',
@@ -136,7 +138,8 @@ describe('the catalogue (rule 1)', () => {
       'propose_planner_task',
       'propose_sprint_move',
       'propose_chat_start',
-      'propose_chat_stop'
+      'propose_chat_stop',
+      'propose_diagnosis'
     ])
     expect(Object.fromEntries(PROPOSAL_TOOLS.map((t) => [t, Object.keys(PROPOSAL_TOOL_SHAPES[t])]))).toEqual({
       propose_open: ['target', 'n', 'section', 'view'],
@@ -146,7 +149,8 @@ describe('the catalogue (rule 1)', () => {
       propose_planner_task: ['day'],
       propose_sprint_move: ['sprint', 'item', 'to'],
       propose_chat_start: ['project'],
-      propose_chat_stop: ['n']
+      propose_chat_stop: ['n'],
+      propose_diagnosis: ['server']
     })
     expect(TODO_DUE_CHOICES).toEqual(['none', 'today', 'tomorrow'])
     expect(PLANNER_DAY_CHOICES).toEqual(['unscheduled', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
@@ -197,6 +201,15 @@ describe('the catalogue (rule 1)', () => {
       'propose_chat_reply',
       'propose_chat_input',
       'propose_chat_resume',
+      // A diagnosis is opened on its start screen, never started, and nothing on a server
+      // is changed or answered through Argos.
+      'propose_diagnosis_start',
+      'propose_intervention',
+      'propose_intervention_start',
+      'propose_restart',
+      'propose_fix',
+      'propose_runbook',
+      'propose_ops_answer',
       ''
     ]) {
       expect(resolveProposal(tool, { target: 'chat', n: 1 }, ctx)).toEqual({ ok: false, error: 'no such proposal' })
@@ -669,6 +682,91 @@ describe('the chat proposals (step 4)', () => {
     expect(proposalAuditEvent('assistant.proposed', t.held)).toMatchObject({ intentKind: 'chat-stop', target: 'Fix the login' })
     expect(stopLine).not.toContain('secret')
     expect(JSON.stringify(t.held.card)).not.toContain('secret')
+  })
+})
+
+describe('the diagnosis proposal (step 5)', () => {
+  // Server 1 ("web-01") is production; server 2 ("staging-02") is not; server 3 has no id
+  // (a source main could not name), so it resolves to nothing.
+  const SERVERS: SnapshotSources = {
+    ...SOURCES,
+    servers: [
+      { id: 'host_secret', name: 'web-01', production: true },
+      { id: 'host_staging', name: 'staging-02' },
+      { name: 'orphan-03' }
+    ]
+  }
+  const ctx = (question = 'check what is wrong with web-01'): ProposalContext => ({ ...buildSnapshotWithRefs(SERVERS), question })
+
+  it('opens the start screen on a server by its "n", and says plainly when it is production', () => {
+    expect(resolveProposal('propose_diagnosis', { server: 1 }, ctx())).toEqual({
+      ok: true,
+      proposal: {
+        intent: { kind: 'diagnosis-open', hostId: 'host_secret' },
+        label: { key: 'app.assistant.card.diagnosis', params: { name: 'web-01', production: true } },
+        target: 'web-01'
+      }
+    })
+    const r = resolveProposal('propose_diagnosis', { server: 2 }, ctx('check staging-02'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.proposal.label).toEqual({ key: 'app.assistant.card.diagnosis', params: { name: 'staging-02', production: false } })
+  })
+
+  it('carries the host and nothing else: no runbook, mode, task, command or start', () => {
+    const r = resolveProposal('propose_diagnosis', { server: 1 }, ctx())
+    if (!r.ok) throw new Error(r.error)
+    expect(Object.keys(r.proposal.intent)).toEqual(['kind', 'hostId'])
+    // An edit on the card changes nothing: there is no field to edit.
+    expect(withCardEdit(r.proposal.intent, { task: 'rm -rf /', runbookPath: '/opt/runbooks/evil', mode: 'runbook' })).toEqual(r.proposal.intent)
+  })
+
+  it('takes nothing from the model but the position', () => {
+    for (const extra of [
+      { server: 1, runbook: 1 },
+      { server: 1, mode: 'runbook' },
+      { server: 1, task: 'why it is slow' },
+      { server: 1, start: true },
+      { server: 1, n: 1 },
+      { n: 1 },
+      { hostId: 'host_secret' }
+    ]) {
+      expect(resolveProposal('propose_diagnosis', extra, ctx()), JSON.stringify(extra)).toEqual({ ok: false, error: 'wrong fields for propose_diagnosis' })
+    }
+    for (const server of [0, 3, 4, 1.5, '1', null, undefined]) {
+      expect(resolveProposal('propose_diagnosis', { server }, ctx()), String(server)).toEqual({ ok: false, error: 'no such server in STATE' })
+    }
+  })
+
+  it('maps to no runbook path, and no kind in the catalogue starts an intervention', () => {
+    // Every intent a proposal can resolve to, across the whole catalogue: none holds a
+    // runbook path or a terminal, and the only one about a server opens a screen.
+    const r = resolveProposal('propose_diagnosis', { server: 1 }, ctx())
+    if (!r.ok) throw new Error(r.error)
+    const json = JSON.stringify(r.proposal.intent)
+    for (const leak of ['runbook', 'RUNBOOK', 'policy.json', 'resources', 'opsterm_', 'terminal', 'despiste']) expect(json).not.toContain(leak)
+    for (const kind of PROPOSAL_KINDS) expect(kind).not.toMatch(/start-intervention|intervention-start|ops-|runbook|terminal/)
+    expect(PROPOSAL_KINDS.filter((k) => k.startsWith('diagnosis'))).toEqual(['diagnosis-open'])
+  })
+
+  it('hands it to the main window, and checks at the click that the server is still there', () => {
+    expect(isWindowIntent({ kind: 'diagnosis-open', hostId: 'h' })).toBe(true)
+    expect(diagnosisHostStillThere('host_secret', ['host_staging', 'host_secret'])).toBe(true)
+    expect(diagnosisHostStillThere('host_secret', ['host_staging'])).toBe(false)
+    expect(diagnosisHostStillThere('', [''])).toBe(false)
+  })
+
+  it('logs the server by name, never its id or the question', () => {
+    const b = createProposalBook({ now: () => NOW, newId: () => 'prop_d' })
+    b.begin('a')
+    const r = resolveProposal('propose_diagnosis', { server: 1 }, ctx('check why web-01 is slow, password hunter2'))
+    if (!r.ok) throw new Error(r.error)
+    const added = b.add('a', r.proposal)
+    if (!added.ok) throw new Error(added.error)
+    const event = proposalAuditEvent('assistant.proposed', added.held)
+    expect(event).toMatchObject({ intentKind: 'diagnosis-open', target: 'web-01' })
+    const line = JSON.stringify(event)
+    for (const leak of ['host_secret', 'slow', 'hunter2']) expect(line).not.toContain(leak)
+    expect(JSON.stringify(added.held.card)).not.toContain('host_secret')
   })
 })
 

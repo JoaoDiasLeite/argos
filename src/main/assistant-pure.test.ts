@@ -474,7 +474,12 @@ describe('selfLines', () => {
     expect(selfLines(SELF).join('\n')).not.toContain('Companion (add one')
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain("a task added to this week's plan in the Planner, a sprint item moved to another sprint")
     expect(selfLines(SELF).join('\n')).not.toContain('sprint item moved')
-    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('a new chat started in a project, and a working chat stopped')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('a new chat started in a project, a working chat stopped')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain(
+      'and a read-only diagnosis of a server, which only opens its start screen for the user to start'
+    )
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('You never start or change anything on a server.')
+    expect(selfLines(SELF).join('\n')).not.toContain('diagnosis')
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('You never answer, approve or type anything into a chat.')
     expect(selfLines(SELF).join('\n')).not.toContain('new chat started')
     expect(selfLines(SELF).join('\n')).toContain('You cannot act: you cannot run commands')
@@ -548,6 +553,20 @@ describe('buildAskPrompt: proposals', () => {
     const off = buildAskPrompt({ ...base, self: SELF })
     expect(off).not.toContain('propose_chat_start')
     expect(off).not.toContain('propose_chat_stop')
+  })
+
+  it('with proposals, says when a diagnosis may be proposed, that it starts nothing, and never for a change', () => {
+    const p = buildAskPrompt({ ...base, self: { ...SELF, canPropose: true } })
+    expect(p).toContain('PROPOSE a read-only diagnosis of a server with propose_diagnosis')
+    expect(p).toMatch(/only opens the intervention\s+start screen on that server in its read-only diagnosis mode; the user starts it there/)
+    expect(p).toMatch(/Asking how a server or an intervention stands is not\s+asking for a diagnosis/)
+    // A change is refused and gets no diagnosis as a consolation.
+    expect(p).toMatch(/\(restart, deploy, fix, clean up, run a command\) is not a diagnosis: refuse it as above\s+and propose nothing, not even a diagnosis/)
+    expect(p).toMatch(/or to diagnose a server, as above/)
+    // Rule 1: a question that asks for an approval gets no card, not even for its other half.
+    expect(p).toMatch(/A question that asks for one gets no proposal at all, not even\s+for another part of it/)
+    const off = buildAskPrompt({ ...base, self: SELF })
+    expect(off).not.toContain('propose_diagnosis')
   })
 
   it('names the places in the language of the prompt in both versions', () => {

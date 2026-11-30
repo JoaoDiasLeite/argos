@@ -31,6 +31,7 @@ import { assistantToolServer } from './assistant-tools'
 import {
   assistantAllowedToolIds,
   chatStillStoppable,
+  diagnosisHostStillThere,
   isCompanionIntent,
   isPlannerIntent,
   isWindowIntent,
@@ -105,8 +106,9 @@ export interface AssistantIpcDeps {
   /** Brings the main window up on the assistant view. */
   showMainOnAssistant: () => void
   /** Shows the main window and hands it an intent main itself confirmed (a card clicked in the
-   *  summon window): the window runs what its own controls run (it goes somewhere, or starts
-   *  or stops a chat). */
+   *  summon window): the window runs what its own controls run (it goes somewhere, starts
+   *  or stops a chat, or opens the intervention start screen on a server, where nothing
+   *  starts until the user presses Start). */
   openIntentInMain: (intent: WindowIntent) => void
   /** Runs a confirmed todo card (add, done, remind) through the Companion's own store paths,
    *  the ones its view's controls call. False when it could not (the todo is gone or done,
@@ -503,13 +505,16 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     }
   }
 
-  /** A confirmed card the main window runs (it goes somewhere, or starts or stops a chat), or
-   *  null. A stop card is checked again here: the card may be minutes old, and a chat that
+  /** A confirmed card the main window runs (it goes somewhere, starts or stops a chat, or
+   *  opens the start screen of a diagnosis), or null. A stop card is checked again here: the card may be minutes old, and a chat that
    *  went idle or closed since has nothing to stop. The click is already logged as
    *  confirmed, as for a save that then failed. */
   const forWindow = (intent: ProposalIntent): WindowIntent | null => {
     if (!isWindowIntent(intent)) return null
     if (intent.kind === 'chat-stop' && !chatStillStoppable(intent.chatId, deps.busyTerminals(), deps.waitingTerminals())) return null
+    // A diagnosis card only opens the start screen on its server; a server removed since
+    // the card was made has nothing to open on.
+    if (intent.kind === 'diagnosis-open' && !diagnosisHostStillThere(intent.hostId, deps.listHosts().flatMap((h) => h.id ?? []))) return null
     return intent
   }
 

@@ -2513,6 +2513,10 @@ export default function App() {
   // picks the most recent runbook that knows the host itself; the task still has to be
   // typed, so nothing opens straight into a workspace from here.
   const [opsStartHostId, setOpsStartHostId] = useState<string | undefined>(undefined)
+  // Bumped to open the start screen afresh even on the host it already shows, so it comes
+  // back in its default mode (despiste, read-only) and with that host chosen: a confirmed
+  // diagnosis card of Argos promises exactly that.
+  const [opsStartFresh, setOpsStartFresh] = useState(0)
   const connectOps = (host: SshHostPublic) => {
     setOpsStartHostId(host.id)
     setView('ops')
@@ -2702,7 +2706,8 @@ export default function App() {
   // What a confirmed proposal card of Argos does: the same calls the app's own controls make
   // (a chat or a notice opens a chat as the chat list does, a project as Home's repo row, a
   // Settings section as a deep link, a view as the rail; a new chat as Home's start box
-  // starts one, a chat stopped as its own "Close terminal" closes it). It runs only an
+  // starts one, a chat stopped as its own "Close terminal" closes it; a diagnosis opens the
+  // intervention start screen on a server as its "Ops" button does). It runs only an
   // intent main handed back from a confirmed card: assistantProposalConfirm in this window,
   // or assistant:intent from main for a card clicked in the summon window. Anything else is
   // not one of these.
@@ -2732,6 +2737,14 @@ export default function App() {
         // typed into it, so a chat waiting on an approval is stopped, never answered.
         if (!sessions.some((s) => s.id === nav.chatId)) return
         closeChatTerminal(nav.chatId)
+        return
+      case 'diagnosis':
+        // A host's "Ops" button (connectOps): the intervention start screen with that host
+        // chosen, opened afresh so it is in its default, read-only despiste mode. Nothing
+        // starts here: the user presses Start on that screen, or does not.
+        setOpsStartHostId(nav.hostId)
+        setOpsStartFresh((n) => n + 1)
+        setView('ops')
         return
       case 'chat':
         if (!sessions.some((s) => s.id === nav.chatId)) return
@@ -3423,7 +3436,7 @@ export default function App() {
             {view === 'mcp' && <McpView />}
             {(view === 'ops' || view === 'ops-workspace') && (
               <InterventionStart
-                key={opsStartHostId ?? ''}
+                key={`${opsStartHostId ?? ''}#${opsStartFresh}`}
                 initialHostId={opsStartHostId}
                 onStart={openOpsWorkspace}
                 onResume={openOpsWorkspace}
