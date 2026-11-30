@@ -37,6 +37,13 @@ describe('oneShotCommand', () => {
     expect(oneShotCommand({ cwd: '/mnt/c/Users/u' }, true).startsWith('cd "$HOME" && claude ')).toBe(true)
   })
 
+  it('keeps the account connectors out only when asked', () => {
+    expect(oneShotCommand({ noAccountConnectors: true }, true)).toBe(
+      'cd "$HOME" && ENABLE_CLAUDEAI_MCP_SERVERS=false claude -p --output-format stream-json --verbose --permission-mode bypassPermissions'
+    )
+    expect(oneShotCommand({}, true)).not.toContain('ENABLE_CLAUDEAI_MCP_SERVERS')
+  })
+
   it('does not read a folder that starts with a dash as an option', () => {
     expect(oneShotCommand({ cwd: '-P' }, false).startsWith("cd -- '-P' && ")).toBe(true)
   })

@@ -54,6 +54,14 @@ export interface ResolvedPolicy {
   allowedTools?: string[]
   /** Present only when the profile caps agentic turns. */
   maxTurns?: number
+  /** true: only the servers the caller passes in `mcpServers` attach; the project's,
+   * the user's and the claude.ai account's own (Drive, Atlassian, ...) stay out. Claude
+   * engine only. The caller also sets `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the run's
+   * env, which stops the account's connectors before they try to connect. */
+  strictMcpConfig?: true
+  /** false: the run leaves no session file among the user's Claude Code conversations.
+   * Claude engine only. */
+  persistSession?: false
 }
 
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob']
@@ -117,7 +125,9 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
         settingSources: [],
         tools: [],
         allowedTools: [],
-        maxTurns: REASONING_MAX_TURNS
+        maxTurns: REASONING_MAX_TURNS,
+        strictMcpConfig: true,
+        persistSession: false
       }
 
     case 'mcp-ask':
@@ -129,7 +139,11 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
           ...(input.mcpServerNames ?? []).map((n) => `mcp__${n}`),
           ...READ_ONLY_TOOLS
         ],
-        maxTurns: MCP_ASK_MAX_TURNS
+        maxTurns: MCP_ASK_MAX_TURNS,
+        // The caller passes every server the run may use (sprint backfill: the project's
+        // servers from ~/.claude.json, the forge's among them).
+        strictMcpConfig: true,
+        persistSession: false
       }
 
     case 'assistant':
@@ -138,7 +152,9 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
         settingSources: [],
         tools: [],
         allowedTools: (input.mcpServerNames ?? []).map((n) => `mcp__${n}`),
-        maxTurns: ASSISTANT_MAX_TURNS
+        maxTurns: ASSISTANT_MAX_TURNS,
+        strictMcpConfig: true,
+        persistSession: false
       }
   }
 }

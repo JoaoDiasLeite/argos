@@ -60,6 +60,44 @@ describe('resolvePolicy', () => {
     expect(buildClaudeSdkOptions(engineReq(withServer)).tools).toEqual([])
   })
 
+  it('each profile resolves to exactly this policy', () => {
+    expect(resolvePolicy({ profile: 'headless-reasoning' })).toEqual({
+      model: 'claude-sonnet-5-5',
+      settingSources: [],
+      tools: [],
+      allowedTools: [],
+      maxTurns: 2,
+      strictMcpConfig: true,
+      persistSession: false
+    })
+    expect(resolvePolicy({ profile: 'mcp-ask', mcpServerNames: ['gitlab'] })).toEqual({
+      model: 'claude-sonnet-5-5',
+      settingSources: ['project', 'local'],
+      tools: ['Read', 'Grep', 'Glob'],
+      allowedTools: ['mcp__gitlab', 'Read', 'Grep', 'Glob'],
+      maxTurns: 15,
+      strictMcpConfig: true,
+      persistSession: false
+    })
+    expect(resolvePolicy({ profile: 'assistant', mcpServerNames: ['argos'] })).toEqual({
+      model: 'claude-sonnet-5-5',
+      settingSources: [],
+      tools: [],
+      allowedTools: ['mcp__argos'],
+      maxTurns: 6,
+      strictMcpConfig: true,
+      persistSession: false
+    })
+  })
+
+  it('a spread policy keeps the account connectors out and leaves no session file', () => {
+    for (const profile of ['headless-reasoning', 'mcp-ask', 'assistant'] as const) {
+      const opts = buildClaudeSdkOptions(engineReq(resolvePolicy({ profile })))
+      expect(opts.strictMcpConfig).toBe(true)
+      expect(opts.persistSession).toBe(false)
+    }
+  })
+
   it('clamps headless-reasoning to the cheap tier', () => {
     expect(resolvePolicy({ profile: 'headless-reasoning', requestedModel: 'claude-opus-5-5' }).model).toBe(
       'claude-sonnet-5-5'
