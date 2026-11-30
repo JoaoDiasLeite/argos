@@ -26,11 +26,19 @@ When several interventions run it follows one that waits on the operator, else t
 recently started. "Open the intervention" goes to its workspace.
 
 **The conversation** is a line under the orb. A question goes to a headless run with no
-built-in tool. It answers from a snapshot of the app's state written into its prompt:
+built-in tool. It answers from a snapshot of the app's state written into its prompt, and
+from a SELF block that says what Argos is: its model, that it runs as this machine's Claude
+Code login (the default account, billed to its plan), that the conversation is saved
+nowhere, what it can look up, and that it cannot act.
 
 - recent interventions: servers, runbook, when, how each ended, its one-line outcome, and
-  for an open one whether it works, waits on the operator or sits at its prompt;
-- chats: name, project folder name, and whether each works, waits on you or is idle;
+  for an open one whether it works, waits on the operator or sits at its prompt. A
+  finished one that left recommended actions, or asks unanswered or declined, is marked
+  "finished with follow-ups";
+- chats: name, project folder name, when each was last active, and whether each works,
+  waits on you or is idle;
+- a `today` section: chats touched, interventions started and how they ended, todos done
+  and due. Fixed fields, no message text;
 - saved servers: name, and whether it is marked production;
 - open todos of the companion: title and due date.
 
@@ -44,14 +52,19 @@ for that one question:
 - `sprints`: the sprints that are not over, with their items and totals;
 - `plan_usage`: how much of each plan window is used, from the app's last check.
 
-While it looks something up the caption says so ("A ver o plano da semana…"). On another
-provider there are no lookups and it answers from the snapshot alone.
+While it looks something up the caption says so ("A ver o plano da semana…"). On any other
+default model Argos does not answer at all: it says so and gives the reason (rule 4).
 
 Asked to do something, Argos says it cannot yet and names where in the app to do it.
 
+The view keeps the orb and the line to ask in place while an answer is long: only the
+caption scrolls.
+
 **Speaking up.** Argos tells, unasked, what happened where the user was not looking: a chat
-or an intervention now waits on them, an intervention ended, a chat stopped. Each is a
-fixed sentence around a name, folded from what App already tracks; no model runs for it.
+or an intervention now waits on them, an intervention ended (or ended with follow-ups
+left), a chat stopped. Each is a fixed sentence around a name, folded from what App already
+tracks; no model runs for it. A notice that an intervention ended is shown only once main
+has seen its `run.end` in the ledger.
 
 - Away from the view, the rail entry carries a count of what has not been seen.
 - When the view is looked at (open, in a window that is not hidden) the orb says the unseen
@@ -92,6 +105,10 @@ has no changelog entry while it is hidden.
    list or nothing: never an id, a path, a date or free text, and the position is
    resolved against the runs that question's snapshot showed. No lookup opens a
    connection, reads a file by name or reads what was said in a chat.
+   The check depends on what each adapter reports at init. Codex and Gemini report no
+   tools, so on them it proves nothing: Codex's read-only sandbox still gives the model a
+   shell, and Gemini switches to `yolo` once an MCP server is attached. Argos therefore
+   refuses to answer on any default model that is not Claude (`reason: 'provider'`).
 5. **Only the servers Argos attaches.** The run is started with `strictMcpConfig` and
    with the account's claude.ai connectors turned off. Without that, those connectors
    (Drive, Atlassian and the like) attach themselves whenever they connect before the
@@ -121,12 +138,17 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 - `src/main/assistant-pure.ts`: who may ask, the snapshot, the prompt. Tested.
 - `src/main/assistant-tools-pure.ts`: what each lookup returns, and the check on the
   tools a run holds. Tested. `src/main/assistant-tools.ts` wires them into the SDK's
-  in-process server.
-- `src/main/index.ts`, "Argos, the assistant": reads the sources, runs the question (the
-  `assistant` policy: no built-in tool, only its own server approved, six turns, the cheap
-  tier of the default model, no session file left behind), streams the answer to the
-  window that asked. One at a time, with a stop and a 60 s timeout. Why a question failed
-  goes to the log; the view only says it could not answer.
+  in-process server, with their sources injected.
+- `src/main/assistant-run.ts`: the question run (the `assistant` policy: no built-in tool,
+  only its own server approved, six turns, the cheap tier of the default model, no session
+  file left behind). It has no electron import and is tested with a fake engine. It
+  refuses on a default model that is not Claude.
+- `src/main/assistant-ipc.ts`: the IPC (`registerAssistantIpc`). It streams the answer to
+  the window that asked. One at a time, with a stop and a 60 s timeout. Why a question
+  failed goes to the log; the view only says it could not answer.
+- `src/main/assistant-prefs-pure.ts`: the prefs, kept as `config.assistantPrefs`: memory,
+  model tier (`fast | balanced | app`), daily budget, summon shortcut, mini orb, proposals,
+  voice in and out. Most of them are not used yet.
 - `src/renderer/src/lib/assistant-orb-pure.ts`: the fold from App's state and the ledger
   lines to a state and a caption, and the conversation laid over it. Tested.
 - `src/renderer/src/lib/assistant-talk.ts`: the conversation, kept for the life of the
@@ -149,7 +171,9 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
   The view reveals it a little at a time so it reads as said.
 - Argos knows the snapshot and its four lookups, nothing else: not a server's live
   state, not a command's output, not what was said in a chat, not the files of a project.
-- The lookups need a Claude model as the default; another provider gets the snapshot only.
+- Argos answers only when the default model is Claude. On Codex or Antigravity it refuses,
+  because rule 4's check cannot hold there yet. The roadmap's phase 3 gates any change to
+  that on a spike.
 - `plan_usage` was only seen answering "unavailable": the test instance's account is not
   authorised for the usage endpoint. Its mapping is covered by a unit test.
 - The conversation and the notices are forgotten when the window closes.
@@ -194,7 +218,7 @@ Each only after the one before has been used for a while.
   screen. If that matters, the caption can show the rule's title and the host only.
 - "Jarvis" already names the tool the base intervention changes servers through. The
   assistant is Argos, and should not be called Jarvis anywhere in the app.
-- The other headless runs in the app (planner assist, standup, sprint backfill, the
-  companion's date reading) start with permissions bypassed and no built-in tool, but
-  without `strictMcpConfig`, so the account's claude.ai connectors can attach to them the
-  same way. Whether they should be closed off too is a decision outside this work.
+
+_Closed: the other headless runs (planner assist, standup, sprint backfill, the companion's
+date reading and command explanation) now start with `strictMcpConfig` and the account's
+claude.ai connectors off, as Argos does (#106)._

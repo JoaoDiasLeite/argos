@@ -30,7 +30,8 @@ default Argos runs on **Sonnet 5.5**. It runs as the machine's Claude Code login
 default account in `~/.claude`), so it is billed to that subscription's plan windows, not
 to an API key. The `costUsd` it reports is the engine's estimate, not a charge. On Codex
 or Antigravity as the default it would run on `gpt-5.6-luna` or `gemini-3-flash-preview`,
-with no lookups.
+and no lookups. Since 3.14.0's follow-up work, on Codex or Antigravity Argos refuses to
+answer instead (see the adjustments at the end).
 
 ## Principles for everything below
 
@@ -50,6 +51,10 @@ with no lookups.
    red under that policy (credentials, personal data, raw output) is ever added.
 
 ## Phase 1: knows itself and the day (3.15.0)
+
+**Status: done in code** on `feat/assistant-knows-itself`, shipping as 3.15.0 once merged.
+The other headless runs were closed in #106. Still to check in the running app: the four
+questions under "Done when".
 
 Small, all in the prompt and the snapshot. One PR.
 
@@ -221,3 +226,35 @@ The questions as they were put:
 4. Whether intervention notes may go to the model as they do now, given they name client
    servers; or only rule titles and outcomes.
 5. The daily cost budget that phase 4's morning line and phase 7 are measured against.
+
+## Adjustments from the implementation plan
+
+The implementation plan's section 0 checked this roadmap against the code. These findings
+change it. The phases above stand otherwise.
+
+1. **Non-Claude models get a refusal, not an answer.** On Codex and Gemini the init check
+   proves nothing, since both adapters report no tools. Gemini also turns on every built-in
+   tool once an MCP server is attached. Argos therefore refuses on those models
+   (`reason: 'provider'`). Phase 3's stdio lookup server waits on a spike, and the
+   `propose_*` tools in phase 5 stay Claude-only.
+2. **The model setting is tiers.** It is `fast | balanced | app`, resolved per provider from
+   the model catalogue. "Haiku" is a Claude id, and "app default" contradicts the cheap
+   clamp. Phase 3's model choice means these tiers.
+3. **Usage needs Argos's own tally.** Argos runs use `persistSession: false`, so they leave
+   no session and never reach the Usage view. Phase 4's Argos line reads a `usage.json`
+   that Argos keeps for itself. "Forget all" must leave that file alone, since the daily
+   budget reads it.
+4. **Push-to-talk works in the window only.** Electron's global shortcuts have no key-up, so
+   "send on release" cannot be global. Hold-to-talk works while the main view or the summon
+   window has focus, by pointer or key hold. Phase 6 follows this.
+5. **Suggested questions carry no names.** A chip such as "How did Nexus end?" puts an
+   app-written name on the user's line, outside the data fence. Phase 4 uses "How did the
+   last intervention end?" instead.
+6. **The diagnosis card opens a screen, not a run.** In phase 5, step 5, the card opens the
+   existing despiste start screen with the server preselected. The user presses Start
+   there. Argos never starts a run.
+7. **Phase 5 ships in several PRs.** A framework PR comes first, with the proposal tools,
+   the card, the audit and step 1 (going somewhere). Then one PR per later catalogue step,
+   since each one widens the tool allowlist.
+8. **One headless run was missing from phase 1.** Command explanation (`ops:explain-command`)
+   was not on the list of runs to close. It is closed with the others in #106.
