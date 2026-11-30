@@ -21,7 +21,17 @@ const CHANGELOG: Entry[] = [
     version: '3.15.0',
     date: '2026-11-30',
     tag: 'new',
-    sections: []
+    sections: [
+      {
+        title: 'Chats',
+        items: [
+          'The bar of running chats at the top of the window keeps to one line. Chats waiting on you come first, then the ones working; what does not fit goes behind a “+N” that lists the rest.',
+          'Finished chats fold into one “N finished” pill: it lists them, opens one with a click, and has Mark all as read. Only chats that finished since Argos opened appear there, so they no longer pile up across restarts; the dot in the sidebar still marks every unread chat.',
+          'A chat waiting on an approval stays on the bar until you answer it, and hiding it no longer marks it read.',
+          'Old WSL chats are no longer marked unread when a read of their transcript fails part-way.'
+        ]
+      }
+    ]
   },
   {
     version: '3.14.0',
