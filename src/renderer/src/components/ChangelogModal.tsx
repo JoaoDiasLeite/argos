@@ -18,6 +18,12 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.15.0',
+    date: '2026-11-30',
+    tag: 'new',
+    sections: []
+  },
+  {
     version: '3.14.0',
     date: '2026-11-30',
     tag: 'latest',
