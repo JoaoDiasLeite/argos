@@ -284,11 +284,38 @@ export interface AppConfig {
   labs?: boolean
   /** The assistant orb's switch, under labs. Absent is off. Read through useAssistant(). */
   assistant?: boolean
+  /** Argos's settings (main's assistant-prefs-pure.ts), always present. Read through useAssistantPrefs(). */
+  assistantPrefs: AssistantPrefs
 }
 
+/** Argos's settings, cleaned by main key by key (mirror of main's assistant-prefs-pure.ts). */
+export interface AssistantPrefs {
+  /** Keep the conversations on disk. */
+  saveConversations: boolean
+  /** How long a saved conversation is kept, in days (1 to 365). */
+  retentionDays: number
+  /** Which model answers, as a tier resolved per provider. */
+  model: 'fast' | 'balanced' | 'app'
+  /** What Argos may spend in a day, in USD (0 to 100); 0 is no budget. */
+  dailyBudgetUsd: number
+  /** Say the day's first line when the app opens in the morning. */
+  morningLine: boolean
+  /** The global shortcut that brings Argos up; '' is none. */
+  summonShortcut: string
+  /** A small orb that stays on screen outside the view. */
+  miniOrb: boolean
+  /** Argos may propose actions, each confirmed by a click. */
+  proposals: boolean
+  /** Ask by voice. */
+  voiceIn: boolean
+  /** Answers spoken aloud. */
+  voiceOut: boolean
+}
+
+/** 'provider': the default model is not a Claude one, and only Claude may answer for now. */
 export type AssistantAskResult =
   | { ok: true; text: string; costUsd: number }
-  | { ok: false; reason: 'labs-off' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+  | { ok: false; reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
 
 /** One agent CLI in one environment after an update run (main's cli-updates-pure.ts). */
 export interface CliUpdateResult {
@@ -1812,6 +1839,11 @@ declare global {
       }) => Promise<AssistantAskResult>
       /** Stops the question in flight, if it is this one. */
       assistantStop: (askId: string) => Promise<{ ok: true }>
+      /** How the intervention of an app session last ended, from its run.end in the ledger;
+       *  null while there is none, or while labs or the assistant is off. */
+      assistantInterventionOutcome: (
+        appSessionId: string
+      ) => Promise<{ outcome: 'finished' | 'finished-with-follow-ups' | 'failed' | 'stopped' } | null>
       /** The answer as it streams, to the window that asked. */
       onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => () => void
       /** Argos is looking something up for the question in flight; what it had said so far
@@ -1821,6 +1853,12 @@ declare global {
       setAssistant: (on: boolean) => Promise<boolean>
       /** Fires in every window when the assistant orb is turned on or off. */
       onAssistant: (cb: (on: boolean) => void) => () => void
+      /** Lays a patch over Argos's settings; main cleans it key by key and resolves to the
+       *  saved settings. While labs or the assistant is off nothing is saved and the
+       *  settings come back as they stand. */
+      setAssistantPrefs: (patch: Partial<AssistantPrefs>) => Promise<AssistantPrefs>
+      /** Fires in every window when Argos's settings change. */
+      onAssistantPrefs: (cb: (prefs: AssistantPrefs) => void) => () => void
       setSystemPrefs: (
         prefs: Partial<SystemPrefs>
       ) => Promise<{ system: SystemPrefs; registeredShortcut: string }>

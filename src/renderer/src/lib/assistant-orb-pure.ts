@@ -21,7 +21,7 @@ export type OrbCaption =
   /** Something Argos says unasked: an intervention or a chat waits on you, or has ended. */
   | { kind: 'notice'; text: string }
   /** Nothing runs, and the intervention last followed has ended: how, and its summary. */
-  | { kind: 'ended'; outcome: 'ok' | 'failed' | 'stopped'; text?: string }
+  | { kind: 'ended'; outcome: 'ok' | 'followUps' | 'failed' | 'stopped'; text?: string }
   /** The model is working and has said nothing yet in this run. */
   | { kind: 'thinking' }
   /** The CLI is up but not working: it waits for the operator to type. Its latest note, if any. */
@@ -91,21 +91,28 @@ function latestRun(events: readonly OrbEventLine[]): readonly OrbEventLine[] {
 /**
  * How the latest run ended, for the caption at rest: only when its run.end is logged (a
  * terminal that died logs none, and then there is nothing to claim), with its last
- * summary note when it wrote one.
+ * summary note when it wrote one. A run that ended ok but left an action note, or an
+ * operator request unanswered or declined, is "followUps": the same evidence main reads
+ * for the notice (ops-audit-pure's interventionOutcome), counted here from the same lines.
  */
 function endedCaption(run: readonly OrbEventLine[]): OrbCaption {
   let end: Record<string, unknown> | undefined
   let summary: string | undefined
+  let actions = 0
+  const asks = new Map<string, boolean>()
   for (const { line } of run) {
     const e = line.event
     if (e.kind === 'run.end') end = e
     else if (e.kind === 'note') {
       const note = e.note as { kind?: unknown; text?: unknown } | undefined
       if (note?.kind === 'summary') summary = str(note.text) ?? summary
-    }
+      else if (note?.kind === 'action') actions++
+    } else if (e.kind === 'operator.asked' && typeof e.askId === 'string') asks.set(e.askId, false)
+    else if (e.kind === 'operator.answered' && typeof e.askId === 'string' && asks.has(e.askId)) asks.set(e.askId, e.declined !== true)
   }
+  const left = actions + [...asks.values()].filter((answered) => !answered).length
   if (!end) return { kind: 'none' }
-  const outcome = end.aborted === true ? 'stopped' : end.ok === true ? 'ok' : 'failed'
+  const outcome = end.aborted === true ? 'stopped' : end.ok === true ? (left > 0 ? 'followUps' : 'ok') : 'failed'
   return { kind: 'ended', outcome, text: summary }
 }
 

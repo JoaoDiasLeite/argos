@@ -39,6 +39,8 @@ export interface Notice {
   name: string
   /** needs-you only. */
   waiting?: WaitKind
+  /** ended intervention only: main confirmed from its run.end that it left things for you. */
+  followUps?: true
   at: number
   seen: boolean
 }
@@ -137,6 +139,16 @@ export function foldNotices(list: readonly Notice[], prev: Observed, next: Obser
 /** The unseen notices, oldest first: what Argos says when its view is looked at. */
 export function toSay(list: readonly Notice[]): Notice[] {
   return list.filter((n) => !n.seen)
+}
+
+/**
+ * `list` with the notice under `key` upgraded to "finished with follow-ups", only if that
+ * very notice still stands: the same key and the `at` it had when main was asked (a newer
+ * notice of the same key is another end, and must not take an old answer).
+ */
+export function withFollowUps(list: readonly Notice[], key: string, at: number): readonly Notice[] {
+  if (!list.some((n) => n.key === key && n.at === at && !n.followUps)) return list
+  return list.map((n) => (n.key === key && n.at === at ? { ...n, followUps: true as const } : n))
 }
 
 export function unseenCount(list: readonly Notice[]): number {

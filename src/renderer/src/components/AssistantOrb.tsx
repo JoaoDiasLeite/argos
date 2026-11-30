@@ -117,7 +117,8 @@ export default function AssistantOrb({ state }: Props) {
       amp += (target - amp) * 0.2
 
       ctx.clearRect(0, 0, W, H)
-      const R = Math.min(W, H) * 0.42
+      // From the smaller side, with a floor so the orb never collapses in a short window.
+      const R = Math.max(24, Math.min(W, H) * 0.42)
       const cx = W / 2
       const cy = H / 2
       const ca = Math.cos(ang)

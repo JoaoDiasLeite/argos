@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { foldNotices, markSeen, toSay, type Notice, type Observed } from './assistant-notices-pure'
+import { foldNotices, markSeen, toSay, withFollowUps, type Notice, type Observed } from './assistant-notices-pure'
 
 // What Argos, the assistant (labs), has to tell without being asked. Held at module level,
 // like its conversation: App feeds it what it observes whatever view is open, and the
@@ -34,9 +34,30 @@ export function observeForAssistant(next: Observed, now = Date.now()): void {
     prev = next
     return
   }
-  const list = foldNotices(state.list, prev, next, now)
+  const before = state.list
+  const list = foldNotices(before, prev, next, now)
   prev = next
-  if (list !== state.list) set({ ...state, list })
+  if (list === before) return
+  set({ ...state, list })
+  // An intervention that ended: main knows from its ledger whether it left things for the
+  // user. Asked once per new notice; the notice changes only if it is still the same one.
+  for (const n of list) {
+    if (n.subject === 'intervention' && n.kind === 'ended' && !before.includes(n)) void upgradeIfFollowUps(n)
+  }
+}
+
+async function upgradeIfFollowUps(n: Notice): Promise<void> {
+  try {
+    const r = await window.electronAPI.assistantInterventionOutcome(n.subjectId)
+    if (r?.outcome !== 'finished-with-follow-ups') return
+    const list = withFollowUps(state.list, n.key, n.at)
+    if (list === state.list) return
+    // Said already, in the few moments since: the caption follows it.
+    const said = state.said ? { ...state.said, notices: withFollowUps(state.said.notices, n.key, n.at) } : null
+    set({ list, said })
+  } catch {
+    // No answer: the notice stays as it was.
+  }
 }
 
 /** The assistant went off: forget everything, and start from a new baseline if it returns. */

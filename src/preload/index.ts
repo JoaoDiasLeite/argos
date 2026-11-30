@@ -200,6 +200,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Argos, the assistant (labs): ask, stop, and the answer as it streams.
   assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
   assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
+  assistantInterventionOutcome: (appSessionId: string) => ipcRenderer.invoke('assistant:intervention-outcome', appSessionId),
   onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
     const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)
     ipcRenderer.on('assistant:delta', fn)
@@ -216,6 +217,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const fn = (_: unknown, on: unknown) => cb(on === true)
     ipcRenderer.on('config:assistant', fn)
     return () => ipcRenderer.removeListener('config:assistant', fn)
+  },
+  // Argos's settings (under labs and its switch), and their broadcast.
+  setAssistantPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-assistant-prefs', patch),
+  onAssistantPrefs: (cb: (prefs: unknown) => void) => {
+    const fn = (_: unknown, prefs: unknown) => cb(prefs)
+    ipcRenderer.on('config:assistant-prefs', fn)
+    return () => ipcRenderer.removeListener('config:assistant-prefs', fn)
   },
   setOpsPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-ops', patch),
   opsDirs: () => ipcRenderer.invoke('config:ops-dirs'),

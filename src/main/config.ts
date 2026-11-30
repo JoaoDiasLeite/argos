@@ -7,6 +7,7 @@ import { isPlainObject } from './json-load-pure'
 import { UiPrefs, UiPrefsPatch, applyUiPatch, migrateUiPrefs, resolveUiPrefs } from './ui-prefs-pure'
 import { isCompanionCharacter, type CompanionPrefs } from './companion-types'
 import { cleanSubfolder, DEFAULT_OBSIDIAN_FOLDER } from './companion-obsidian-pure'
+import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
 // i18n.ts reads getConfig() from here: a cycle, but both sides only call each other at
 // run time, never while the modules load.
 import { t } from './i18n'
@@ -145,6 +146,9 @@ interface AppConfig {
   /** The assistant orb, an experiment under labs (Settings, About, once labs is on).
    *  Absent or anything but true is off; it only shows while labs is on too. */
   assistant?: boolean
+  /** Argos's settings, one object for every phase of it (assistant-prefs-pure.ts). Its
+   *  on/off switch is `assistant` above, not here. */
+  assistantPrefs: AssistantPrefs
 }
 
 const COMPANION_DEFAULTS: CompanionPrefs = {
@@ -189,7 +193,8 @@ let config: AppConfig = {
   system: { openAtLogin: false, startMinimized: false, closeToTray: true, overlayShortcut: '', explorerContextMenu: false },
   ops: {},
   companion: { ...COMPANION_DEFAULTS },
-  providers: { ...DEFAULT_ENABLED_PROVIDERS }
+  providers: { ...DEFAULT_ENABLED_PROVIDERS },
+  assistantPrefs: { ...ASSISTANT_PREFS_DEFAULTS }
 }
 
 /**
@@ -231,7 +236,8 @@ export function loadConfig(): void {
         updateClis: loaded.updateClis === true,
         cliUpdateFailures: typeof loaded.cliUpdateFailures === 'string' ? loaded.cliUpdateFailures : undefined,
         labs: loaded.labs === true,
-        assistant: loaded.assistant === true
+        assistant: loaded.assistant === true,
+        assistantPrefs: cleanAssistantPrefs(ASSISTANT_PREFS_DEFAULTS, loaded.assistantPrefs)
       }
       return
     } catch {
@@ -339,6 +345,13 @@ export function setAssistant(on: boolean): boolean {
   config.assistant = on === true
   saveConfig()
   return config.assistant
+}
+
+/** Lays a patch over Argos's settings, cleaned key by key; answers the saved settings. */
+export function setAssistantPrefs(patch: unknown): AssistantPrefs {
+  config.assistantPrefs = cleanAssistantPrefs(config.assistantPrefs, patch)
+  saveConfig()
+  return config.assistantPrefs
 }
 
 // ─── Companion ────────────────────────────────────────────────────────────────
