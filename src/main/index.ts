@@ -261,7 +261,8 @@ import { noteTerminalBusy } from './run-indicators-pure'
 import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
-import { NO_ASSISTANT_WINDOWS, registerAssistantIpc } from './assistant-ipc'
+import { registerAssistantIpc } from './assistant-ipc'
+import { createAssistantWindows } from './assistant-window'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
 import { snooze, type DueReminder, type SnoozeOption } from './companion-schedule-pure'
@@ -3400,8 +3401,9 @@ const assistantIpc = registerAssistantIpc({
     sendToMainWindow('app:open-view', 'assistant')
   },
   takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
-  // The summon window and the mini orb come in phase 4.5 and 4.6 (assistant-window.ts).
-  windows: NO_ASSISTANT_WINDOWS
+  // The summon window (4.5) and, later, the mini orb (4.6): nothing is made until the gate
+  // and the prefs ask for it.
+  windows: createAssistantWindows()
 })
 
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {

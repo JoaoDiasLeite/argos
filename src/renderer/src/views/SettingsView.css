@@ -230,6 +230,7 @@
 .srow-end > .settings-date { width: 136px; }
 /* A number in a row (the assistant's retention and budget): short, its digits on the right. */
 .srow-end > .text-input.assistant-number { width: 96px; text-align: right; }
+.srow-end > .text-input.assistant-shortcut { width: 150px; }
 .srow-end > .text-input:disabled { opacity: 0.5; cursor: default; }
 .srow-end .seg-control button { min-height: 22px; padding: 0 12px; }
 .srow-end .model-picker.as-select { width: 220px; }

@@ -4,6 +4,7 @@ import Hint from '../components/Hint'
 import Toggle from '../components/Toggle'
 import { useAssistantPrefs } from '../hooks/useLabs'
 import { forgetAll } from '../lib/assistant-talk'
+import { displayAccelerator } from '../lib/platform'
 import type { AssistantFact, AssistantPrefs, AssistantUsageResult } from '../types'
 
 /** Argos's model, as a tier main resolves against the default model's provider. */
@@ -69,6 +70,51 @@ function NumberRow({
   )
 }
 
+/** The summon shortcut: an accelerator typed as text ("Ctrl+Alt+K"), saved on blur or Enter;
+ *  empty is none. Under it, when one was asked for and none registered (another shortcut of
+ *  the app or of another program holds it, or it is not one electron can read), says so. */
+function ShortcutRow({ value, registered, onCommit }: { value: string; registered: string | null; onCommit: (s: string) => void }) {
+  const t = useT()
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const commit = () => {
+    const next = draft.trim()
+    setDraft(next)
+    if (next !== value) onCommit(next)
+  }
+  // null: not read back yet, so nothing flashes before it is.
+  const taken = !!value && registered === ''
+  return (
+    <div className="srow">
+      <div className="srow-text">
+        <span className="srow-label">
+          {t('settings.assistant.shortcut.label')}
+          <Hint text={t('settings.assistant.shortcut.hint')} />
+        </span>
+        {taken && (
+          <span className="help settings-warn" role="status">
+            {t('settings.assistant.shortcut.taken', { shortcut: displayAccelerator(value) })}
+          </span>
+        )}
+      </div>
+      <div className="srow-end">
+        <input
+          type="text"
+          className="text-input assistant-shortcut"
+          value={draft}
+          placeholder="Ctrl+Alt+K"
+          maxLength={64}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
+          aria-label={t('settings.assistant.shortcut.label')}
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function AssistantSettings() {
   const t = useT()
   const prefs = useAssistantPrefs()
@@ -76,6 +122,8 @@ export default function AssistantSettings() {
   const [usage, setUsage] = useState<AssistantUsageResult | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** The summon accelerator that registered, '' for none; null until read back. */
+  const [registered, setRegistered] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
     window.electronAPI
@@ -86,6 +134,11 @@ export default function AssistantSettings() {
       .assistantUsage(1)
       .then(setUsage)
       .catch(() => setUsage(null))
+    // Main syncs the shortcut on every save before it answers: this is what took.
+    window.electronAPI
+      .assistantSummonShortcut()
+      .then(setRegistered)
+      .catch(() => setRegistered(''))
   }, [])
   useEffect(refresh, [refresh])
 
@@ -172,6 +225,30 @@ export default function AssistantSettings() {
           </div>
         </div>
       )}
+
+      <ShortcutRow value={prefs.summonShortcut} registered={registered} onCommit={(s) => patch({ summonShortcut: s })} />
+      <div className="srow">
+        <div className="srow-text">
+          <span className="srow-label">
+            {t('settings.assistant.miniOrb.label')}
+            <Hint text={t('settings.assistant.miniOrb.hint')} />
+          </span>
+        </div>
+        <div className="srow-end">
+          <Toggle checked={prefs.miniOrb} label={t('settings.assistant.miniOrb.label')} onChange={(on) => patch({ miniOrb: on })} />
+        </div>
+      </div>
+      <div className="srow">
+        <div className="srow-text">
+          <span className="srow-label">
+            {t('settings.assistant.morning.label')}
+            <Hint text={t('settings.assistant.morning.hint')} />
+          </span>
+        </div>
+        <div className="srow-end">
+          <Toggle checked={prefs.morningLine} label={t('settings.assistant.morning.label')} onChange={(on) => patch({ morningLine: on })} />
+        </div>
+      </div>
 
       <div className="srow">
         <div className="srow-text">

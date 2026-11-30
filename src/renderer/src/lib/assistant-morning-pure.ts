@@ -20,7 +20,9 @@ export type MorningPart =
 
 /** The greeting, then each count that is not zero; "nothing waits" when all are zero. */
 /** The greeting for the local hour: morning until noon, afternoon until 19:00, then evening. */
-export function greetingKey(hour: number): MorningPart['key'] {
+type GreetingKey = 'app.assistant.morning.hello' | 'app.assistant.morning.helloAfternoon' | 'app.assistant.morning.helloEvening'
+
+export function greetingKey(hour: number): GreetingKey {
   if (hour < 12) return 'app.assistant.morning.hello'
   if (hour < 19) return 'app.assistant.morning.helloAfternoon'
   return 'app.assistant.morning.helloEvening'
