@@ -192,7 +192,13 @@ const app: Record<keyof typeof en, string> = {
   'assistant.card.day.fri': 'Sexta-feira',
   'assistant.card.day.sat': 'Sábado',
   'assistant.card.day.sun': 'Domingo',
-  'assistant.card.confirmMove': 'Mover'
+  'assistant.card.confirmMove': 'Mover',
+  'assistant.card.chatStart': 'Começar uma conversa em "{name}" com este pedido',
+  'assistant.card.chatPrompt': 'Primeiro pedido da nova conversa',
+  'assistant.card.chatPromptEmpty': 'Escreve o que a nova conversa deve fazer.',
+  'assistant.card.confirmStart': 'Começar',
+  'assistant.card.chatStop': 'Parar a conversa "{name}"',
+  'assistant.card.confirmStop': 'Parar'
 }
 
 export default app

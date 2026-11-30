@@ -2701,13 +2701,38 @@ export default function App() {
   }
   // What a confirmed proposal card of Argos does: the same calls the app's own controls make
   // (a chat or a notice opens a chat as the chat list does, a project as Home's repo row, a
-  // Settings section as a deep link, a view as the rail). It runs only an intent main handed
-  // back from a confirmed card: assistantProposalConfirm in this window, or assistant:intent
-  // from main for a card clicked in the summon window. Anything else is not navigation.
+  // Settings section as a deep link, a view as the rail; a new chat as Home's start box
+  // starts one, a chat stopped as its own "Close terminal" closes it). It runs only an
+  // intent main handed back from a confirmed card: assistantProposalConfirm in this window,
+  // or assistant:intent from main for a card clicked in the summon window. Anything else is
+  // not one of these.
   const runAssistantIntent = async (intent: unknown): Promise<void> => {
     const nav = navigationFor(intent)
     if (!nav) return
     switch (nav.to) {
+      case 'start-chat': {
+        // Home's start box path (startTerminal), on the app's default CLI and its default
+        // account: Argos picks neither. A WSL project starts in its distro, as its own chats
+        // did (still this machine); never on a remote host, which the card does not name.
+        const where = sessions
+          .filter((s) => s.projectPath === nav.projectPath && !s.remoteHostId)
+          .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+        startTerminal({
+          prompt: nav.prompt,
+          projectPath: nav.projectPath,
+          provider: defaultProvider,
+          accountId:
+            defaultProvider === 'codex' ? codexDefaultAccountId : defaultProvider === 'gemini' ? geminiDefaultAccountId : defaultAccountId,
+          wslDistro: where?.wslDistro
+        })
+        return
+      }
+      case 'stop-chat':
+        // The chat's "Close terminal": its pty goes, the chat stays in the list. Nothing is
+        // typed into it, so a chat waiting on an approval is stopped, never answered.
+        if (!sessions.some((s) => s.id === nav.chatId)) return
+        closeChatTerminal(nav.chatId)
+        return
       case 'chat':
         if (!sessions.some((s) => s.id === nav.chatId)) return
         setActiveId(nav.chatId)

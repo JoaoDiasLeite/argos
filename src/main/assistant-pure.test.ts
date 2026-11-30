@@ -472,8 +472,11 @@ describe('selfLines', () => {
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('propose where to go in the app (propose_open)')
     expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('a change to the todos in Companion (add one, mark one done, set a reminder on one)')
     expect(selfLines(SELF).join('\n')).not.toContain('Companion (add one')
-    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain("a task added to this week's plan in the Planner, and a sprint item moved to another sprint")
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain("a task added to this week's plan in the Planner, a sprint item moved to another sprint")
     expect(selfLines(SELF).join('\n')).not.toContain('sprint item moved')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('a new chat started in a project, and a working chat stopped')
+    expect(selfLines({ ...SELF, canPropose: true }).join('\n')).toContain('You never answer, approve or type anything into a chat.')
+    expect(selfLines(SELF).join('\n')).not.toContain('new chat started')
     expect(selfLines(SELF).join('\n')).toContain('You cannot act: you cannot run commands')
   })
 })
@@ -529,6 +532,22 @@ describe('buildAskPrompt: proposals', () => {
     const off = buildAskPrompt({ ...base, self: SELF })
     expect(off).not.toContain('propose_planner_task')
     expect(off).not.toContain('propose_sprint_move')
+  })
+
+  it('with proposals, says when a chat may be started or stopped, and that it is never answered', () => {
+    const p = buildAskPrompt({ ...base, self: { ...SELF, canPropose: true } })
+    expect(p).toContain('PROPOSE starting a new chat in a project with propose_chat_start')
+    expect(p).toMatch(/You never write the first prompt/)
+    expect(p).toMatch(/Opening a chat that exists is\s+propose_open, not this/)
+    expect(p).toContain('PROPOSE stopping a chat with propose_chat_stop')
+    // Rule 1: a chat waiting on an approval is stopped at most, never answered.
+    expect(p).toMatch(/you never answer, approve or type into a chat, and you\s+never propose to; stopping it is the only thing you may propose/)
+    expect(p).toMatch(/Asking about a chat is\s+not asking to start or stop one/)
+    // The "cannot act" line no longer contradicts the proposals it lists.
+    expect(p).toMatch(/approve\s+anything or change any setting, beyond proposing what is listed below/)
+    const off = buildAskPrompt({ ...base, self: SELF })
+    expect(off).not.toContain('propose_chat_start')
+    expect(off).not.toContain('propose_chat_stop')
   })
 
   it('names the places in the language of the prompt in both versions', () => {

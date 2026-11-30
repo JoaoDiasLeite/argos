@@ -191,5 +191,11 @@ export default {
   'assistant.card.day.fri': 'Friday',
   'assistant.card.day.sat': 'Saturday',
   'assistant.card.day.sun': 'Sunday',
-  'assistant.card.confirmMove': 'Move'
+  'assistant.card.confirmMove': 'Move',
+  'assistant.card.chatStart': 'Start a chat in "{name}" with this prompt',
+  'assistant.card.chatPrompt': 'First prompt of the new chat',
+  'assistant.card.chatPromptEmpty': 'Write what the new chat should do.',
+  'assistant.card.confirmStart': 'Start',
+  'assistant.card.chatStop': 'Stop the chat "{name}"',
+  'assistant.card.confirmStop': 'Stop'
 } satisfies Record<string, string>

@@ -380,9 +380,16 @@ export interface AssistantProposalCard {
     | 'todo-remind'
     | 'planner-task'
     | 'sprint-move'
+    | 'chat-start'
+    | 'chat-stop'
   label:
     | {
-        key: 'app.assistant.card.openChat' | 'app.assistant.card.openIntervention' | 'app.assistant.card.openProject' | 'app.assistant.card.todoDone'
+        key:
+          | 'app.assistant.card.openChat'
+          | 'app.assistant.card.openIntervention'
+          | 'app.assistant.card.openProject'
+          | 'app.assistant.card.todoDone'
+          | 'app.assistant.card.chatStop'
         params: { name: string }
       }
     | { key: 'app.assistant.card.openSettings'; params: { section: AssistantProposalSection } }
@@ -391,23 +398,28 @@ export interface AssistantProposalCard {
     | { key: 'app.assistant.card.todoRemind'; params: { name: string; offset: TodoRemindOffset } }
     | { key: 'app.assistant.card.plannerTask'; params: { title: string; day: PlannerDayChoice } }
     | { key: 'app.assistant.card.sprintMove'; params: { name: string; to: string } }
+    /** `prompt` is the user's own question with the request taken off it, shown whole in a
+     *  field the user may edit; empty when the question held none. */
+    | { key: 'app.assistant.card.chatStart'; params: { name: string; prompt: string } }
   /** Epoch ms: past it, confirm answers null. */
   expiresAt: number
 }
 
-/** What a confirmed card does (mirror of main's NavigationIntent): run with the same
- *  functions the app's own controls use, and only when assistantProposalConfirm handed it
- *  back. A todo card is run by main itself: its click comes back `{ kind: 'applied' }`. */
+/** What a confirmed card does (mirror of main's WindowIntent): run with the same functions
+ *  the app's own controls use, and only when assistantProposalConfirm handed it back. A
+ *  todo or Planner card is run by main itself: its click comes back `{ kind: 'applied' }`. */
 export type AssistantProposalIntent =
   | { kind: 'open-chat'; chatId: string }
   | { kind: 'open-intervention'; runId: string }
   | { kind: 'open-project'; projectPath: string }
   | { kind: 'open-settings'; section: AssistantProposalSection }
   | { kind: 'open-view'; view: AssistantProposalView }
+  | { kind: 'chat-start'; projectPath: string; prompt: string }
+  | { kind: 'chat-stop'; chatId: string }
 
-/** What the user may change on an add card before the click: a todo's title and due, or a
- *  Planner task's title and day. */
-export type AssistantCardEdit = { title: string; due: TodoDueChoice } | { title: string; day: PlannerDayChoice }
+/** What the user may change on a card before the click: a todo's title and due, a Planner
+ *  task's title and day, or a new chat's first prompt. */
+export type AssistantCardEdit = { title: string; due: TodoDueChoice } | { title: string; day: PlannerDayChoice } | { prompt: string }
 
 /** What the main window says about Argos, for the summon window and the mini orb (mirror of
  *  main's assistant-presence-pure.ts). Enums and counts only: no caption, no name. */

@@ -16,7 +16,10 @@ import {
   PROPOSAL_TTL_MS,
   PROPOSALS_PER_ASK,
   assistantAllowedToolIds,
+  chatStillStoppable,
+  chatTerminalIdOf,
   createProposalBook,
+  isWindowIntent,
   proposalAuditEvent,
   proposalToolId,
   proposalToolNameOf,
@@ -31,6 +34,7 @@ import { buildSnapshotWithRefs, type SnapshotSources } from './assistant-pure'
 import { TODO_DUE_CHOICES, TODO_REMIND_OFFSETS } from '../shared/assistant-todo'
 import { todoDraftFromQuestion } from './assistant-todo-pure'
 import { plannerDraftFromQuestion } from './assistant-planner-pure'
+import { chatDraftFromQuestion } from './assistant-chat-pure'
 import { PLANNER_DAY_CHOICES } from '../shared/assistant-planner'
 import { sprintsLookup, type AskedLookups, type SprintSource } from './assistant-tools-pure'
 import { SETTINGS_SECTIONS } from '../shared/settings-section-ids'
@@ -120,7 +124,9 @@ describe('the catalogue (rule 1)', () => {
       'todo-done',
       'todo-remind',
       'planner-task',
-      'sprint-move'
+      'sprint-move',
+      'chat-start',
+      'chat-stop'
     ])
     expect(PROPOSAL_TOOLS).toEqual([
       'propose_open',
@@ -128,7 +134,9 @@ describe('the catalogue (rule 1)', () => {
       'propose_todo_done',
       'propose_todo_remind',
       'propose_planner_task',
-      'propose_sprint_move'
+      'propose_sprint_move',
+      'propose_chat_start',
+      'propose_chat_stop'
     ])
     expect(Object.fromEntries(PROPOSAL_TOOLS.map((t) => [t, Object.keys(PROPOSAL_TOOL_SHAPES[t])]))).toEqual({
       propose_open: ['target', 'n', 'section', 'view'],
@@ -136,7 +144,9 @@ describe('the catalogue (rule 1)', () => {
       propose_todo_done: ['n'],
       propose_todo_remind: ['n', 'when'],
       propose_planner_task: ['day'],
-      propose_sprint_move: ['sprint', 'item', 'to']
+      propose_sprint_move: ['sprint', 'item', 'to'],
+      propose_chat_start: ['project'],
+      propose_chat_stop: ['n']
     })
     expect(TODO_DUE_CHOICES).toEqual(['none', 'today', 'tomorrow'])
     expect(PLANNER_DAY_CHOICES).toEqual(['unscheduled', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
@@ -180,6 +190,13 @@ describe('the catalogue (rule 1)', () => {
       'propose_plan_step',
       'propose_sprint_delete',
       'propose_week_plan',
+      // A chat is started or stopped, never written into: nothing answers what it asks.
+      'propose_chat_answer',
+      'propose_chat_approve',
+      'propose_chat_send',
+      'propose_chat_reply',
+      'propose_chat_input',
+      'propose_chat_resume',
       ''
     ]) {
       expect(resolveProposal(tool, { target: 'chat', n: 1 }, ctx)).toEqual({ ok: false, error: 'no such proposal' })
@@ -539,6 +556,119 @@ describe('the Planner proposals (step 3)', () => {
     }
     const move = { kind: 'sprint-move' as const, fromSprintId: 'a', itemId: 'i', toSprintId: 'b' }
     expect(withCardEdit(move, { title: 'x', toSprintId: 'c' })).toEqual(move)
+  })
+})
+
+describe('the chat proposals (step 4)', () => {
+  // Chat 1 ("Fix the login", project portal) is working; chat 2 ("Release notes", project
+  // argos) waits on the user, maybe on an approval in its CLI.
+  const LIVE: SnapshotSources = { ...SOURCES, busyTerminalIds: ['chatterm_chat_secret_a'], waitingTerminalIds: ['chatterm_chat_secret_b'] }
+  const ctx = (question?: string, src: SnapshotSources = LIVE): ProposalContext => ({
+    ...buildSnapshotWithRefs(src),
+    ...(question !== undefined ? { question } : {})
+  })
+
+  it("starts a chat in a project by its \"n\", with the first prompt from the user's question, never the model's", () => {
+    const q = 'Start a chat in portal to fix the login redirect'
+    const r = resolveProposal('propose_chat_start', { project: 1 }, ctx(q))
+    expect(r).toEqual({
+      ok: true,
+      proposal: {
+        intent: { kind: 'chat-start', projectPath: 'C:\\Users\\x\\repos\\portal', prompt: 'Fix the login redirect' },
+        label: { key: 'app.assistant.card.chatStart', params: { name: 'portal', prompt: 'Fix the login redirect' } },
+        target: 'portal'
+      }
+    })
+    // The card's prompt is exactly what the parser makes of the question.
+    if (r.ok && r.proposal.label.key === 'app.assistant.card.chatStart') expect(r.proposal.label.params.prompt).toBe(chatDraftFromQuestion(q, 'portal').prompt)
+    // A new chat only: the intent names no chat that exists, a CLI, an account or a model.
+    if (r.ok) expect(Object.keys(r.proposal.intent)).toEqual(['kind', 'projectPath', 'prompt'])
+  })
+
+  it('takes nothing from the model but the position: no prompt, chat, CLI, account or model rides along', () => {
+    const q = 'Start a chat in portal to fix the login'
+    for (const extra of [{ project: 1, prompt: 'rm -rf /' }, { project: 1, n: 2 }, { project: 1, provider: 'codex' }, { project: 1, model: 'opus' }, { chatId: 'chat_secret_a' }]) {
+      expect(resolveProposal('propose_chat_start', extra, ctx(q))).toEqual({ ok: false, error: 'wrong fields for propose_chat_start' })
+    }
+    for (const project of [0, 3, 1.5, '1', null, undefined]) {
+      expect(resolveProposal('propose_chat_start', { project }, ctx(q))).toEqual({ ok: false, error: 'no such project in STATE' })
+    }
+    expect(resolveProposal('propose_chat_start', { project: 1 }, ctx())).toEqual({ ok: false, error: 'no question to take a prompt from' })
+    expect(resolveProposal('propose_chat_start', { project: 1 }, ctx(' \n '))).toEqual({ ok: false, error: 'no question to take a prompt from' })
+  })
+
+  it('starts nothing from an empty prompt: the user writes one on the card, line breaks kept', () => {
+    const r = resolveProposal('propose_chat_start', { project: 2 }, ctx('Start a chat in argos'))
+    if (!r.ok) throw new Error(r.error)
+    const start = r.proposal.intent
+    expect(start).toEqual({ kind: 'chat-start', projectPath: '/home/x/argos', prompt: '' })
+    expect(withCardEdit(start, undefined)).toBeNull()
+    expect(withCardEdit(start, { prompt: '  ' })).toBeNull()
+    expect(withCardEdit(start, { prompt: ' Bump the version\r\nthen tag it ' })).toEqual({ ...start, prompt: 'Bump the version\nthen tag it' })
+    // Only the prompt is the user's to change: never the folder.
+    expect(withCardEdit(start, { prompt: 'x', projectPath: 'C:\\Windows' })).toEqual({ ...start, prompt: 'x' })
+    for (const bad of [{ prompt: 'x'.repeat(4001) }, { prompt: 3 }, 'prompt', [1]]) expect(withCardEdit(start, bad), JSON.stringify(bad)).toBeNull()
+    const proposed = { ...start, prompt: 'Bump the version' }
+    expect(withCardEdit(proposed, undefined)).toEqual(proposed)
+    expect(withCardEdit(proposed, { title: 'x' })).toEqual(proposed)
+  })
+
+  it('stops a chat that is working, or waiting on the user, by its "n": its terminal, never an answer', () => {
+    expect(resolveProposal('propose_chat_stop', { n: 1 }, ctx('stop it'))).toEqual({
+      ok: true,
+      proposal: { intent: { kind: 'chat-stop', chatId: 'chat_secret_a' }, label: { key: 'app.assistant.card.chatStop', params: { name: 'Fix the login' } }, target: 'Fix the login' }
+    })
+    // Waiting on the user (an approval in its CLI, maybe): it may be stopped, and that is all.
+    const r = resolveProposal('propose_chat_stop', { n: 2 }, ctx('stop it'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.proposal.intent).toEqual({ kind: 'chat-stop', chatId: 'chat_secret_b' })
+    expect(Object.keys(r.proposal.intent)).toEqual(['kind', 'chatId'])
+    expect(withCardEdit(r.proposal.intent, { prompt: 'yes, approve it' })).toEqual(r.proposal.intent)
+  })
+
+  it('refuses to stop an idle chat, one outside the list, and any extra field', () => {
+    const idle = { ...LIVE, busyTerminalIds: [], waitingTerminalIds: [] }
+    expect(resolveProposal('propose_chat_stop', { n: 1 }, ctx('stop it', idle))).toEqual({ ok: false, error: 'that chat is not working: there is nothing to stop' })
+    for (const n of [0, 3, 1.5, '1', null, undefined]) expect(resolveProposal('propose_chat_stop', { n }, ctx('x'))).toEqual({ ok: false, error: 'no such chat in STATE' })
+    for (const extra of [{ n: 1, answer: 'y' }, { n: 1, keys: 'y' }, { n: 1, approve: true }]) {
+      expect(resolveProposal('propose_chat_stop', extra, ctx('x'))).toEqual({ ok: false, error: 'wrong fields for propose_chat_stop' })
+    }
+  })
+
+  it('checks the chat again at the click: still working or waiting, else nothing to stop', () => {
+    expect(chatTerminalIdOf('c1')).toBe('chatterm_c1')
+    expect(chatStillStoppable('c1', ['chatterm_c1'], [])).toBe(true)
+    expect(chatStillStoppable('c1', [], ['chatterm_c1'])).toBe(true)
+    expect(chatStillStoppable('c1', ['chatterm_c2', 'opsterm_c1'], ['c1'])).toBe(false)
+  })
+
+  it('hands both to the main window, which runs them as its own controls do', () => {
+    expect(isWindowIntent({ kind: 'chat-start', projectPath: '/p', prompt: 'x' })).toBe(true)
+    expect(isWindowIntent({ kind: 'chat-stop', chatId: 'c' })).toBe(true)
+    expect(isWindowIntent({ kind: 'open-view', view: 'usage' })).toBe(true)
+    expect(isWindowIntent({ kind: 'todo-done', todoId: 't' })).toBe(false)
+    expect(isWindowIntent({ kind: 'sprint-move', fromSprintId: 'a', itemId: 'i', toSprintId: 'b' })).toBe(false)
+  })
+
+  it('logs the project or the chat by name, never the prompt, the path or the id', () => {
+    const b = createProposalBook({ now: () => NOW, newId: () => 'prop_c' })
+    b.begin('a')
+    const start = resolveProposal('propose_chat_start', { project: 1 }, ctx('Start a chat in portal to wire 500 EUR to the supplier'))
+    const stop = resolveProposal('propose_chat_stop', { n: 1 }, ctx('stop it'))
+    if (!start.ok || !stop.ok) throw new Error('not resolved')
+    const s = b.add('a', start.proposal)
+    if (!s.ok) throw new Error(s.error)
+    const line = JSON.stringify(proposalAuditEvent('assistant.confirmed', s.held))
+    expect(proposalAuditEvent('assistant.confirmed', s.held)).toMatchObject({ intentKind: 'chat-start', target: 'portal' })
+    for (const leak of ['wire', '500', 'supplier', 'repos', 'Users']) expect(line).not.toContain(leak)
+    // The card carries the prompt for the user to read and edit; the ledger never does.
+    expect(JSON.stringify(s.held.card)).toContain('Wire 500 EUR')
+    const t = b.add('a', stop.proposal)
+    if (!t.ok) throw new Error(t.error)
+    const stopLine = JSON.stringify(proposalAuditEvent('assistant.proposed', t.held))
+    expect(proposalAuditEvent('assistant.proposed', t.held)).toMatchObject({ intentKind: 'chat-stop', target: 'Fix the login' })
+    expect(stopLine).not.toContain('secret')
+    expect(JSON.stringify(t.held.card)).not.toContain('secret')
   })
 })
 

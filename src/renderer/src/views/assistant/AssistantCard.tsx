@@ -6,6 +6,7 @@ import Select from '../../components/Select'
 import type { AssistantCardEdit, AssistantProposalCard } from '../../types'
 import { TODO_DUE_CHOICES, TODO_TITLE_MAX, isTodoDueChoice } from '../../../../shared/assistant-todo'
 import { PLANNER_DAY_CHOICES, isPlannerDayChoice } from '../../../../shared/assistant-planner'
+import { CHAT_PROMPT_MAX } from '../../../../shared/assistant-chat'
 import './AssistantCard.css'
 
 type T = ReturnType<typeof useT>
@@ -23,6 +24,9 @@ export function cardSentence(t: T, label: AssistantProposalCard['label']): strin
       return t(label.key)
     case 'app.assistant.card.sprintMove':
       return t(label.key, { name: label.params.name, to: label.params.to })
+    case 'app.assistant.card.chatStart':
+      // The prompt is in the field under it, whole, for the user to read and edit.
+      return t(label.key, { name: label.params.name })
     case 'app.assistant.card.todoRemind':
       return t(label.key, { name: label.params.name, when: t(`app.assistant.card.remind.${label.params.offset}`) })
     default:
@@ -43,8 +47,10 @@ interface Props {
  * ask form: Enter or a spoken question never reach it, the button is never focused on its own
  * and has no shortcut. Only a click calls onConfirm. An add card (a todo, or a task for this
  * week's plan) also holds its title, in a field the user may edit (Enter there does nothing:
- * only the button adds it), and when it is due or which day it goes on. A card goes when its time is up, when it is dismissed, or with the next question
- * (the store clears them).
+ * only the button adds it), and when it is due or which day it goes on. A start card (a new
+ * chat) holds its first prompt whole, in a box the user may edit (no key there sends it:
+ * only the button starts the chat, and nothing reaches a CLI before). A card goes when its
+ * time is up, when it is dismissed, or with the next question (the store clears them).
  */
 export default function AssistantCards({ entries, onConfirm }: Props) {
   const t = useT()
@@ -69,7 +75,7 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
         const start = e.gone ? undefined : draftOf(e.card)
         const draft = start ? (fields[e.card.id] ?? start) : undefined
         const edit = cardEditFor(e.card, draft)
-        const setDraft = (patch: { title: string } | { due: string } | { day: string }): void => {
+        const setDraft = (patch: { title: string } | { due: string } | { day: string } | { prompt: string }): void => {
           if (draft) setFields((prev) => ({ ...prev, [e.card.id]: { ...draft, ...patch } as DraftFields }))
         }
         // A Planner task's day, or a todo's due: the choices and their words.
@@ -107,7 +113,23 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
             >
               ×
             </button>
-            {draft && (
+            {draft && 'prompt' in draft && (
+              <div className="assistant-card-fields">
+                {/* No form and no key handler: Enter or Ctrl+Enter here starts nothing (Home's
+                    start box sends on Ctrl+Enter; this box does not). Never focused on its own. */}
+                <textarea
+                  className="text-input textarea assistant-card-prompt"
+                  aria-label={t('app.assistant.card.chatPrompt')}
+                  placeholder={t('app.assistant.card.chatPromptEmpty')}
+                  value={draft.prompt}
+                  maxLength={CHAT_PROMPT_MAX}
+                  rows={Math.min(8, Math.max(3, draft.prompt.split('\n').length + 1))}
+                  disabled={busy}
+                  onChange={(ev) => setDraft({ prompt: ev.target.value })}
+                />
+              </div>
+            )}
+            {draft && !('prompt' in draft) && (
               <div className="assistant-card-fields">
                 {/* No form and no key handler: Enter here confirms nothing. Never focused on its own. */}
                 <input

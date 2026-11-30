@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardEditFor, confirmKeyFor, entriesOf, liveCards, navigationFor, nextExpiry, type CardEntry } from './assistant-cards'
+import { cardEditFor, confirmKeyFor, draftOf, entriesOf, liveCards, navigationFor, nextExpiry, type CardEntry } from './assistant-cards'
 import type { AssistantProposalCard } from '../types'
 
 const card = (id: string, expiresAt: number): AssistantProposalCard => ({
@@ -123,6 +123,65 @@ describe('Planner cards', () => {
       { kind: 'sprint-move', fromSprintId: 'a', itemId: 'i', toSprintId: 'b' }
     ]) {
       expect(navigationFor(intent)).toBeNull()
+    }
+  })
+})
+
+describe('chat cards', () => {
+  const start = (prompt: string): AssistantProposalCard => ({
+    id: 's',
+    askId: 'a',
+    kind: 'chat-start',
+    label: { key: 'app.assistant.card.chatStart', params: { name: 'portal', prompt } },
+    expiresAt: 9
+  })
+  const stop: AssistantProposalCard = {
+    id: 'x',
+    askId: 'a',
+    kind: 'chat-stop',
+    label: { key: 'app.assistant.card.chatStop', params: { name: 'Fix the login' } },
+    expiresAt: 9
+  }
+
+  it('names the buttons Start and Stop', () => {
+    expect(confirmKeyFor('chat-start')).toBe('app.assistant.card.confirmStart')
+    expect(confirmKeyFor('chat-stop')).toBe('app.assistant.card.confirmStop')
+  })
+
+  it("starts with main's prompt whole, and sends it as the user left it, line breaks kept", () => {
+    expect(draftOf(start('Fix the login\nthen add a test'))).toEqual({ prompt: 'Fix the login\nthen add a test' })
+    expect(cardEditFor(start('Fix the login'), undefined)).toEqual({ prompt: 'Fix the login' })
+    expect(cardEditFor(start('Fix the login'), { prompt: ' Fix it\r\nand test it ' })).toEqual({ prompt: 'Fix it\nand test it' })
+  })
+
+  it('keeps the button off with no prompt (none in the question, or the user cleared it) or one too long', () => {
+    expect(cardEditFor(start(''), undefined)).toBeNull()
+    expect(cardEditFor(start('x'), { prompt: '  ' })).toBeNull()
+    expect(cardEditFor(start('x'), { prompt: 'x'.repeat(4001) })).toBeNull()
+    expect(cardEditFor(start(''), { prompt: 'Bump the version' })).toEqual({ prompt: 'Bump the version' })
+  })
+
+  it('sends nothing with a stop card', () => {
+    expect(draftOf(stop)).toBeUndefined()
+    expect(cardEditFor(stop, undefined)).toBeUndefined()
+  })
+
+  it('maps a start to a new chat and a stop to closing its terminal, and nothing malformed', () => {
+    expect(navigationFor({ kind: 'chat-start', projectPath: 'C:\work\portal', prompt: 'Fix it' })).toEqual({
+      to: 'start-chat',
+      projectPath: 'C:\work\portal',
+      prompt: 'Fix it'
+    })
+    expect(navigationFor({ kind: 'chat-stop', chatId: 'c2' })).toEqual({ to: 'stop-chat', chatId: 'c2' })
+    for (const bad of [
+      { kind: 'chat-start', projectPath: '', prompt: 'x' },
+      { kind: 'chat-start', projectPath: 'C:\p', prompt: '' },
+      { kind: 'chat-start', projectPath: 'C:\p' },
+      { kind: 'chat-stop', chatId: '' },
+      { kind: 'chat-answer', chatId: 'c2', text: 'yes' },
+      { kind: 'chat-approve', chatId: 'c2' }
+    ]) {
+      expect(navigationFor(bad), JSON.stringify(bad)).toBeNull()
     }
   })
 })
