@@ -26,8 +26,22 @@ describe('searchSettings', () => {
   })
 
   it('finds a row by the name of a control inside it', () => {
-    // "Minimized" is a chip of the start-and-close row, not a row of its own.
-    expect(labels('minimizado')).toEqual([pt('settings.system.startClose.label')])
+    // "Ferret" is a segment of the Animal row, not a row of its own.
+    expect(labels('furao')).toEqual([pt('settings.companion.look.animal')])
+  })
+
+  it('finds a row by the name of its group', () => {
+    const hits = labels('arranque e fecho')
+    expect(hits).toContain(pt('settings.system.startup.labelWindows'))
+    expect(hits).toContain(pt('settings.system.minimized.label'))
+    expect(hits).toContain(pt('settings.system.closeToTray.label'))
+  })
+
+  it('names a row the way the platform shows it', () => {
+    expect(labels('arranque e fecho', 'darwin')).toEqual([
+      pt('settings.system.startup.label'),
+      pt('settings.system.minimized.labelMac')
+    ])
   })
 
   it('puts label matches ahead of matches in the explanation', () => {

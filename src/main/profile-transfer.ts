@@ -44,7 +44,7 @@ import { getApiKey, setApiKey, loadAuthState } from './auth'
 import { loadAccounts } from './accounts'
 import { loadProviderAccounts } from './provider-accounts'
 import { getConfig, loadConfig } from './config'
-import { isLabsOn } from './labs'
+import { isDevModeOn } from './labs'
 import { mayAskAssistant } from './assistant-pure'
 import { reloadStore } from './store'
 import { listDistros, wslHome, wslShareRoot } from './wsl'
@@ -302,7 +302,7 @@ export async function listExportCandidates(): Promise<ExportCandidates> {
 
 /** Labs and the assistant's own switch, read live: the assistant's data is offered, and
  *  exported, only while both are on. */
-const assistantOn = (): boolean => mayAskAssistant(isLabsOn(), getConfig().assistant === true)
+const assistantOn = (): boolean => mayAskAssistant(isDevModeOn(), getConfig().assistant === true)
 
 function countFacts(text: string | undefined): number {
   if (text === undefined) return 0

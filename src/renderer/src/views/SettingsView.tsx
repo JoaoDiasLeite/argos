@@ -8,9 +8,14 @@
 //
 // Everything here reads a prop and writes through a callback, with two deliberate
 // exceptions kept from the modal: `system` and `updater` are fetched here rather than
-// threaded through App.tsx, because App has never held them and nothing else needs them.
+// threaded through App.tsx, because App has never held them and nothing else needs them
+// (the updater by the version bar at the foot of the nav, SettingsVersionBar.tsx).
+//
+// Every row follows SYSTEM-DESIGN.md §10: one control per kind of choice, one cluster of
+// controls at the end of the row (`.srow-end`, 28 px tall, selects 220 px wide), the
+// explanation behind the "i", the state on the label line.
 
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CCAccountStatus,
   CompanionCharacter,
@@ -25,8 +30,7 @@ import {
   SecretStorageState,
   SystemPrefs,
   UiPrefs,
-  UiPrefsPatch,
-  UpdaterState
+  UiPrefsPatch
 } from '../types'
 import ModelPicker from '../components/ModelPicker'
 import PermissionsModal from '../components/PermissionsModal'
@@ -38,20 +42,21 @@ import ImportProfileModal from '../components/ImportProfileModal'
 import type { ImportPreview } from '../../../shared/profile-transfer'
 import AppearanceSettings from '../components/AppearanceSettings'
 import Hint from '../components/Hint'
+import Toggle from '../components/Toggle'
 import NavRailSettings from '../components/NavRailSettings'
 import CliUpdatesSettings from '../components/CliUpdatesSettings'
+import SettingsVersionBar from '../components/SettingsVersionBar'
 import CompanionVoiceSettings from './CompanionVoiceSettings'
 import './views.css'
 import './SettingsView.css'
 import Select from '../components/Select'
 import { migrateRecentRunbooks } from '../lib/runbook-library'
 import { useT } from '../i18n'
+import { useAssistant } from '../hooks/useLabs'
 import { IS_DARWIN, displayAccelerator } from '../lib/platform'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
-import { useAssistantSwitch, useLabs } from '../hooks/useLabs'
 import { useEnabledProviders } from '../lib/cli-providers'
 import { PROVIDER_IDS, isLastEnabledProvider } from '../../../shared/providers'
-import { NO_TAPS, tapVersion } from '../lib/labs-unlock'
 import { LANGUAGES, isLanguage, plural, type MessageKey } from '../../../shared/i18n'
 import {
   lastSettingsSection,
@@ -153,6 +158,38 @@ function humanBytes(n: number): string {
 // Ledger files are named by UTC day, so "today" must be the UTC date, not the local one.
 const utcToday = () => new Date().toISOString().slice(0, 10)
 
+/** One of two to four short, fixed options (SYSTEM-DESIGN.md §10). */
+function Segmented<V extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  onChange
+}: {
+  label: string
+  value: V
+  options: [V, string][]
+  disabled?: boolean
+  onChange: (value: V) => void
+}) {
+  return (
+    <div className="seg-control" role="group" aria-label={label}>
+      {options.map(([id, text]) => (
+        <button
+          type="button"
+          key={id}
+          className={value === id ? 'on' : ''}
+          aria-pressed={value === id}
+          disabled={disabled}
+          onClick={() => value !== id && onChange(id)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export default function SettingsView({
   models,
   defaultModel,
@@ -170,6 +207,8 @@ export default function SettingsView({
   const t = useT()
   const pane = useRef<HTMLDivElement>(null)
   // A deep link wins; otherwise Settings reopens on the section it was last on.
+  // In effect, not just switched on: developer mode and the assistant's own switch.
+  const assistantOn = useAssistant() === true
   const [section, setSection] = useState<SectionId>(
     () => sectionOf(target?.section) ?? lastSettingsSection() ?? 'appearance'
   )
@@ -309,14 +348,16 @@ export default function SettingsView({
       </span>
     )
 
-  const opsDirRow = (key: 'reportsDir' | 'handoversDir', label: string) => (
+  // A folder row: its label, the path in mono under it (the one second line a row has),
+  // then its buttons, the destructive one last (SYSTEM-DESIGN.md §10).
+  const opsDirRow = (key: 'reportsDir' | 'handoversDir', label: string, hint: string) => (
     <div className="srow" key={key}>
       <div className="srow-text">
-        <span className="srow-label">{label}</span>
+        <span className="srow-label">{label}<Hint text={hint} /></span>
         <code className="settings-path">{opsDirs?.[key] ?? ''}</code>
         {opsErrorLine(key)}
       </div>
-      <div className="settings-btn-pair">
+      <div className="srow-end">
         <button type="button" className="btn-ghost small" onClick={() => void pickOpsDir(key)}>
           {t('settings.interventions.change')}
         </button>
@@ -335,15 +376,15 @@ export default function SettingsView({
   const runbooksDirRow = () => (
     <div className="srow">
       <div className="srow-text">
-        <span className="srow-label">{t('settings.interventions.runbooksDir')}<Hint text={t('settings.interventions.runbooksDirHelp')} /></span>
-        {opsDirs?.runbooksDir ? (
-          <code className="settings-path">{opsDirs.runbooksDir}</code>
-        ) : (
-          <span className="help">{t('settings.interventions.noRunbooksDir')}</span>
-        )}
+        <span className="srow-label">
+          {t('settings.interventions.runbooksDir')}
+          {!opsDirs?.runbooksDir && <span className="srow-value">{t('settings.interventions.noRunbooksDir')}</span>}
+          <Hint text={t('settings.interventions.runbooksDirHelp')} />
+        </span>
+        {opsDirs?.runbooksDir && <code className="settings-path">{opsDirs.runbooksDir}</code>}
         {opsErrorLine('runbooksDir')}
       </div>
-      <div className="settings-btn-pair">
+      <div className="srow-end">
         <button type="button" className="btn-ghost small" onClick={() => void pickOpsDir('runbooksDir')}>
           {t('settings.interventions.change')}
         </button>
@@ -352,7 +393,7 @@ export default function SettingsView({
             <button type="button" className="btn-ghost small" onClick={() => void openOpsDir('runbooksDir')}>
               {t('settings.interventions.open')}
             </button>
-            <button type="button" className="btn-ghost small" onClick={() => void patchOpsPrefs('runbooksDir', { runbooksDir: null })}>
+            <button type="button" className="btn-ghost small danger" onClick={() => void patchOpsPrefs('runbooksDir', { runbooksDir: null })}>
               {t('settings.interventions.remove')}
             </button>
           </>
@@ -361,26 +402,25 @@ export default function SettingsView({
     </div>
   )
 
+  // The runbooks opened one by one. Nothing on this page adds one (that happens where a
+  // runbook is picked), so the row only shows while there is something to remove.
   const runbookFoldersRow = () => {
     const folders = opsDirs?.runbookFolders ?? []
+    if (folders.length === 0) return null
     return (
       <div className="srow">
         <div className="srow-text">
           <span className="srow-label">{t('settings.interventions.runbookFolders')}</span>
-          {folders.length === 0 ? (
-            <span className="help">{t('settings.interventions.noRunbookFolders')}</span>
-          ) : (
-            <ul className="settings-runbook-list">
-              {folders.map((dir) => (
-                <li key={dir}>
-                  <code className="settings-path">{dir}</code>
-                  <button type="button" className="btn-ghost small" onClick={() => void removeRunbookFolder(dir)}>
-                    {t('settings.interventions.remove')}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="settings-runbook-list">
+            {folders.map((dir) => (
+              <li key={dir}>
+                <code className="settings-path">{dir}</code>
+                <button type="button" className="btn-ghost small danger" onClick={() => void removeRunbookFolder(dir)}>
+                  {t('settings.interventions.remove')}
+                </button>
+              </li>
+            ))}
+          </ul>
           {opsErrorLine('runbookFolders')}
         </div>
       </div>
@@ -406,18 +446,19 @@ export default function SettingsView({
     intact: number
     empty: number
     imported: number
-    broken: { date: string; reason: string }[]
+    /** `chain`: the day's hash chain itself failed, not the reading of it. */
+    broken: { date: string; reason: string; chain?: boolean }[]
   } | null>(null)
   const verifyWeek = async () => {
     setVerifying(true)
     setVerifyResult(null)
     setWeekResult(null)
-    const out = { intact: 0, empty: 0, imported: 0, broken: [] as { date: string; reason: string }[] }
+    const out = { intact: 0, empty: 0, imported: 0, broken: [] as { date: string; reason: string; chain?: boolean }[] }
     try {
       for (let i = 0; i < 7; i++) {
         const date = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)
         const r = await window.electronAPI.opsVerify(date)
-        if (!r.ok) out.broken.push({ date, reason: r.reason })
+        if (!r.ok) out.broken.push({ date, reason: r.reason, chain: r.brokenAt !== undefined || !!r.imported })
         else if (r.imported) out.imported++
         else if (r.lines === 0) out.empty++
         else out.intact++
@@ -429,6 +470,13 @@ export default function SettingsView({
       setVerifying(false)
     }
   }
+
+  // The days whose hash chain the last check found broken, for the banner over Audit. A day
+  // that could not be read (or a check that threw) is not one: its row line says why.
+  const brokenDays =
+    verifyResult && !verifyResult.ok && (verifyResult.brokenAt !== undefined || !!verifyResult.imported)
+      ? [verifyDate]
+      : (weekResult?.broken.filter((b) => b.chain).map((b) => b.date) ?? [])
 
   const copyLedgerDir = async () => {
     if (!ledger) return
@@ -591,97 +639,6 @@ export default function SettingsView({
     }
   }
 
-  // ── About / auto-update ──
-  // Subscribed for as long as the screen is open, because a check can complete long
-  // after it was started — the 4-hourly background one, for instance.
-  const [updater, setUpdater] = useState<UpdaterState | null>(null)
-  const [checking, setChecking] = useState(false)
-
-  // The hidden "experimental features" switch: seven taps on the version reveal it, and it
-  // stays shown while it is on so it can be turned off again.
-  const labs = useLabs()
-  const [labsRevealed, setLabsRevealed] = useState(false)
-  const tapsRef = useRef(NO_TAPS)
-  const [tapsLeft, setTapsLeft] = useState<number | null>(null)
-  const tapsHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [labsBusy, setLabsBusy] = useState(false)
-  // The assistant orb's own switch, shown under labs only while labs is on.
-  const assistantOn = useAssistantSwitch()
-  const [assistantBusy, setAssistantBusy] = useState(false)
-  const setAssistant = async (on: boolean) => {
-    setAssistantBusy(true)
-    try {
-      await window.electronAPI.setAssistant(on)
-    } finally {
-      setAssistantBusy(false)
-    }
-  }
-  useEffect(() => () => {
-    if (tapsHintTimer.current) clearTimeout(tapsHintTimer.current)
-  }, [])
-  const tapVersionLabel = () => {
-    const r = tapVersion(tapsRef.current, Date.now())
-    tapsRef.current = r.state
-    if (r.unlocked) setLabsRevealed(true)
-    setTapsLeft(r.remaining)
-    if (tapsHintTimer.current) clearTimeout(tapsHintTimer.current)
-    if (r.remaining !== null) tapsHintTimer.current = setTimeout(() => setTapsLeft(null), 1500)
-  }
-  const setLabs = async (on: boolean) => {
-    setLabsBusy(true)
-    try {
-      await window.electronAPI.setLabs(on)
-    } finally {
-      setLabsBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    let cancelled = false
-    window.electronAPI.updaterState().then((s) => {
-      if (!cancelled) setUpdater(s)
-    })
-    const off = window.electronAPI.onUpdaterEvent((s) => {
-      if (!cancelled) setUpdater((prev) => ({ ...(prev ?? s), ...s }))
-    })
-    return () => {
-      cancelled = true
-      off()
-    }
-  }, [])
-
-  const checkForUpdates = async () => {
-    setChecking(true)
-    try {
-      const s = await window.electronAPI.updaterCheck()
-      setUpdater(s)
-    } finally {
-      setChecking(false)
-    }
-  }
-
-  const updaterStatusText = (): string => {
-    if (!updater) return ''
-    switch (updater.state) {
-      case 'disabled':
-        return t('settings.about.updater.disabled')
-      case 'checking':
-        return t('settings.about.updater.checking')
-      case 'available':
-        return updater.manual
-          ? t('settings.about.updater.availableManual', { version: updater.version ?? '' })
-          : t('settings.about.updater.downloading', { version: updater.version ?? '' })
-      case 'not-available':
-        return t('settings.about.updater.upToDate')
-      case 'downloaded':
-        return t('settings.about.updater.downloaded', { version: updater.version ?? '' })
-      case 'error':
-        return updater.error || t('settings.about.updater.failed')
-      default:
-        return ''
-    }
-  }
-
   // ── Claude Code rows: the current value, read from the same files the sheets edit ──
   const [permCounts, setPermCounts] = useState<ClaudePermissions | null>(null)
   const [hooks, setHooks] = useState<ClaudeHooks | null>(null)
@@ -763,29 +720,23 @@ export default function SettingsView({
     }
   }
 
+  // A row that depends on the one above it steps in, and is disabled while that one is off;
+  // it never disappears (SYSTEM-DESIGN.md §10).
   const toggleRow = (
     label: string,
     hint: string,
     checked: boolean,
     onChange: (next: boolean) => void,
-    busy = systemBusy
+    busy = systemBusy,
+    opts: { sub?: boolean; off?: boolean } = {}
   ) => (
-    <div className="srow">
+    <div className={`srow${opts.sub ? ' sub' : ''}${opts.off ? ' off' : ''}`}>
       <div className="srow-text">
         <span className="srow-label">{label}<Hint text={hint} /></span>
       </div>
-      <label className="toggle-switch">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={busy}
-          onChange={(e) => onChange(e.target.checked)}
-          aria-label={label}
-        />
-        <span className="toggle-track">
-          <span className="toggle-thumb" />
-        </span>
-      </label>
+      <div className="srow-end">
+        <Toggle checked={checked} disabled={busy || opts.off} label={label} onChange={onChange} />
+      </div>
     </div>
   )
 
@@ -794,27 +745,37 @@ export default function SettingsView({
     window.electronAPI.sshSecretStorage().then(setSecretStorage).catch(() => {})
   }, [])
 
-  const editRow = (label: string, value: string | undefined, onClick: () => void, action = t('common.edit')) => (
+  // A row whose value is on its label line and whose one action opens a sheet: the small
+  // quiet button with a verb, no arrow (§10). `state` puts a health dot before the value.
+  const editRow = (
+    label: string,
+    value: string | undefined,
+    onClick: () => void,
+    action = t('common.edit'),
+    state?: 'ok' | 'idle'
+  ) => (
     <div className="srow">
       <div className="srow-text">
         <span className="srow-label">
           {label}
-          {value && <span className="srow-value">{value}</span>}
+          {value && <span className={`srow-value${state ? ' ' + state : ''}`}>{value}</span>}
         </span>
       </div>
-      <button
-        type="button"
-        className="btn-ghost small"
-        onClick={onClick}
-        aria-label={t('settings.row.actionAria', { action, label: label.toLowerCase() })}
-      >
-        {action}
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
-      </button>
+      <div className="srow-end">
+        <button
+          type="button"
+          className="btn-ghost small"
+          onClick={onClick}
+          aria-label={t('settings.row.actionAria', { action, label: label.toLowerCase() })}
+        >
+          {action}
+        </button>
+      </div>
     </div>
   )
+
+  /** The end of a row that holds one select, at the row's 220 × 28 (§10). */
+  const end = (children: ReactNode) => <div className="srow-end">{children}</div>
 
   return (
     <div className="settings-screen">
@@ -880,99 +841,9 @@ export default function SettingsView({
           ))}
         </div>
 
-        {/* What used to be the About section: three rows did not earn a page of their own. */}
+        {/* What used to be the About section: one line, and the way into developer mode. */}
         <div className="settings-nav-foot">
-          {updater && (
-            <>
-              {/* No affordance on purpose: tapping it is the hidden way in (see tapVersion). */}
-              <span className="settings-version" onClick={tapVersionLabel}>
-                {t('settings.about.version', { version: updater.currentVersion })}
-                {tapsLeft !== null && (
-                  <span className="settings-taps-left" role="status">
-                    {plural(t, 'settings.about.labs.tapsLeft', tapsLeft)}
-                  </span>
-                )}
-              </span>
-              {updaterStatusText() && (
-                <span className={`help ${updater.state === 'error' ? 'settings-error' : ''}`}>{updaterStatusText()}</span>
-              )}
-              <div className="settings-nav-foot-actions">
-                <button
-                  type="button"
-                  className="btn-ghost small"
-                  onClick={checkForUpdates}
-                  disabled={checking || updater.state === 'disabled' || updater.state === 'checking'}
-                >
-                  {t('settings.about.checkUpdates')}
-                </button>
-                {updater.state === 'available' && updater.manual && (
-                  <button type="button" className="btn-primary small" onClick={() => window.electronAPI.updaterInstall()}>
-                    {t('settings.about.downloadUpdate')}
-                  </button>
-                )}
-                {updater.state === 'downloaded' && (
-                  <button type="button" className="btn-primary small" onClick={() => window.electronAPI.updaterInstall()}>
-                    {t('settings.about.restartUpdate')}
-                  </button>
-                )}
-                <button type="button" className="btn-ghost small" onClick={() => setShowChangelog(true)}>
-                  {t('settings.about.changelog.button')}
-                </button>
-              </div>
-            </>
-          )}
-          {/* Its explanation as plain text: a tooltip would be clipped by the nav's scroll box. */}
-          {(labsRevealed || labs) && (
-            <>
-              <div className="srow">
-                <div className="srow-text">
-                  <span className="srow-label">{t('settings.about.labs.label')}</span>
-                </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={labs}
-                    disabled={labsBusy}
-                    onChange={(e) => void setLabs(e.target.checked)}
-                    aria-label={t('settings.about.labs.label')}
-                  />
-                  <span className="toggle-track">
-                    <span className="toggle-thumb" />
-                  </span>
-                </label>
-              </div>
-              <span className="help">{t('settings.about.labs.hint')}</span>
-            </>
-          )}
-          {/* The assistant's own switch: a second gate, shown only while labs is on. */}
-          {labs && (
-            <>
-              <div className="srow">
-                <div className="srow-text">
-                  <span className="srow-label">{t('settings.about.assistant.label')}</span>
-                </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={assistantOn}
-                    disabled={assistantBusy}
-                    onChange={(e) => void setAssistant(e.target.checked)}
-                    aria-label={t('settings.about.assistant.label')}
-                  />
-                  <span className="toggle-track">
-                    <span className="toggle-thumb" />
-                  </span>
-                </label>
-              </div>
-              <span className="help">{t('settings.about.assistant.hint')}</span>
-              {assistantOn && <AssistantSettings />}
-            </>
-          )}
-          <span className="help settings-credits">
-            {t('settings.about.author')}
-            <br />
-            {t('settings.about.license')}
-          </span>
+          <SettingsVersionBar onShowChangelog={() => setShowChangelog(true)} />
         </div>
       </nav>
 
@@ -989,11 +860,34 @@ export default function SettingsView({
             <>
               <h1 className="settings-title">{t('settings.section.general')}</h1>
 
+              {/* The three choices about who runs what, and in which language, first. */}
+              {ui && (
+                <div className="srow">
+                  <div className="srow-text">
+                    <span className="srow-label">{t('settings.general.language.label')}<Hint text={t('settings.general.language.hint')} /></span>
+                  </div>
+                  {end(
+                    <Select
+                      value={ui.language ?? 'en'}
+                      onChange={(e) => {
+                        if (isLanguage(e.target.value)) onSetUi({ language: e.target.value })
+                      }}
+                      aria-label={t('settings.general.language.label')}
+                    >
+                      {LANGUAGES.map((l) => (
+                        <option key={l.id} value={l.id} lang={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
+              )}
               <div className="srow">
                 <div className="srow-text">
                   <span className="srow-label">{t('settings.general.backgroundModel.label')}<Hint text={t('settings.general.backgroundModel.hint')} /></span>
                 </div>
-                <ModelPicker models={models} value={defaultModel} onChange={onSetDefaultModel} variant="select" />
+                {end(<ModelPicker models={models} value={defaultModel} onChange={onSetDefaultModel} variant="select" />)}
               </div>
               {editRow(t('settings.connection.accounts.label'), accountsValue, onManageAccounts, t('settings.connection.accounts.manage'))}
 
@@ -1015,65 +909,54 @@ export default function SettingsView({
 
               {ui && (
                 <>
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">{t('settings.general.language.label')}<Hint text={t('settings.general.language.hint')} /></span>
-                    </div>
-                    <Select
-                      className="settings-select"
-                      value={ui.language ?? 'en'}
-                      onChange={(e) => {
-                        if (isLanguage(e.target.value)) onSetUi({ language: e.target.value })
-                      }}
-                      aria-label={t('settings.general.language.label')}
-                    >
-                      {LANGUAGES.map((l) => (
-                        <option key={l.id} value={l.id} lang={l.id}>
-                          {l.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-
                   {/* What the rail shows and where the app opens. The weekly planner sits
                       here too: it is also a choice about what navigation offers. */}
                   <div className="eyebrow settings-eyebrow">{t('settings.general.navRail.eyebrow')}</div>
                   <NavRailSettings ui={ui} onSetUi={onSetUi} />
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">{t('settings.general.weekPlanner.label')}<Hint text={t('settings.general.weekPlanner.hint')} /></span>
-                    </div>
-                    <label className="toggle-switch">
-                      <input
-                        type="checkbox"
-                        checked={ui.showWeekPlanner}
-                        onChange={(e) => onSetUi({ showWeekPlanner: e.target.checked })}
-                        aria-label={t('settings.general.weekPlanner.label')}
-                      />
-                      <span className="toggle-track">
-                        <span className="toggle-thumb" />
-                      </span>
-                    </label>
-                  </div>
+                  {toggleRow(
+                    t('settings.general.weekPlanner.label'),
+                    t('settings.general.weekPlanner.hint'),
+                    ui.showWeekPlanner,
+                    (showWeekPlanner) => onSetUi({ showWeekPlanner }),
+                    false
+                  )}
                 </>
               )}
 
               {archivedChats > 0 && (
                 <div className="srow">
                   <div className="srow-text">
-                    <span className="srow-label">{t('settings.general.archived.label')}</span>
-                    <span className="help">{plural(t, 'settings.general.archived.hint', archivedChats)}</span>
+                    <span className="srow-label">
+                      {t('settings.general.archived.label')}
+                      <Hint text={plural(t, 'settings.general.archived.hint', archivedChats)} />
+                    </span>
                   </div>
-                  <button type="button" className="btn-ghost small" onClick={() => void window.electronAPI.openChatExport()}>
-                    {t('settings.general.archived.openFolder')}
-                  </button>
+                  {end(
+                    <button type="button" className="btn-ghost small" onClick={() => void window.electronAPI.openChatExport()}>
+                      {t('settings.general.archived.openFolder')}
+                    </button>
+                  )}
                 </div>
               )}
 
               <div className="eyebrow settings-eyebrow">Claude Code</div>
               {editRow(t('settings.general.permissions.label'), permissionsValue, () => setShowPerms(true))}
               {editRow(t('settings.general.hooks.label'), hooksValue, () => setShowHooks(true))}
-              {editRow(t('settings.general.notifications.label'), notifyValue, () => setShowNotifyHook(true))}
+              {editRow(
+                t('settings.general.notifications.label'),
+                notifyValue,
+                () => setShowNotifyHook(true),
+                t('common.edit'),
+                notifyInstalled ? 'ok' : 'idle'
+              )}
+              {/* Argos, the assistant: what it keeps and what it may spend. Only while it is
+                  in effect (developer mode and its switch in the Alpha menu). */}
+              {assistantOn && (
+                <>
+                  <div className="eyebrow settings-eyebrow">{t('settings.about.assistant.label')}</div>
+                  <AssistantSettings />
+                </>
+              )}
             </>
           )}
 
@@ -1082,71 +965,55 @@ export default function SettingsView({
               <h1 className="settings-title">{t('settings.section.system')}</h1>
               {system ? (
                 <>
-                  {/* Three switches about one thing (how Argos starts and what closing does) as
-                      chips on one row. On macOS the close button always hides the window, as
-                      in any Mac app (main-window-pure.ts), so that chip is not offered. */}
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">
-                        {t('settings.system.startClose.label')}
-                        <Hint
-                          text={[
-                            t('settings.system.startup.hint'),
-                            t(IS_DARWIN ? 'settings.system.minimized.hintMac' : 'settings.system.minimized.hint'),
-                            IS_DARWIN ? '' : t('settings.system.closeToTray.hint')
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                        />
-                      </span>
-                      <div className="settings-chips" role="group" aria-label={t('settings.system.startClose.label')}>
-                        <button
-                          type="button"
-                          className={`settings-chip${system.openAtLogin ? ' on' : ''}`}
-                          aria-pressed={system.openAtLogin}
-                          disabled={systemBusy}
-                          onClick={() => updateSystem({ openAtLogin: !system.openAtLogin })}
-                        >
-                          {isWindows ? t('settings.system.startup.labelWindows') : t('settings.system.startup.label')}
-                        </button>
-                        <button
-                          type="button"
-                          className={`settings-chip${system.startMinimized ? ' on' : ''}`}
-                          aria-pressed={system.startMinimized}
-                          disabled={systemBusy}
-                          onClick={() => updateSystem({ startMinimized: !system.startMinimized })}
-                        >
-                          {t(IS_DARWIN ? 'settings.system.minimized.labelMac' : 'settings.system.minimized.label')}
-                        </button>
-                        {!IS_DARWIN && (
-                          <button
-                            type="button"
-                            className={`settings-chip${system.closeToTray ? ' on' : ''}`}
-                            aria-pressed={system.closeToTray}
-                            disabled={systemBusy}
-                            onClick={() => updateSystem({ closeToTray: !system.closeToTray })}
-                          >
-                            {t('settings.system.closeToTray.label')}
-                          </button>
-                          )}
-                      </div>
-                    </div>
-                  </div>
-                  {isWindows &&
+                  {/* On macOS the close button always hides the window, as in any Mac app
+                      (main-window-pure.ts), so that row is not offered. "Start minimized"
+                      is not stepped in under "Start with Windows": it applies to every
+                      launch, not only the one at sign-in (main-window-pure.ts). */}
+                  <div className="eyebrow settings-eyebrow">{t('settings.system.startClose.label')}</div>
+                  {toggleRow(
+                    isWindows ? t('settings.system.startup.labelWindows') : t('settings.system.startup.label'),
+                    t('settings.system.startup.hint'),
+                    system.openAtLogin,
+                    (openAtLogin) => updateSystem({ openAtLogin })
+                  )}
+                  {toggleRow(
+                    t(IS_DARWIN ? 'settings.system.minimized.labelMac' : 'settings.system.minimized.label'),
+                    t(IS_DARWIN ? 'settings.system.minimized.hintMac' : 'settings.system.minimized.hint'),
+                    system.startMinimized,
+                    (startMinimized) => updateSystem({ startMinimized })
+                  )}
+                  {!IS_DARWIN &&
                     toggleRow(
-                      t('settings.system.explorerMenu.label'),
-                      t('settings.system.explorerMenu.hint'),
-                      system.explorerContextMenu,
-                      (explorerContextMenu) => updateSystem({ explorerContextMenu })
+                      t('settings.system.closeToTray.label'),
+                      t('settings.system.closeToTray.hint'),
+                      system.closeToTray,
+                      (closeToTray) => updateSystem({ closeToTray })
                     )}
+                </>
+              ) : (
+                <p className="help">{t('settings.system.loading')}</p>
+              )}
 
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">{t('settings.system.shortcut.label')}<Hint text={t('settings.system.shortcut.hint')} /></span>
-                      {shortcutStatus(system.overlayShortcut || AUTO_LAUNCHER_SHORTCUT, registeredShortcut, t('settings.system.shortcut.failed'))}
-                    </div>
+              {/* What Argos adds to the operating system, named for it. */}
+              <div className="eyebrow settings-eyebrow">
+                {t(isWindows ? 'settings.system.group.windows' : IS_DARWIN ? 'settings.system.group.mac' : 'settings.system.group.other')}
+              </div>
+              {system &&
+                isWindows &&
+                toggleRow(
+                  t('settings.system.explorerMenu.label'),
+                  t('settings.system.explorerMenu.hint'),
+                  system.explorerContextMenu,
+                  (explorerContextMenu) => updateSystem({ explorerContextMenu })
+                )}
+              {system && (
+                <div className="srow">
+                  <div className="srow-text">
+                    <span className="srow-label">{t('settings.system.shortcut.label')}<Hint text={t('settings.system.shortcut.hint')} /></span>
+                    {shortcutStatus(system.overlayShortcut || AUTO_LAUNCHER_SHORTCUT, registeredShortcut, t('settings.system.shortcut.failed'))}
+                  </div>
+                  {end(
                     <Select
-                      className="settings-select"
                       value={system.overlayShortcut}
                       disabled={systemBusy}
                       onChange={(e) => updateSystem({ overlayShortcut: e.target.value })}
@@ -1158,18 +1025,16 @@ export default function SettingsView({
                       <option value="Ctrl+Alt+Space">{displayAccelerator('Ctrl+Alt+Space')}</option>
                       <option value="Ctrl+Alt+K">{displayAccelerator('Ctrl+Alt+K')}</option>
                     </Select>
-                  </div>
-                </>
-              ) : (
-                <p className="help">{t('settings.system.loading')}</p>
+                  )}
+                </div>
               )}
-
+              {/* A state, not a setting: there is nothing to choose. */}
               {secretStorage && (
                 <div className="srow">
                   <div className="srow-text">
                     <span className="srow-label">
                       {t('settings.connection.secrets.label')}
-                      <span className="srow-value">
+                      <span className={`srow-value ${secretStorage.encrypted ? 'ok' : 'warn'}`}>
                         {secretStorage.encrypted ? t('settings.connection.secrets.encrypted') : t('settings.connection.secrets.plain')}
                       </span>
                     </span>
@@ -1183,7 +1048,7 @@ export default function SettingsView({
                   <span className="srow-label">{t('settings.transfer.label')}<Hint text={t('settings.transfer.hint')} /></span>
                   {importError && <span className="help settings-error">{importError}</span>}
                 </div>
-                <div className="settings-btn-pair">
+                <div className="srow-end">
                   <button type="button" className="btn-ghost small" onClick={() => setShowExport(true)}>
                     {t('settings.transfer.export')}
                   </button>
@@ -1210,150 +1075,129 @@ export default function SettingsView({
                 </p>
               )}
               {companion ? (
-                <>
-                  <div className="settings-groups">
+                <div className="settings-groups">
                   <div className="settings-group">
-                  <div className="eyebrow settings-eyebrow">{t('settings.companion.group.presence')}</div>
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">
-                        {t('settings.companion.look.label')}
-                        <Hint text={t('settings.companion.character.hint') + ' ' + t('settings.companion.size.hint')} />
-                      </span>
+                    <div className="eyebrow settings-eyebrow">{t('settings.companion.group.presence')}</div>
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">{t('settings.companion.look.animal')}<Hint text={t('settings.companion.character.hint')} /></span>
+                      </div>
+                      {end(
+                        <Segmented
+                          label={t('settings.companion.look.animal')}
+                          value={companion.character}
+                          disabled={companionBusy}
+                          options={[
+                            ['dog', t('settings.companion.character.dog')],
+                            ['ferret', t('settings.companion.character.ferret')]
+                          ]}
+                          onChange={(character: CompanionCharacter) => updateCompanion({ character })}
+                        />
+                      )}
                     </div>
-                    <div className="settings-fields">
-                      <Select
-                        className="settings-select-s"
-                        value={companion.character}
-                        disabled={companionBusy}
-                        onChange={(e) => updateCompanion({ character: e.target.value as CompanionCharacter })}
-                        aria-label={t('settings.companion.look.animal')}
-                      >
-                        <option value="dog">{t('settings.companion.character.dog')}</option>
-                        <option value="ferret">{t('settings.companion.character.ferret')}</option>
-                      </Select>
-                      <Select
-                        className="settings-select-s"
-                        value={companion.size}
-                        disabled={companionBusy}
-                        onChange={(e) => updateCompanion({ size: e.target.value as CompanionPrefs['size'] })}
-                        aria-label={t('settings.companion.size.label')}
-                      >
-                        <option value="small">{t('settings.companion.size.small')}</option>
-                        <option value="normal">{t('settings.companion.size.normal')}</option>
-                        <option value="large">{t('settings.companion.size.large')}</option>
-                      </Select>
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">{t('settings.companion.size.label')}<Hint text={t('settings.companion.size.hint')} /></span>
+                      </div>
+                      {end(
+                        <Segmented
+                          label={t('settings.companion.size.label')}
+                          value={companion.size}
+                          disabled={companionBusy}
+                          options={[
+                            ['small', t('settings.companion.size.small')],
+                            ['normal', t('settings.companion.size.normal')],
+                            ['large', t('settings.companion.size.large')]
+                          ]}
+                          onChange={(size: CompanionPrefs['size']) => updateCompanion({ size })}
+                        />
+                      )}
                     </div>
-                  </div>
-                  {toggleRow(
-                    t('settings.companion.stay.label'),
-                    t('settings.companion.stay.hint'),
-                    companion.stayOnScreen,
-                    (stayOnScreen) => updateCompanion({ stayOnScreen }),
-                    companionBusy
-                  )}
-                  {/* Only with the pet up all day: that is the only time he walks. */}
-                  {companion.stayOnScreen &&
-                    toggleRow(
+                    {toggleRow(
+                      t('settings.companion.stay.label'),
+                      t('settings.companion.stay.hint'),
+                      companion.stayOnScreen,
+                      (stayOnScreen) => updateCompanion({ stayOnScreen }),
+                      companionBusy
+                    )}
+                    {/* Only with the pet up all day: that is the only time he walks. */}
+                    {toggleRow(
                       t('settings.companion.walk.label'),
                       t('settings.companion.walk.hint'),
                       companion.walk,
                       (walk) => updateCompanion({ walk }),
-                      companionBusy
+                      companionBusy,
+                      { sub: true, off: !companion.stayOnScreen }
                     )}
-                  {companion.stayOnScreen &&
-                    toggleRow(
+                    {toggleRow(
                       t('settings.companion.follow.label'),
                       t('settings.companion.follow.hint'),
                       companion.follow,
                       (follow) => updateCompanion({ follow }),
+                      companionBusy,
+                      { sub: true, off: !companion.stayOnScreen }
+                    )}
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">
+                          {t('settings.companion.shortcut.label')}
+                          <Hint text={t(IS_DARWIN ? 'settings.companion.shortcut.hintMac' : 'settings.companion.shortcut.hint')} />
+                        </span>
+                        {shortcutStatus(companion.shortcut || AUTO_COMPANION_SHORTCUT, companionShortcut, t('settings.companion.shortcut.failed'))}
+                      </div>
+                      {/* Never Ctrl+Shift+A: Teams takes it to accept a call (companion-window.ts). */}
+                      {end(
+                        <Select
+                          value={companion.shortcut}
+                          disabled={companionBusy}
+                          onChange={(e) => updateCompanion({ shortcut: e.target.value })}
+                          aria-label={t('settings.companion.shortcut.label')}
+                        >
+                          <option value="">{t('settings.companion.shortcut.auto', { shortcut: displayAccelerator(AUTO_COMPANION_SHORTCUT) })}</option>
+                          <option value="Ctrl+Alt+A">{displayAccelerator('Ctrl+Alt+A')}</option>
+                          <option value="Ctrl+Shift+Alt+A">{displayAccelerator('Ctrl+Shift+Alt+A')}</option>
+                          <option value="Ctrl+Alt+Q">{displayAccelerator('Ctrl+Alt+Q')}</option>
+                          <option value="Ctrl+Alt+J">{displayAccelerator('Ctrl+Alt+J')}</option>
+                        </Select>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="settings-group">
+                    <div className="eyebrow settings-eyebrow">{t('settings.companion.group.alerts')}</div>
+                    {toggleRow(
+                      t('settings.companion.terminalAlerts.label'),
+                      t('settings.companion.terminalAlerts.hint'),
+                      companion.terminalAlerts,
+                      (terminalAlerts) => updateCompanion({ terminalAlerts }),
                       companionBusy
                     )}
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">
-                        {t('settings.companion.shortcut.label')}
-                        <Hint text={t(IS_DARWIN ? 'settings.companion.shortcut.hintMac' : 'settings.companion.shortcut.hint')} />
-                      </span>
-                      {shortcutStatus(companion.shortcut || AUTO_COMPANION_SHORTCUT, companionShortcut, t('settings.companion.shortcut.failed'))}
-                    </div>
-                    {/* Never Ctrl+Shift+A: Teams takes it to accept a call (companion-window.ts). */}
-                    <Select
-                      className="settings-select"
-                      value={companion.shortcut}
-                      disabled={companionBusy}
-                      onChange={(e) => updateCompanion({ shortcut: e.target.value })}
-                      aria-label={t('settings.companion.shortcut.label')}
-                    >
-                      <option value="">{t('settings.companion.shortcut.auto', { shortcut: displayAccelerator(AUTO_COMPANION_SHORTCUT) })}</option>
-                      <option value="Ctrl+Alt+A">{displayAccelerator('Ctrl+Alt+A')}</option>
-                      <option value="Ctrl+Shift+Alt+A">{displayAccelerator('Ctrl+Shift+Alt+A')}</option>
-                      <option value="Ctrl+Alt+Q">{displayAccelerator('Ctrl+Alt+Q')}</option>
-                      <option value="Ctrl+Alt+J">{displayAccelerator('Ctrl+Alt+J')}</option>
-                    </Select>
+                    {toggleRow(
+                      t('settings.companion.planAlerts.label'),
+                      t('settings.companion.planAlerts.hint'),
+                      companion.planAlerts,
+                      (planAlerts) => updateCompanion({ planAlerts }),
+                      companionBusy
+                    )}
+                    {/* macOS Focus cannot be read, but a full-screen app in front can
+                        (companion-darwin.ts), so there the row speaks of that alone. */}
+                    {toggleRow(
+                      t(IS_DARWIN ? 'settings.companion.focusAssist.labelMac' : 'settings.companion.focusAssist.label'),
+                      t(IS_DARWIN ? 'settings.companion.focusAssist.hintMac' : 'settings.companion.focusAssist.hint'),
+                      companion.focusAssist,
+                      (focusAssist) => updateCompanion({ focusAssist }),
+                      companionBusy
+                    )}
                   </div>
 
-                  </div>
                   <div className="settings-group">
-                  <div className="eyebrow settings-eyebrow">{t('settings.companion.group.alerts')}</div>
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">
-                        {t('settings.companion.alertWhen.label')}
-                        <Hint text={t('settings.companion.terminalAlerts.hint') + ' ' + t('settings.companion.planAlerts.hint')} />
-                      </span>
-                    </div>
-                    <div className="settings-chips plain" role="group" aria-label={t('settings.companion.alertWhen.label')}>
-                      <button
-                        type="button"
-                        className={`settings-chip${companion.terminalAlerts ? ' on' : ''}`}
-                        aria-pressed={companion.terminalAlerts}
-                        disabled={companionBusy}
-                        onClick={() => updateCompanion({ terminalAlerts: !companion.terminalAlerts })}
-                      >
-                        {t('settings.companion.alertWhen.chat')}
-                      </button>
-                      <button
-                        type="button"
-                        className={`settings-chip${companion.planAlerts ? ' on' : ''}`}
-                        aria-pressed={companion.planAlerts}
-                        disabled={companionBusy}
-                        onClick={() => updateCompanion({ planAlerts: !companion.planAlerts })}
-                      >
-                        {t('settings.companion.alertWhen.plan')}
-                      </button>
-                    </div>
-                  </div>
-                  {/* macOS Focus cannot be read, but a full-screen app in front can
-                      (companion-darwin.ts), so there the row speaks of that alone. */}
-                  {toggleRow(
-                    t(IS_DARWIN ? 'settings.companion.focusAssist.labelMac' : 'settings.companion.focusAssist.label'),
-                    t(IS_DARWIN ? 'settings.companion.focusAssist.hintMac' : 'settings.companion.focusAssist.hint'),
-                    companion.focusAssist,
-                    (focusAssist) => updateCompanion({ focusAssist }),
-                    companionBusy
-                  )}
-
-                  </div>
-                  <div className="settings-group">
-                  <div className="eyebrow settings-eyebrow">{t('settings.companion.group.reminders')}</div>
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">
-                        {t('settings.companion.times.label')}
-                        <Hint
-                          text={
-                            t('settings.companion.leadTime.label') + ': ' + t('settings.companion.leadTime.hint') + ' ' +
-                            t('settings.companion.morning.label') + ': ' + t('settings.companion.morning.hint')
-                          }
-                        />
-                      </span>
-                    </div>
-                    <div className="settings-fields">
-                      <label className="settings-field">
-                        <span className="settings-field-cap">{t('settings.companion.leadTime.label')}</span>
+                    <div className="eyebrow settings-eyebrow">{t('settings.companion.group.reminders')}</div>
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">{t('settings.companion.leadTime.label')}<Hint text={t('settings.companion.leadTime.hint')} /></span>
+                      </div>
+                      {end(
                         <Select
-                          className="settings-select-s"
                           value={String(companion.leadMinutes)}
                           disabled={companionBusy}
                           onChange={(e) => updateCompanion({ leadMinutes: Number(e.target.value) })}
@@ -1372,11 +1216,14 @@ export default function SettingsView({
                               </option>
                             ))}
                         </Select>
-                      </label>
-                      <label className="settings-field">
-                        <span className="settings-field-cap">{t('settings.companion.morning.label')}</span>
+                      )}
+                    </div>
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">{t('settings.companion.morning.label')}<Hint text={t('settings.companion.morning.hint')} /></span>
+                      </div>
+                      {end(
                         <Select
-                          className="settings-select-s"
                           value={String(companion.morningHour)}
                           disabled={companionBusy}
                           onChange={(e) => updateCompanion({ morningHour: Number(e.target.value) })}
@@ -1390,88 +1237,87 @@ export default function SettingsView({
                               </option>
                             ))}
                         </Select>
-                      </label>
+                      )}
                     </div>
+                    {toggleRow(
+                      t('settings.companion.askModel.label'),
+                      t('settings.companion.askModel.hint'),
+                      companion.askModel,
+                      (askModel) => updateCompanion({ askModel }),
+                      companionBusy
+                    )}
                   </div>
-                  {toggleRow(
-                    t('settings.companion.askModel.label'),
-                    t('settings.companion.askModel.hint'),
-                    companion.askModel,
-                    (askModel) => updateCompanion({ askModel }),
-                    companionBusy
-                  )}
 
-                  </div>
                   <div className="settings-group">
-                  <div className="eyebrow settings-eyebrow">{t('settings.companion.group.privacy')}</div>
-                  {toggleRow(
-                    t('settings.companion.capture.label'),
-                    t('settings.companion.capture.hint'),
-                    companion.hideFromCapture,
-                    (hideFromCapture) => updateCompanion({ hideFromCapture }),
-                    companionBusy
-                  )}
-                  {toggleRow(
-                    t('settings.companion.voice.label'),
-                    t('settings.companion.voice.hint'),
-                    companion.voice,
-                    (voice) => updateCompanion({ voice }),
-                    companionBusy
-                  )}
-                  {companion.voice && (
+                    <div className="eyebrow settings-eyebrow">{t('settings.companion.group.dictation')}</div>
+                    {toggleRow(
+                      t('settings.companion.voice.label'),
+                      t('settings.companion.voice.hint') + ' ' + t('settings.companion.voice.privacy'),
+                      companion.voice,
+                      (voice) => updateCompanion({ voice }),
+                      companionBusy
+                    )}
                     <CompanionVoiceSettings
                       prefs={companion}
                       busy={companionBusy}
                       registeredShortcut={companionVoiceShortcut}
                       onChange={(patch) => void updateCompanion(patch)}
                     />
-                  )}
-                  <div className="srow">
-                    <div className="srow-text">
-                      <span className="srow-label">{t('settings.companion.obsidian.label')}<Hint text={t('settings.companion.obsidian.hint')} /></span>
-                      {obsidianVault ? (
-                        <code className="settings-path">{obsidianVault}</code>
-                      ) : (
-                        <span className="help">{t('settings.companion.obsidian.off')}</span>
-                      )}
-                      {vault && !vault.exists && (
-                        <span className="help settings-error" role="alert">
-                          {t('settings.companion.obsidian.missing')}
-                        </span>
-                      )}
-                      {vault?.exists && !vault.isVault && (
-                        <span className="help">{t('settings.companion.obsidian.notVault')}</span>
-                      )}
-                    </div>
-                    <div className="settings-btn-pair">
-                      <button type="button" className="btn-ghost small" disabled={companionBusy} onClick={() => void pickVault()}>
-                        {obsidianVault ? t('settings.companion.obsidian.change') : t('settings.companion.obsidian.choose')}
-                      </button>
-                      {obsidianVault && (
-                        <button
-                          type="button"
-                          className="btn-ghost small"
-                          disabled={companionBusy}
-                          onClick={() => {
-                            setObsidianResult(null)
-                            void updateCompanion({ obsidianVault: '' })
-                          }}
-                        >
-                          {t('settings.companion.obsidian.turnOff')}
-                        </button>
-                      )}
-                    </div>
                   </div>
-                  {obsidianVault && (
-                    <>
-                      <div className="srow">
-                        <div className="srow-text">
-                          <span className="srow-label">{t('settings.companion.obsidian.folder.label')}<Hint text={t('settings.companion.obsidian.folder.hint')} /></span>
-                        </div>
+
+                  <div className="settings-group">
+                    <div className="eyebrow settings-eyebrow">{t('settings.companion.group.privacy')}</div>
+                    {toggleRow(
+                      t('settings.companion.capture.label'),
+                      t('settings.companion.capture.hint'),
+                      companion.hideFromCapture,
+                      (hideFromCapture) => updateCompanion({ hideFromCapture }),
+                      companionBusy
+                    )}
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">
+                          {t('settings.companion.obsidian.label')}
+                          {!obsidianVault && <span className="srow-value">{t('settings.companion.obsidian.offShort')}</span>}
+                          <Hint text={t('settings.companion.obsidian.hint')} />
+                        </span>
+                        {obsidianVault && <code className="settings-path">{obsidianVault}</code>}
+                        {vault && !vault.exists && (
+                          <span className="help settings-error" role="alert">
+                            {t('settings.companion.obsidian.missing')}
+                          </span>
+                        )}
+                        {vault?.exists && !vault.isVault && <span className="help settings-warn">{t('settings.companion.obsidian.notVault')}</span>}
+                      </div>
+                      <div className="srow-end">
+                        <button type="button" className="btn-ghost small" disabled={companionBusy} onClick={() => void pickVault()}>
+                          {obsidianVault ? t('settings.companion.obsidian.change') : t('settings.companion.obsidian.choose')}
+                        </button>
+                        {obsidianVault && (
+                          <button
+                            type="button"
+                            className="btn-ghost small"
+                            disabled={companionBusy}
+                            onClick={() => {
+                              setObsidianResult(null)
+                              void updateCompanion({ obsidianVault: '' })
+                            }}
+                          >
+                            {t('settings.companion.obsidian.turnOff')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {/* Both only mean something with a vault: stepped in, and disabled without one. */}
+                    <div className={`srow sub${obsidianVault ? '' : ' off'}`}>
+                      <div className="srow-text">
+                        <span className="srow-label">{t('settings.companion.obsidian.folder.label')}<Hint text={t('settings.companion.obsidian.folder.hint')} /></span>
+                      </div>
+                      {end(
                         <input
                           className="text-input"
                           value={obsidianFolder ?? companion.obsidianFolder}
-                          disabled={companionBusy}
+                          disabled={companionBusy || !obsidianVault}
                           placeholder={t('settings.companion.obsidian.folder.root')}
                           aria-label={t('settings.companion.obsidian.folder.label')}
                           onChange={(e) => setObsidianFolder(e.target.value)}
@@ -1481,29 +1327,29 @@ export default function SettingsView({
                             if (e.key === 'Escape') setObsidianFolder(null)
                           }}
                         />
-                      </div>
-                      <div className="srow">
-                        <div className="srow-text">
-                          <span className="srow-label">{t('settings.companion.obsidian.export.label')}</span>
-                          <span className="help">
-                            {obsidianResult
-                              ? obsidianResult.failed
-                                ? t('settings.companion.obsidian.export.failed', { n: obsidianResult.exported, failed: obsidianResult.failed })
-                                : obsidianResult.exported
-                                  ? plural(t, 'settings.companion.obsidian.export.done', obsidianResult.exported)
-                                  : t('settings.companion.obsidian.export.none')
-                              : t('settings.companion.obsidian.export.hint')}
+                      )}
+                    </div>
+                    <div className={`srow sub${obsidianVault ? '' : ' off'}`}>
+                      <div className="srow-text">
+                        <span className="srow-label">{t('settings.companion.obsidian.export.label')}<Hint text={t('settings.companion.obsidian.export.hint')} /></span>
+                        {obsidianResult && (
+                          <span className={`settings-result ${obsidianResult.failed ? 'err' : 'ok'}`} role="status">
+                            {obsidianResult.failed
+                              ? t('settings.companion.obsidian.export.failed', { n: obsidianResult.exported, failed: obsidianResult.failed })
+                              : obsidianResult.exported
+                                ? plural(t, 'settings.companion.obsidian.export.done', obsidianResult.exported)
+                                : t('settings.companion.obsidian.export.none')}
                           </span>
-                        </div>
-                        <button type="button" className="btn-ghost small" disabled={companionBusy || !vault?.exists} onClick={() => void exportObsidian()}>
+                        )}
+                      </div>
+                      {end(
+                        <button type="button" className="btn-ghost small" disabled={companionBusy || !obsidianVault || !vault?.exists} onClick={() => void exportObsidian()}>
                           {t('settings.companion.obsidian.export.action')}
                         </button>
-                      </div>
-                    </>
-                  )}
+                      )}
+                    </div>
                   </div>
-                  </div>
-                </>
+                </div>
               ) : (
                 <p className="help">{t('settings.companion.loading')}</p>
               )}
@@ -1513,123 +1359,130 @@ export default function SettingsView({
           {section === 'ops' && (
             <>
               <h1 className="settings-title">{t('settings.section.ops')}</h1>
+              <p className="help settings-lead">{t('settings.ops.intro')}</p>
               <div className="settings-groups">
                 <div className="settings-group">
-                  <div className="eyebrow settings-eyebrow">
-                    {t('settings.ops.group.folders')}
-                    <Hint text={t('settings.interventions.lead')} />
-                  </div>
-              {opsDirs ? (
-                <>
-                  {runbooksDirRow()}
-                  {runbookFoldersRow()}
-                  {opsDirRow('reportsDir', t('settings.interventions.reports'))}
-                  {opsDirRow('handoversDir', t('settings.interventions.handovers'))}
-                </>
-              ) : (
-                <p className="help">{t('common.loading')}</p>
-              )}
+                  <div className="eyebrow settings-eyebrow">{t('settings.ops.group.folders')}</div>
+                  {opsDirs ? (
+                    <>
+                      {runbooksDirRow()}
+                      {runbookFoldersRow()}
+                      {opsDirRow('reportsDir', t('settings.interventions.reports'), t('settings.interventions.reportsHelp'))}
+                      {opsDirRow('handoversDir', t('settings.interventions.handovers'), t('settings.interventions.handoversHelp'))}
+                    </>
+                  ) : (
+                    <p className="help">{t('common.loading')}</p>
+                  )}
                 </div>
                 <div className="settings-group">
-                  <div className="eyebrow settings-eyebrow">
-                    {t('settings.ops.group.audit')}
-                    <Hint text={t('settings.ops.lead')} />
-                  </div>
-              {ledger ? (
-                <div className="srow">
-                  <div className="srow-text">
-                    <span className="srow-label">{t('settings.ops.folder.label')}</span>
-                    <code className="settings-path">{ledger.dir}</code>
-                    <span className="help">
-                      {t('settings.ops.folder.summary', {
-                        files: plural(t, 'settings.ops.folder.files', ledger.files),
-                        size: humanBytes(ledger.bytes)
-                      })}
-                    </span>
-                  </div>
-                  <div className="settings-btn-pair">
-                    <button type="button" className="btn-ghost small" onClick={() => void window.electronAPI.opsOpenFolder('audit')}>
-                      {t('settings.interventions.open')}
-                    </button>
-                    <button type="button" className="btn-ghost small" onClick={copyLedgerDir}>
-                      {dirCopied ? t('settings.ops.folder.copied') : t('settings.ops.folder.copy')}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <p className="help">{t('common.loading')}</p>
-              )}
-
-              <div className="srow settings-verify">
-                <div className="srow-text">
-                  <span className="srow-label">{t('settings.ops.verify.label')}<Hint text={t('settings.ops.verify.hint')} /></span>
-                  {weekResult && (
-                    <span className={`help settings-result ${weekResult.broken.length ? 'err' : weekResult.intact ? 'ok' : ''}`} role="status">
-                      {weekResult.broken.length
-                        ? weekResult.broken
-                            .map((b) => t('settings.ops.verify.weekBroken', { date: b.date, reason: b.reason }))
-                            .join(' ')
-                        : t('settings.ops.verify.weekOk', {
-                            intact: weekResult.intact,
-                            empty: weekResult.empty,
-                            imported: weekResult.imported
-                          })}
-                    </span>
+                  {/* The one case on this page that earns a banner: the log was tampered with
+                      or damaged. Routine results stay on the row's second line. */}
+                  {brokenDays.length > 0 && (
+                    <div className="block err settings-banner" role="alert">
+                      {t('settings.ops.verify.banner', { dates: brokenDays.join(', ') })}
+                    </div>
                   )}
-                  {verifyResult && (
-                    <span
-                      className={`help settings-result ${verifyResult.ok ? (verifyResult.lines === 0 || verifyResult.imported ? '' : 'ok') : 'err'}`}
-                      role="status"
-                    >
-                      {verifyResult.ok
-                        ? verifyResult.lines === 0
-                          ? verifyResult.imported
-                            ? ''
-                            : t('settings.ops.verify.noEntries')
-                          : t('settings.ops.verify.intact', { lines: plural(t, 'settings.ops.verify.lines', verifyResult.lines) })
-                        : verifyResult.imported
-                          ? verifyResult.brokenAt !== undefined
-                            ? t('settings.ops.verify.importedBrokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
-                            : t('settings.ops.verify.importedBroken', { reason: verifyResult.reason })
-                          : verifyResult.brokenAt !== undefined
-                            ? t('settings.ops.verify.brokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
-                            : t('settings.ops.verify.broken', { reason: verifyResult.reason })}
-                      {/* An imported day is never shown as plainly verified: its chain cannot prove where it was written. */}
-                      {verifyResult.ok && verifyResult.imported && (
-                        <>
-                          {verifyResult.lines > 0 && ' · '}
-                          {t('settings.ops.verify.imported', { lines: plural(t, 'settings.ops.verify.lines', verifyResult.imported.lines) })}
-                          {verifyResult.imported.archive && verifyResult.imported.importedAt && (
-                            <>
-                              {' '}
-                              {t('settings.ops.verify.importedSource', {
-                                archive: verifyResult.imported.archive,
-                                date: verifyResult.imported.importedAt.slice(0, 10)
+                  <div className="eyebrow settings-eyebrow">{t('settings.ops.group.audit')}</div>
+                  {ledger ? (
+                    <div className="srow">
+                      <div className="srow-text">
+                        <span className="srow-label">
+                          {t('settings.ops.folder.label')}
+                          <span className="srow-value">
+                            {t('settings.ops.folder.summary', {
+                              files: plural(t, 'settings.ops.folder.files', ledger.files),
+                              size: humanBytes(ledger.bytes)
+                            })}
+                          </span>
+                          <Hint text={t('settings.ops.lead')} />
+                        </span>
+                        <code className="settings-path">{ledger.dir}</code>
+                      </div>
+                      <div className="srow-end">
+                        <button type="button" className="btn-ghost small" onClick={() => void window.electronAPI.opsOpenFolder('audit')}>
+                          {t('settings.interventions.open')}
+                        </button>
+                        <button type="button" className="btn-ghost small" onClick={copyLedgerDir}>
+                          {dirCopied ? t('settings.ops.folder.copied') : t('settings.ops.folder.copy')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="help">{t('common.loading')}</p>
+                  )}
+
+                  <div className="srow">
+                    <div className="srow-text">
+                      <span className="srow-label">{t('settings.ops.verify.label')}<Hint text={t('settings.ops.verify.hint')} /></span>
+                      {weekResult && (
+                        <span className={`settings-result ${weekResult.broken.length ? 'err' : weekResult.intact ? 'ok' : ''}`} role="status">
+                          {weekResult.broken.length
+                            ? weekResult.broken
+                                .map((b) => t('settings.ops.verify.weekBroken', { date: b.date, reason: b.reason }))
+                                .join(' ')
+                            : t('settings.ops.verify.weekOk', {
+                                intact: weekResult.intact,
+                                empty: weekResult.empty,
+                                imported: weekResult.imported
                               })}
+                        </span>
+                      )}
+                      {verifyResult && (
+                        <span
+                          className={`settings-result ${verifyResult.ok ? (verifyResult.lines === 0 || verifyResult.imported ? '' : 'ok') : 'err'}`}
+                          role="status"
+                        >
+                          {verifyResult.ok
+                            ? verifyResult.lines === 0
+                              ? verifyResult.imported
+                                ? ''
+                                : t('settings.ops.verify.noEntries')
+                              : t('settings.ops.verify.intact', { lines: plural(t, 'settings.ops.verify.lines', verifyResult.lines) })
+                            : verifyResult.imported
+                              ? verifyResult.brokenAt !== undefined
+                                ? t('settings.ops.verify.importedBrokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
+                                : t('settings.ops.verify.importedBroken', { reason: verifyResult.reason })
+                              : verifyResult.brokenAt !== undefined
+                                ? t('settings.ops.verify.brokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
+                                : t('settings.ops.verify.broken', { reason: verifyResult.reason })}
+                          {/* An imported day is never shown as plainly verified: its chain cannot prove where it was written. */}
+                          {verifyResult.ok && verifyResult.imported && (
+                            <>
+                              {verifyResult.lines > 0 && ' · '}
+                              {t('settings.ops.verify.imported', { lines: plural(t, 'settings.ops.verify.lines', verifyResult.imported.lines) })}
+                              {verifyResult.imported.archive && verifyResult.imported.importedAt && (
+                                <>
+                                  {' '}
+                                  {t('settings.ops.verify.importedSource', {
+                                    archive: verifyResult.imported.archive,
+                                    date: verifyResult.imported.importedAt.slice(0, 10)
+                                  })}
+                                </>
+                              )}
                             </>
                           )}
-                        </>
+                        </span>
                       )}
-                    </span>
-                  )}
-                </div>
-                <input
-                  type="date"
-                  className="text-input settings-date"
-                  value={verifyDate}
-                  onChange={(e) => {
-                    setVerifyDate(e.target.value)
-                    setVerifyResult(null)
-                  }}
-                  aria-label={t('settings.ops.verify.dayAria')}
-                />
-                <button type="button" className="btn-ghost small" onClick={verifyLedger} disabled={verifying || !verifyDate}>
-                  {verifying ? t('settings.ops.verify.verifying') : t('settings.ops.verify.button')}
-                </button>
-                <button type="button" className="btn-ghost small" onClick={verifyWeek} disabled={verifying}>
-                  {t('settings.ops.verify.week')}
-                </button>
-              </div>
+                    </div>
+                    <div className="srow-end">
+                      <input
+                        type="date"
+                        className="text-input settings-date"
+                        value={verifyDate}
+                        onChange={(e) => {
+                          setVerifyDate(e.target.value)
+                          setVerifyResult(null)
+                        }}
+                        aria-label={t('settings.ops.verify.dayAria')}
+                      />
+                      <button type="button" className="btn-ghost small" onClick={verifyLedger} disabled={verifying || !verifyDate}>
+                        {verifying ? t('settings.ops.verify.verifying') : t('settings.ops.verify.button')}
+                      </button>
+                      <button type="button" className="btn-ghost small" onClick={verifyWeek} disabled={verifying}>
+                        {t('settings.ops.verify.week')}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </>

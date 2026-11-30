@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   chatLoginAnswered,
+  devModeFromConfig,
+  labsInEffect,
   labsActionAllowed,
   labsFromConfig,
   mayAskOnConnect,
@@ -12,6 +14,29 @@ describe('labsFromConfig', () => {
   it('is on only for a literal true', () => {
     expect(labsFromConfig(true)).toBe(true)
     for (const v of [undefined, null, false, 'true', 1, {}]) expect(labsFromConfig(v)).toBe(false)
+  })
+})
+
+describe('devModeFromConfig', () => {
+  it('reads a saved choice as it is', () => {
+    expect(devModeFromConfig(true, false)).toBe(true)
+    expect(devModeFromConfig(false, true)).toBe(false)
+    expect(devModeFromConfig('true', true)).toBe(false)
+  })
+
+  it('keeps a config from before developer mode unlocked when its labs were on', () => {
+    expect(devModeFromConfig(undefined, true)).toBe(true)
+    expect(devModeFromConfig(undefined, false)).toBe(false)
+    expect(devModeFromConfig(undefined, undefined)).toBe(false)
+  })
+})
+
+describe('labsInEffect', () => {
+  it('needs the switch and developer mode both', () => {
+    expect(labsInEffect(true, true)).toBe(true)
+    expect(labsInEffect(true, false)).toBe(false)
+    expect(labsInEffect(false, true)).toBe(false)
+    expect(labsInEffect(false, false)).toBe(false)
   })
 })
 

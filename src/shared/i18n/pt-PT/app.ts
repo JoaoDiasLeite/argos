@@ -69,7 +69,7 @@ const app: Record<keyof typeof en, string> = {
   'assistant.ask.send': 'Perguntar',
   'assistant.ask.stop': 'Parar',
   'assistant.ask.timeout': 'Demorou demasiado. Tenta outra vez.',
-  'assistant.ask.off': 'O assistente está desligado (Definições, Acerca).',
+  'assistant.ask.off': 'O assistente está desligado (Definições: o menu Alpha, a partir da versão).',
   'assistant.ask.busy': 'Uma pergunta de cada vez: ainda estou a responder a outra.',
   'assistant.ask.failed': 'Não consegui responder. Tenta outra vez.',
   'assistant.lookup.intervention': 'A ver essa intervenção…',

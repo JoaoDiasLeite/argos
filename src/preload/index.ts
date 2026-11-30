@@ -197,6 +197,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('config:labs', fn)
     return () => ipcRenderer.removeListener('config:labs', fn)
   },
+  // Developer mode (the Alpha menu's lock), and its broadcast.
+  setDevMode: (on: boolean) => ipcRenderer.invoke('config:set-dev-mode', on),
+  onDevMode: (cb: (on: boolean) => void) => {
+    const fn = (_: unknown, on: unknown) => cb(on === true)
+    ipcRenderer.on('config:dev-mode', fn)
+    return () => ipcRenderer.removeListener('config:dev-mode', fn)
+  },
   // Argos, the assistant (labs): ask, stop, and the answer as it streams.
   assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
   assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
@@ -219,7 +226,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('assistant:lookup', fn)
     return () => ipcRenderer.removeListener('assistant:lookup', fn)
   },
-  // The assistant orb's switch (under labs), and its broadcast.
+  // The assistant orb's switch (Alpha menu), and its broadcast.
   setAssistant: (on: boolean) => ipcRenderer.invoke('config:set-assistant', on),
   onAssistant: (cb: (on: boolean) => void) => {
     const fn = (_: unknown, on: unknown) => cb(on === true)

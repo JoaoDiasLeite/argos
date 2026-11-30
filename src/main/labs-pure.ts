@@ -2,6 +2,11 @@
 // kept pure so they can be tested without electron. labs.ts reads the live config and
 // passes the flag in.
 //
+// Since 3.15 the switch lives in the Alpha menu, which only exists while developer mode is
+// unlocked (config.json `devMode`: seven taps on the version in Settings). `labs` is the
+// saved choice; the features are on only while developer mode is on as well, so locking it
+// again turns them off without forgetting the choice.
+//
 // What the switch hides is the unfinished remote work of 3.9.0 (shared credentials, groups,
 // gateways, VPNs, tunnels, the connect prompt, Send password and Elevate). Turning it off
 // hides the UI and stops the behaviour that would surprise someone who never turned it on,
@@ -10,6 +15,22 @@
 /** The stored value as main reads it: only a literal `true` turns the features on. */
 export function labsFromConfig(value: unknown): boolean {
   return value === true
+}
+
+/**
+ * Whether developer mode is unlocked, from config.json. Before 3.15 the unlock was not
+ * saved and an unlocked switch stayed visible only while `labs` was on, so a config with
+ * `labs: true` and no `devMode` key was unlocked: it stays so, rather than losing its
+ * features on upgrade.
+ */
+export function devModeFromConfig(devMode: unknown, labs: unknown): boolean {
+  if (devMode === undefined) return labs === true
+  return devMode === true
+}
+
+/** The features themselves: the saved switch, and developer mode unlocked. */
+export function labsInEffect(devMode: boolean, labs: boolean): boolean {
+  return devMode && labs
 }
 
 /**

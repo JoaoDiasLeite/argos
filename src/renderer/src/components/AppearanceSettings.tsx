@@ -22,6 +22,7 @@ import { availableFonts } from '../lib/fonts'
 import './AppearanceSettings.css'
 import Select from './Select'
 import Hint from './Hint'
+import Toggle from './Toggle'
 import { useT } from '../i18n'
 import type { MessageKey } from '../../../shared/i18n'
 
@@ -196,22 +197,14 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
           {hint && <Hint text={hint} />}
         </span>
       </div>
-      {children}
+      {children && <div className="srow-end">{children}</div>}
     </div>
   )
 }
 
-/** A control with a small caption over it, for rows that hold several of one kind. */
-function Field({ caption, children }: { caption: string; children: ReactNode }) {
-  return (
-    <label className="ap-field">
-      <span className="ap-field-cap">{caption}</span>
-      {children}
-    </label>
-  )
-}
-
-/** A quiet button that keeps its place but is not shown when there is nothing to reset. */
+/** A quiet button that keeps its place but is not shown when there is nothing to reset.
+ *  First in its row's cluster, so the hidden placeholder does not pull the slider off the
+ *  row's right edge. */
 function ResetButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   const t = useT()
   return (
@@ -461,7 +454,7 @@ export default function AppearanceSettings({ ui, onSetUi }: Props) {
 
       {/* Which side the rows below edit, as the heading of those rows: stacked under Mode
           as a row of its own, a second Light | Dark read as a duplicate of the first. */}
-      <div className="eyebrow ap-eyebrow ap-editing">
+      <div className="eyebrow settings-eyebrow ap-editing">
         <span>
           {t('settings.appearance.editing.label')}
           <Hint text={t('settings.appearance.editing.hint')} />
@@ -517,8 +510,6 @@ export default function AppearanceSettings({ ui, onSetUi }: Props) {
       </Row>
 
       <Row label={t('settings.appearance.contrast.label')} hint={t('settings.appearance.contrast.hint')}>
-        <Slider min={0} max={100} value={contrast.shown} onChange={contrast.onChange} label={t('settings.appearance.contrast.aria', { side: t(side === 'light' ? 'settings.appearance.mode.light' : 'settings.appearance.mode.dark') })} />
-        <span className="ap-number">{contrast.shown}</span>
         <ResetButton
           disabled={settings?.contrast === undefined}
           onClick={() => {
@@ -526,93 +517,69 @@ export default function AppearanceSettings({ ui, onSetUi }: Props) {
             patchSide(side, { contrast: null })
           }}
         />
+        <Slider min={0} max={100} value={contrast.shown} onChange={contrast.onChange} label={t('settings.appearance.contrast.aria', { side: t(side === 'light' ? 'settings.appearance.mode.light' : 'settings.appearance.mode.dark') })} />
+        <span className="ap-number">{contrast.shown}</span>
       </Row>
 
       <Row label={t('settings.appearance.translucent.label')} hint={t('settings.appearance.translucent.hint')}>
-        <label className="toggle-switch">
-          <input
-            type="checkbox"
-            checked={!!settings?.translucentSidebar}
-            onChange={(e) => patchSide(side, { translucentSidebar: e.target.checked })}
-            aria-label={t('settings.appearance.translucent.label')}
-          />
-          <span className="toggle-track">
-            <span className="toggle-thumb" />
-          </span>
-        </label>
+        <Toggle
+          checked={!!settings?.translucentSidebar}
+          label={t('settings.appearance.translucent.label')}
+          onChange={(translucentSidebar) => patchSide(side, { translucentSidebar })}
+        />
       </Row>
 
-      <div className="eyebrow ap-eyebrow">{t('settings.appearance.type.title')}</div>
-      <Row
-        label={t('settings.appearance.fonts.title')}
-        hint={(['ui', 'content', 'code'] as const)
-          .map((k) => `${t(`settings.appearance.short.${k}`)}: ${t(`settings.appearance.fonts.${k}.hint`)}`)
-          .join(' ')}
-      >
-        <div className="ap-fields">
-          <Field caption={t('settings.appearance.short.ui')}>
-            <Select className="ap-select" value={ui.fonts?.ui || 'system'} onChange={(e) => onSetUi({ fonts: { ui: e.target.value } })} aria-label={t('settings.appearance.fonts.ui.label')}>
-              {uiFonts.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {fontName(f)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field caption={t('settings.appearance.short.content')}>
-            <Select className="ap-select" value={ui.fonts?.content || 'inherit'} onChange={(e) => onSetUi({ fonts: { content: e.target.value } })} aria-label={t('settings.appearance.fonts.content.label')}>
-              <option value="inherit">{t('settings.appearance.fonts.content.inherit')}</option>
-              {uiFonts.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {fontName(f)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field caption={t('settings.appearance.short.code')}>
-            <Select className="ap-select mono" value={ui.fonts?.code || 'system-mono'} onChange={(e) => onSetUi({ fonts: { code: e.target.value } })} aria-label={t('settings.appearance.fonts.code.label')}>
-              {monoFonts.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {fontName(f)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
+      {/* One setting per row (SYSTEM-DESIGN.md §10): three fonts, then two sizes. */}
+      <div className="eyebrow settings-eyebrow">{t('settings.appearance.type.title')}</div>
+      <Row label={t('settings.appearance.fonts.ui.label')} hint={t('settings.appearance.fonts.ui.hint')}>
+        <Select value={ui.fonts?.ui || 'system'} onChange={(e) => onSetUi({ fonts: { ui: e.target.value } })} aria-label={t('settings.appearance.fonts.ui.label')}>
+          {uiFonts.map((f) => (
+            <option key={f.id} value={f.id}>
+              {fontName(f)}
+            </option>
+          ))}
+        </Select>
       </Row>
-
-      <Row
-        label={t('settings.appearance.sizes.title')}
-        hint={(['ui', 'code'] as const)
-          .map((k) => `${t(`settings.appearance.short.${k}`)}: ${t(`settings.appearance.sizes.${k}.hint`)}`)
-          .join(' ')}
-      >
-        <div className="ap-fields">
-          <Field caption={`${t('settings.appearance.short.ui')} · ${uiSlider.shown}px`}>
-            <span className="ap-size">
-              <Slider min={UI_FONT_SIZE.min} max={UI_FONT_SIZE.max} value={uiSlider.shown} onChange={uiSlider.onChange} label={t('settings.appearance.sizes.ui.label')} />
-              <ResetButton
-                disabled={uiSlider.shown === UI_FONT_SIZE.default}
-                onClick={() => {
-                  uiSlider.clear()
-                  onSetUi({ uiFontSize: UI_FONT_SIZE.default })
-                }}
-              />
-            </span>
-          </Field>
-          <Field caption={`${t('settings.appearance.short.code')} · ${codeSlider.shown}px`}>
-            <span className="ap-size">
-              <Slider min={CODE_FONT_SIZE.min} max={CODE_FONT_SIZE.max} value={codeSlider.shown} onChange={codeSlider.onChange} label={t('settings.appearance.sizes.code.label')} />
-              <ResetButton
-                disabled={codeSlider.shown === CODE_FONT_SIZE.default}
-                onClick={() => {
-                  codeSlider.clear()
-                  onSetUi({ codeFontSize: CODE_FONT_SIZE.default })
-                }}
-              />
-            </span>
-          </Field>
-        </div>
+      <Row label={t('settings.appearance.fonts.content.label')} hint={t('settings.appearance.fonts.content.hint')}>
+        <Select value={ui.fonts?.content || 'inherit'} onChange={(e) => onSetUi({ fonts: { content: e.target.value } })} aria-label={t('settings.appearance.fonts.content.label')}>
+          <option value="inherit">{t('settings.appearance.fonts.content.inherit')}</option>
+          {uiFonts.map((f) => (
+            <option key={f.id} value={f.id}>
+              {fontName(f)}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      <Row label={t('settings.appearance.fonts.code.label')} hint={t('settings.appearance.fonts.code.hint')}>
+        <Select className="mono" value={ui.fonts?.code || 'system-mono'} onChange={(e) => onSetUi({ fonts: { code: e.target.value } })} aria-label={t('settings.appearance.fonts.code.label')}>
+          {monoFonts.map((f) => (
+            <option key={f.id} value={f.id}>
+              {fontName(f)}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      <Row label={t('settings.appearance.sizes.ui.label')} hint={t('settings.appearance.sizes.ui.hint')}>
+        <ResetButton
+          disabled={uiSlider.shown === UI_FONT_SIZE.default}
+          onClick={() => {
+            uiSlider.clear()
+            onSetUi({ uiFontSize: UI_FONT_SIZE.default })
+          }}
+        />
+        <Slider min={UI_FONT_SIZE.min} max={UI_FONT_SIZE.max} value={uiSlider.shown} onChange={uiSlider.onChange} label={t('settings.appearance.sizes.ui.label')} />
+        <span className="ap-number">{uiSlider.shown}px</span>
+      </Row>
+      <Row label={t('settings.appearance.sizes.code.label')} hint={t('settings.appearance.sizes.code.hint')}>
+        <ResetButton
+          disabled={codeSlider.shown === CODE_FONT_SIZE.default}
+          onClick={() => {
+            codeSlider.clear()
+            onSetUi({ codeFontSize: CODE_FONT_SIZE.default })
+          }}
+        />
+        <Slider min={CODE_FONT_SIZE.min} max={CODE_FONT_SIZE.max} value={codeSlider.shown} onChange={codeSlider.onChange} label={t('settings.appearance.sizes.code.label')} />
+        <span className="ap-number">{codeSlider.shown}px</span>
       </Row>
     </div>
   )

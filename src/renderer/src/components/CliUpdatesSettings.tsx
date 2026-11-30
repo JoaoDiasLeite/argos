@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 import type { CliUpdateResult, CliUpdatesState } from '../types'
 import Hint from './Hint'
+import Toggle from './Toggle'
 import { useT } from '../i18n'
 
 const CLI_NAME: Record<CliUpdateResult['cli'], string> = {
@@ -93,18 +94,9 @@ export default function CliUpdatesSettings() {
             <Hint text={t('settings.general.cliUpdates.auto.hint')} />
           </span>
         </div>
-        <label className="toggle-switch">
-          <input
-            type="checkbox"
-            checked={state.auto}
-            disabled={busy}
-            onChange={(e) => void setAuto(e.target.checked)}
-            aria-label={t('settings.general.cliUpdates.auto.label')}
-          />
-          <span className="toggle-track">
-            <span className="toggle-thumb" />
-          </span>
-        </label>
+        <div className="srow-end">
+          <Toggle checked={state.auto} disabled={busy} label={t('settings.general.cliUpdates.auto.label')} onChange={(on) => void setAuto(on)} />
+        </div>
       </div>
       <div className="srow">
         <div className="srow-text">
@@ -119,9 +111,11 @@ export default function CliUpdatesSettings() {
               </span>
             ))}
         </div>
-        <button type="button" className="btn-ghost small" onClick={() => void runNow()} disabled={state.running}>
-          {t('settings.general.cliUpdates.now.action')}
-        </button>
+        <div className="srow-end">
+          <button type="button" className="btn-ghost small" onClick={() => void runNow()} disabled={state.running}>
+            {t('settings.general.cliUpdates.now.action')}
+          </button>
+        </div>
       </div>
     </>
   )

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useT } from '../i18n'
+import Hint from '../components/Hint'
+import Toggle from '../components/Toggle'
 import { useAssistantPrefs } from '../hooks/useLabs'
 import { forgetAll } from '../lib/assistant-talk'
 import type { AssistantFact, AssistantPrefs, AssistantUsageResult } from '../types'
@@ -7,7 +9,7 @@ import type { AssistantFact, AssistantPrefs, AssistantUsageResult } from '../typ
 /** Argos's model, as a tier main resolves against the default model's provider. */
 const MODEL_TIERS: readonly AssistantPrefs['model'][] = ['fast', 'balanced', 'app']
 
-// What Argos keeps, and what it may spend (Settings, shown while labs and the assistant are
+// What Argos keeps, and what it may spend (Settings, shown while developer mode and the assistant are
 // on). Self-contained: it reads Argos's prefs, facts and tally itself, so the Settings
 // screen only has to mount it. Later phases add their rows here.
 
@@ -19,6 +21,7 @@ function NumberRow({
   min,
   max,
   step,
+  sub,
   onCommit
 }: {
   label: string
@@ -27,6 +30,8 @@ function NumberRow({
   min: number
   max: number
   step: number
+  /** Stepped in under the row it depends on. */
+  sub?: boolean
   onCommit: (n: number) => void
 }) {
   const [draft, setDraft] = useState(String(value))
@@ -39,15 +44,17 @@ function NumberRow({
     if (clamped !== value) onCommit(clamped)
   }
   return (
-    <>
-      <div className="srow">
-        <div className="srow-text">
-          <span className="srow-label">{label}</span>
-        </div>
+    <div className={`srow${sub ? ' sub' : ''}`}>
+      <div className="srow-text">
+        <span className="srow-label">
+          {label}
+          {hint && <Hint text={hint} />}
+        </span>
+      </div>
+      <div className="srow-end">
         <input
           type="number"
-          className="text-input"
-          style={{ width: 90 }}
+          className="text-input assistant-number"
           value={draft}
           min={min}
           max={max}
@@ -58,8 +65,7 @@ function NumberRow({
           aria-label={label}
         />
       </div>
-      {hint && <span className="help">{hint}</span>}
-    </>
+    </div>
   )
 }
 
@@ -101,23 +107,22 @@ export default function AssistantSettings() {
     <>
       <div className="srow">
         <div className="srow-text">
-          <span className="srow-label">{t('settings.assistant.save.label')}</span>
-        </div>
-        <label className="toggle-switch">
-          <input
-            type="checkbox"
-            checked={prefs.saveConversations}
-            onChange={(e) => patch({ saveConversations: e.target.checked })}
-            aria-label={t('settings.assistant.save.label')}
-          />
-          <span className="toggle-track">
-            <span className="toggle-thumb" />
+          <span className="srow-label">
+            {t('settings.assistant.save.label')}
+            <Hint text={t('settings.assistant.save.hint', { n: prefs.retentionDays })} />
           </span>
-        </label>
+        </div>
+        <div className="srow-end">
+          <Toggle
+            checked={prefs.saveConversations}
+            label={t('settings.assistant.save.label')}
+            onChange={(on) => patch({ saveConversations: on })}
+          />
+        </div>
       </div>
-      <span className="help">{t('settings.assistant.save.hint', { n: prefs.retentionDays })}</span>
       {prefs.saveConversations && (
         <NumberRow
+          sub
           label={t('settings.assistant.retention.label')}
           value={prefs.retentionDays}
           min={1}
@@ -158,60 +163,59 @@ export default function AssistantSettings() {
       {usage && (
         <div className="srow">
           <div className="srow-text">
-            <span className="srow-label">{t('settings.assistant.spend.label')}</span>
+            <span className="srow-label">
+              {t('settings.assistant.spend.label')}
+              <span className="srow-value">
+                {t('settings.assistant.spend.value', { spent: usage.today.costUsd.toFixed(2), n: today?.questions ?? 0 })}
+              </span>
+            </span>
           </div>
-          <span className="help">
-            {t('settings.assistant.spend.value', { spent: usage.today.costUsd.toFixed(2), n: today?.questions ?? 0 })}
-          </span>
         </div>
       )}
 
       <div className="srow">
         <div className="srow-text">
           <span className="srow-label">{t('settings.assistant.facts.title')}</span>
+          {facts.length === 0 && <span className="help">{t('settings.assistant.facts.empty')}</span>}
         </div>
       </div>
-      {facts.length === 0 ? (
-        <span className="help">{t('settings.assistant.facts.empty')}</span>
-      ) : (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {facts.map((f) => (
-            <li key={f.id} className="srow">
-              <span className="srow-text">{f.text}</span>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() =>
-                  void window.electronAPI
-                    .assistantFactsDelete(f.id)
-                    .then(refresh, refresh)
-                }
-              >
-                {t('settings.assistant.facts.delete')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {facts.map((f) => (
+        <div key={f.id} className="srow sub">
+          <div className="srow-text">
+            <span className="srow-label">{f.text}</span>
+          </div>
+          <div className="srow-end">
+            <button
+              type="button"
+              className="btn-ghost small"
+              onClick={() => void window.electronAPI.assistantFactsDelete(f.id).then(refresh, refresh)}
+            >
+              {t('settings.assistant.facts.delete')}
+            </button>
+          </div>
+        </div>
+      ))}
 
       <div className="srow">
         <div className="srow-text">
           <span className="srow-label">{confirming ? t('settings.assistant.forget.confirm') : t('settings.assistant.forget.label')}</span>
         </div>
-        {confirming ? (
-          <>
-            <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming(false)}>
-              {t('common.cancel')}
-            </button>
-            <button type="button" className="btn-primary" disabled={busy} onClick={() => void forget()}>
+        <div className="srow-end">
+          {confirming ? (
+            <>
+              <button type="button" className="btn-ghost small" disabled={busy} onClick={() => setConfirming(false)}>
+                {t('common.cancel')}
+              </button>
+              <button type="button" className="btn-ghost small danger" disabled={busy} onClick={() => void forget()}>
+                {t('settings.assistant.forget.label')}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn-ghost small danger" onClick={() => setConfirming(true)}>
               {t('settings.assistant.forget.label')}
             </button>
-          </>
-        ) : (
-          <button type="button" className="btn-ghost" onClick={() => setConfirming(true)}>
-            {t('settings.assistant.forget.label')}
-          </button>
-        )}
+          )}
+        </div>
       </div>
     </>
   )

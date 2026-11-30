@@ -18,6 +18,30 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.15.0',
+    date: '2026-11-30',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Settings',
+        items: [
+          'One kind of control for each kind of choice: a switch for on and off, a segmented control for two to four options, a list for the rest, all the same width and aligned on the right. Buttons in the rows are one small style with a verb; one that removes something is red and comes last.',
+          'The version at the bottom of the Settings menu is one line: the version, whether it is up to date, and buttons to check for updates and see the changes. The author and the licence moved to the foot of the changes.',
+          'Pages are regrouped: Language sits with the model and accounts in General, System has a group for the operating system, Companion has its own Dictation group, and Ops shows each folder’s path under its name.'
+        ]
+      },
+      {
+        title: 'Chats',
+        items: [
+          'The bar of running chats at the top of the window keeps to one line. Chats waiting on you come first, then the ones working; what does not fit goes behind a “+N” that lists the rest.',
+          'Finished chats fold into one “N finished” pill: it lists them, opens one with a click, and has Mark all as read. Only chats that finished since Argos opened appear there, so they no longer pile up across restarts; the dot in the sidebar still marks every unread chat.',
+          'A chat waiting on an approval stays on the bar until you answer it, and hiding it no longer marks it read.',
+          'Old WSL chats are no longer marked unread when a read of their transcript fails part-way.'
+        ]
+      }
+    ]
+  },
+  {
     version: '3.14.0',
     date: '2026-11-30',
     tag: 'latest',
@@ -1613,6 +1637,13 @@ export default function ChangelogModal({ onClose }: Props) {
               ))}
             </div>
           ))}
+        </div>
+
+        {/* Credits and licence: they moved here from the foot of the Settings nav, which is
+            one line now (SYSTEM-DESIGN.md §10). */}
+        <div className="changelog-credits">
+          <span>{t('settings.about.author')}</span>
+          <span>{t('settings.about.license')}</span>
         </div>
       </div>
     </div>

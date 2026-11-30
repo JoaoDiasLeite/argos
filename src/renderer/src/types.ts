@@ -280,9 +280,12 @@ export interface AppConfig {
   claudeSettings: Record<string, unknown>
   /** Which agent CLIs the app offers. Read through useEnabledProviders(). */
   providers: EnabledProviders
-  /** The hidden "experimental features" switch. Absent is off. Read through useLabs(). */
+  /** Developer mode: the Alpha menu is unlocked. Absent is off. Read through useDevMode(). */
+  devMode?: boolean
+  /** The remote experiments' switch in the Alpha menu. Absent is off. In effect only with
+   *  developer mode on: read through useLabs(), or useLabsSwitch() for the switch itself. */
   labs?: boolean
-  /** The assistant orb's switch, under labs. Absent is off. Read through useAssistant(). */
+  /** The assistant orb's switch in the Alpha menu. Absent is off. Read through useAssistant(). */
   assistant?: boolean
   /** Argos's settings (main's assistant-prefs-pure.ts), always present. Read through useAssistantPrefs(). */
   assistantPrefs: AssistantPrefs
@@ -668,6 +671,9 @@ export interface ChatTranscript {
   /** The owner's first message, the fallback name of a conversation the CLI never titled. */
   preview: string
   messages: CCTranscriptMessage[]
+  /** False when main's read stopped short of the end of the file: `messages` is then only
+   *  a prefix, and its length must not be compared with an earlier read's. */
+  complete: boolean
 }
 
 export interface UsageEntry {
@@ -1899,8 +1905,14 @@ declare global {
       setLabs: (on: boolean) => Promise<boolean>
       /** Fires in every window when the experimental features are turned on or off. */
       onLabs: (cb: (on: boolean) => void) => () => void
+      /** Unlocks developer mode (the Alpha menu) or locks it again; resolves to the saved
+       *  value. Locking turns the experiments off but keeps their switches. */
+      setDevMode: (on: boolean) => Promise<boolean>
+      /** Fires in every window when developer mode is unlocked or locked. */
+      onDevMode: (cb: (on: boolean) => void) => () => void
       /** Ask Argos, the assistant (labs). It answers from a snapshot of the app's state and
-       *  can act on nothing. Refused ('labs-off') unless labs and its switch are both on. */
+       *  can act on nothing. Refused ('labs-off') unless developer mode and its switch are
+       *  both on. */
       assistantAsk: (payload: {
         askId: string
         question: string

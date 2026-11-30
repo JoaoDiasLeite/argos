@@ -76,3 +76,16 @@
   color: var(--text-2);
   font-weight: 700;
 }
+
+/* ── Credits ──────────────────────────────────────────────── */
+.changelog-credits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-2);
+  user-select: text;
+}
