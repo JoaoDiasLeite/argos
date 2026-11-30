@@ -315,7 +315,30 @@ export interface AssistantPrefs {
   voiceIn: boolean
   /** Answers spoken aloud. */
   voiceOut: boolean
+  /** What speaks them: 'os' a system voice spoken by the window (Web Speech); 'local' a
+   *  voice run on this computer, sent as PCM (not built yet: it speaks nothing). */
+  voiceEngine: AssistantVoiceEngine
 }
+
+/** Mirror of main's assistant-prefs-pure.ts. */
+export type AssistantVoiceEngine = 'os' | 'local'
+
+/** What push-to-talk is doing (mirror of main's assistant-speech-pure.ts). */
+export type AssistantVoicePhase = 'idle' | 'recording' | 'transcribing'
+
+/**
+ * main → the window that asked, `assistant:speak` (mirror of main's assistant-speech-pure.ts).
+ * 'os': say `text` in `lang` with a system voice whose lang is exactly `lang` (never pt-BR for
+ * pt-PT), then call assistantSpeechEnded. 'pcm': one chunk of utterance `id` from a local
+ * engine, in `seq` order from 0, mono samples in [-1, 1]; `last` closes it (its samples may be
+ * empty). Play them in order (AudioContext), call assistantSpeechEnded after the last has
+ * played, and drop a chunk whose id is not the utterance being played.
+ */
+export type AssistantSpeakMessage =
+  | { id: string; lang: 'en' | 'pt-PT'; kind: 'os'; text: string }
+  | { id: string; lang: 'en' | 'pt-PT'; kind: 'pcm'; seq: number; sampleRate: number; samples: Float32Array; last: boolean }
+
+export type AssistantSpeechEndReason = 'done' | 'no-voice' | 'failed'
 
 /** Why a question to Argos failed: a reason only, never the engine's words (mirror of
  *  main's assistant-ipc.ts). 'provider': the default model is not a Claude one, and only
@@ -2075,6 +2098,26 @@ declare global {
       assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => void
       /** The summon accelerator that registered, '' for none (empty, taken, or refused). */
       assistantSummonShortcut: () => Promise<string>
+      /** Push-to-talk (phase 6): a 16 kHz mono 16-bit WAV, at most 30 s, from the main window
+       *  or the summon window, transcribed on this computer. 'unavailable' unless the gate and
+       *  voice in are on (also when they went off while it ran), or the model is missing. The
+       *  text only ever goes into the line to ask: never to a card (rule 1). */
+      assistantVoiceTranscribe: (wav: ArrayBuffer) => Promise<CompanionVoiceResult>
+      /** Pressed to talk: main stops Argos speaking and loads the recognizer meanwhile. */
+      assistantVoicePrepare: () => void
+      /** What push-to-talk is doing, for the orb outside the view (recording is listen,
+       *  transcribing is think). Send 'idle' when done, cancelled or failed. */
+      assistantVoicePhase: (phase: AssistantVoicePhase) => void
+      /** Something to say, to the window that asked only (see AssistantSpeakMessage). */
+      onAssistantSpeak: (cb: (msg: AssistantSpeakMessage) => void) => () => void
+      /** Stop saying utterance `id` now (a stop, a barge-in, the pref or the gate off, or main
+       *  gave up waiting). Drop any chunk of it that comes after. */
+      onAssistantSpeechStop: (cb: (msg: { id: string }) => void) => () => void
+      /** The utterance ended: 'done', 'no-voice' (no system voice for its language: never a
+       *  pt-BR one for pt-PT) or 'failed'. */
+      assistantSpeechEnded: (id: string, reason: AssistantSpeechEndReason) => void
+      /** The user talked, typed, clicked, pressed Escape, or the window hid: stop speaking. */
+      assistantSpeechBarge: () => void
       /** Stops the question in flight, if it is this one. */
       assistantStop: (askId: string) => Promise<{ ok: true }>
       /** A proposal card's button: the intent main resolved and logged, once; null when the

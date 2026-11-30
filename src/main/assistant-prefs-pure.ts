@@ -5,6 +5,15 @@
 
 export type AssistantModelTier = 'fast' | 'balanced' | 'app'
 
+/**
+ * What speaks Argos's answers (phase 6, assistant-speech.ts). 'os': a voice installed in the
+ * system, spoken by the window itself (Web Speech). 'local': a Piper voice run on this
+ * computer through sherpa-onnx, not built yet; while no engine is registered for it, nothing
+ * is spoken and the answer reports 'no-voice' (speechEngineFor).
+ */
+export type AssistantVoiceEngine = 'os' | 'local'
+export const ASSISTANT_VOICE_ENGINES: readonly AssistantVoiceEngine[] = ['os', 'local']
+
 export interface AssistantPrefs {
   /** Keep the conversations on disk. */
   saveConversations: boolean
@@ -26,6 +35,8 @@ export interface AssistantPrefs {
   voiceIn: boolean
   /** Answers spoken aloud. */
   voiceOut: boolean
+  /** What speaks them. */
+  voiceEngine: AssistantVoiceEngine
 }
 
 export const ASSISTANT_PREFS_DEFAULTS: AssistantPrefs = {
@@ -38,7 +49,8 @@ export const ASSISTANT_PREFS_DEFAULTS: AssistantPrefs = {
   miniOrb: false,
   proposals: false,
   voiceIn: false,
-  voiceOut: false
+  voiceOut: false,
+  voiceEngine: 'os'
 }
 
 const RETENTION_MIN = 1
@@ -77,6 +89,9 @@ export function cleanAssistantPrefs(base: AssistantPrefs, patch: unknown): Assis
     miniOrb: bool('miniOrb', base.miniOrb),
     proposals: bool('proposals', base.proposals),
     voiceIn: bool('voiceIn', base.voiceIn),
-    voiceOut: bool('voiceOut', base.voiceOut)
+    voiceOut: bool('voiceOut', base.voiceOut),
+    voiceEngine: (ASSISTANT_VOICE_ENGINES as readonly unknown[]).includes(p.voiceEngine)
+      ? (p.voiceEngine as AssistantVoiceEngine)
+      : base.voiceEngine
   }
 }

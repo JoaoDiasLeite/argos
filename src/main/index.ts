@@ -321,6 +321,7 @@ import {
 } from './companion-window'
 import type { CompanionCaptureResult, CompanionList, CompanionPrefs, CompanionPromoteResult, CompanionPlanAlert, CompanionTerminalAlert, CompanionTodo, CompanionStateView, CompanionVoicePhase, CompanionWeekSummary, ParsedCapture } from './companion-types'
 import { MAX_CLIP_BYTES } from './companion-voice-pure'
+import { micAllowedFor, type MicSurface } from './assistant-speech-pure'
 import { cancelVoiceInstall, disposeVoice, installVoiceModels, prepareVoice, setVoiceProgressListener, transcribe, voiceStatus } from './companion-voice'
 import { currentLanguage, t } from './i18n'
 import { initUpdater, getUpdaterState, checkNow, quitAndInstall } from './updater'
@@ -1929,16 +1930,24 @@ ipcMain.on('companion:voice-phase', (e, phase: unknown) => {
 })
 
 /**
- * The microphone, for the companion's bubble only, audio only, and only with dictation
- * on (plan §8). Every other permission keeps Electron's default answer, as it had before
- * any handler existed — the terminals' clipboard writes depend on it. The check handler
- * is set too: navigator.permissions and some getUserMedia paths consult it, not the
- * request handler.
+ * The microphone, audio only, for two uses (assistant-speech-pure.ts micAllowedFor): the
+ * companion's bubble with dictation on (plan §8), and Argos's push-to-talk in the main
+ * window or the summon window with its gate and voice in on (never the orb). Every other
+ * permission keeps Electron's default answer, as it had before any handler existed — the
+ * terminals' clipboard writes depend on it. The check handler is set too:
+ * navigator.permissions and some getUserMedia paths consult it, not the request handler.
  */
 function installMicrophonePermission(): void {
   const ses = session.defaultSession
-  const micAllowed = (contents: Electron.WebContents | null): boolean =>
-    !!contents && getConfig().companion.voice && isCompanionBubble(contents)
+  const micAllowed = (contents: Electron.WebContents | null): boolean => {
+    if (!contents) return false
+    const surface: MicSurface = isCompanionBubble(contents) ? 'bubble' : assistantIpc.micSurfaceOf(contents)
+    return micAllowedFor(surface, {
+      companionVoice: getConfig().companion.voice,
+      assistantGate: assistantIpc.gateOn(),
+      voiceIn: getConfig().assistantPrefs.voiceIn
+    })
+  }
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (permission !== 'media') return callback(true)
     const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? []
@@ -3445,7 +3454,9 @@ const assistantIpc = registerAssistantIpc({
   takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
   // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
   // prefs ask for it. The orb keeps its place in userData/assistant/window.json.
-  windows: createAssistantWindows({ assistantDir: () => path.join(app.getPath('userData'), 'assistant') })
+  windows: createAssistantWindows({ assistantDir: () => path.join(app.getPath('userData'), 'assistant') }),
+  // Push-to-talk (phase 6) transcribes with the companion's dictation, on this computer.
+  voice: { transcribe, prepare: prepareVoice }
 })
 
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {

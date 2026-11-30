@@ -423,6 +423,9 @@ export function createAssistantWindows(deps: AssistantWindowsDeps): AssistantWin
     presenceTargets(): readonly WebContents[] {
       return [summon, orb].flatMap((w) => (alive(w) && !w.webContents.isDestroyed() ? [w.webContents] : []))
     },
-    orbDrag
+    orbDrag,
+    isSummon(contents: WebContents): boolean {
+      return alive(summon) && contents === summon.webContents
+    }
   }
 }

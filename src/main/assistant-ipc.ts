@@ -69,6 +69,17 @@ import {
   type AssistantPresence,
   type AssistantWindowsWanted
 } from './assistant-presence-pure'
+import {
+  VOICE_PHASE_MAX_MS,
+  isVoicePhase,
+  micAllowedFor,
+  voicePresence,
+  type AssistantVoicePhase,
+  type MicSurface
+} from './assistant-speech-pure'
+import { isSpeaking, speak, speechEnded, startAssistantSpeech, stopSpeaking } from './assistant-speech'
+import { MAX_CLIP_BYTES } from './companion-voice-pure'
+import type { CompanionVoiceResult } from './companion-types'
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 //
@@ -124,6 +135,12 @@ export interface AssistantIpcDeps {
   takenShortcuts: () => readonly string[]
   /** The summon window and the mini orb (phase 4.5 and 4.6). NO_ASSISTANT_WINDOWS until then. */
   windows: AssistantWindows
+  /** The companion's local dictation (companion-voice.ts), shared by push-to-talk (phase 6):
+   *  a WAV to text on this computer, and the recognizer loaded ahead of need. No model. */
+  voice: {
+    transcribe: (wav: Uint8Array) => Promise<CompanionVoiceResult>
+    prepare: () => void
+  }
 }
 
 /**
@@ -148,6 +165,8 @@ export interface AssistantWindows {
    *  ('cancel'): main moves the window with the cursor between the two, and a release that
    *  did not move is a click, which toggles the summon window. Ignored from any other sender. */
   orbDrag(sender: WebContents, phase: 'start' | 'end' | 'cancel'): void
+  /** This renderer is the summon window's (where push-to-talk may record). Never the orb's. */
+  isSummon(contents: WebContents): boolean
 }
 
 /** No windows yet (4.1): the contract stands, nothing is drawn. */
@@ -156,7 +175,8 @@ export const NO_ASSISTANT_WINDOWS: AssistantWindows = {
   toggleSummon: () => {},
   hideSummon: () => {},
   presenceTargets: () => [],
-  orbDrag: () => {}
+  orbDrag: () => {},
+  isSummon: () => false
 }
 
 /** What a card's click comes back with: a place for the view to go or a chat for it to start
@@ -231,6 +251,11 @@ export interface AssistantIpcHandle {
    * flight and forgets the presence, so nothing Argos opened outlives its switch.
    */
   syncWindows(): void
+  /** Which of Argos's windows this renderer is, for the microphone permission (index.ts):
+   *  'assistant-main', 'assistant-summon', or 'other' (the orb among them). */
+  micSurfaceOf(contents: WebContents): MicSurface
+  /** Developer mode and Argos's switch are both on. */
+  gateOn(): boolean
 }
 
 /** The counts the chips and the morning line are picked from (assistant-presence-pure.ts);
@@ -298,6 +323,16 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   /** Proposals are on: the gate, and the user's switch for them. A Claude model is the ask's check. */
   const proposalsOn = (): boolean => assistantOn() && getConfig().assistantPrefs.proposals === true
   const store = (): AssistantStore => (storeCache ??= createAssistantStore(deps.assistantDir()))
+  /** Which of Argos's windows a renderer is: only these two may record (never the orb). */
+  const micSurfaceOf = (contents: WebContents): MicSurface =>
+    deps.isMainWindow(contents) ? 'assistant-main' : deps.windows.isSummon(contents) ? 'assistant-summon' : 'other'
+  /** This renderer may record for Argos now: one of its two windows, the gate, voice in. */
+  const mayRecord = (contents: WebContents): boolean =>
+    micAllowedFor(micSurfaceOf(contents), {
+      companionVoice: false,
+      assistantGate: assistantOn(),
+      voiceIn: getConfig().assistantPrefs.voiceIn === true
+    })
 
   /** Store reads and writes: whatever fails is logged and never turns a paid answer into an
    *  error. */
@@ -323,6 +358,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     const askId = typeof p.askId === 'string' ? p.askId.slice(0, 64) : ''
     const question = typeof p.question === 'string' ? p.question.trim().slice(0, ASSISTANT_QUESTION_MAX) : ''
     if (!askId || !question) return { ok: false, reason: 'empty' }
+    // A new question silences the last answer.
+    stopSpeaking('new-question')
     // Only a Claude model answers for now. On Codex and Gemini the check at init proves
     // nothing (their adapters report no tools) and their read-only modes still hold a shell,
     // so "it cannot act" would be a sentence, not a check. Refused until a spike shows
@@ -452,6 +489,11 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       }
       const cards = proposalsOn() ? proposals.cardsFor(askId) : []
       delivered = true
+      // The one place Argos speaks (phase 6): the end of an answer the user asked for, to the
+      // window that asked, with voice out on. Never a notice, never the morning line.
+      if (text && getConfig().assistantPrefs.voiceOut === true) {
+        void speak(text, deps.currentLanguage() === 'pt-PT' ? 'pt-PT' : 'en', event.sender)
+      }
       return {
         ok: true,
         text,
@@ -562,6 +604,10 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     const prefs = setAssistantPrefs(patch)
     // Proposals switched off: every card still shown dies now, not at its time.
     if (!prefs.proposals) void proposals.expireAll('proposals-off')
+    // Voice switched off: what is said stops now, and a recording is no longer shown. The
+    // window that records hears the broadcast below and stops its microphone.
+    if (!prefs.voiceOut) stopSpeaking('off')
+    if (!prefs.voiceIn) setVoicePhase('idle', null)
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send('config:assistant-prefs', prefs)
     }
@@ -659,12 +705,48 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
 
   let presence: AssistantPresence = ASSISTANT_PRESENCE_IDLE
   let summonShortcut = ''
+  // Push-to-talk (phase 6): what the window recording says it is doing, and which window. Laid
+  // over the main window's presence, with Argos speaking, for the summon window and the orb.
+  let voicePhase: AssistantVoicePhase = 'idle'
+  let voicePhaseOwner: WebContents | null = null
+  let voicePhaseTimer: ReturnType<typeof setTimeout> | null = null
+  const watchedOwners = new WeakSet<WebContents>()
+
+  const effectivePresence = (): AssistantPresence => voicePresence(presence, { phase: voicePhase, speaking: isSpeaking() })
 
   const sendPresence = (): void => {
+    const p = effectivePresence()
     for (const wc of deps.windows.presenceTargets()) {
-      if (!wc.isDestroyed()) wc.send('assistant:presence', presence)
+      if (!wc.isDestroyed()) wc.send('assistant:presence', p)
     }
   }
+
+  /** Sets the voice phase; a phase other than idle ends by itself after VOICE_PHASE_MAX_MS
+   *  or when its window goes, so the orb never stays on listen. */
+  function setVoicePhase(phase: AssistantVoicePhase, owner: WebContents | null): void {
+    if (voicePhaseTimer) clearTimeout(voicePhaseTimer)
+    voicePhaseTimer = null
+    const changed = phase !== voicePhase
+    voicePhase = phase
+    voicePhaseOwner = phase === 'idle' ? null : owner
+    if (phase !== 'idle') {
+      voicePhaseTimer = setTimeout(() => setVoicePhase('idle', null), VOICE_PHASE_MAX_MS)
+      if (owner && !watchedOwners.has(owner)) {
+        watchedOwners.add(owner)
+        owner.once('destroyed', () => {
+          if (voicePhaseOwner === owner) setVoicePhase('idle', null)
+        })
+      }
+    }
+    if (changed) sendPresence()
+  }
+
+  // Voice out: one utterance at a time (assistant-speech.ts), on only with the gate and the pref.
+  startAssistantSpeech({
+    voiceOutOn: () => assistantOn() && getConfig().assistantPrefs.voiceOut === true,
+    engine: () => getConfig().assistantPrefs.voiceEngine,
+    onSpeaking: () => sendPresence()
+  })
 
   const syncWindows = (): void => {
     const on = assistantOn()
@@ -673,6 +755,9 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       // presence is forgotten so a window made later starts idle.
       assistantAsk?.abort.abort('stopped')
       presence = ASSISTANT_PRESENCE_IDLE
+      // Nor does its voice: what is said stops, and a recording is forgotten.
+      stopSpeaking('off')
+      setVoicePhase('idle', null)
       // No card outlives the gate either.
       void proposals.expireAll('gate')
     }
@@ -696,7 +781,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   })
 
   // For a window that has just opened: the last presence the main window sent.
-  ipcMain.handle('assistant:presence-get', (): AssistantPresence | null => (assistantOn() ? presence : null))
+  ipcMain.handle('assistant:presence-get', (): AssistantPresence | null => (assistantOn() ? effectivePresence() : null))
 
   // The counts the chips and the morning line pick their fixed text from. Never a model.
   ipcMain.handle('assistant:glance', async (): Promise<AssistantGlanceResult> => {
@@ -746,8 +831,57 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   // app, or refused by the system): what Settings shows beside the one asked for.
   ipcMain.handle('assistant:summon-shortcut', (): string => (assistantOn() ? summonShortcut : ''))
 
+  // ─── Voice (phase 6) ────────────────────────────────────────────────────────
+  // Push-to-talk in the main window or the summon window, held in the window (Electron's
+  // global shortcuts have no key-up). The window records, main transcribes on this computer
+  // with the companion's dictation, and the text goes back to the window that recorded, which
+  // only ever puts it in the line to ask: no handler here asks, confirms or dismisses
+  // anything (rules 1 and 8). Each refuses unless the gate and voice in are on, from one of
+  // those two windows. Model status and install are the companion's own
+  // (companion:voice-status, companion:voice-install).
+
+  ipcMain.handle('assistant:voice-transcribe', async (event, clip: unknown): Promise<CompanionVoiceResult> => {
+    if (!mayRecord(event.sender)) return { ok: false, error: 'unavailable' }
+    const bytes = clip instanceof ArrayBuffer ? new Uint8Array(clip) : clip instanceof Uint8Array ? clip : null
+    if (!bytes) return { ok: false, error: 'invalid' }
+    if (bytes.byteLength > MAX_CLIP_BYTES) return { ok: false, error: 'too-long' }
+    const r = await deps.voice.transcribe(bytes)
+    // Switched off while it transcribed: the words go nowhere.
+    if (!mayRecord(event.sender)) return { ok: false, error: 'unavailable' }
+    return r
+  })
+
+  // The user pressed to talk: Argos stops speaking, and the recognizer loads meanwhile.
+  ipcMain.on('assistant:voice-prepare', (event) => {
+    if (!mayRecord(event.sender)) return
+    stopSpeaking('barge-in')
+    deps.voice.prepare()
+  })
+
+  // What the recording window is doing, for the orb: recording is listen, transcribing is
+  // think. Idle is taken only from the window that set the phase.
+  ipcMain.on('assistant:voice-phase', (event, phase: unknown) => {
+    if (!isVoicePhase(phase)) return
+    if (phase === 'idle') {
+      if (!voicePhaseOwner || voicePhaseOwner === event.sender) setVoicePhase('idle', null)
+      return
+    }
+    if (!mayRecord(event.sender)) return
+    if (phase === 'recording') stopSpeaking('barge-in')
+    setVoicePhase(phase, event.sender)
+  })
+
+  // The window that spoke says it ended (or had no voice for the language); matched to what
+  // was sent to it, ignored otherwise.
+  ipcMain.on('assistant:speech-ended', (event, raw: unknown) => speechEnded(event.sender, raw))
+
+  // The user talked, typed, clicked, pressed Escape, or the window hid: stop speaking.
+  ipcMain.on('assistant:speech-barge', () => stopSpeaking('barge-in'))
+
   return {
     syncWindows,
+    micSurfaceOf,
+    gateOn: assistantOn,
     // Retention is kept whatever the switches say: what was saved for N days is gone after N
     // days, even while the assistant is off. Nothing is created when nothing was saved.
     pruneOnStart: () => void quietly('prune the conversations', () => store().prune(getConfig().assistantPrefs.retentionDays))

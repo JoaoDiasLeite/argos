@@ -480,5 +480,13 @@ export default {
   'assistant.morning.label': 'A line on the first open of the day',
   'assistant.morning.hint': 'What waits, what ended overnight and what is due today, from the app itself. No model is asked.',
   'assistant.proposals.label': 'Let Argos suggest where to go',
-  'assistant.proposals.hint': 'Argos may suggest opening a chat, an intervention, a project or a screen, and you confirm each one with a click. It never acts on its own, and never answers an approval.'
+  'assistant.proposals.hint': 'Argos may suggest opening a chat, an intervention, a project or a screen, and you confirm each one with a click. It never acts on its own, and never answers an approval.',
+  'assistant.voiceIn.label': 'Talk to Argos (hold to talk)',
+  'assistant.voiceIn.hint': 'Transcribed on this computer. Nothing listens until you hold the button.',
+  'assistant.voiceOut.label': 'Argos speaks its answers',
+  'assistant.voiceOut.hint': 'Uses a voice installed on this computer. It stops when you talk, type or click.',
+  'assistant.voiceOut.noVoice': 'No {lang} voice is installed in the system.',
+  // {lang} in voiceOut.noVoice: the app's language, named in the sentence's language.
+  'assistant.voiceOut.lang.en': 'English',
+  'assistant.voiceOut.lang.ptPT': 'Portuguese (Portugal)'
 } satisfies Record<string, string>

@@ -480,7 +480,14 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.morning.label': 'Uma frase na primeira abertura do dia',
   'assistant.morning.hint': 'O que está à espera, o que terminou durante a noite e o que tens para hoje, tirado da própria app. Nenhum modelo é chamado.',
   'assistant.proposals.label': 'Deixar o Argos sugerir para onde ir',
-  'assistant.proposals.hint': 'O Argos pode sugerir abrir uma conversa, uma intervenção, um projeto ou um ecrã, e confirmas cada uma com um clique. Nunca age sozinho e nunca responde a uma aprovação.'
+  'assistant.proposals.hint': 'O Argos pode sugerir abrir uma conversa, uma intervenção, um projeto ou um ecrã, e confirmas cada uma com um clique. Nunca age sozinho e nunca responde a uma aprovação.',
+  'assistant.voiceIn.label': 'Falar com o Argos (manter premido)',
+  'assistant.voiceIn.hint': 'Transcrito neste computador. Nada fica à escuta enquanto não premires o botão.',
+  'assistant.voiceOut.label': 'O Argos diz as respostas em voz alta',
+  'assistant.voiceOut.hint': 'Usa uma voz instalada neste computador. Para quando falas, escreves ou clicas.',
+  'assistant.voiceOut.noVoice': 'Não há nenhuma voz de {lang} instalada no sistema.',
+  'assistant.voiceOut.lang.en': 'inglês',
+  'assistant.voiceOut.lang.ptPT': 'português europeu'
 }
 
 export default settings
