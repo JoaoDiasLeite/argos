@@ -29,6 +29,12 @@ const CHANGELOG: Entry[] = [
           'Any of the three can be turned off, Claude Code included, as long as one stays on. A CLI that is off no longer appears when starting a chat, in the account pickers, in Accounts or among the models; its chats still open and its logins stay. If it was the default, the default moves to a CLI that is on.',
           'Argos can keep the CLIs up to date. With “Update them when Argos opens” on (Settings → General), the CLIs that are on are updated in the background at each launch, on this machine and in each WSL distro Argos reads chats from. Claude Code and Antigravity update themselves; Codex and the Gemini CLI are reinstalled with npm when npm installed them. The row below it shows what the last run did and has an Update now button. SSH hosts are left alone.'
         ]
+      },
+      {
+        title: 'Fixes',
+        items: [
+          'Home fits a narrow window again: the recent chats and the recent projects shrink with it instead of the projects list being cut off under the right column.'
+        ]
       }
     ]
   },
