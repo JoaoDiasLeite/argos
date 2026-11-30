@@ -369,7 +369,7 @@ export function selfLines(self: AssistantSelf): string[] {
     `- You run as this machine's default ${provider} login, billed to its plan. The cost the`,
     '  app shows for an answer is an estimate.',
     self.memory === 'saved' && days !== undefined
-      ? `- This conversation is saved on this computer for ${days} day${days === 1 ? '' : 's'}, then deleted.`
+      ? `- This conversation is saved on this computer for ${days} day${days === 1 ? '' : 's'}, then deleted. Past conversations with you are listed in this assistant view, under the line to ask (not under Chat, which holds the coding agents' chats).`
       : '- This conversation lasts while the assistant window is open and is saved nowhere.',
     '- You keep only the FACTS the user chose to save, by a click in the app. You cannot save,',
     '  change or delete a fact yourself.',
