@@ -6,10 +6,11 @@ import { useOpsEvents } from '../hooks/useOpsEvents'
 import { orbView, speakMs, withNotice, withTalk, type OrbPending } from '../lib/assistant-orb-pure'
 import type { Notice } from '../lib/assistant-notices-pure'
 import { sayUnseenNotices, useAssistantNotices } from '../lib/assistant-notices'
-import { useAssistantTalk } from '../lib/assistant-talk'
+import { newConversation, useAssistantTalk } from '../lib/assistant-talk'
 import { captionFor, noticeText, useTypewriter } from '../lib/assistant-caption'
 import AssistantCaption from './assistant/AssistantCaption'
 import AssistantAskLine from './assistant/AssistantAskLine'
+import AssistantHistory from './assistant/AssistantHistory'
 import AssistantNoticeList from './assistant/AssistantNoticeList'
 import './AssistantView.css'
 
@@ -88,7 +89,10 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   }, [ticking])
 
   const view = withNotice(withTalk(orbView({ running, working, waiting, events, now }), talk, now), talk, said, now)
-  const captionText = captionFor(t, view.caption)
+  const captionText =
+    view.caption.kind === 'talk-error' && talk.error === 'budget' && talk.budget
+      ? t('app.assistant.ask.budget', { spent: talk.budget.spentUsd.toFixed(2), budget: talk.budget.budgetUsd.toFixed(2) })
+      : captionFor(t, view.caption)
   const speaking = (view.caption.kind === 'note' && view.caption.fresh) || view.caption.kind === 'notice'
   // Only a note is typed out: an answer already arrives a piece at a time.
   const typed = useTypewriter(speaking ? captionText : '', speaking)
@@ -117,9 +121,15 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
             {t('app.assistant.open')}
           </button>
         )}
+        {!asking && (talk.turns.length > 0 || talk.conversationId) && (
+          <button type="button" className="btn-ghost" onClick={newConversation}>
+            {t('app.assistant.history.new')}
+          </button>
+        )}
       </div>
-      <AssistantAskLine question={talk.question} asking={asking} />
+      <AssistantAskLine question={talk.question} asking={asking} pinned={talk.pinned} />
       <AssistantNoticeList notices={listed} openNotice={openNotice} />
+      <AssistantHistory />
     </div>
   )
 }
