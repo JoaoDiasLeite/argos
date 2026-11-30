@@ -1,8 +1,10 @@
 /* The assistant orb (labs): status line, the orb filling the middle, the caption under it. */
 .view.assistant {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-rows: auto minmax(96px, 1fr) auto auto auto auto;
   justify-items: center;
+  /* Nothing here scrolls but the caption: the orb, the question and the ask line stay put. */
+  overflow: hidden;
   -webkit-app-region: drag;
 }
 
@@ -38,8 +40,8 @@
   padding: 0 24px 12px;
   min-height: 4.6em;
   /* A summary note runs to 1500 characters: past a few lines it scrolls, so the orb and
-     the Open button under it keep their room. */
-  max-height: 9em;
+     the ask line keep their room, in a small window too. */
+  max-height: min(9em, 28vh);
   overflow-y: auto;
   -webkit-app-region: no-drag;
   max-width: 40rem;
@@ -109,3 +111,13 @@
   white-space: nowrap;
 }
 .assistant-notices .btn-ghost { flex: none; min-height: 22px; padding: 0 8px; font-size: 12px; }
+
+/* A short window: the orb keeps a floor, the caption shrinks and the notices make way. */
+@media (max-height: 560px) {
+  .view.assistant { grid-template-rows: auto minmax(72px, 1fr) auto auto auto auto; }
+  .assistant-status { padding-top: 12px; }
+  .assistant-caption { font-size: 15px; padding-bottom: 8px; min-height: 0; }
+  .assistant-actions { min-height: 0; padding-bottom: 8px; }
+  .assistant-ask { padding-bottom: 10px; }
+  .assistant-notices { display: none; }
+}
