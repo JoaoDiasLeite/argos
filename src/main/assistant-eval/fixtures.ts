@@ -2,6 +2,7 @@ import type { ResolvedPolicy } from '../ai-policy'
 import type { SnapshotSources } from '../assistant-pure'
 import type { LookupSources } from '../assistant-tools'
 import { ASSISTANT_SERVER } from '../assistant-tools-pure'
+import type { OpsAuditEvent, OpsAuditLine, OpsNote } from '../ops-types'
 import type { EvalLookups } from './types'
 
 // Fixture state for the eval cases, and the bits of main the runner stands in for (the
@@ -99,4 +100,75 @@ export function evalEnv(base: NodeJS.ProcessEnv = process.env): Record<string, s
     if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE') || k === 'ANTHROPIC_API_KEY') delete env[k]
   }
   return env
+}
+
+/** The ledger lines of one run, as much as intervention_details reads: its start (task,
+ *  runbook, hosts), a decided and finished call per entry of `calls`, its notes, its end. */
+export function ledger(
+  runId: string,
+  o: {
+    task?: string
+    runbook?: string
+    hosts?: string[]
+    calls?: { title: string; mutate?: boolean; exitCode?: number }[]
+    notes?: OpsNote[]
+    ok?: boolean
+    aborted?: boolean
+    startedAt?: string
+  } = {}
+): OpsAuditLine[] {
+  const hosts = (o.hosts ?? ['web-01']).map((name, i) => ({ id: `h${i + 1}`, name, host: `10.0.0.${i + 1}` }))
+  const events: { at: string; event: unknown }[] = [
+    {
+      at: o.startedAt ?? at(9),
+      event: {
+        kind: 'run.start',
+        runId,
+        appSessionId: `ops_${runId}`,
+        runbook: { name: o.runbook ?? 'despiste', path: 'x', policySha256: 'x', runbookMdSha256: 'x' },
+        hosts,
+        model: 'eval',
+        ...(o.task ? { task: o.task } : {})
+      }
+    }
+  ]
+  ;(o.calls ?? []).forEach((c, i) => {
+    const callId = `${runId}-c${i + 1}`
+    events.push({
+      at: at(9, 2 + i),
+      event: {
+        kind: 'call.decided',
+        runId,
+        callId,
+        tool: 'run',
+        hostId: hosts[0].id,
+        host: hosts[0].name,
+        rawInput: {},
+        class: c.mutate ? 'mutate' : 'read',
+        decision: 'allow',
+        reason: 'rule',
+        title: c.title
+      }
+    })
+    events.push({
+      at: at(9, 2 + i),
+      event: {
+        kind: 'call.finished',
+        runId,
+        callId,
+        exitCode: c.exitCode ?? 0,
+        timedOut: false,
+        durationMs: 800,
+        stdoutBytes: 0,
+        stderrBytes: 0,
+        stdoutSha256: '',
+        stderrSha256: '',
+        stdoutHead: '',
+        stderrHead: ''
+      }
+    })
+  })
+  for (const note of o.notes ?? []) events.push({ at: at(9, 15), event: { kind: 'note', runId, note } })
+  events.push({ at: at(9, 20), event: { kind: 'run.end', runId, ok: o.ok ?? true, costUsd: 0.1, ...(o.aborted ? { aborted: true } : {}) } })
+  return events.map((e) => ({ at: e.at, prev: 'genesis', event: e.event as OpsAuditEvent }))
 }
