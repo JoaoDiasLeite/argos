@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
-import { oneShotCommand } from './wsl-oneshot-pure'
+import { oneShotCommand, type OneShotOptions } from './wsl-oneshot-pure'
 
 export interface WslDistro {
   name: string
@@ -429,7 +429,7 @@ export function wslClipboardImageCapable(distro: string): Promise<boolean> {
 export function runWslOneShot(
   distro: string,
   prompt: string,
-  opts: { model?: string; tools?: string[]; allowedTools?: string[]; cwd?: string; timeoutMs?: number }
+  opts: OneShotOptions & { timeoutMs?: number }
 ): Promise<{ ok: boolean; text: string; error?: string }> {
   if (!isWindows) return Promise.resolve({ ok: false, text: '', error: t('main.wsl.windowsOnly') })
   return new Promise((resolve) => {

@@ -16,6 +16,10 @@ export interface OneShotOptions {
   allowedTools?: string[]
   /** The Linux folder to run in; without it (or in a Windows home mount) the distro's $HOME. */
   cwd?: string
+  /** true: the signed-in claude.ai account's connectors (Drive, Atlassian, ...) stay out of
+   *  the run. Set as an env prefix, which a Windows-side env would not reach through wsl.exe,
+   *  and which an older CLI in the distro ignores rather than rejects. */
+  noAccountConnectors?: boolean
 }
 
 export function oneShotCommand(opts: OneShotOptions, useHome: boolean): string {
@@ -25,5 +29,6 @@ export function oneShotCommand(opts: OneShotOptions, useHome: boolean): string {
   if (opts.tools !== undefined) flags.push('--tools', shQuote(opts.tools.join(',')))
   if (opts.allowedTools?.length) flags.push('--allowedTools', shQuote(opts.allowedTools.join(',')))
   const cd = useHome || !opts.cwd ? 'cd "$HOME" && ' : `cd -- ${shQuote(opts.cwd)} && `
-  return `${cd}claude ${flags.join(' ')}`
+  const env = opts.noAccountConnectors ? 'ENABLE_CLAUDEAI_MCP_SERVERS=false ' : ''
+  return `${cd}${env}claude ${flags.join(' ')}`
 }
