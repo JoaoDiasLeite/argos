@@ -133,6 +133,8 @@ const app: Record<keyof typeof en, string> = {
   'assistant.suggest.running': 'O que está a correr agora?',
   'assistant.suggest.week': 'Como vai a minha semana?',
   'assistant.morning.hello': 'Bom dia.',
+  'assistant.morning.helloAfternoon': 'Boa tarde.',
+  'assistant.morning.helloEvening': 'Boa noite.',
   'assistant.morning.waiting.one': 'Tens {n} coisa à tua espera.',
   'assistant.morning.waiting.other': 'Tens {n} coisas à tua espera.',
   'assistant.morning.ended.one': '{n} intervenção terminou durante a noite.',

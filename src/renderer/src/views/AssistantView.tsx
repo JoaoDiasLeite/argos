@@ -8,6 +8,11 @@ import type { Notice } from '../lib/assistant-notices-pure'
 import { sayUnseenNotices, useAssistantNotices } from '../lib/assistant-notices'
 import { newConversation, useAssistantTalk } from '../lib/assistant-talk'
 import { captionFor, noticeText, useTypewriter } from '../lib/assistant-caption'
+import { useAssistantPrefs } from '../hooks/useLabs'
+import { useAssistantGlance } from '../lib/assistant-glance'
+import { lastMorningSaid, markMorningSaid, morningDue, morningLine } from '../lib/assistant-morning-pure'
+import { shortModel } from '../lib/model-id'
+import AssistantChips from './assistant/AssistantChips'
 import AssistantCaption from './assistant/AssistantCaption'
 import AssistantAskLine from './assistant/AssistantAskLine'
 import AssistantHistory from './assistant/AssistantHistory'
@@ -67,7 +72,21 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   useEffect(() => {
     if (visible) sayUnseenNotices()
   }, [visible, notices.list])
-  const said = notices.said
+  // The day's first line: fixed text from the day's counts, once per local day per viewer,
+  // when the setting is on and the view is looked at. Said as a notice is: no model runs.
+  const prefs = useAssistantPrefs()
+  const glance = useAssistantGlance(talk.turns.length)
+  const [morning, setMorning] = useState<{ text: string; at: number } | null>(null)
+  const morningOn = prefs?.morningLine === true
+  useEffect(() => {
+    if (!visible || !morningOn || !glance || !morningDue(glance.day, lastMorningSaid())) return
+    markMorningSaid(glance.day)
+    const text = morningLine(glance)
+      .map((p) => (p.n === undefined ? t(p.key) : plural(t, p.key, p.n)))
+      .join(' ')
+    setMorning({ text, at: Date.now() })
+  }, [visible, morningOn, glance, t])
+  const noticeSaid = notices.said
     ? {
         text: [
           ...notices.said.notices.slice(-NOTICES_SAID).map((n) => noticeText(t, n)),
@@ -78,6 +97,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
         at: notices.said.at
       }
     : null
+  const said = noticeSaid && (!morning || noticeSaid.at >= morning.at) ? noticeSaid : morning
   // `now` may be stale while nothing ticks; a notice newer than it is fresh all the same.
   const noticeFresh = said !== null && now - said.at < speakMs(said.text)
   const ticking = running || talk.phase !== 'idle' || noticeFresh
@@ -114,6 +134,11 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
         text={speaking ? typed : captionText}
         loud={loud}
         streaming={streaming}
+        footer={
+          view.caption.kind === 'answer' && !streaming && talk.cost
+            ? t('app.assistant.cost', { model: shortModel(talk.cost.model), cost: `$${talk.cost.costUsd.toFixed(3)}` })
+            : undefined
+        }
       />
       <div className="assistant-actions">
         {running && onOpen && (
@@ -127,7 +152,13 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
           </button>
         )}
       </div>
-      <AssistantAskLine question={talk.question} asking={asking} pinned={talk.pinned} />
+      <AssistantAskLine
+        question={talk.question}
+        asking={asking}
+        pinned={talk.pinned}
+        budgetRefused={talk.phase === 'error' && talk.error === 'budget'}
+      />
+      <AssistantChips glance={glance} asking={asking} />
       <AssistantNoticeList notices={listed} openNotice={openNotice} />
       <AssistantHistory />
     </div>

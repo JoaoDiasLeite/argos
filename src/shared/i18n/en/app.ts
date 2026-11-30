@@ -132,6 +132,8 @@ export default {
   'assistant.suggest.running': 'What is running right now?',
   'assistant.suggest.week': 'How is my week going?',
   'assistant.morning.hello': 'Good morning.',
+  'assistant.morning.helloAfternoon': 'Good afternoon.',
+  'assistant.morning.helloEvening': 'Good evening.',
   'assistant.morning.waiting.one': '{n} thing waits for you.',
   'assistant.morning.waiting.other': '{n} things wait for you.',
   'assistant.morning.ended.one': '{n} intervention ended overnight.',

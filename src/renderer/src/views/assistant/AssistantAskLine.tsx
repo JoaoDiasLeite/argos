@@ -10,10 +10,12 @@ interface Props {
   asking: boolean
   /** A past exchange that goes with the next question. */
   pinned?: PinnedExchange | null
+  /** The last question was refused for today's budget: offer to ask it anyway. */
+  budgetRefused?: boolean
 }
 
 /** The question echoed and the line to ask Argos: always on screen. */
-export default function AssistantAskLine({ question, asking, pinned }: Props) {
+export default function AssistantAskLine({ question, asking, pinned, budgetRefused }: Props) {
   const t = useT()
   const [draft, setDraft] = useState('')
   // "Remember that …" asks nothing: it opens a card with the user's own words.
@@ -40,6 +42,13 @@ export default function AssistantAskLine({ question, asking, pinned }: Props) {
       )}
       <form onSubmit={submit}>
         {question && <p className="assistant-asked">{question}</p>}
+        {budgetRefused && question && !asking && (
+          <p className="assistant-anyway">
+            <button type="button" className="btn-ghost" onClick={() => void askAssistant(question, { acknowledgeBudget: true })}>
+              {t('app.assistant.ask.anyway')}
+            </button>
+          </p>
+        )}
         <div className="assistant-ask-row">
           <input
             type="text"

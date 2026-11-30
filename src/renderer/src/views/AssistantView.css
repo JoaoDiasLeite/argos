@@ -198,3 +198,35 @@
 .assistant-history-q { margin: 0; color: var(--text-2); }
 .assistant-history-a { margin: 2px 0 4px; color: var(--text-0); font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant-history-turns .btn-ghost { min-height: 22px; padding: 0 8px; font-size: 12px; }
+
+/* Suggested questions under the line to ask: fixed text, one click. */
+.assistant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 24px 14px;
+  -webkit-app-region: no-drag;
+}
+.assistant-chip {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-1);
+  background: transparent;
+  border: 1px solid var(--border, currentColor);
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.assistant-chip:hover:not(:disabled) { color: var(--text-0, var(--text-1)); background: var(--bg-hover, transparent); }
+.assistant-chip:disabled { opacity: 0.5; cursor: default; }
+
+/* The model and estimated cost of the answer, and "Ask anyway" past the budget. */
+.assistant-cost {
+  margin: -6px 0 8px;
+  padding: 0 24px;
+  font-size: 11px;
+  color: var(--text-2);
+  text-align: center;
+}
+.assistant-anyway { margin: 0 0 8px; text-align: center; }
