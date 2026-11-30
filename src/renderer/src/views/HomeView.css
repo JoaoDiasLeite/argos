@@ -100,8 +100,10 @@
 .home-body { padding: 18px 24px 0; display: grid; grid-template-columns: 1fr; gap: 18px 36px; align-items: start; }
 /* Side by side once the left side is wide enough for two lists; the sessions get more room
    than the projects because their rows carry a second line. */
-@container (min-width: 820px) { .home-body { grid-template-columns: 3fr 2fr; } }
-.home-body section { display: flex; flex-direction: column; }
+@container (min-width: 820px) { .home-body { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+/* min-width: 0 so the one-line previews ellipsize instead of widening the column and pushing
+   the projects list past the edge when the window narrows. */
+.home-body section { display: flex; flex-direction: column; min-width: 0; }
 .home-eyebrow { margin-bottom: 4px; }
 
 .home-row {
@@ -144,6 +146,7 @@
   font-size: 12px;
   color: var(--text-2);
 }
+.home-row .chip { flex-shrink: 0; }
 .home-muted { font-size: 12px; color: var(--text-2); }
 .home-more { align-self: flex-start; margin-top: 4px; font-size: 12px; }
 
