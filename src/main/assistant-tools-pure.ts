@@ -1,13 +1,15 @@
 // What Argos, the assistant (labs), may look up beyond its snapshot: one intervention in
-// detail, the week's plan, the sprints, and how much of the plan's usage is spent. Pure:
-// each function takes what main read and returns what the model is shown.
+// detail, the week's plan, the sprints, how much of the plan's usage is spent, more of the
+// recent chats, the titles of the Companion's notes, and how the agent CLIs last updated.
+// Pure: each function takes what main read and returns what the model is shown.
 //
 // Like the snapshot, each is an allowlist, field by field. A lookup widens what the model
 // sees, so what it leaves out is the point: no command line, no output, no path, no host
-// address, no URL, no account name, and nothing written by a third party (a forge's issue
-// text). A lookup only ever reads what Argos already holds; none of them reaches a server.
+// address, no URL, no account name, no message text, and nothing written by a third party
+// (a forge's issue text). A lookup only ever reads what Argos already holds; none of them
+// reaches a server.
 
-import { clip, stamp } from './assistant-pure'
+import { chatRows, clip, stamp, type AssistantSnapshot, type SnapshotSources } from './assistant-pure'
 
 const TITLE_MAX = 160
 const NOTE_MAX = 500
@@ -18,7 +20,15 @@ const TASKS_MAX = 60
 const ITEMS_MAX = 60
 
 /** The lookups, by the name the model calls them. */
-export const ASSISTANT_TOOLS = ['intervention_details', 'week_plan', 'sprints', 'plan_usage'] as const
+export const ASSISTANT_TOOLS = [
+  'intervention_details',
+  'week_plan',
+  'sprints',
+  'plan_usage',
+  'recent_chats',
+  'companion_notes',
+  'cli_updates'
+] as const
 export type AssistantToolName = (typeof ASSISTANT_TOOLS)[number]
 
 /** The MCP server's name, and so the prefix of every tool the run may hold. */
@@ -334,9 +344,13 @@ export interface UsageView {
     /** Never the account's name or email: the default one, or its position among the rest. */
     account: string
     status: string
-    windows: { window: string; usedPercent: number; resets?: string }[]
+    /** `nearLimit`: 80% of the window or more is used. */
+    windows: { window: string; usedPercent: number; nearLimit?: true; resets?: string }[]
   }[]
 }
+
+/** From this share of a plan window up, it is said to be near its limit. */
+export const NEAR_LIMIT_PERCENT = 80
 
 /** How much of each plan window is used, per account, from the last report main holds. */
 export function usageView(report: UsageSource | null): UsageView | { unknown: true } {
@@ -351,9 +365,170 @@ export function usageView(report: UsageSource | null): UsageView | { unknown: tr
         const window = clip(w.label, 60)
         if (!window || !Number.isFinite(w.utilization)) return []
         const resetsMs = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
-        const item = { window, usedPercent: Math.round(w.utilization) }
-        return [Number.isFinite(resetsMs) ? { ...item, resets: stamp(resetsMs) } : item]
+        const item: UsageView['accounts'][number]['windows'][number] = { window, usedPercent: Math.round(w.utilization) }
+        if (w.utilization >= NEAR_LIMIT_PERCENT) item.nearLimit = true
+        if (Number.isFinite(resetsMs)) item.resets = stamp(resetsMs)
+        return [item]
       })
     }))
   }
+}
+
+// ─── Free text, made safe to show ───────────────────────────────────────────
+
+/**
+ * A line of the user's own text (a note, a chat's name) with what must not reach the
+ * model taken out: a URL becomes [link], an e-mail or a user@host [address], an IP
+ * address [address], a host name with a domain [host], a file path [path]. What is left is
+ * one line, cut at `max`. The redaction runs before the cut, so a long URL is not left
+ * half there.
+ */
+export function redactText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const one = value
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[link]')
+    .replace(/\bwww\.\S+/gi, '[link]')
+    .replace(/[^\s@<>()[\]"']+@[^\s@<>()[\]"']+/g, '[address]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, '[address]')
+    .replace(/\b[a-f0-9]{0,4}(?::[a-f0-9]{0,4}){2,7}\b/gi, (m) => (/[a-f0-9]/i.test(m) && m.split(':').length > 3 ? '[address]' : m))
+    .replace(/(?:\b[a-z]:[\\/]|\\\\)[^\s"']*/gi, '[path]')
+    .replace(/(^|[\s("'=])~?[\\/][^\s"')]*/g, '$1[path]')
+    .replace(/(^|[\s("'=])\.{1,2}[\\/][^\s"')]*/g, '$1[path]')
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|pt|eu|io|dev|app|cloud|local|lan|internal|intra|corp|home|gov|edu)\b/gi, '[host]')
+  return clip(one, max)
+}
+
+// ─── Recent chats ───────────────────────────────────────────────────────────
+
+const RECENT_CHATS_MAX = 40
+const CHAT_NAME_MAX = 80
+
+export interface RecentChatsView {
+  chats: AssistantSnapshot['chats']
+  /** How many chats there are past the ones listed. */
+  notShown?: number
+}
+
+/**
+ * More of the recent chats than the snapshot's twelve: each by its name (redacted), its
+ * project folder's last segment, when it last moved and what its terminal is doing. Never
+ * what was said in it, its path or its account.
+ */
+export function recentChatsView(src: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'>): RecentChatsView {
+  const chats = chatRows(src, RECENT_CHATS_MAX, (n) => redactText(n, CHAT_NAME_MAX))
+  const view: RecentChatsView = { chats }
+  if (src.chats.length > RECENT_CHATS_MAX) view.notShown = src.chats.length - RECENT_CHATS_MAX
+  return view
+}
+
+// ─── The Companion's notes ──────────────────────────────────────────────────
+
+const NOTES_LISTED = 30
+const NOTE_TITLE_MAX = 120
+
+export interface NoteSourceRow {
+  text?: unknown
+  createdAt?: unknown
+}
+
+export interface NotesView {
+  /** Newest first: each note's first line, redacted and cut, and when it was written. */
+  notes: { title: string; created?: string }[]
+  notShown?: number
+}
+
+/**
+ * The titles of the notes, newest first. A note has no title of its own: its first
+ * non-empty line stands for one, redacted (no link, address, host or path) and cut at 120
+ * characters. The rest of the note, its tags and where it was exported are left out.
+ */
+export function notesView(notes: readonly NoteSourceRow[]): NotesView {
+  const sorted = [...notes].sort(
+    (a, b) => (typeof b.createdAt === 'number' ? b.createdAt : 0) - (typeof a.createdAt === 'number' ? a.createdAt : 0)
+  )
+  const rows = sorted.flatMap((n) => {
+    if (typeof n.text !== 'string') return []
+    const first = n.text.split(/\r?\n/).find((l) => l.trim())
+    const title = redactText(first, NOTE_TITLE_MAX)
+    if (!title) return []
+    const created = typeof n.createdAt === 'number' && Number.isFinite(n.createdAt) && n.createdAt > 0 ? stamp(n.createdAt) : undefined
+    return [created ? { title, created } : { title }]
+  })
+  const view: NotesView = { notes: rows.slice(0, NOTES_LISTED) }
+  if (rows.length > NOTES_LISTED) view.notShown = rows.length - NOTES_LISTED
+  return view
+}
+
+// ─── The agent CLIs' updates ────────────────────────────────────────────────
+
+/** The CLI updates' state as main keeps it (cli-updates.ts), as far as this reads it. */
+export interface CliUpdatesSource {
+  auto?: boolean
+  running?: boolean
+  at: number | null
+  /** `detail` (the command's last line) is there in the source and never read here. */
+  results: readonly { env?: unknown; cli?: unknown; status?: unknown; from?: unknown; to?: unknown; detail?: unknown }[]
+}
+
+/** The tools by the names the app shows: agy is Antigravity, the Gemini provider's CLI. */
+const CLI_NAMES: Record<string, 'claude' | 'codex' | 'antigravity' | 'gemini'> = {
+  claude: 'claude',
+  codex: 'codex',
+  agy: 'antigravity',
+  gemini: 'gemini'
+}
+
+const CLI_RESULTS: Record<string, 'updated' | 'current' | 'failed' | 'not installed' | 'not updatable' | 'in use'> = {
+  updated: 'updated',
+  current: 'current',
+  failed: 'failed',
+  missing: 'not installed',
+  skipped: 'not updatable',
+  busy: 'in use'
+}
+
+/** A version as a CLI prints it, and nothing else: 2.1.4, v0.51.0-beta.2. */
+const VERSION = /^v?\d+\.\d+\.\d+(?:[-+][0-9a-z.-]{1,30})?$/i
+
+export interface CliUpdatesView {
+  /** False until the updates have run once since the app opened. */
+  checked: boolean
+  running: boolean
+  /** Whether they run by themselves when the app opens. */
+  automatic: boolean
+  updates: {
+    cli: 'claude' | 'codex' | 'antigravity' | 'gemini'
+    /** 'this computer', or a WSL distro by its position, never by its name. */
+    where: string
+    from?: string
+    to?: string
+    result: 'updated' | 'current' | 'failed' | 'not installed' | 'not updatable' | 'in use'
+    when?: string
+  }[]
+}
+
+/**
+ * How the last update of the agent CLIs went, per CLI and place. No error text (it is the
+ * command's output), no WSL distro name, no path; a version only when it is one.
+ */
+export function cliUpdatesView(state: CliUpdatesSource): CliUpdatesView {
+  const when = typeof state.at === 'number' && Number.isFinite(state.at) ? stamp(state.at) : undefined
+  const distros = new Map<string, number>()
+  const updates = state.results.slice(0, 24).flatMap((r) => {
+    const cli = typeof r.cli === 'string' ? CLI_NAMES[r.cli] : undefined
+    const result = typeof r.status === 'string' ? CLI_RESULTS[r.status] : undefined
+    if (!cli || !result) return []
+    let where = 'this computer'
+    if (r.env !== 'local') {
+      const key = typeof r.env === 'string' ? r.env : '?'
+      if (!distros.has(key)) distros.set(key, distros.size + 1)
+      where = `WSL distro ${distros.get(key)}`
+    }
+    const item: CliUpdatesView['updates'][number] = { cli, where, result }
+    if (typeof r.from === 'string' && VERSION.test(r.from)) item.from = r.from
+    if (typeof r.to === 'string' && VERSION.test(r.to)) item.to = r.to
+    if (when) item.when = when
+    return [item]
+  })
+  return { checked: when !== undefined, running: state.running === true, automatic: state.auto === true, updates }
 }

@@ -304,7 +304,7 @@ export default {
   'about.labs.label': 'Experimental features',
   'about.labs.hint': 'Unfinished remote features: credentials, tunnels, gateways and VPNs. Turning them off hides them, but servers already set up keep connecting as they are.',
   'about.assistant.label': 'Argos, the assistant',
-  'about.assistant.hint': 'An experiment: a sphere that shows what the ops agent is doing, and a line to ask Argos about your day. It reads the names and states of your interventions, chats, servers and todos, knows what you did today, and can look up intervention notes, the week plan, sprints and plan usage, through the model of your default account. It cannot act. No voice yet.',
+  'about.assistant.hint': 'An experiment: a sphere that shows what the ops agent is doing, and a line to ask Argos about your day. It reads the names and states of your interventions, chats, servers and todos, knows what you did today, and can look up intervention notes, the week plan, sprints, plan usage, more of your recent chats, the titles of your notes and the CLI updates, through the model of your default account. It cannot act. No voice yet.',
   'about.labs.tapsLeft.one': '{n} more tap',
   'about.labs.tapsLeft.other': '{n} more taps',
   'about.author': 'Made by João Dias Leite',
@@ -461,5 +461,10 @@ export default {
   'assistant.forget.confirm': 'Delete every saved conversation and fact?',
   'assistant.facts.title': 'What Argos remembers',
   'assistant.facts.empty': 'Nothing. Say "remember that…" to add one.',
-  'assistant.facts.delete': 'Delete'
+  'assistant.facts.delete': 'Delete',
+  'assistant.model.label': "Argos's model",
+  'assistant.model.fast': 'Fast',
+  'assistant.model.balanced': 'Balanced (default)',
+  'assistant.model.app': "The app's default model",
+  'assistant.model.hint': "Fast answers sooner and may miss more; the app's default can cost much more."
 } satisfies Record<string, string>

@@ -10,6 +10,7 @@ import { readJsonFile } from './json-file'
 import { getWeek } from './planner'
 import { listSprints } from './sprints'
 import { lastPlanUsage } from './plan-usage'
+import { cliUpdatesState } from './cli-updates'
 import type { OpsLedger } from './ops-audit'
 import type { CompanionStore } from './companion-store'
 import type { Language } from '../shared/i18n'
@@ -17,6 +18,7 @@ import {
   ASSISTANT_QUESTION_MAX,
   buildAskPrompt,
   buildSnapshot,
+  classifyAskError,
   cleanHistory,
   cleanPinned,
   mayAskAssistant,
@@ -65,7 +67,7 @@ export interface AssistantIpcDeps {
   pendingApprovals: ReadonlyMap<string, { req: Record<string, unknown> }>
   pendingOperatorAsks: ReadonlyMap<string, { req: Record<string, unknown> }>
   listHosts: () => SnapshotSources['servers']
-  companionStore: () => Pick<CompanionStore, 'listTodos'>
+  companionStore: () => Pick<CompanionStore, 'listTodos' | 'listNotes'>
   currentLanguage: () => Language
   buildSubprocessEnv: () => Record<string, string | undefined>
   /** Where Argos keeps what it keeps (userData/assistant). Read when first needed, so the
@@ -77,14 +79,33 @@ export interface AssistantIpcDeps {
  * The answer to a question. `turnId` is there only when the turn was saved (keeping
  * conversations is on and the write went through). `conversationId` is the one the
  * renderer sent, or one main minted for a new conversation: the renderer sends it back with
- * the next question. 'budget': today's estimated cost has reached the daily budget.
+ * the next question.
+ *
+ * A failure is a reason and nothing else: the engine's own words may hold a path or an
+ * account, so they go to the log and never to the view. 'provider': the default model is
+ * not a Claude one. 'budget': today's estimated cost has reached the daily budget.
+ * 'plan-limit', 'engine-missing', 'signed-out': what classifyAskError read in the engine's
+ * error. 'tools': the run started with tools it must not have and was stopped at init.
  */
+export type AssistantAskFailure =
+  | 'labs-off'
+  | 'provider'
+  | 'busy'
+  | 'empty'
+  | 'stopped'
+  | 'timeout'
+  | 'plan-limit'
+  | 'engine-missing'
+  | 'signed-out'
+  | 'tools'
+  | 'budget'
+  | 'error'
+
 export type AssistantAskResult =
   | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string; firstDeltaMs?: number }
   | {
       ok: false
-      reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'budget' | 'error'
-      error?: string
+      reason: AssistantAskFailure
       /** 'budget' only: the daily budget, and what today has cost so far (USD, estimated). */
       budgetUsd?: number
       spentUsd?: number
@@ -113,7 +134,9 @@ const assistantOn = (): boolean => mayAskAssistant(isLabsOn(), getConfig().assis
 
 /** What Argos is told about the app right now (read here, picked field by field there),
  *  and the run behind each intervention it numbers, for the lookups to resolve. */
-async function assistantSnapshot(deps: AssistantIpcDeps): Promise<{ snapshot: AssistantSnapshot; runIds: string[] }> {
+async function assistantSnapshot(
+  deps: AssistantIpcDeps
+): Promise<{ snapshot: AssistantSnapshot; runIds: string[]; chats: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'> }> {
   const runs = await deps
     .getOpsLedger()
     .listRuns({ limit: SNAPSHOT_RUNS_READ })
@@ -137,18 +160,21 @@ async function assistantSnapshot(deps: AssistantIpcDeps): Promise<{ snapshot: As
   }
   const waitingOn = (pending: ReadonlyMap<string, { req: Record<string, unknown> }>): string[] =>
     [...pending.values()].flatMap((p) => (typeof p.req.appSessionId === 'string' ? [p.req.appSessionId] : []))
+  const busyTerminalIds = deps.busyTerminals()
+  const waitingTerminalIds = deps.waitingTerminals()
   const snapshot = buildSnapshot({
     now: Date.now(),
     runs,
     terminalIds: deps.listTerminals().map((info) => info.id),
-    busyTerminalIds: deps.busyTerminals(),
-    waitingTerminalIds: deps.waitingTerminals(),
+    busyTerminalIds,
+    waitingTerminalIds,
     opsWaitingSessionIds: [...waitingOn(deps.pendingApprovals), ...waitingOn(deps.pendingOperatorAsks)],
     chats,
     servers: deps.listHosts().map((h) => ({ name: h.name, production: h.production })),
     todos: deps.companionStore().listTodos()
   })
-  return { snapshot, runIds: snapshotRunIds({ runs }) }
+  // The same read serves the recent_chats lookup: what it lists is what this question saw.
+  return { snapshot, runIds: snapshotRunIds({ runs }), chats: { chats, busyTerminalIds, waitingTerminalIds } }
 }
 
 export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle {
@@ -183,11 +209,13 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     // nothing (their adapters report no tools) and their read-only modes still hold a shell,
     // so "it cannot act" would be a sentence, not a check. Refused until a spike shows
     // otherwise.
-    const policy = resolvePolicy({ profile: 'assistant', mcpServerNames: [ASSISTANT_SERVER] })
+    const prefs = getConfig().assistantPrefs
+    // The model is the tier the user chose (Settings), resolved against the default model's
+    // provider: a tier never moves Argos onto another provider.
+    const policy = resolvePolicy({ profile: 'assistant', mcpServerNames: [ASSISTANT_SERVER], assistantTier: prefs.model })
     const providerId = providerFor(policy.model)
     if (providerId !== 'claude') return { ok: false, reason: 'provider' }
     if (assistantAsk) return { ok: false, reason: 'busy' }
-    const prefs = getConfig().assistantPrefs
     // The day's budget, from Argos's own tally (its runs leave no session for the Usage view
     // to count). Checked here, before anything runs: nothing else starts a model.
     const budget = quietly('read the usage', () => budgetSpent(store().usageFile(), dayOf(Date.now()), prefs.dailyBudgetUsd))
@@ -204,7 +232,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       abort.abort('timeout')
     }, ASSISTANT_TIMEOUT_MS)
     try {
-      const { snapshot, runIds } = await assistantSnapshot(deps)
+      const { snapshot, runIds, chats } = await assistantSnapshot(deps)
       const prompt = buildAskPrompt({
         snapshot,
         history: cleanHistory(p.history),
@@ -229,6 +257,9 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
         getWeek,
         listSprints,
         lastPlanUsage,
+        listChats: () => chats,
+        listNotes: () => deps.companionStore().listNotes(),
+        cliUpdates: cliUpdatesState,
         now: Date.now
       })
       const send = (channel: string, data: Record<string, unknown>): void => {
@@ -252,13 +283,14 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
       // A run stopped for its tools is an error, not a stop the user asked for.
       if (out.foreign) {
         console.warn('[assistant] stopped a run that held other tools:', out.foreign.join(', '))
-        return { ok: false, reason: 'error', error: out.error }
+        return { ok: false, reason: 'tools' }
       }
       if (out.aborted || abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
       if (out.error) {
-        // The view only says it could not answer; why is for the log.
-        console.warn('[assistant] the question failed:', out.error)
-        return { ok: false, reason: 'error', error: out.error }
+        // The view says why in one fixed line; the engine's own words are for the log only.
+        const reason = classifyAskError({ text: out.error, code: out.errorCode }, providerId)
+        console.warn(`[assistant] the question failed (${reason}${out.errorCode ? `, ${out.errorCode}` : ''}):`, out.error)
+        return { ok: false, reason }
       }
       console.log(`[assistant] answered; first words after ${out.firstDeltaMs ?? '-'} ms`)
       const text = out.text.trim()
@@ -280,8 +312,9 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     } catch (err: unknown) {
       if (abort.signal.aborted) return { ok: false, reason: timedOut ? 'timeout' : 'stopped' }
       const error = err instanceof Error ? err.message : String(err)
-      console.warn('[assistant] the question failed:', error)
-      return { ok: false, reason: 'error', error }
+      const reason = classifyAskError({ text: error }, providerId)
+      console.warn(`[assistant] the question failed (${reason}):`, error)
+      return { ok: false, reason }
     } finally {
       clearTimeout(timer)
       if (assistantAsk?.askId === askId) assistantAsk = null

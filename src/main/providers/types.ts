@@ -40,6 +40,9 @@ export type EngineMessage =
       sessionId?: string
       isError: boolean
       errorText?: string
+      /** Claude only: the SDK's code for a failed API call ('authentication_failed',
+       *  'rate_limit', 'billing_error', ...), when the CLI gave one. */
+      errorCode?: string
       costUsd: number
       usage: EngineUsage
     }

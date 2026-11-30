@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { useT } from '../i18n'
+import type { MessageKey } from '../../../shared/i18n'
 import type { OrbCaption } from './assistant-orb-pure'
 import type { Notice } from './assistant-notices-pure'
 
@@ -62,6 +63,12 @@ export function captionFor(t: T, c: OrbCaption): string {
           return t('app.assistant.lookup.sprints')
         case 'plan_usage':
           return t('app.assistant.lookup.usage')
+        case 'recent_chats':
+          return t('app.assistant.lookup.chats')
+        case 'companion_notes':
+          return t('app.assistant.lookup.notes')
+        case 'cli_updates':
+          return t('app.assistant.lookup.updates')
         default:
           return t('app.assistant.lookup.other')
       }
@@ -69,15 +76,7 @@ export function captionFor(t: T, c: OrbCaption): string {
     case 'notice':
       return c.text
     case 'talk-error':
-      return t(
-        c.reason === 'timeout'
-          ? 'app.assistant.ask.timeout'
-          : c.reason === 'labs-off'
-            ? 'app.assistant.ask.off'
-            : c.reason === 'busy'
-              ? 'app.assistant.ask.busy'
-              : 'app.assistant.ask.failed'
-      )
+      return t(askErrorKey(c.reason))
     case 'ended': {
       const how = t(`app.assistant.caption.ended.${c.outcome}`)
       return c.text ? `${how} ${c.text}` : how
@@ -94,5 +93,37 @@ export function captionFor(t: T, c: OrbCaption): string {
       return c.host ? t('app.assistant.caption.callOn', { cmd: c.text, host: c.host }) : t('app.assistant.caption.call', { cmd: c.text })
     case 'note':
       return c.text
+  }
+}
+
+/**
+ * The one line the view says for a failed question, by its reason. Never the engine's own
+ * words: main keeps those in its log. 'budget' has its own line with the amounts in the
+ * view; this is the line for when they are missing.
+ */
+export function askErrorKey(reason: string): MessageKey {
+  switch (reason) {
+    case 'timeout':
+      return 'app.assistant.ask.timeout'
+    case 'stopped':
+      return 'app.assistant.ask.stopped'
+    case 'labs-off':
+      return 'app.assistant.ask.off'
+    case 'busy':
+      return 'app.assistant.ask.busy'
+    case 'budget':
+      return 'app.assistant.ask.budgetSpent'
+    case 'plan-limit':
+      return 'app.assistant.ask.planLimit'
+    case 'engine-missing':
+      return 'app.assistant.ask.engineMissing'
+    case 'signed-out':
+      return 'app.assistant.ask.signedOut'
+    case 'provider':
+      return 'app.assistant.ask.provider'
+    case 'tools':
+      return 'app.assistant.ask.tools'
+    default:
+      return 'app.assistant.ask.failed'
   }
 }

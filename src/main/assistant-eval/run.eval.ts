@@ -82,7 +82,7 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
           canPropose: false
         }
       })
-      const server = await assistantToolServer(runIds, lookupSources(c.lookups))
+      const server = await assistantToolServer(runIds, lookupSources(c.lookups, c.sources))
       expect(prompt).toContain(c.question)
       if (dry) return
 

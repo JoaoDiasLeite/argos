@@ -1,5 +1,5 @@
 import type { AssistantTurn, SnapshotSources } from '../assistant-pure'
-import type { SprintSource, UsageSource, WeekSource } from '../assistant-tools-pure'
+import type { CliUpdatesSource, NoteSourceRow, SprintSource, UsageSource, WeekSource } from '../assistant-tools-pure'
 import type { OpsAuditLine } from '../ops-types'
 
 // The eval of Argos, the assistant (labs): questions asked through the real run, against
@@ -12,6 +12,10 @@ export interface EvalLookups {
   week?: WeekSource
   sprints?: SprintSource[]
   usage?: UsageSource
+  /** The Companion's notes. */
+  notes?: NoteSourceRow[]
+  /** The agent CLIs' last update. */
+  cliUpdates?: CliUpdatesSource
 }
 
 export type EvalPattern = string | RegExp

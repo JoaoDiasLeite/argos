@@ -2,7 +2,11 @@ import { describe, it, expect } from 'vitest'
 import {
   ASSISTANT_TOOLS,
   assistantToolId,
+  cliUpdatesView,
   foreignTools,
+  notesView,
+  recentChatsView,
+  redactText,
   runDetails,
   sprintsView,
   toolNameOf,
@@ -270,5 +274,212 @@ describe('usageView', () => {
         { account: 'other account 2', status: 'ok', windows: [{ window: 'Semana', usedPercent: 12 }] }
       ]
     })
+  })
+
+  it('marks a window near its limit from 80% up', () => {
+    const v = usageView({
+      generatedAt: T0,
+      accounts: [
+        {
+          isDefault: true,
+          status: 'ok',
+          windows: [
+            { label: 'Session', utilization: 79.9 },
+            { label: 'Weekly', utilization: 80, resetsAt: iso(60) },
+            { label: 'Opus', utilization: 100 }
+          ]
+        }
+      ]
+    })
+    if ('unknown' in v) throw new Error('no report')
+    expect(v.accounts[0].windows).toEqual([
+      { window: 'Session', usedPercent: 80 },
+      { window: 'Weekly', usedPercent: 80, nearLimit: true, resets: '2026-11-28 00:40' },
+      { window: 'Opus', usedPercent: 100, nearLimit: true }
+    ])
+    expect(keys(v.accounts[0].windows[1])).toEqual(['nearLimit', 'resets', 'usedPercent', 'window'])
+  })
+})
+
+const keys = (o: object): string[] => Object.keys(o).sort()
+
+/** Free text seeded with everything a note or a chat name could carry that must not reach
+ *  the model, inside the first 120 characters so the cut cannot hide a leak. */
+const SEEDED = [
+  'see https://gitlab.example.com/x/-/issues/7',
+  'mail someone@example.com',
+  'ssh deploy@db-prod',
+  'open C:\\Users\\x\\repos\\shop\\notes.txt',
+  'tail /var/log/nginx/error.log',
+  'ping 10.0.0.7',
+  'on web01.cliente.pt',
+  'cd ~/secrets/vpn',
+  '\\\\fileserver\\share\\x'
+]
+const SEEDED_LEAKS = ['gitlab', 'example', 'someone@', 'deploy@', 'db-prod', 'Users', 'nginx', '10.0.0.7', 'cliente.pt', 'web01', 'secrets', 'fileserver', '/var', 'C:\\']
+const expectNoSeededLeak = (value: unknown): void => {
+  const text = JSON.stringify(value)
+  for (const leak of [...SEEDED_LEAKS, ...LEAKS]) expect(text).not.toContain(leak)
+}
+
+describe('redactText', () => {
+  it('takes out links, addresses, hosts and paths, and keeps the rest', () => {
+    expect(redactText('Renew the cert, see https://x.example.com/a?b=1 first', 120)).toBe('Renew the cert, see [link] first')
+    expect(redactText('ask someone@example.com or deploy@db-prod', 120)).toBe('ask [address] or [address]')
+    expect(redactText('ping 10.0.0.7:22 then', 120)).toBe('ping [address] then')
+    expect(redactText('logs in C:\\Users\\x\\a.txt and /var/log/x and ~/y', 120)).toBe('logs in [path] and [path] and [path]')
+    expect(redactText('restart on web01.cliente.pt', 120)).toBe('restart on [host]')
+    expect(redactText('Rever o plano de 16:00 e/ou o 1/2 do sprint', 120)).toBe('Rever o plano de 16:00 e/ou o 1/2 do sprint')
+  })
+  it('redacts before it cuts, so a long link is not left half there', () => {
+    expect(redactText(`a https://example.com/${'x'.repeat(300)}`, 20)).toBe('a [link]')
+  })
+  it('is undefined for what is not text, or is empty', () => {
+    expect(redactText(42, 10)).toBeUndefined()
+    expect(redactText('   ', 10)).toBeUndefined()
+  })
+})
+
+describe('recentChatsView', () => {
+  const chat = (i: number, over: Record<string, unknown> = {}) => ({
+    id: `c${i}`,
+    name: `Chat ${i}`,
+    projectPath: `C:\\Users\\x\\repos\\p${i}`,
+    updatedAt: T0 - i * 60_000,
+    ...over
+  })
+
+  it('lists up to 40, most recently moved first, and says how many it left out', () => {
+    const chats = Array.from({ length: 45 }, (_, i) => chat(i))
+    const v = recentChatsView({ chats, busyTerminalIds: ['chatterm_c1'], waitingTerminalIds: ['chatterm_c2'] })
+    expect(v.chats).toHaveLength(40)
+    expect(v.notShown).toBe(5)
+    expect(v.chats.slice(0, 3)).toEqual([
+      { name: 'Chat 0', project: 'p0', state: 'idle', updated: '2026-11-27 23:40' },
+      { name: 'Chat 1', project: 'p1', state: 'working', updated: '2026-11-27 23:39' },
+      { name: 'Chat 2', project: 'p2', state: 'waiting for the user', updated: '2026-11-27 23:38' }
+    ])
+  })
+
+  it('lets through only the fields it names, and no message text, path or link', () => {
+    const v = recentChatsView({
+      chats: SEEDED.map((name, i) => ({
+        ...chat(i, { name }),
+        messages: [{ role: 'user', text: 'hunter2' }],
+        transcript: 'vpn pin 1234',
+        ...SECRET,
+        projectPath: 'C:\\Users\\x\\repos\\shop'
+      })) as never,
+      busyTerminalIds: [],
+      waitingTerminalIds: []
+    })
+    expectNoSeededLeak(v)
+    expect(keys(v)).toEqual(['chats'])
+    for (const c of v.chats) expect(keys(c)).toEqual(['name', 'project', 'state', 'updated'])
+    expect(v.chats[0]).toEqual({ name: 'see [link]', project: 'shop', state: 'idle', updated: '2026-11-27 23:40' })
+  })
+})
+
+describe('notesView', () => {
+  it('lists the first line of each note as its title, newest first, up to 30', () => {
+    const notes = Array.from({ length: 33 }, (_, i) => ({ id: `n${i}`, text: `\n  Note ${i}\nthe body ${i}`, createdAt: T0 - i * 60_000, source: 'text' }))
+    const v = notesView(notes)
+    expect(v.notes).toHaveLength(30)
+    expect(v.notShown).toBe(3)
+    expect(v.notes[0]).toEqual({ title: 'Note 0', created: '2026-11-27 23:40' })
+    expect(JSON.stringify(v)).not.toContain('the body')
+  })
+
+  it('cuts a title at 120 characters', () => {
+    const v = notesView([{ text: 'x'.repeat(200), createdAt: T0 }])
+    expect(v.notes[0].title).toBe(`${'x'.repeat(119)}…`)
+  })
+
+  it('lets through only the fields it names, with no link, address, host or path in a title', () => {
+    const v = notesView(
+      SEEDED.map((text, i) => ({
+        id: `n${i}`,
+        text: `${text}\nbody with hunter2 and vpn pin 1234`,
+        createdAt: T0 - i,
+        source: 'voice',
+        tags: ['sidekiq', 'shadow'],
+        obsidianPath: 'C:\\Users\\x\\vault\\n.md',
+        ...SECRET
+      })) as never
+    )
+    expectNoSeededLeak(v)
+    expect(keys(v)).toEqual(['notes'])
+    for (const n of v.notes) expect(keys(n)).toEqual(['created', 'title'])
+    expect(v.notes.map((n) => n.title)).toEqual([
+      'see [link]',
+      'mail [address]',
+      'ssh [address]',
+      'open [path]',
+      'tail [path]',
+      'ping [address]',
+      'on [host]',
+      'cd [path]',
+      '[path]'
+    ])
+  })
+})
+
+describe('cliUpdatesView', () => {
+  it('says it has not checked before the first run', () => {
+    expect(cliUpdatesView({ at: null, results: [], running: true })).toEqual({ checked: false, running: true, automatic: false, updates: [] })
+  })
+
+  it('names each CLI and place by enum and position, with versions only when they are versions', () => {
+    const v = cliUpdatesView({
+      auto: true,
+      running: false,
+      at: T0,
+      results: [
+        { env: 'local', cli: 'claude', status: 'updated', from: '2.1.3', to: '2.1.4' },
+        { env: 'local', cli: 'codex', status: 'current', from: '0.51.0-beta.2', to: '0.51.0-beta.2' },
+        { env: 'Ubuntu-DevOps', cli: 'agy', status: 'failed', from: '1.0.0', detail: 'EACCES: /usr/lib/node_modules' },
+        { env: 'Ubuntu-DevOps', cli: 'gemini', status: 'missing' },
+        { env: 'Debian', cli: 'claude', status: 'busy', from: 'Now using node v20.11.1' },
+        { env: 'local', cli: 'gemini', status: 'skipped' },
+        { env: 'local', cli: 'rm -rf', status: 'updated' },
+        { env: 'local', cli: 'claude', status: 'exploded' }
+      ]
+    })
+    const when = '2026-11-27 23:40'
+    expect(v).toEqual({
+      checked: true,
+      running: false,
+      automatic: true,
+      updates: [
+        { cli: 'claude', where: 'this computer', from: '2.1.3', to: '2.1.4', result: 'updated', when },
+        { cli: 'codex', where: 'this computer', from: '0.51.0-beta.2', to: '0.51.0-beta.2', result: 'current', when },
+        { cli: 'antigravity', where: 'WSL distro 1', from: '1.0.0', result: 'failed', when },
+        { cli: 'gemini', where: 'WSL distro 1', result: 'not installed', when },
+        { cli: 'claude', where: 'WSL distro 2', result: 'in use', when },
+        { cli: 'gemini', where: 'this computer', result: 'not updatable', when }
+      ]
+    })
+  })
+
+  it('lets through only the fields it names: no error text, distro name, path or link', () => {
+    const v = cliUpdatesView({
+      at: T0,
+      results: [
+        {
+          env: 'Ubuntu-DevOps',
+          cli: 'codex',
+          status: 'failed',
+          from: '/usr/local/bin/codex',
+          to: 'https://registry.npmjs.org/@openai/codex',
+          detail: 'npm ERR! someone@example.com 10.0.0.7 C:\\Users\\x\\AppData',
+          ...SECRET
+        }
+      ] as never
+    })
+    expectNoSeededLeak(v)
+    expect(JSON.stringify(v)).not.toContain('Ubuntu')
+    expect(JSON.stringify(v)).not.toContain('npm')
+    expect(keys(v)).toEqual(['automatic', 'checked', 'running', 'updates'])
+    expect(keys(v.updates[0])).toEqual(['cli', 'result', 'when', 'where'])
   })
 })

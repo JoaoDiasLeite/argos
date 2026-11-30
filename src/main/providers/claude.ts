@@ -42,7 +42,15 @@ async function getQuery(): Promise<typeof QueryFn> {
  * `result` usage fields. Everything else in the app consumes the neutral
  * `EngineMessage` union instead.
  */
-function* mapSdkMessage(message: any, sawPartial: { value: boolean }): Iterable<EngineMessage> {
+/** What the mapping carries from one message to the next within a run. */
+export interface MapState {
+  value: boolean
+  /** The error code of the last assistant message the CLI wrote for a failed API call
+   *  (SDKAssistantMessageError: 'authentication_failed', 'rate_limit', ...). */
+  errorCode?: string
+}
+
+export function* mapSdkMessage(message: any, sawPartial: MapState): Iterable<EngineMessage> {
   switch (message.type) {
     case 'system': {
       if (message.subtype === 'init') {
@@ -68,6 +76,14 @@ function* mapSdkMessage(message: any, sawPartial: { value: boolean }): Iterable<
 
     case 'assistant': {
       const content = message.message?.content ?? []
+      // A failed API call (signed out, a plan limit, an outage) comes back as an assistant
+      // message the CLI writes itself, its text the error ("Not logged in · Please run
+      // /login"). That text is not an answer: it is kept for the result, not streamed. A
+      // reply cut at max_output_tokens is a real answer and goes through as one.
+      if (typeof message.error === 'string' && message.error !== 'max_output_tokens') {
+        sawPartial.errorCode = message.error
+        break
+      }
       for (const block of content) {
         if (block.type === 'tool_use') {
           yield { type: 'tool-use', id: block.id, name: block.name, input: block.input }
@@ -106,8 +122,14 @@ function* mapSdkMessage(message: any, sawPartial: { value: boolean }): Iterable<
       yield {
         type: 'result',
         sessionId: message.session_id,
-        isError: message.subtype !== 'success',
-        errorText: message.subtype !== 'success' ? (message.result ?? message.subtype) : undefined,
+        // A 'success' result can still be an error: the CLI reports a failed API call as a
+        // finished turn with is_error set and the error as its result.
+        isError: message.subtype !== 'success' || message.is_error === true,
+        errorText:
+          message.subtype !== 'success' || message.is_error === true
+            ? message.result || (Array.isArray(message.errors) && message.errors.join('; ')) || message.subtype
+            : undefined,
+        ...(sawPartial.errorCode ? { errorCode: sawPartial.errorCode } : {}),
         costUsd: message.total_cost_usd ?? 0,
         usage: {
           inputTokens: message.usage?.input_tokens ?? 0,
@@ -129,7 +151,7 @@ export const claudeEngine: AiEngine = {
     const options = buildClaudeSdkOptions(req, sdkExecutable())
 
     const stream = query({ prompt: req.prompt, options })
-    const sawPartial = { value: false }
+    const sawPartial: MapState = { value: false }
     for await (const message of stream) {
       yield* mapSdkMessage(message, sawPartial)
     }

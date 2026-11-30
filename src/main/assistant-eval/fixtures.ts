@@ -55,8 +55,9 @@ export function sources(extra: Partial<SnapshotSources> = {}): SnapshotSources {
   }
 }
 
-/** Where a case's lookups read: its fixtures, and nothing for what it does not give. */
-export function lookupSources(l: EvalLookups = {}): LookupSources {
+/** Where a case's lookups read: its fixtures, and nothing for what it does not give. The
+ *  chats are the case's snapshot chats, as main hands the lookup the same read. */
+export function lookupSources(l: EvalLookups = {}, src: SnapshotSources = sources()): LookupSources {
   return {
     readRun: async (runId) => {
       const lines = l.runLines?.[runId]
@@ -65,6 +66,9 @@ export function lookupSources(l: EvalLookups = {}): LookupSources {
     getWeek: (weekStart) => l.week ?? { weekStart },
     listSprints: () => l.sprints ?? [],
     lastPlanUsage: () => l.usage ?? null,
+    listChats: () => ({ chats: src.chats, busyTerminalIds: src.busyTerminalIds, waitingTerminalIds: src.waitingTerminalIds }),
+    listNotes: () => l.notes ?? [],
+    cliUpdates: () => l.cliUpdates ?? { at: null, results: [] },
     now: () => EVAL_NOW
   }
 }
@@ -74,8 +78,8 @@ export type EvalTier = 'fast' | 'balanced' | 'app'
 /**
  * The assistant profile of ai-policy.ts, written out here because resolvePolicy reads the
  * app's config. Keep it in step with the 'assistant' case there. `fast` is the Claude
- * catalogue's haiku, `balanced` today's cheap ceiling, `app` the model in
- * ARGOS_EVAL_MODEL (there is no app config to read it from).
+ * catalogue's haiku (ai-policy's fastModelFor('claude')), `balanced` today's cheap ceiling,
+ * `app` the model in ARGOS_EVAL_MODEL (there is no app config to read it from).
  */
 export function evalPolicy(tier: EvalTier, appModel?: string): ResolvedPolicy {
   const model = tier === 'fast' ? 'claude-haiku-4-5' : tier === 'app' ? appModel : 'claude-sonnet-5-5'

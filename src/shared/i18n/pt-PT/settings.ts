@@ -304,7 +304,7 @@ const settings: Record<keyof typeof en, string> = {
   'about.labs.label': 'Funcionalidades experimentais',
   'about.labs.hint': 'Funções remotas ainda por acabar: credenciais, túneis, gateways e VPN. Desligar esconde estas funções, mas os servidores já configurados continuam a ligar como estão.',
   'about.assistant.label': 'Argos, o assistente',
-  'about.assistant.hint': 'Uma experiência: uma esfera que mostra o que o agente de ops está a fazer, e uma linha para perguntares ao Argos pelo teu dia. Lê os nomes e estados das tuas intervenções, chats, servidores e tarefas, sabe o que fizeste hoje e consegue ver as notas de uma intervenção, o plano da semana, os sprints e a utilização do plano, através do modelo da tua conta predefinida. Não consegue agir. Ainda sem voz.',
+  'about.assistant.hint': 'Uma experiência: uma esfera que mostra o que o agente de ops está a fazer, e uma linha para perguntares ao Argos pelo teu dia. Lê os nomes e estados das tuas intervenções, chats, servidores e tarefas, sabe o que fizeste hoje e consegue ver as notas de uma intervenção, o plano da semana, os sprints, a utilização do plano, mais conversas recentes, os títulos das tuas notas e as atualizações das CLI, através do modelo da tua conta predefinida. Não consegue agir. Ainda sem voz.',
   'about.labs.tapsLeft.one': 'Falta {n} toque',
   'about.labs.tapsLeft.other': 'Faltam {n} toques',
   'about.author': 'Criado por João Dias Leite',
@@ -461,7 +461,12 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.forget.confirm': 'Apagar todas as conversas e factos guardados?',
   'assistant.facts.title': 'O que o Argos sabe de cor',
   'assistant.facts.empty': 'Nada. Diz "lembra-te que…" para acrescentar.',
-  'assistant.facts.delete': 'Apagar'
+  'assistant.facts.delete': 'Apagar',
+  'assistant.model.label': 'Modelo do Argos',
+  'assistant.model.fast': 'Rápido',
+  'assistant.model.balanced': 'Equilibrado (predefinido)',
+  'assistant.model.app': 'O modelo predefinido da app',
+  'assistant.model.hint': 'O rápido responde mais cedo e pode falhar mais; o predefinido da app pode custar bastante mais.'
 }
 
 export default settings
