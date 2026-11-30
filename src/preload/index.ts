@@ -217,6 +217,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('config:assistant', fn)
     return () => ipcRenderer.removeListener('config:assistant', fn)
   },
+  // Argos's settings (under labs and its switch), and their broadcast.
+  setAssistantPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-assistant-prefs', patch),
+  onAssistantPrefs: (cb: (prefs: unknown) => void) => {
+    const fn = (_: unknown, prefs: unknown) => cb(prefs)
+    ipcRenderer.on('config:assistant-prefs', fn)
+    return () => ipcRenderer.removeListener('config:assistant-prefs', fn)
+  },
   setOpsPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-ops', patch),
   opsDirs: () => ipcRenderer.invoke('config:ops-dirs'),
   setCompanionPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-companion', patch),

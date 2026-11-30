@@ -64,6 +64,11 @@ describe('foreignTools', () => {
       'mcp__argos__delete_all'
     ])
   })
+  it('checks against the set it is given instead of the lookups', () => {
+    const allowed = new Set([assistantToolId('week_plan')])
+    expect(foreignTools([assistantToolId('week_plan'), assistantToolId('sprints')], allowed)).toEqual([assistantToolId('sprints')])
+    expect(foreignTools([assistantToolId('sprints')], new Set())).toEqual([assistantToolId('sprints')])
+  })
 })
 
 describe('toolNameOf', () => {

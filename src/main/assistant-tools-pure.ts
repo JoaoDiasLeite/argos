@@ -25,13 +25,17 @@ export type AssistantToolName = (typeof ASSISTANT_TOOLS)[number]
 export const ASSISTANT_SERVER = 'argos'
 export const assistantToolId = (name: AssistantToolName): string => `mcp__${ASSISTANT_SERVER}__${name}`
 
+/** Every lookup's id as the engine reports it: what a run may hold unless told otherwise. */
+export const ASSISTANT_TOOL_IDS: ReadonlySet<string> = new Set<string>(ASSISTANT_TOOLS.map(assistantToolId))
+
 /**
  * The tools a run was started with that are not Argos's own lookups. Anything here means
  * the run could do more than look things up, and it runs with permissions bypassed, so
  * the caller stops it: this check, not the prompt, is what makes "it cannot act" true.
+ * `allowed` widens or narrows the set a run may hold; it defaults to the lookups.
  */
-export function foreignTools(tools: readonly string[]): string[] {
-  const own = new Set<string>(ASSISTANT_TOOLS.map(assistantToolId))
+export function foreignTools(tools: readonly string[], allowed?: ReadonlySet<string>): string[] {
+  const own = allowed ?? ASSISTANT_TOOL_IDS
   return tools.filter((t) => !own.has(t))
 }
 

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { AppConfig } from '../types'
+import type { AppConfig, AssistantPrefs } from '../types'
 
 // The hidden "experimental features" switch (config.json `labs`), as every component reads
 // it. One store per window rather than a provider: the main window, the pop-outs and any
@@ -79,4 +79,41 @@ export function useAssistant(): boolean | null {
   if (labs === false || on === false) return false
   if (labs === null || on === null) return null
   return true
+}
+
+// Argos's settings (config.json `assistantPrefs`), kept the same way: read once, then
+// followed through `config:assistant-prefs`. The object is replaced only on a read or a
+// broadcast, so the snapshot stays the same object between them.
+let assistantPrefs: AssistantPrefs | null = null
+let assistantPrefsStarted = false
+const assistantPrefsListeners = new Set<() => void>()
+
+function setAssistantPrefsSnapshot(next: AssistantPrefs | null | undefined): void {
+  if (!next || typeof next !== 'object') return
+  assistantPrefs = next
+  for (const l of assistantPrefsListeners) l()
+}
+
+function subscribeAssistantPrefs(listener: () => void): () => void {
+  if (!assistantPrefsStarted) {
+    assistantPrefsStarted = true
+    const api = window.electronAPI
+    if (api) {
+      api.onAssistantPrefs(setAssistantPrefsSnapshot)
+      api
+        .getConfig()
+        // A broadcast heard before the read came back is newer: keep it.
+        .then((config) => {
+          if (!assistantPrefs) setAssistantPrefsSnapshot(config.assistantPrefs)
+        })
+        .catch(() => undefined)
+    }
+  }
+  assistantPrefsListeners.add(listener)
+  return () => assistantPrefsListeners.delete(listener)
+}
+
+/** Argos's settings, as main last saved them. null until the config has been read. */
+export function useAssistantPrefs(): AssistantPrefs | null {
+  return useSyncExternalStore(subscribeAssistantPrefs, () => assistantPrefs)
 }
