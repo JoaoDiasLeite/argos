@@ -10,8 +10,16 @@ import { cleanSubfolder, DEFAULT_OBSIDIAN_FOLDER } from './companion-obsidian-pu
 // i18n.ts reads getConfig() from here: a cycle, but both sides only call each other at
 // run time, never while the modules load.
 import { t } from './i18n'
+import {
+  DEFAULT_ENABLED_PROVIDERS,
+  cleanEnabledProviders,
+  defaultModelFor,
+  withProviderEnabled,
+  type EnabledProviders,
+  type ProviderId
+} from '../shared/providers'
 
-export type ProviderId = 'claude' | 'codex' | 'gemini'
+export type { EnabledProviders, ProviderId } from '../shared/providers'
 
 export interface ModelInfo {
   id: string
@@ -51,11 +59,6 @@ export const MODELS: ModelInfo[] = [
   { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', inputPrice: 2, outputPrice: 12, context: '1M', provider: 'gemini' },
   { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash', inputPrice: 0.5, outputPrice: 3, context: '1M', provider: 'gemini' }
 ]
-
-/** Providers kept in the code but hidden from every picker. Antigravity (gemini) is
- *  parked for now; its models stay in MODELS so old chats still price correctly.
- *  The renderer's twin lives in lib/cli-providers.ts — keep the two in step. */
-export const HIDDEN_PROVIDERS: readonly ProviderId[] = ['gemini']
 
 // Effective catalog. Starts as the bundled defaults and is replaced at launch by
 // the merged catalog from models-catalog.ts (bundled + the user's models.json +
@@ -127,6 +130,15 @@ interface AppConfig {
   system: SystemPrefs
   ops: OpsPrefs
   companion: CompanionPrefs
+  /** Which agent CLIs the app offers (Settings, General). A CLI that is off is left out
+   *  of every picker and of the model list; its chats and logins stay. */
+  providers: EnabledProviders
+  /** Bring the agent CLIs up to date in the background each time Argos opens
+   *  (cli-updates.ts). Absent or anything but true is off. */
+  updateClis?: boolean
+  /** The failures the last launch-time update told the user about (failureSignature), so
+   *  one that keeps failing is announced once, not at every launch. */
+  cliUpdateFailures?: string
   /** The hidden "experimental features" switch (Settings, About: tap the version seven
    *  times). Absent or anything but true is off. Read through labs.ts's isLabsOn(). */
   labs?: boolean
@@ -173,7 +185,8 @@ let config: AppConfig = {
   },
   system: { openAtLogin: false, startMinimized: false, closeToTray: true, overlayShortcut: '', explorerContextMenu: false },
   ops: {},
-  companion: { ...COMPANION_DEFAULTS }
+  companion: { ...COMPANION_DEFAULTS },
+  providers: { ...DEFAULT_ENABLED_PROVIDERS }
 }
 
 /**
@@ -211,6 +224,9 @@ export function loadConfig(): void {
         system: { ...config.system, ...(loaded.system ?? {}) },
         ops: cleanOpsPrefs(loaded.ops),
         companion: cleanCompanionPrefs(COMPANION_DEFAULTS, loaded.companion),
+        providers: cleanEnabledProviders(loaded.providers),
+        updateClis: loaded.updateClis === true,
+        cliUpdateFailures: typeof loaded.cliUpdateFailures === 'string' ? loaded.cliUpdateFailures : undefined,
         labs: loaded.labs === true
       }
       return
@@ -238,6 +254,22 @@ export function getConfig(): AppConfig {
 export function setDefaultModel(modelId: string): void {
   config.defaultModel = modelId
   saveConfig()
+}
+
+export function isProviderEnabled(id: ProviderId): boolean {
+  return config.providers[id]
+}
+
+/**
+ * Turns one agent CLI on or off. The last one on stays on. When the CLI going off is the
+ * default model's, the default moves to the first model of a CLI that is still on, so a
+ * new chat never starts on the one just switched off.
+ */
+export function setProviderEnabled(id: ProviderId, on: boolean): { providers: EnabledProviders; defaultModel: string } {
+  config.providers = withProviderEnabled(config.providers, id, on)
+  config.defaultModel = defaultModelFor(config.defaultModel, providerFor(config.defaultModel), config.providers, catalog)
+  saveConfig()
+  return { providers: config.providers, defaultModel: config.defaultModel }
 }
 
 export function setLimits(limits: Partial<UsageLimits>): UsageLimits {
@@ -273,6 +305,22 @@ export function setSystemPrefs(prefs: Partial<SystemPrefs>): SystemPrefs {
   config.system = { ...config.system, ...prefs }
   saveConfig()
   return config.system
+}
+
+/** Records which failures were announced; true when they differ from the last ones. */
+export function noteCliUpdateFailures(signature: string): boolean {
+  const changed = (config.cliUpdateFailures ?? '') !== signature
+  if (changed) {
+    config.cliUpdateFailures = signature
+    saveConfig()
+  }
+  return changed
+}
+
+export function setUpdateClis(on: boolean): boolean {
+  config.updateClis = on === true
+  saveConfig()
+  return config.updateClis
 }
 
 /** Turns the experimental features on or off. Saved data is never touched either way. */

@@ -407,6 +407,31 @@ export function listTerminals(): TerminalInfo[] {
 }
 
 /**
+ * Which providers have a live terminal in which environment: 'local' for this machine, or
+ * the WSL distro's name. The CLI updater (cli-updates.ts) leaves a CLI alone while one of
+ * these may be running it, since replacing its files under a running process can break the
+ * session, and on Windows npm cannot overwrite files a running CLI holds open.
+ *
+ * SSH terminals are left out: their CLI runs on the server, which the updater never touches.
+ * A WSL terminal opened on a share path got its distro from the path, not from the options,
+ * so the path is read again the same way the spawn read it.
+ */
+export function liveTerminalEnvs(): { env: string; provider: TerminalInfo['provider'] }[] {
+  const out: { env: string; provider: TerminalInfo['provider'] }[] = []
+  for (const id of terminals.keys()) {
+    const info = terminalInfo.get(id)
+    if (!info || info.shell === 'ssh') continue
+    if (info.shell === 'wsl') {
+      const distro = info.wslDistro || parseWslUnc(info.cwd)?.distro
+      if (distro) out.push({ env: distro, provider: info.provider })
+    } else {
+      out.push({ env: 'local', provider: info.provider })
+    }
+  }
+  return out
+}
+
+/**
  * The pid of each named terminal's own pty process, for local shells only.
  *
  * Local only because this number is only useful next to this machine's process table:

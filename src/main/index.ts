@@ -2,6 +2,7 @@
 import { isDevInstance, syncDevFromProd } from './dev-instance'
 import { listExportCandidates, exportProfile, previewImport, applyImport } from './profile-transfer'
 import type { ExportRequest, ImportRequest } from '../shared/profile-transfer'
+import { isProviderId } from '../shared/providers'
 import { app, BrowserWindow, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, nativeImage, session, shell, systemPreferences } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -25,8 +26,10 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
-import { buildModelsCatalog } from './models-catalog'
+import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
+import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
+import { cliFailureNotice, failureSignature } from './cli-updates-pure'
 import {
   getAllProjects,
   listSessions,
@@ -856,6 +859,28 @@ app.whenReady().then(async () => {
   // live discovery) and publishes it to config.ts, so pricing for a model we
   // only learn about at runtime is in place before the first turn is costed.
   buildModelsCatalog().catch(() => {})
+  // Bring the agent CLIs up to date when that is switched on (Settings, General). A few
+  // seconds in, so it does not compete with the window coming up.
+  // Only this run tells the user when something failed: after "Update now" the Settings row
+  // is already on screen. The click opens Settings, General, where the reason is shown.
+  if (getConfig().updateClis === true) {
+    setTimeout(() => {
+      void runCliUpdates().then(({ results }) => {
+        // Announced once per set of failures: an install that needs sudo fails the same
+        // way at every launch, and saying so each time is noise.
+        const isNews = noteCliUpdateFailures(failureSignature(results))
+        const notice = cliFailureNotice(results)
+        if (!notice || !isNews) return
+        showHookNotification(
+          { title: t('main.cliUpdates.failed.title'), body: t(`main.${notice.key}`, notice.params), link: '', urgent: false },
+          () => {
+            showMainWindow()
+            sendToMainWindow('app:open-view', 'settings/general')
+          }
+        )
+      })
+    }, 5000)
+  }
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
   // Before any window exists, so the default menu's clipboard accelerators never get a chance
   // to bind (see installApplicationMenu for why that matters to the terminals).
@@ -3260,6 +3285,24 @@ ipcMain.handle('config:set-default-model', (_, modelId: string) => {
   setDefaultModel(modelId)
   return getConfig()
 })
+// Turning an agent CLI on or off (Settings, General). Answers with the switches as they
+// now stand and the default model, which moves when its own CLI was the one turned off.
+ipcMain.handle('config:set-provider-enabled', (_, id: unknown, on: unknown) => {
+  if (!isProviderId(id)) throw new Error('Unknown agent CLI')
+  // A catalog built while this CLI was off skipped its discovery, so the next read
+  // has to probe it again rather than serve that one from the TTL cache.
+  if (on === true) invalidateModelsCatalog()
+  return setProviderEnabled(id, on === true)
+})
+// Keeping the agent CLIs current (cli-updates.ts): the switch, what the last run did, and
+// a run on demand. A run answers when it has finished.
+ipcMain.handle('cli-updates:state', () => cliUpdatesState())
+ipcMain.handle('cli-updates:set-auto', (_, on: unknown) => {
+  setUpdateClis(on === true)
+  return cliUpdatesState()
+})
+ipcMain.handle('cli-updates:run', () => runCliUpdates())
+ipcMain.handle('cli-updates:wait', () => awaitCliUpdates())
 ipcMain.handle('config:set-limits', (_, limits: Partial<UsageLimits>) => setLimits(limits))
 /**
  * Push the resolved appearance to EVERY window, not just the main one.

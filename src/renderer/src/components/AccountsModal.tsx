@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AgentProvider, CCAccountStatus, ProviderAccountStatus } from '../types'
 import Sheet from './Sheet'
-import { isProviderHidden } from '../lib/cli-providers'
+import { useEnabledProviders } from '../lib/cli-providers'
 import './AccountsModal.css'
 import { useT } from '../i18n'
 import { rich } from '../lib/t-rich'
@@ -52,6 +52,7 @@ interface RowOps {
 
 export default function AccountsModal({ onClose, onChanged }: Props) {
   const t = useT()
+  const enabledProviders = useEnabledProviders()
   const [accounts, setAccounts] = useState<CCAccountStatus[]>([])
   const [defaultId, setDefaultId] = useState('default')
   const [busy, setBusy] = useState(false)
@@ -401,6 +402,7 @@ export default function AccountsModal({ onClose, onChanged }: Props) {
     >
       <div className="acct-page">
         {error && <p className="help settings-error" role="alert">{error}</p>}
+        {enabledProviders.claude && (
         <section className="acct-section">
           <div className="eyebrow">Claude</div>
           <p className="help">{t('accounts.claude.intro')}</p>
@@ -433,9 +435,10 @@ export default function AccountsModal({ onClose, onChanged }: Props) {
 
           {addRow(t('accounts.claude.newName'), newName, setNewName, addAccount)}
         </section>
+        )}
 
-        {renderProviderSection('codex')}
-        {!isProviderHidden('gemini') && renderAntigravitySection()}
+        {enabledProviders.codex && renderProviderSection('codex')}
+        {enabledProviders.gemini && renderAntigravitySection()}
       </div>
     </Sheet>
   )

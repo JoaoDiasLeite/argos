@@ -28,6 +28,9 @@ export class JsonRpcConnection {
 
   constructor(private child: ChildProcessWithoutNullStreams) {
     child.stdout.on('data', (chunk: Buffer) => this.onData(chunk))
+    // A write to a process that already exited fails later, as an 'error' on the stream
+    // that the try/catch in send() never sees; unheard, it would take the app down.
+    child.stdin.on('error', () => {})
   }
 
   private onData(chunk: Buffer): void {

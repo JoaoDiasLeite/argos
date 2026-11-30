@@ -175,6 +175,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   getModels: () => ipcRenderer.invoke('config:models'),
   setDefaultModel: (modelId: string) => ipcRenderer.invoke('config:set-default-model', modelId),
+  cliUpdatesState: () => ipcRenderer.invoke('cli-updates:state'),
+  cliUpdatesSetAuto: (on: boolean) => ipcRenderer.invoke('cli-updates:set-auto', on),
+  cliUpdatesWait: () => ipcRenderer.invoke('cli-updates:wait'),
+  cliUpdatesRun: () => ipcRenderer.invoke('cli-updates:run'),
+  setProviderEnabled: (id: string, on: boolean) => ipcRenderer.invoke('config:set-provider-enabled', id, on),
   setLimits: (limits: unknown) => ipcRenderer.invoke('config:set-limits', limits),
   setUiPrefs: (prefs: unknown) => ipcRenderer.invoke('config:set-ui', prefs),
   // Broadcast to every window whenever the resolved appearance changes — including

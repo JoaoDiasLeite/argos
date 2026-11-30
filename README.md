@@ -1,8 +1,9 @@
 # Argos
 
-A desktop workspace for coding-agent CLIs. Argos runs **Claude Code** and **Codex** in
-embedded terminals, on this machine, inside WSL distros or on SSH hosts, and keeps the
-sessions, projects, sprints, usage and server operations around them in one window.
+A desktop workspace for coding-agent CLIs. Argos runs **Claude Code**, **Codex** and
+**Antigravity** in embedded terminals, on this machine, inside WSL distros or on SSH hosts,
+and keeps the sessions, projects, sprints, usage and server operations around them in one
+window.
 
 Argos does not reimplement the agents: every chat is the real CLI in a terminal, with
 its own login, its own `/model` and its own tool prompts. Argos adds the workspace.
@@ -18,7 +19,19 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
   own, and keep running in the background while you are elsewhere. When a CLI exits, the
   terminal says so and offers Resume.
 - **Accounts**: keep several Claude Code and Codex logins side by side (Work and
-  Personal, say) and pick which one a chat starts under.
+  Personal, say) and pick which one a chat starts under. Antigravity has a single
+  login for the whole machine.
+- **Agent CLIs**: Settings → General → Agent CLIs has a switch for each CLI. Claude Code
+  and Codex are on by default, Antigravity (`agy`) is off until turned on. Any of them can
+  be turned off, Claude Code included, as long as one stays on. A CLI that is off is hidden
+  when starting a chat, in the account pickers, in Accounts and among the models. Its
+  existing chats still open and its logins are kept.
+- **Updates**: with "Update them when Argos opens" on (same place in Settings, off by
+  default), the CLIs that are on are updated in the background at each launch, on this
+  machine and in each WSL distro Argos reads chats from. Claude Code and Antigravity
+  update themselves (`claude update`, `agy update`); Codex and the Gemini CLI are
+  reinstalled with npm, only when npm installed them. SSH hosts are never updated. A row
+  in Settings shows what the last run did and has an "Update now" button.
 - **Projects** lists the real sessions on disk, local and in every WSL distro, grouped by
   project, with full-text search and resume.
 - **Planner** is a sprint board with progress, burndown and a daily standup.
@@ -70,8 +83,9 @@ Applications, open it once, then allow it in System Settings → Privacy & Secur
 **Open Anyway** (or run `xattr -cr /Applications/Argos.app`). It does not install its
 own updates: when a new version is out it says so and opens the download page.
 
-Argos needs the CLIs it drives: install [Claude Code](https://claude.com/claude-code)
-and/or Codex and log in once in a terminal. For WSL and SSH chats the CLI must be
+Argos needs the CLIs it drives: install [Claude Code](https://claude.com/claude-code),
+Codex and/or Antigravity (follow Google's instructions for Antigravity) and log in once
+in a terminal. For WSL and SSH chats the CLI must be
 installed and logged in on that target too. Operations needs only SSH access to the
 servers.
 
