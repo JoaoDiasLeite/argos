@@ -204,6 +204,17 @@ Phases 2 and 3 can run side by side; 5 needs the eval set from 3 before its firs
 
 ## Decisions for the owner
 
+Taken on 2026-11-30 so the work could start; each can be revisited:
+
+1. Conversations are saved, for 30 days, with "Forget all" in Settings.
+2. Argos may propose a read-only diagnosis, confirmed by a click, with the card saying so
+   in plain words when the server is marked production.
+3. Argos's model is a setting; the default stays the cheap clamp (Sonnet 5.5).
+4. Intervention notes keep going to the model as they do now.
+5. The daily budget is a setting, $1 of estimated cost by default.
+
+The questions as they were put:
+
 1. Conversations saved by default, and for how long (proposal: on, 30 days).
 2. Whether Argos may start a read-only diagnosis (phase 5, step 5).
 3. Argos's model: keep the cheap clamp (Sonnet) as default, or follow the app default.
