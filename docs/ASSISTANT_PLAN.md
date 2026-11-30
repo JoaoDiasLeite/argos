@@ -174,6 +174,8 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 
 ## 6. What comes next
 
+The full plan, phase by phase, is `docs/ASSISTANT_ROADMAP.md`. In short:
+
 Each only after the one before has been used for a while.
 
 1. **Voice in.** Reuse the companion's local dictation (`src/main/companion-voice.ts`);
