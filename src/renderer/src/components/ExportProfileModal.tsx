@@ -31,6 +31,8 @@ export default function ExportProfileModal({ onClose }: Props) {
   const [loadError, setLoadError] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [includeRemote, setIncludeRemote] = useState(true)
+  // Argos's conversations and facts: left out unless ticked.
+  const [includeAssistant, setIncludeAssistant] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
@@ -66,6 +68,9 @@ export default function ExportProfileModal({ onClose }: Props) {
 
   const projects = candidates?.projects ?? []
   const remoteCount = candidates?.remoteChatCount ?? 0
+  // Present only while labs and the assistant are on; main checks the same again on export.
+  const assistant = candidates?.assistant
+  const assistantEmpty = !assistant || (assistant.days === 0 && assistant.facts === 0)
   const totalBytes = projects.reduce((sum, p) => (selected.has(p.key) ? sum + p.bytes : sum), 0)
   const chatCount =
     projects.reduce((sum, p) => (selected.has(p.key) ? sum + p.sessionCount : sum), 0) +
@@ -88,6 +93,7 @@ export default function ExportProfileModal({ onClose }: Props) {
       const res = await window.electronAPI.profileExport({
         projects: [...selected],
         includeRemoteChats: remoteCount > 0 && includeRemote,
+        includeAssistant: !assistantEmpty && includeAssistant,
         passphrase: passphrase || undefined
       })
       if (res.ok) setDone({ path: res.path, bytes: res.bytes, counts: res.counts })
@@ -206,6 +212,21 @@ export default function ExportProfileModal({ onClose }: Props) {
                       <span className="export-row-path">{t('settings.export.remote.hint')}</span>
                     </span>
                     <span className="export-row-meta">{plural(t, 'settings.transfer.chats', remoteCount)}</span>
+                  </label>
+                )}
+
+                {assistant && (
+                  <label className="export-row export-remote">
+                    <input
+                      type="checkbox"
+                      checked={includeAssistant && !assistantEmpty}
+                      disabled={busy || assistantEmpty}
+                      onChange={(e) => setIncludeAssistant(e.target.checked)}
+                    />
+                    <span className="export-row-main">
+                      <span className="export-row-name">{t('settings.export.assistant.label')}</span>
+                      <span className="export-row-path">{t('settings.export.assistant.hint')}</span>
+                    </span>
                   </label>
                 )}
               </section>
