@@ -306,7 +306,7 @@ export default {
   'alpha.remote.label': 'Remote connections and containers',
   'alpha.remote.help': 'Credentials, tunnels, gateways and VPNs for servers, and the logs, stats and actions of their containers. Off hides them; servers already set up keep connecting.',
   'alpha.assistant.help': 'A sphere that shows what the ops agent is doing, and a line to ask about it. It cannot act.',
-  'alpha.assistant.hint': 'It answers from the names and states of your interventions, chats, servers and todos, and can look up the notes of an intervention, the plan for the week, the sprints and the plan usage; that goes to the model of your default account. No voice yet.',
+  'alpha.assistant.hint': 'It answers from the names and states of your interventions, chats, servers and todos, knows what you did today, and can look up the notes of an intervention, the plan for the week, the sprints, the plan usage, more of your recent chats, the titles of your notes and the CLI updates; that goes to the model of your default account. No voice yet.',
   'alpha.lock': 'Turn off developer mode',
   'about.assistant.label': 'Argos, the assistant',
   'about.labs.tapsLeft.one': '{n} more tap',
@@ -465,5 +465,10 @@ export default {
   'assistant.forget.confirm': 'Delete every saved conversation and fact?',
   'assistant.facts.title': 'What Argos remembers',
   'assistant.facts.empty': 'Nothing. Say "remember that…" to add one.',
-  'assistant.facts.delete': 'Delete'
+  'assistant.facts.delete': 'Delete',
+  'assistant.model.label': "Argos's model",
+  'assistant.model.fast': 'Fast',
+  'assistant.model.balanced': 'Balanced (default)',
+  'assistant.model.app': "The app's default model",
+  'assistant.model.hint': "Fast answers sooner and may miss more; the app's default can cost much more."
 } satisfies Record<string, string>

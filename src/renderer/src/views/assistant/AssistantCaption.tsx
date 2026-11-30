@@ -4,7 +4,7 @@ interface Props {
   text: string
   /** Said aloud (an answer or a note), not the quiet resting line. */
   loud: boolean
-  /** The text is still being revealed: follow its end. */
+  /** The text is still arriving (an answer streaming in): follow its end. */
   streaming: boolean
 }
 

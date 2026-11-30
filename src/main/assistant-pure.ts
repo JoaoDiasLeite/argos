@@ -183,10 +183,40 @@ export function snapshotRunIds(src: Pick<SnapshotSources, 'runs'>): string[] {
   return src.runs.slice(0, RUNS_MAX).map((r) => r.runId)
 }
 
+/**
+ * The chats, most recently moved first, cut at `max`: each by its name, the last segment
+ * of its project folder (never the path), when it last moved and what its terminal is
+ * doing. The snapshot lists a few; the recent_chats lookup lists more. `nameOf` lets a
+ * caller clean a name further.
+ */
+export function chatRows(
+  src: Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'>,
+  max: number,
+  nameOf: (name: unknown) => string | undefined = (n) => clip(n, NAME_MAX)
+): AssistantSnapshot['chats'] {
+  const busy = new Set(src.busyTerminalIds)
+  const waiting = new Set(src.waitingTerminalIds)
+  return [...src.chats]
+    .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+    .slice(0, max)
+    .flatMap((c) => {
+      const name = nameOf(c.name)
+      if (!name) return []
+      const tid = `${CHAT_TERMINAL_PREFIX}${c.id}`
+      const chat: AssistantSnapshot['chats'][number] = {
+        name,
+        state: waiting.has(tid) ? 'waiting for the user' : busy.has(tid) ? 'working' : 'idle'
+      }
+      const project = lastSegment(c.projectPath)
+      if (project) chat.project = project
+      if (finite(c.updatedAt)) chat.updated = stamp(c.updatedAt)
+      return [chat]
+    })
+}
+
 export function buildSnapshot(src: SnapshotSources): AssistantSnapshot {
   const alive = new Set(src.terminalIds)
   const busy = new Set(src.busyTerminalIds)
-  const waiting = new Set(src.waitingTerminalIds)
   const opsWaiting = new Set(src.opsWaitingSessionIds)
 
   const day = localDay(src.now)
@@ -228,22 +258,7 @@ export function buildSnapshot(src: SnapshotSources): AssistantSnapshot {
     return item
   })
 
-  const chats = [...src.chats]
-    .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
-    .slice(0, CHATS_MAX)
-    .flatMap((c) => {
-      const name = clip(c.name, NAME_MAX)
-      if (!name) return []
-      const tid = `${CHAT_TERMINAL_PREFIX}${c.id}`
-      const chat: AssistantSnapshot['chats'][number] = {
-        name,
-        state: waiting.has(tid) ? 'waiting for the user' : busy.has(tid) ? 'working' : 'idle'
-      }
-      const project = lastSegment(c.projectPath)
-      if (project) chat.project = project
-      if (finite(c.updatedAt)) chat.updated = stamp(c.updatedAt)
-      return [chat]
-    })
+  const chats = chatRows(src, CHATS_MAX)
 
   const servers = src.servers.slice(0, SERVERS_MAX).flatMap((s) => {
     const name = clip(s.name, NAME_MAX)
@@ -332,7 +347,10 @@ const LOOKUP_WHAT: Record<string, string> = {
   intervention_details: 'one intervention from STATE, by its "n"',
   week_plan: "this week's plan from the Planner",
   sprints: 'the sprints',
-  plan_usage: "how much of the plan's usage is spent"
+  plan_usage: "how much of the plan's usage is spent",
+  recent_chats: 'more of the recent chats than STATE lists',
+  companion_notes: "the titles of the user's notes in Companion",
+  cli_updates: 'how the last update of the agent CLIs went'
 }
 
 /** "a, b and c". */
@@ -402,6 +420,9 @@ export function buildAskPrompt({ snapshot, history, question, language, self, fa
     'Rules:',
     `- Answer in ${lang} unless the user writes in another language. Speak plainly and briefly:`,
     '  one to three sentences, as if said aloud. No markdown, no lists, no headings.',
+    '- In Portuguese, speak European Portuguese and address the user as "tu", in the second',
+    '  person singular ("tens", "queres", "a tua intervenção"); never "você" and never the formal',
+    '  third person ("o senhor", "tem", "deseja"). In English, stay plain and direct.',
     ...(has
       ? [
           `- You know what the STATE block below says, as of its "now", and what your tools return:`,
@@ -439,4 +460,71 @@ export function buildAskPrompt({ snapshot, history, question, language, self, fa
   }
   lines.push(`User: ${question}`, 'Argos:')
   return lines.join('\n')
+}
+
+// ─── Why a question failed ──────────────────────────────────────────────────
+
+/**
+ * What a failed question is told to the view as. Each has one fixed line there; the
+ * engine's own words never reach it (they may hold a path or an account), only the log.
+ */
+export type AskFailure = 'plan-limit' | 'engine-missing' | 'signed-out' | 'error'
+
+/** The SDK's codes for a failed API call (SDKAssistantMessageError), by what they mean here. */
+const CODE_FAILURE: Record<string, AskFailure> = {
+  authentication_failed: 'signed-out',
+  oauth_org_not_allowed: 'signed-out',
+  rate_limit: 'plan-limit',
+  billing_error: 'plan-limit'
+}
+
+// Matched on the engine's text, lowercased. Checked in this order: a missing CLI first (a
+// spawn failure says nothing else), then signed out, then a limit.
+const ENGINE_MISSING = [
+  /executable not found/, // Agent SDK: "Claude Code executable not found at <path>. Is options.pathToClaudeCodeExecutable set?"
+  /\benoent\b/, // a spawn of a binary that is not there
+  /cli not found/, // codex.ts / gemini.ts notFound (en): "Codex CLI not found. Install with: ..."
+  /cli do (codex|gemini) n[aã]o foi encontrada/, // the same, pt-PT
+  /command not found|is not recognized as an internal or external command/
+]
+const SIGNED_OUT = [
+  /not logged in/, // Claude Code: "Not logged in · Please run /login"
+  /please run \/login/,
+  /invalid api key/,
+  /oauth token (has expired|revoked)/,
+  /authentication_error|authentication failed/,
+  /not signed in/, // agent-clis.ts: "Not signed in. Run `codex login` in a terminal."
+  /\b401\b/,
+  /unauthori[sz]ed/
+]
+const PLAN_LIMIT = [
+  /usage limit/, // Claude Code: "Claude AI usage limit reached"; Codex: "You've hit your usage limit."
+  /limit reached/, // Claude Code: "5-hour limit reached ∙ resets 3pm", "Weekly limit reached"
+  /hit your (usage )?limit/, // Claude Code: "You've hit your limit · resets 3pm"
+  /rate[_ ]limit/,
+  /credit balance is too low/,
+  /quota/, // Gemini: "Quota exceeded"
+  /resource_exhausted/,
+  /\b429\b/
+]
+
+/**
+ * Why a question failed, from the engine's error text and, on Claude, its code for a
+ * failed API call. Pure pattern matching: anything it does not recognise is 'error'.
+ * `provider` is for the patterns each adapter writes; they are matched on every provider,
+ * since a code or a phrase means the same wherever it comes from.
+ */
+export function classifyAskError(
+  failure: { text?: string; code?: string },
+  // Kept in the signature: the adapters' strings differ, and a later one may need it.
+  _provider: 'claude' | 'codex' | 'gemini' = 'claude'
+): AskFailure {
+  const byCode = failure.code ? CODE_FAILURE[failure.code] : undefined
+  if (byCode) return byCode
+  const text = (failure.text ?? '').toLowerCase()
+  if (!text) return 'error'
+  if (ENGINE_MISSING.some((re) => re.test(text))) return 'engine-missing'
+  if (SIGNED_OUT.some((re) => re.test(text))) return 'signed-out'
+  if (PLAN_LIMIT.some((re) => re.test(text))) return 'plan-limit'
+  return 'error'
 }

@@ -33,6 +33,9 @@ export interface AssistantRunOutput {
   costUsd: number
   /** Why the question failed, for the log. Absent when it did not. */
   error?: string
+  /** The engine's code for the failure, when it gave one (Claude: 'authentication_failed',
+   *  'rate_limit', ...). For classifyAskError, beside `error`. */
+  errorCode?: string
   /** The tools the run started with that it must not hold; set only when it was stopped for them. */
   foreign?: string[]
   /** Every lookup the run made, in order, by short name (or the engine's name for one this build does not know). */
@@ -63,6 +66,7 @@ export async function runAssistantQuestion(i: AssistantRunInput): Promise<Assist
     let text = ''
     let costUsd = 0
     let error: string | undefined
+    let errorCode: string | undefined
     try {
       const stream = i.engine.run({
         prompt: i.prompt,
@@ -77,6 +81,9 @@ export async function runAssistantQuestion(i: AssistantRunInput): Promise<Assist
         permissionMode: 'bypassPermissions',
         persistSession: false,
         strictMcpConfig: true,
+        // The answer streams to the view as it is written, not in one piece at the end of
+        // the turn. Thinking is not streamed on: the run ignores thinking deltas.
+        includePartialMessages: true,
         // An empty set when there are no lookups: strict then means no server at all.
         ...(i.mcpServers ? { mcpServers: i.mcpServers } : {})
       })
@@ -105,7 +112,10 @@ export async function runAssistantQuestion(i: AssistantRunInput): Promise<Assist
           i.onDelta(message.text)
         } else if (message.type === 'result') {
           costUsd = message.costUsd
-          if (message.isError) error = message.errorText || 'model error'
+          if (message.isError) {
+            error = message.errorText || 'model error'
+            if (message.errorCode) errorCode = message.errorCode
+          }
         } else if (message.type === 'error') {
           error = message.message
         }
@@ -113,7 +123,7 @@ export async function runAssistantQuestion(i: AssistantRunInput): Promise<Assist
     } catch (err: unknown) {
       error = err instanceof Error ? err.message : String(err)
     }
-    return { text, costUsd, error, lookups, firstDeltaMs }
+    return { text, costUsd, error, ...(errorCode ? { errorCode } : {}), lookups, firstDeltaMs }
   })()
 
   const out = await Promise.race([run, aborted])

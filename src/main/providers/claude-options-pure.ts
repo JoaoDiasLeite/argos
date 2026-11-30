@@ -35,6 +35,7 @@ export function buildClaudeSdkOptions(req: EngineRequest, base: Partial<ClaudeSd
     ...(req.systemPrompt ? { systemPrompt: req.systemPrompt } : {}),
     ...(req.resume ? { resume: req.resume } : {}),
     ...(req.persistSession === false ? { persistSession: false } : {}),
-    ...(req.strictMcpConfig ? { strictMcpConfig: true } : {})
+    ...(req.strictMcpConfig ? { strictMcpConfig: true } : {}),
+    ...(req.includePartialMessages ? { includePartialMessages: true } : {})
   }
 }

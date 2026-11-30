@@ -80,8 +80,9 @@ export async function askAssistant(raw: string): Promise<void> {
       ...(conversationId ? { conversationId } : {}),
       ...(pinned ? { pinned } : {})
     })
-  } catch (err) {
-    res = { ok: false, reason: 'error', error: err instanceof Error ? err.message : String(err) }
+  } catch {
+    // What went wrong on the way is not shown: the view has one line for it.
+    res = { ok: false, reason: 'error' }
   }
   if (askId !== id) return
   askId = null
@@ -99,9 +100,10 @@ export async function askAssistant(raw: string): Promise<void> {
       // flight waits for the next. A failed question keeps it for the retry.
       pinned: state.pinned === pinned ? null : state.pinned
     })
-  } else if (res.reason === 'stopped') {
-    // What had arrived stays on screen, but a cut answer is not kept as history.
-    set({ phase: state.text ? 'done' : 'idle', at: Date.now() })
+  } else if (res.reason === 'stopped' && state.text) {
+    // What had arrived stays on screen, but a cut answer is not kept as history. A stop
+    // before any word came says so in its own line, below.
+    set({ phase: 'done', at: Date.now() })
   } else {
     set({
       phase: 'error',

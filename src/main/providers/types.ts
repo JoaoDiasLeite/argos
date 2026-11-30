@@ -40,6 +40,9 @@ export type EngineMessage =
       sessionId?: string
       isError: boolean
       errorText?: string
+      /** Claude only: the SDK's code for a failed API call ('authentication_failed',
+       *  'rate_limit', 'billing_error', ...), when the CLI gave one. */
+      errorCode?: string
       costUsd: number
       usage: EngineUsage
     }
@@ -92,6 +95,9 @@ export interface EngineRequest {
    *  hold exactly the tools it was given: without it, the connectors of the signed-in
    *  claude.ai account can be attached as well, when they happen to connect in time. */
   strictMcpConfig?: boolean
+  /** true: the answer arrives as it is written, a few words at a time, instead of once per
+   *  turn (Claude `includePartialMessages`). For a run someone is watching answer. */
+  includePartialMessages?: boolean
 }
 
 export interface AiEngine {

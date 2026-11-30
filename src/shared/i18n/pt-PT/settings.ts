@@ -306,7 +306,7 @@ const settings: Record<keyof typeof en, string> = {
   'alpha.remote.label': 'Ligações remotas e containers',
   'alpha.remote.help': 'Credenciais, túneis, gateways e VPN para servidores, e os logs, estatísticas e ações dos seus containers. Desligado, ficam escondidas; os servidores já configurados continuam a ligar.',
   'alpha.assistant.help': 'Uma esfera que mostra o que o agente de ops está a fazer, e uma linha para lhe perguntares. Não consegue agir.',
-  'alpha.assistant.hint': 'Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, e consegue ir ver as notas de uma intervenção, o plano da semana, os sprints e a utilização do plano; isso é enviado ao modelo da tua conta predefinida. Ainda sem voz.',
+  'alpha.assistant.hint': 'Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, sabe o que fizeste hoje e consegue ir ver as notas de uma intervenção, o plano da semana, os sprints, a utilização do plano, mais conversas recentes, os títulos das tuas notas e as atualizações das CLI; isso é enviado ao modelo da tua conta predefinida. Ainda sem voz.',
   'alpha.lock': 'Desligar o modo de programador',
   'about.assistant.label': 'Argos, o assistente',
   'about.labs.tapsLeft.one': 'Falta {n} toque',
@@ -465,7 +465,12 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.forget.confirm': 'Apagar todas as conversas e factos guardados?',
   'assistant.facts.title': 'O que o Argos sabe de cor',
   'assistant.facts.empty': 'Nada. Diz "lembra-te que…" para acrescentar.',
-  'assistant.facts.delete': 'Apagar'
+  'assistant.facts.delete': 'Apagar',
+  'assistant.model.label': 'Modelo do Argos',
+  'assistant.model.fast': 'Rápido',
+  'assistant.model.balanced': 'Equilibrado (predefinido)',
+  'assistant.model.app': 'O modelo predefinido da app',
+  'assistant.model.hint': 'O rápido responde mais cedo e pode falhar mais; o predefinido da app pode custar bastante mais.'
 }
 
 export default settings

@@ -1,4 +1,4 @@
-import { getConfig, providerFor, ProviderId } from './config'
+import { getConfig, MODELS, providerFor, ProviderId } from './config'
 
 /**
  * Least-privilege policy for every AI/SDK call in the app.
@@ -41,6 +41,13 @@ export interface ResolvePolicyInput {
   requestedModel?: string
   /** `mcp-ask` and `assistant`: MCP server names to expose as `mcp__<name>` tools. */
   mcpServerNames?: string[]
+  /**
+   * `assistant` only: the tier the user chose for Argos (assistantPrefs.model), resolved
+   * against the provider of the default model. 'fast': that provider's cheapest model in
+   * the catalogue. 'balanced' (and absent): the cheap clamp, as every utility call.
+   * 'app': the default model as it is, unclamped.
+   */
+  assistantTier?: 'fast' | 'balanced' | 'app'
 }
 
 export interface ResolvedPolicy {
@@ -103,6 +110,15 @@ function tierOf(providerId: ProviderId, model: string): number {
 }
 
 /**
+ * The provider's tier-1 model: the first bundled catalogue entry of that provider that
+ * tierOf ranks cheapest (Claude: the haiku entry). The cheap ceiling when the catalogue
+ * has none. Read per call, never at load.
+ */
+export function fastModelFor(providerId: ProviderId): string {
+  return MODELS.find((m) => m.provider === providerId && tierOf(providerId, m.id) === 1)?.id ?? CHEAP_CEILING[providerId]
+}
+
+/**
  * Resolve the requested model to a concrete id, clamping down to that
  * provider's cheap ceiling. Cheaper requests pass through untouched; pricier
  * ones are demoted.
@@ -146,9 +162,15 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
         persistSession: false
       }
 
-    case 'assistant':
+    case 'assistant': {
+      // The provider is the default model's, before the tier picks: a 'fast' Argos on a
+      // Codex default is a Codex model, which the caller refuses, never a Claude one.
+      const tier = input.assistantTier ?? 'balanced'
+      const base = requestedModel && requestedModel.trim() ? requestedModel.trim() : fallback
+      const model =
+        tier === 'fast' ? fastModelFor(providerId) : tier === 'app' ? base : clampToCheapTier(providerId, requestedModel, fallback)
       return {
-        model: clampToCheapTier(providerId, requestedModel, fallback),
+        model,
         settingSources: [],
         tools: [],
         allowedTools: (input.mcpServerNames ?? []).map((n) => `mcp__${n}`),
@@ -156,5 +178,6 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
         strictMcpConfig: true,
         persistSession: false
       }
+    }
   }
 }

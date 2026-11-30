@@ -4,7 +4,10 @@ import Hint from '../components/Hint'
 import Toggle from '../components/Toggle'
 import { useAssistantPrefs } from '../hooks/useLabs'
 import { forgetAll } from '../lib/assistant-talk'
-import type { AssistantFact, AssistantUsageResult } from '../types'
+import type { AssistantFact, AssistantPrefs, AssistantUsageResult } from '../types'
+
+/** Argos's model, as a tier main resolves against the default model's provider. */
+const MODEL_TIERS: readonly AssistantPrefs['model'][] = ['fast', 'balanced', 'app']
 
 // What Argos keeps, and what it may spend (Settings, shown while developer mode and the assistant are
 // on). Self-contained: it reads Argos's prefs, facts and tally itself, so the Settings
@@ -128,6 +131,26 @@ export default function AssistantSettings() {
           onCommit={(n) => patch({ retentionDays: Math.round(n) })}
         />
       )}
+      <div className="srow">
+        <div className="srow-text">
+          <span className="srow-label">{t('settings.assistant.model.label')}</span>
+        </div>
+        <div className="seg-control" role="radiogroup" aria-label={t('settings.assistant.model.label')}>
+          {MODEL_TIERS.map((tier) => (
+            <button
+              key={tier}
+              type="button"
+              role="radio"
+              aria-checked={prefs.model === tier}
+              className={prefs.model === tier ? 'on' : ''}
+              onClick={() => prefs.model !== tier && patch({ model: tier })}
+            >
+              {t(`settings.assistant.model.${tier}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <span className="help">{t('settings.assistant.model.hint')}</span>
       <NumberRow
         label={t('settings.assistant.budget.label')}
         hint={t('settings.assistant.budget.hint')}

@@ -42,7 +42,7 @@ nowhere, what it can look up, and that it cannot act.
 - saved servers: name, and whether it is marked production;
 - open todos of the companion: title and due date.
 
-On a Claude model it can also look four things up, through an in-process tool server built
+On a Claude model it can also look seven things up, through an in-process tool server built
 for that one question:
 
 - `intervention_details`: one intervention of the snapshot, by its number: the task, the
@@ -50,7 +50,20 @@ for that one question:
   agent's notes (summary, hypotheses, findings, timeline, recommended actions);
 - `week_plan`: this week's intention, priorities and tasks from the Planner;
 - `sprints`: the sprints that are not over, with their items and totals;
-- `plan_usage`: how much of each plan window is used, from the app's last check.
+- `plan_usage`: how much of each plan window is used, from the app's last check, with
+  `nearLimit` from 80%;
+- `recent_chats`: up to 40 chats, each by name, project folder, last move and state; a
+  name has its links, addresses, hosts and paths redacted, and no message text is read;
+- `companion_notes`: up to 30 notes, each by its first line (redacted, cut at 120) and
+  when it was written, never the rest of the note;
+- `cli_updates`: how the last update of the agent CLIs went, per CLI and place (a WSL
+  distro by position, not name), with versions and an enum result, never the error text.
+
+Its model is a setting (`assistantPrefs.model`): `fast` is the provider's tier-1 model in
+the catalogue (Haiku on Claude), `balanced` the cheap clamp (the default), `app` the
+default model unclamped. A failed question shows one fixed line for its reason (plan
+limit, signed out, CLI missing, timeout, stopped, budget, tools, provider, other); the
+engine's own error text goes to the log only.
 
 While it looks something up the caption says so ("A ver o plano da semana…"). On any other
 default model Argos does not answer at all: it says so and gives the reason (rule 4).

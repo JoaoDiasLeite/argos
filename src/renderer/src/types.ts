@@ -315,16 +315,31 @@ export interface AssistantPrefs {
   voiceOut: boolean
 }
 
-/** 'provider': the default model is not a Claude one, and only Claude may answer for now.
- *  'budget': today's estimated cost has reached the daily budget (budgetUsd, spentUsd).
- *  `turnId` is there only when the turn was saved; `conversationId` goes back with the next
+/** Why a question to Argos failed: a reason only, never the engine's words (mirror of
+ *  main's assistant-ipc.ts). 'provider': the default model is not a Claude one, and only
+ *  Claude may answer for now. 'budget': today's estimated cost has reached the daily budget
+ *  (budgetUsd, spentUsd). 'tools': the run started with tools it must not have. */
+export type AssistantAskFailure =
+  | 'labs-off'
+  | 'provider'
+  | 'busy'
+  | 'empty'
+  | 'stopped'
+  | 'timeout'
+  | 'plan-limit'
+  | 'engine-missing'
+  | 'signed-out'
+  | 'tools'
+  | 'budget'
+  | 'error'
+
+/** `turnId` is there only when the turn was saved; `conversationId` goes back with the next
  *  question (mirror of main's assistant-ipc.ts). */
 export type AssistantAskResult =
   | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string }
   | {
       ok: false
-      reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'budget' | 'error'
-      error?: string
+      reason: AssistantAskFailure
       budgetUsd?: number
       spentUsd?: number
     }

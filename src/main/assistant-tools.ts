@@ -2,14 +2,20 @@ import { z } from 'zod'
 import type { OpsLedger } from './ops-audit'
 import { summarizeRun } from './ops-audit-pure'
 import { loadClaudeSdk } from './providers/claude'
+import type { SnapshotSources } from './assistant-pure'
 import {
   ASSISTANT_SERVER,
+  cliUpdatesView,
+  notesView,
+  recentChatsView,
   runDetails,
   sprintsView,
   usageView,
   weekStartOf,
   weekView,
+  type CliUpdatesSource,
   type NoteSource,
+  type NoteSourceRow,
   type SprintSource,
   type UsageSource,
   type WeekSource
@@ -35,6 +41,12 @@ export interface LookupSources {
   getWeek: (weekStart: string) => WeekSource
   listSprints: () => readonly SprintSource[]
   lastPlanUsage: () => UsageSource | null
+  /** The chats as the question's snapshot read them, and what their terminals are doing. */
+  listChats: () => Pick<SnapshotSources, 'chats' | 'busyTerminalIds' | 'waitingTerminalIds'>
+  /** The Companion's notes, as its store keeps them. */
+  listNotes: () => readonly NoteSourceRow[]
+  /** The agent CLIs' updates as main last ran them. */
+  cliUpdates: () => CliUpdatesSource
   now: () => number
 }
 
@@ -83,6 +95,24 @@ export async function assistantToolServer(runIds: readonly string[], sources: Lo
         "How much of each Claude plan window is used, per account, as of the app's last check.",
         {},
         async () => text(usageView(sources.lastPlanUsage()))
+      ),
+      sdk.tool(
+        'recent_chats',
+        'The recent chats, more of them than STATE lists (up to 40, most recently moved first): each by its name and project, when it last moved and whether it is working, waiting for the user or idle. Never what was said in them.',
+        {},
+        async () => text(recentChatsView(sources.listChats()))
+      ),
+      sdk.tool(
+        'companion_notes',
+        "The user's notes in Companion, newest first (up to 30): each note's first line as its title, and when it was written. Not the rest of the note.",
+        {},
+        async () => text(notesView(sources.listNotes()))
+      ),
+      sdk.tool(
+        'cli_updates',
+        'How the last update of the agent CLIs (Claude Code, Codex, Antigravity, Gemini) went: per CLI and place, the version before and after and whether it updated, was already current, failed, is not installed or was in use.',
+        {},
+        async () => text(cliUpdatesView(sources.cliUpdates()))
       )
     ]
   })

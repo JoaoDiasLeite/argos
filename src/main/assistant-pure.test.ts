@@ -3,6 +3,7 @@ import {
   ASSISTANT_HISTORY_TURNS,
   buildAskPrompt,
   buildSnapshot,
+  classifyAskError,
   cleanHistory,
   cleanPinned,
   clip,
@@ -12,6 +13,7 @@ import {
   type AssistantSelf,
   type SnapshotSources
 } from './assistant-pure'
+import { ASSISTANT_TOOLS } from './assistant-tools-pure'
 import enApp from '../shared/i18n/en/app'
 import enSidebar from '../shared/i18n/en/sidebar'
 import ptApp from '../shared/i18n/pt-PT/app'
@@ -529,5 +531,58 @@ describe('buildAskPrompt: facts and pinned', () => {
 
   it('says facts are kept only by the user', () => {
     expect(buildAskPrompt(base)).toContain('You cannot save,\n  change or delete a fact yourself.')
+  })
+
+  it('tells it to say "tu" in Portuguese, whatever the language of the app', () => {
+    for (const language of ['en', 'pt-PT'] as const) {
+      const p = buildAskPrompt({ ...base, language })
+      expect(p).toContain('address the user as "tu"')
+      expect(p).toContain('never "você"')
+      expect(p).toContain('In English, stay plain and direct.')
+    }
+  })
+})
+
+describe('selfLines: the lookups', () => {
+  it('says what each lookup returns, for every lookup there is', () => {
+    for (const tool of ASSISTANT_TOOLS) {
+      expect(selfLines({ ...SELF, lookups: [tool] }).join('\n')).toMatch(new RegExp(`look up: ${tool} \\(.+\\)\\.`))
+    }
+  })
+})
+
+describe('classifyAskError', () => {
+  it('reads the SDK code first', () => {
+    expect(classifyAskError({ text: 'whatever', code: 'authentication_failed' })).toBe('signed-out')
+    expect(classifyAskError({ text: 'whatever', code: 'oauth_org_not_allowed' })).toBe('signed-out')
+    expect(classifyAskError({ text: 'whatever', code: 'rate_limit' })).toBe('plan-limit')
+    expect(classifyAskError({ text: 'whatever', code: 'billing_error' })).toBe('plan-limit')
+    expect(classifyAskError({ text: 'API Error: 529 overloaded', code: 'overloaded' })).toBe('error')
+  })
+
+  it.each([
+    // Sourced from the installed Agent SDK (sdk.mjs).
+    ['Claude Code executable not found at C:\\x\\claude.exe. Is options.pathToClaudeCodeExecutable set?', 'claude', 'engine-missing'],
+    // codex.ts / gemini.ts, en and pt-PT (src/shared/i18n/*/main.ts).
+    ['Codex CLI not found. Install with: npm install -g @openai/codex', 'codex', 'engine-missing'],
+    ['A CLI do Gemini não foi encontrada. Instala com: npm install -g @google/gemini-cli', 'gemini', 'engine-missing'],
+    ['spawn claude ENOENT', 'claude', 'engine-missing'],
+    // agent-clis.ts.
+    ['Not signed in. Run `codex login` in a terminal.', 'codex', 'signed-out'],
+    // Claude Code's own wording, as seen on screen; not read from a source here.
+    ['Not logged in · Please run /login', 'claude', 'signed-out'],
+    ['Invalid API key · Please run /login', 'claude', 'signed-out'],
+    ['OAuth token has expired. Please obtain a new token or refresh your existing token.', 'claude', 'signed-out'],
+    ['Claude AI usage limit reached|1764500000', 'claude', 'plan-limit'],
+    ["You've hit your limit · resets 3pm (Europe/Lisbon)", 'claude', 'plan-limit'],
+    ['5-hour limit reached ∙ resets 3pm', 'claude', 'plan-limit'],
+    ["You've hit your usage limit. Try again later.", 'codex', 'plan-limit'],
+    ['Quota exceeded for quota metric', 'gemini', 'plan-limit'],
+    ['Credit balance is too low', 'claude', 'plan-limit'],
+    ['Claude Code process exited with code 1', 'claude', 'error'],
+    ['error_max_turns', 'claude', 'error'],
+    ['', 'claude', 'error']
+  ] as const)('%s (%s) is %s', (text, provider, reason) => {
+    expect(classifyAskError({ text }, provider)).toBe(reason)
   })
 })
