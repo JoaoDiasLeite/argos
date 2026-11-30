@@ -26,6 +26,12 @@ export async function loadClaudeSdk(): Promise<ClaudeSdk> {
   return sdk
 }
 
+/** Hands in the SDK module already loaded, for a runner where the dynamic import above
+ *  cannot work (the assistant eval, under vitest, imports the SDK itself). */
+export function provideClaudeSdk(module: ClaudeSdk): void {
+  sdk = module
+}
+
 async function getQuery(): Promise<typeof QueryFn> {
   return (await loadClaudeSdk()).query
 }
