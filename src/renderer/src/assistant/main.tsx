@@ -8,11 +8,11 @@ import { IS_DARWIN } from '../lib/platform'
 import { installEditingKeys } from '../lib/clipboard-paste'
 import { applyTheme } from '../lib/theme'
 import AssistantMini from './AssistantMini'
+import AssistantOrbMini from './AssistantOrbMini'
 
 // Argos's windows outside the main one (src/main/assistant-window.ts): one page, told apart
 // by the hash main loads it with, as companion.html is. '#summon' is the summon window;
-// '#orb', the mini orb, comes in 4.6 and draws nothing until then. No markdown here: the
-// entry stays small so the window paints at once.
+// '#orb', the mini orb. No markdown here: the entry stays small so the window paints at once.
 
 /** The user's palette and theme, followed live as the overlay does. */
 function Themed({ children }: { children: React.ReactNode }) {
@@ -31,11 +31,14 @@ if (IS_DARWIN) installEditingKeys()
 
 // global.css paints body; this page's shell has its own surface and rounded corners.
 document.body.style.background = 'transparent'
+if (location.hash === '#orb') document.documentElement.classList.add('orb-page')
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <I18nProvider>
-      <Themed>{location.hash === '#summon' ? <AssistantMini /> : null}</Themed>
+      <Themed>
+        {location.hash === '#summon' ? <AssistantMini /> : location.hash === '#orb' ? <AssistantOrbMini /> : null}
+      </Themed>
     </I18nProvider>
   </React.StrictMode>
 )

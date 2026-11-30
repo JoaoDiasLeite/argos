@@ -1987,6 +1987,9 @@ declare global {
       assistantSummonHide: () => void
       /** Hides the summon window and brings the main window up on the assistant view. */
       assistantOpenMain: () => void
+      /** The mini orb's page only: pressed ('start'), let go ('end') or lost the pointer
+       *  ('cancel'). Main drags the window in between; a release that did not move is a click. */
+      assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => void
       /** The summon accelerator that registered, '' for none (empty, taken, or refused). */
       assistantSummonShortcut: () => Promise<string>
       /** Stops the question in flight, if it is this one. */

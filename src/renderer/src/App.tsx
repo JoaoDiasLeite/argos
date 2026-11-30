@@ -44,6 +44,7 @@ import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet }
 import { orbFocus, pendingForOrb } from './lib/assistant-orb-pure'
 import { observedKey, unseenCount, waitKind, type Notice, type Observed } from './lib/assistant-notices-pure'
 import { observeForAssistant, resetAssistantNotices, useAssistantNotices } from './lib/assistant-notices'
+import AssistantPresenceSync from './components/AssistantPresenceSync'
 import { CLI_PROVIDERS, setEnabledProviders, useEnabledProviders } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
@@ -3230,6 +3231,14 @@ export default function App() {
         <Suspense fallback={<ViewLoading />}>
           <UsageView />
         </Suspense>
+      )}
+      {assistantOn && (
+        <AssistantPresenceSync
+          waiting={assistantWaiting !== null}
+          working={assistantFocus !== null && busyTerminalIds.has(assistantFocus)}
+          unseen={unseenCount(assistantNotices.list)}
+          needsYou={attentionIds.size > 0 || operatorRequests.length > 0}
+        />
       )}
       {view === 'assistant' && assistantOn && (
         <Suspense fallback={<ViewLoading />}>

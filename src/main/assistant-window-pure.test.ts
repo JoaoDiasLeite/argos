@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { SUMMON_HEIGHT, SUMMON_WIDTH, shortcutStep, summonBounds } from './assistant-window-pure'
+import {
+  ORB_SIZE,
+  SUMMON_HEIGHT,
+  SUMMON_WIDTH,
+  clampOrb,
+  defaultOrbPosition,
+  orbDisplay,
+  orbIsClick,
+  orbPosition,
+  parseOrbPlaces,
+  shortcutStep,
+  summonBounds,
+  withOrbPlace
+} from './assistant-window-pure'
 
 describe('summonBounds', () => {
   it('centres the window across the work area, in its upper part', () => {
@@ -62,5 +75,74 @@ describe('shortcutStep', () => {
   it('tells Cmd from Ctrl on macOS', () => {
     expect(shortcutStep('CommandOrControl+K', 'Ctrl+K', 'darwin').kind).toBe('change')
     expect(shortcutStep('CommandOrControl+K', 'Cmd+K', 'darwin').kind).toBe('keep')
+  })
+})
+
+describe('the mini orb', () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1040 }
+
+  it('sits in the bottom-right corner by default, inside the work area', () => {
+    const p = defaultOrbPosition(area)
+    expect(p.x + ORB_SIZE).toBeLessThanOrEqual(1920)
+    expect(p.y + ORB_SIZE).toBeLessThanOrEqual(1040)
+    expect(p.x).toBeGreaterThan(1920 - 2 * ORB_SIZE)
+    expect(p.y).toBeGreaterThan(1040 - 2 * ORB_SIZE)
+  })
+
+  it('clamps a place off the work area back onto it, on a display left of the primary', () => {
+    const left = { x: -1280, y: -200, width: 1280, height: 984 }
+    expect(clampOrb({ x: 50, y: -900 }, left)).toEqual({ x: -ORB_SIZE, y: -200 })
+    expect(clampOrb({ x: -5000, y: 5000 }, left)).toEqual({ x: -1280, y: -200 + 984 - ORB_SIZE })
+    expect(clampOrb({ x: -700.6, y: 100.4 }, left)).toEqual({ x: -701, y: 100 })
+  })
+
+  it('keeps the top-left corner when the work area is smaller than the orb', () => {
+    expect(clampOrb({ x: 30, y: 30 }, { x: 10, y: 20, width: 40, height: 40 })).toEqual({ x: 10, y: 20 })
+  })
+
+  it('restores a saved place, clamped, else the default', () => {
+    expect(orbPosition({ x: 100, y: 200 }, area)).toEqual({ x: 100, y: 200 })
+    expect(orbPosition({ x: 1900, y: 1030 }, area)).toEqual({ x: 1920 - ORB_SIZE, y: 1040 - ORB_SIZE })
+    expect(orbPosition(undefined, area)).toEqual(defaultOrbPosition(area))
+    expect(orbPosition({ x: NaN, y: 3 }, area)).toEqual(defaultOrbPosition(area))
+  })
+
+  it('tells a click from a drag by how far the cursor went', () => {
+    expect(orbIsClick({ x: 10, y: 10 }, { x: 10, y: 10 })).toBe(true)
+    expect(orbIsClick({ x: 10, y: 10 }, { x: 13, y: 12 })).toBe(true)
+    expect(orbIsClick({ x: 10, y: 10 }, { x: 20, y: 10 })).toBe(false)
+  })
+
+  it('reads the places file field by field', () => {
+    expect(parseOrbPlaces(null)).toEqual({ positions: {} })
+    expect(parseOrbPlaces({ orb: [] })).toEqual({ positions: {} })
+    expect(
+      parseOrbPlaces({
+        orb: { display: 7, positions: { '7': { x: 1.4, y: 2 }, '-3': { x: -10, y: 5 }, bad: { x: 1, y: 1 }, '9': { x: 'a', y: 1 }, '8': null } }
+      })
+    ).toEqual({ display: 7, positions: { '7': { x: 1, y: 2 }, '-3': { x: -10, y: 5 } } })
+    expect(parseOrbPlaces({ orb: { display: 'x', positions: 3 } })).toEqual({ positions: {} })
+  })
+
+  it('remembers a drop per display and the display it was left on', () => {
+    const a = withOrbPlace({ positions: {} }, 1, { x: 10, y: 20 })
+    const b = withOrbPlace(a, 2, { x: 30.6, y: 40 })
+    expect(b).toEqual({ display: 2, positions: { '1': { x: 10, y: 20 }, '2': { x: 31, y: 40 } } })
+    expect(withOrbPlace(b, 1, { x: 0, y: 0 }).positions['2']).toEqual({ x: 31, y: 40 })
+  })
+
+  it('keeps a bounded number of displays, always the one just dropped on', () => {
+    let p = { positions: {} } as ReturnType<typeof parseOrbPlaces>
+    for (let i = 0; i < 40; i++) p = withOrbPlace(p, i, { x: i, y: i })
+    expect(Object.keys(p.positions).length).toBeLessThanOrEqual(16)
+    expect(p.positions['39']).toEqual({ x: 39, y: 39 })
+  })
+
+  it('shows on the display it was left on while it is plugged in, else the primary', () => {
+    const one = { id: 1 }
+    const two = { id: 2 }
+    expect(orbDisplay({ display: 2, positions: {} }, [one, two], one)).toBe(two)
+    expect(orbDisplay({ display: 3, positions: {} }, [one, two], one)).toBe(one)
+    expect(orbDisplay({ positions: {} }, [one, two], one)).toBe(one)
   })
 })

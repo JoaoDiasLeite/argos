@@ -3401,9 +3401,9 @@ const assistantIpc = registerAssistantIpc({
     sendToMainWindow('app:open-view', 'assistant')
   },
   takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
-  // The summon window (4.5) and, later, the mini orb (4.6): nothing is made until the gate
-  // and the prefs ask for it.
-  windows: createAssistantWindows()
+  // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
+  // prefs ask for it. The orb keeps its place in userData/assistant/window.json.
+  windows: createAssistantWindows({ assistantDir: () => path.join(app.getPath('userData'), 'assistant') })
 })
 
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {

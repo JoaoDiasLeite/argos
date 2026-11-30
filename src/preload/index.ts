@@ -229,6 +229,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   assistantSummonToggle: () => ipcRenderer.send('assistant:summon-toggle'),
   assistantSummonHide: () => ipcRenderer.send('assistant:summon-hide'),
   assistantOpenMain: () => ipcRenderer.send('assistant:open-main'),
+  assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => ipcRenderer.send('assistant:orb-drag', phase),
   assistantSummonShortcut: () => ipcRenderer.invoke('assistant:summon-shortcut'),
   onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
     const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)

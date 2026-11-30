@@ -1,0 +1,92 @@
+/* The mini orb: a 72px transparent window, the orb centred with room for its badge. Its
+   colours are the view's: dust at rest, the accent while it thinks or speaks, warn while it
+   waits on the user. The page rules apply only to the orb's page (main.tsx marks it): the
+   summon window shares this bundle. */
+html.orb-page,
+html.orb-page body,
+html.orb-page #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.orb-mini {
+  --orb-tone: var(--text-2);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.orb-mini:active { cursor: grabbing; }
+.orb-mini.think,
+.orb-mini.speak { --orb-tone: var(--accent); }
+.orb-mini.listen { --orb-tone: var(--warn); }
+
+.orb-mini-ball {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--orb-tone) 35%, white) 0%, transparent 45%),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--orb-tone) 85%, var(--bg-0)) 0%, color-mix(in srgb, var(--orb-tone) 45%, var(--bg-0)) 70%);
+  border: 1px solid color-mix(in srgb, var(--orb-tone) 55%, var(--bg-0));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--bg-0) 60%, transparent);
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+.orb-mini:hover .orb-mini-ball { filter: brightness(1.08); }
+
+/* Something waits on the user: a warn ring, whatever the state. */
+.orb-mini.needs-you .orb-mini-ball {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--warn) 70%, transparent),
+    0 2px 8px color-mix(in srgb, var(--bg-0) 60%, transparent);
+}
+
+.orb-mini.think .orb-mini-ball,
+.orb-mini.speak .orb-mini-ball { animation: orb-mini-breathe 1.6s ease-in-out infinite; }
+.orb-mini.listen .orb-mini-ball { animation: orb-mini-breathe 2.4s ease-in-out infinite; }
+@keyframes orb-mini-breathe {
+  50% { transform: scale(0.9); opacity: 0.8; }
+}
+
+.orb-mini-badge {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1px solid var(--border-light);
+  border-radius: 9px;
+  background: var(--bg-2);
+  color: var(--text-0);
+  font: 600 10px/1 var(--font-sans);
+  pointer-events: none;
+}
+.orb-mini.needs-you .orb-mini-badge {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-mini-ball,
+  .orb-mini.think .orb-mini-ball,
+  .orb-mini.speak .orb-mini-ball,
+  .orb-mini.listen .orb-mini-ball {
+    animation: none;
+    transition: none;
+  }
+}

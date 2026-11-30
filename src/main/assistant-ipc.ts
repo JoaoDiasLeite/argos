@@ -113,6 +113,10 @@ export interface AssistantWindows {
   hideSummon(): void
   /** The renderers of the summon window and the orb that exist now: they hear presence. */
   presenceTargets(): readonly WebContents[]
+  /** The mini orb's own page pressed ('start') or let go ('end'), or lost the pointer
+   *  ('cancel'): main moves the window with the cursor between the two, and a release that
+   *  did not move is a click, which toggles the summon window. Ignored from any other sender. */
+  orbDrag(sender: WebContents, phase: 'start' | 'end' | 'cancel'): void
 }
 
 /** No windows yet (4.1): the contract stands, nothing is drawn. */
@@ -120,7 +124,8 @@ export const NO_ASSISTANT_WINDOWS: AssistantWindows = {
   sync: () => '',
   toggleSummon: () => {},
   hideSummon: () => {},
-  presenceTargets: () => []
+  presenceTargets: () => [],
+  orbDrag: () => {}
 }
 
 /**
@@ -560,6 +565,11 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   })
   ipcMain.on('assistant:summon-hide', () => {
     if (assistantOn()) deps.windows.hideSummon()
+  })
+  // The mini orb pressed and let go: a drag, or a click that toggles the summon window.
+  ipcMain.on('assistant:orb-drag', (event, phase: unknown) => {
+    if (!assistantOn() || (phase !== 'start' && phase !== 'end' && phase !== 'cancel')) return
+    deps.windows.orbDrag(event.sender, phase)
   })
   ipcMain.on('assistant:open-main', () => {
     if (!assistantOn()) return
