@@ -5,6 +5,7 @@ import { withTalk } from '../lib/assistant-orb-pure'
 import { announcementFor } from '../lib/assistant-announce-pure'
 import { captionFor } from '../lib/assistant-caption'
 import AssistantCaption from '../views/assistant/AssistantCaption'
+import AssistantCards from '../views/assistant/AssistantCard'
 import AssistantAskLine from '../views/assistant/AssistantAskLine'
 import { localDayStamp, summonState, todaysLatest } from './summon-pure'
 import type { AssistantPresence } from '../types'
@@ -110,6 +111,8 @@ export default function AssistantMini() {
           streaming={streaming}
           announce={announcementFor(view.caption, captionText)}
         />
+        {/* Main confirms the card and sends its intent to the main window; this window never holds it. */}
+        <AssistantCards entries={talk.cards} onConfirm={(id) => window.electronAPI.assistantProposalOpen(id)} />
       </div>
       <AssistantAskLine
         question={talk.question}

@@ -249,6 +249,17 @@ export default function AssistantSettings() {
           <Toggle checked={prefs.morningLine} label={t('settings.assistant.morning.label')} onChange={(on) => patch({ morningLine: on })} />
         </div>
       </div>
+      <div className="srow">
+        <div className="srow-text">
+          <span className="srow-label">
+            {t('settings.assistant.proposals.label')}
+            <Hint text={t('settings.assistant.proposals.hint')} />
+          </span>
+        </div>
+        <div className="srow-end">
+          <Toggle checked={prefs.proposals} label={t('settings.assistant.proposals.label')} onChange={(on) => patch({ proposals: on })} />
+        </div>
+      </div>
 
       <div className="srow">
         <div className="srow-text">

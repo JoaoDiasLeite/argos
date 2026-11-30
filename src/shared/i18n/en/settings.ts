@@ -478,5 +478,7 @@ export default {
   'assistant.miniOrb.label': 'Small orb always on top',
   'assistant.miniOrb.hint': 'Shows only the state and how many notices you have not seen, never text. A click opens Argos.',
   'assistant.morning.label': 'A line on the first open of the day',
-  'assistant.morning.hint': 'What waits, what ended overnight and what is due today, from the app itself. No model is asked.'
+  'assistant.morning.hint': 'What waits, what ended overnight and what is due today, from the app itself. No model is asked.',
+  'assistant.proposals.label': 'Let Argos suggest where to go',
+  'assistant.proposals.hint': 'Argos may suggest opening a chat, an intervention, a project or a screen, and you confirm each one with a click. It never acts on its own, and never answers an approval.'
 } satisfies Record<string, string>

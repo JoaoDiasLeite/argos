@@ -44,6 +44,7 @@ import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet }
 import { orbFocus, pendingForOrb } from './lib/assistant-orb-pure'
 import { observedKey, unseenCount, waitKind, type Notice, type Observed } from './lib/assistant-notices-pure'
 import { observeForAssistant, resetAssistantNotices, useAssistantNotices } from './lib/assistant-notices'
+import { navigationFor } from './lib/assistant-cards'
 import AssistantPresenceSync from './components/AssistantPresenceSync'
 import { CLI_PROVIDERS, setEnabledProviders, useEnabledProviders } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
@@ -440,7 +441,7 @@ export default function App() {
   const [ccTarget, setCcTarget] = useState<CcSessionTarget | null>(null)
   // The project Home asked Projects to open, by the same key Home groups repo rows by.
   // Stamped so clicking the same row twice, with a detour in between, still lands.
-  const [projectFocus, setProjectFocus] = useState<{ key: string; at: number } | null>(null)
+  const [projectFocus, setProjectFocus] = useState<{ key: string; at: number } | { path: string; at: number } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [defaultModel, setDefaultModel] = useState('claude-sonnet-5-5')
   const [ui, setUi] = useState<UiPrefs | null>(null)
@@ -2698,6 +2699,59 @@ export default function App() {
     const iv = opsOpen.find((o) => opsTerminalIdFor(o) === n.subjectId)
     return iv ? () => selectOpsTab(iv) : undefined
   }
+  // What a confirmed proposal card of Argos does: the same calls the app's own controls make
+  // (a chat or a notice opens a chat as the chat list does, a project as Home's repo row, a
+  // Settings section as a deep link, a view as the rail). It runs only an intent main handed
+  // back from a confirmed card: assistantProposalConfirm in this window, or assistant:intent
+  // from main for a card clicked in the summon window. Anything else is not navigation.
+  const runAssistantIntent = async (intent: unknown): Promise<void> => {
+    const nav = navigationFor(intent)
+    if (!nav) return
+    switch (nav.to) {
+      case 'chat':
+        if (!sessions.some((s) => s.id === nav.chatId)) return
+        setActiveId(nav.chatId)
+        setView('chat')
+        return
+      case 'intervention': {
+        // The intervention is a ledger run: its workspace is there while its terminal is
+        // open; an older one is found, as Home finds a finished run, in the Ops list.
+        const res = await window.electronAPI.opsRuns({ limit: 50 }).catch(() => null)
+        const run = res && res.ok ? res.runs.find((r) => r.runId === nav.runId) : undefined
+        const open = run ? opsOpen.find((iv) => opsTerminalIdFor(iv) === run.appSessionId) : undefined
+        if (open) {
+          selectOpsTab(open)
+        } else {
+          setOpsStartHostId(run?.scope?.kind === 'host' ? run.scope.hostId : undefined)
+          setView('ops')
+        }
+        return
+      }
+      case 'project':
+        setProjectFocus({ path: nav.path, at: Date.now() })
+        setView('projects')
+        return
+      case 'settings':
+        setSettingsTarget((prev) => ({ section: nav.section, n: (prev?.n ?? 0) + 1 }))
+        setView('settings')
+        return
+      case 'view':
+        // The sprint board is the Planner's sprint mode, which it reads when it opens.
+        if (nav.plannerMode) {
+          try {
+            localStorage.setItem('planner.mode', nav.plannerMode)
+          } catch {
+            /* the planner falls back to its own default */
+          }
+        }
+        setView(nav.view)
+        return
+    }
+  }
+  const runAssistantIntentRef = useRef(runAssistantIntent)
+  runAssistantIntentRef.current = runAssistantIntent
+  // A card clicked in the summon window: main confirmed it and sends the intent here.
+  useEffect(() => window.electronAPI.onAssistantIntent((intent) => void runAssistantIntentRef.current(intent)), [])
   // An ended intervention is no longer running, so the rail badge drops it at once. Stop
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
   // terminal's or a tab's) closes it, and leaves its workspace when it is the one on screen.
@@ -3250,6 +3304,7 @@ export default function App() {
             runningCount={opsRunning.size}
             onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}
             openNotice={openAssistantNotice}
+            onIntent={runAssistantIntent}
           />
         </Suspense>
       )}

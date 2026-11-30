@@ -15,6 +15,7 @@ import { lastMorningSaid, markMorningSaid, morningDue, morningLine } from '../li
 import { shortModel } from '../lib/model-id'
 import AssistantChips from './assistant/AssistantChips'
 import AssistantCaption from './assistant/AssistantCaption'
+import AssistantCards from './assistant/AssistantCard'
 import AssistantAskLine from './assistant/AssistantAskLine'
 import AssistantHistory from './assistant/AssistantHistory'
 import AssistantNoticeList from './assistant/AssistantNoticeList'
@@ -43,13 +44,15 @@ interface Props {
   onOpen?: () => void
   /** What opens the chat or intervention a notice is about, if it is still there. */
   openNotice?: (n: Notice) => (() => void) | undefined
+  /** Runs a confirmed proposal card's intent: what the app's own controls run. */
+  onIntent?: (intent: unknown) => void | Promise<void>
 }
 
 /** How many notices are said in full, and how many stay listed under the orb. */
 const NOTICES_SAID = 3
 const NOTICES_LISTED = 3
 
-export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen, openNotice }: Props) {
+export default function AssistantView({ focusId, lastId, waiting, working, runningCount, onOpen, openNotice, onIntent }: Props) {
   const t = useT()
   const { events } = useOpsEvents(focusId ?? lastId ?? undefined)
   const running = focusId !== null
@@ -141,6 +144,17 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
             ? t('app.assistant.cost', { model: shortModel(talk.cost.model), cost: `$${talk.cost.costUsd.toFixed(3)}` })
             : undefined
         }
+      />
+      <AssistantCards
+        entries={talk.cards}
+        onConfirm={async (id) => {
+          // The click is the only way in: main hands the intent back once, and only a
+          // non-null one runs.
+          const intent = await window.electronAPI.assistantProposalConfirm(id)
+          if (!intent) return false
+          await onIntent?.(intent)
+          return true
+        }}
       />
       <div className="assistant-actions">
         {running && onOpen && (

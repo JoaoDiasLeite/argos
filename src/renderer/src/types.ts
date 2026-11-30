@@ -2040,6 +2040,13 @@ declare global {
       assistantProposalConfirm: (id: string) => Promise<AssistantProposalIntent | null>
       /** A proposal card's dismiss; logged. `ok: false` for a card unknown, used or expired. */
       assistantProposalDismiss: (id: string) => Promise<{ ok: boolean }>
+      /** The summon window's card button: main confirms the card (as assistantProposalConfirm
+       *  does), forwards the intent to the main window and shows it. The intent never comes
+       *  back here. False when main gave nothing (expired, used, off). */
+      assistantProposalOpen: (id: string) => Promise<boolean>
+      /** The main window: an intent main confirmed for a card clicked in the summon window.
+       *  Only main sends it. Check it (navigationFor) before running it. */
+      onAssistantIntent: (cb: (intent: unknown) => void) => () => void
       /** How the intervention of an app session last ended, from its run.end in the ledger;
        *  null while there is none, or while labs or the assistant is off. */
       assistantInterventionOutcome: (

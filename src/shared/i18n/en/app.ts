@@ -150,5 +150,19 @@ export default {
   'assistant.orb.unseen.one': '{n} new notice',
   'assistant.orb.unseen.other': '{n} new notices',
   'assistant.orb.needsYou': 'Something waits for you',
-  'assistant.live.label': 'What Argos says'
+  'assistant.live.label': 'What Argos says',
+  'assistant.card.openChat': 'Open the chat "{name}"',
+  'assistant.card.openIntervention': 'Open the intervention "{name}"',
+  'assistant.card.openProject': 'Open the project "{name}"',
+  'assistant.card.openSettings': 'Open Settings, {section}',
+  'assistant.card.openView': 'Go to {view}',
+  'assistant.card.confirm': 'Open',
+  'assistant.card.dismiss': 'Dismiss this suggestion',
+  'assistant.card.expired': 'This suggestion has expired.',
+  'assistant.card.list': 'Suggestions',
+  'assistant.card.view.servers': 'Servers',
+  'assistant.card.view.planner': 'Planner',
+  'assistant.card.view.companion': 'Companion',
+  'assistant.card.view.usage': 'Usage',
+  'assistant.card.view.sprints': 'Sprints'
 } satisfies Record<string, string>

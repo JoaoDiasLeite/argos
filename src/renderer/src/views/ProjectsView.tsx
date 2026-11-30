@@ -45,7 +45,7 @@ interface Props {
    * another one, come back, click the same row — still counts as a new request; the
    * key alone would compare equal and the second click would do nothing.
    */
-  focus?: { key: string; at: number } | null
+  focus?: { key: string; at: number } | { path: string; at: number } | null
 }
 
 // Project list column resize — same shape as Sidebar.tsx's own resize handle
@@ -928,7 +928,9 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
     ;(async () => {
       const list = projects.length ? projects : await window.electronAPI.ccListProjects()
       if (cancelled) return
-      const group = groupProjects(list, keyCtxRef.current).find((g) => g.key === focus.key)
+      // Home names the project by its key; Argos's card by a folder, keyed here by the list's own rules.
+      const key = 'key' in focus ? focus.key : projectKey(focus.path, undefined, keyCtxRef.current)
+      const group = groupProjects(list, keyCtxRef.current).find((g) => g.key === key)
       if (!group || cancelled) return
       // Same reasoning as the deep-link effect above: a click from Home must not be
       // hidden by a filter that happens to exclude every member of that project.

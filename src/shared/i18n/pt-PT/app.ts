@@ -151,7 +151,21 @@ const app: Record<keyof typeof en, string> = {
   'assistant.orb.unseen.one': '{n} aviso novo',
   'assistant.orb.unseen.other': '{n} avisos novos',
   'assistant.orb.needsYou': 'Há algo à tua espera',
-  'assistant.live.label': 'O que o Argos diz'
+  'assistant.live.label': 'O que o Argos diz',
+  'assistant.card.openChat': 'Abrir a conversa "{name}"',
+  'assistant.card.openIntervention': 'Abrir a intervenção "{name}"',
+  'assistant.card.openProject': 'Abrir o projeto "{name}"',
+  'assistant.card.openSettings': 'Abrir Definições, {section}',
+  'assistant.card.openView': 'Ir para {view}',
+  'assistant.card.confirm': 'Abrir',
+  'assistant.card.dismiss': 'Dispensar esta sugestão',
+  'assistant.card.expired': 'Esta sugestão expirou.',
+  'assistant.card.list': 'Sugestões',
+  'assistant.card.view.servers': 'Servidores',
+  'assistant.card.view.planner': 'Planeador',
+  'assistant.card.view.companion': 'Companheiro',
+  'assistant.card.view.usage': 'Utilização',
+  'assistant.card.view.sprints': 'Sprints'
 }
 
 export default app

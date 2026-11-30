@@ -92,6 +92,9 @@ export interface AssistantIpcDeps {
   isMainWindow: (sender: WebContents) => boolean
   /** Brings the main window up on the assistant view. */
   showMainOnAssistant: () => void
+  /** Shows the main window and hands it an intent main itself confirmed (a card clicked in the
+   *  summon window): the window runs what its own controls run. */
+  openIntentInMain: (intent: ProposalIntent) => void
   /** The global shortcuts the app already holds (overlay, companion, dictation), so the
    *  summon shortcut never takes one of them. */
   takenShortcuts: () => readonly string[]
@@ -445,6 +448,18 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   ipcMain.handle('assistant:proposal-confirm', async (_, id: unknown): Promise<ProposalIntent | null> => {
     if (!proposalsOn()) return null
     return proposals.confirm(id)
+  })
+
+  // A card clicked in the summon window, which is another renderer: main confirms it here, by
+  // the card's id, and forwards the intent it got to the main window. The intent is never
+  // taken from a renderer and never goes back to the one that clicked.
+  ipcMain.handle('assistant:proposal-open', async (_, id: unknown): Promise<boolean> => {
+    if (!proposalsOn()) return false
+    const intent = await proposals.confirm(id)
+    if (!intent) return false
+    deps.windows.hideSummon()
+    deps.openIntentInMain(intent)
+    return true
   })
 
   ipcMain.handle('assistant:proposal-dismiss', async (_, id: unknown): Promise<{ ok: boolean }> => {
