@@ -58,7 +58,10 @@ export default function NavRailSettings({ ui, onSetUi }: Props) {
     <>
       <div className="srow">
         <div className="srow-text">
-          <span className="srow-label">{t('settings.general.navRail.label')}</span>
+          <span className="srow-label">{t('settings.general.navRail.label')}<Hint text={t('settings.general.navRail.hint')} /></span>
+        </div>
+        {/* At the end of the row like any other control (SYSTEM-DESIGN.md §10). */}
+        <div className="srow-end settings-chips-end">
           <div className="settings-chips" role="group" aria-label={t('settings.general.navRail.label')}>
             {order.map((id, index) => {
               const shown = !hidden.includes(id)
@@ -109,7 +112,6 @@ export default function NavRailSettings({ ui, onSetUi }: Props) {
               )
             })}
           </div>
-          <span className="help">{t('settings.general.navRail.hint')}</span>
         </div>
       </div>
 
@@ -117,18 +119,20 @@ export default function NavRailSettings({ ui, onSetUi }: Props) {
         <div className="srow-text">
           <span className="srow-label">{t('settings.general.startView.label')}<Hint text={t('settings.general.startView.hint')} /></span>
         </div>
-        <div className="seg-control" role="group" aria-label={t('settings.general.startView.label')}>
-          {START_VIEWS.map((v) => (
-            <button
-              key={v}
-              type="button"
-              className={start === v ? 'on' : ''}
-              aria-pressed={start === v}
-              onClick={() => onSetUi({ startView: v })}
-            >
-              {t(START_LABELS[v])}
-            </button>
-          ))}
+        <div className="srow-end">
+          <div className="seg-control" role="group" aria-label={t('settings.general.startView.label')}>
+            {START_VIEWS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                className={start === v ? 'on' : ''}
+                aria-pressed={start === v}
+                onClick={() => onSetUi({ startView: v })}
+              >
+                {t(START_LABELS[v])}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </>

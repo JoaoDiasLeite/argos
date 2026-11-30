@@ -35,6 +35,9 @@
 .model-picker.as-select .model-picker-btn:hover { background: var(--bg-1); border-color: var(--border-light); }
 .model-picker.as-select .model-picker-btn svg { margin-left: auto; color: var(--text-2); }
 .model-picker.as-select .model-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* At the end of a settings row it is a row control: 28 px, like the selects there
+   (SYSTEM-DESIGN.md §10; the width is SettingsView.css's). */
+.srow-end .model-picker.as-select .model-picker-btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
 
 .model-picker-menu {
   /* Positioning (fixed + viewport coords) comes inline from the component — the

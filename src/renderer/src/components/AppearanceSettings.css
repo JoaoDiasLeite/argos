@@ -4,22 +4,10 @@
    classes must not be able to collide with anything that reads tokens. */
 
 .ap { display: flex; flex-direction: column; }
-.ap-eyebrow { margin-top: 18px; }
-
-/* ── Controls ── */
-.ap-select { width: 220px; flex-shrink: 0; }
-
-/* Several controls of one kind on a row, each under a small caption. */
-.ap-fields { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 12px; min-width: 0; }
-.ap-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ap-field-cap { font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.ap-fields .ap-select { width: 204px; }
-.ap-size { display: flex; align-items: center; gap: 8px; height: 28px; }
-.ap-size .ap-slider { width: 130px; }
-
 /* The heading of the per-theme rows carries the Light | Dark choice they follow. */
 .ap-editing { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ap-editing-controls { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: normal; }
+.ap-editing-controls .seg-control button { min-height: 22px; padding: 0 12px; }
 
 .ap-number {
   min-width: 38px;
@@ -116,6 +104,8 @@
 /* ── Preset picker ──
    Shaped as `select.text-input`: a 4 px surface, the value, a chevron at the right. */
 .ap-preset { position: relative; width: 220px; flex-shrink: 0; }
+/* At the end of a settings row it is a row control: 28 px, like the selects (§10). */
+.srow-end .ap-preset-btn { height: 28px; padding-left: 10px; font-size: 12.5px; }
 .ap-preset-btn {
   display: flex;
   align-items: center;
@@ -227,6 +217,6 @@
 }
 
 @media (max-width: 620px) {
-  .ap-select, .ap-preset { width: 100%; }
+  .ap-preset { width: 100%; }
   .ap-slider { flex: 1; width: auto; min-width: 110px; }
 }

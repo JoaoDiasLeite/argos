@@ -18,8 +18,8 @@ export interface SettingsEntry {
   /** More text that should find this row: its explanation, and the names of the
       controls it holds when it holds several (a chip, a second select). */
   also?: MessageKey[]
-  /** A row that only exists on some platforms. */
-  only?: 'windows'
+  /** A row that only exists on some platforms, or is named differently on one. */
+  only?: 'windows' | 'notWindows' | 'mac' | 'notMac'
 }
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
@@ -33,16 +33,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   { section: 'appearance', label: 'settings.appearance.contrast.label', also: ['settings.appearance.contrast.hint'] },
   { section: 'appearance', label: 'settings.appearance.translucent.label', also: ['settings.appearance.translucent.hint'] },
-  {
-    section: 'appearance',
-    label: 'settings.appearance.fonts.title',
-    also: ['settings.appearance.fonts.ui.label', 'settings.appearance.fonts.content.label', 'settings.appearance.fonts.code.label']
-  },
-  {
-    section: 'appearance',
-    label: 'settings.appearance.sizes.title',
-    also: ['settings.appearance.sizes.ui.label', 'settings.appearance.sizes.code.label']
-  },
+  { section: 'appearance', label: 'settings.appearance.fonts.ui.label', also: ['settings.appearance.type.title', 'settings.appearance.fonts.ui.hint'] },
+  { section: 'appearance', label: 'settings.appearance.fonts.content.label', also: ['settings.appearance.type.title', 'settings.appearance.fonts.content.hint'] },
+  { section: 'appearance', label: 'settings.appearance.fonts.code.label', also: ['settings.appearance.type.title', 'settings.appearance.fonts.code.hint'] },
+  { section: 'appearance', label: 'settings.appearance.sizes.ui.label', also: ['settings.appearance.type.title', 'settings.appearance.sizes.ui.hint'] },
+  { section: 'appearance', label: 'settings.appearance.sizes.code.label', also: ['settings.appearance.type.title', 'settings.appearance.sizes.code.hint'] },
 
   { section: 'general', label: 'settings.general.backgroundModel.label', also: ['settings.general.backgroundModel.hint'] },
   { section: 'general', label: 'settings.connection.accounts.label' },
@@ -59,49 +54,41 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: 'general', label: 'settings.general.hooks.label' },
   { section: 'general', label: 'settings.general.notifications.label' },
 
-  {
-    section: 'system',
-    label: 'settings.system.startClose.label',
-    also: [
-      'settings.system.startup.labelWindows',
-      'settings.system.startup.label',
-      'settings.system.minimized.label',
-      'settings.system.closeToTray.label'
-    ]
-  },
+  { section: 'system', label: 'settings.system.startup.labelWindows', also: ['settings.system.startClose.label', 'settings.system.startup.hint'], only: 'windows' },
+  { section: 'system', label: 'settings.system.startup.label', also: ['settings.system.startClose.label', 'settings.system.startup.hint'], only: 'notWindows' },
+  { section: 'system', label: 'settings.system.minimized.label', also: ['settings.system.startClose.label', 'settings.system.minimized.hint'], only: 'notMac' },
+  { section: 'system', label: 'settings.system.minimized.labelMac', also: ['settings.system.startClose.label', 'settings.system.minimized.hintMac'], only: 'mac' },
+  { section: 'system', label: 'settings.system.closeToTray.label', also: ['settings.system.startClose.label', 'settings.system.closeToTray.hint'], only: 'notMac' },
   { section: 'system', label: 'settings.system.explorerMenu.label', also: ['settings.system.explorerMenu.hint'], only: 'windows' },
   { section: 'system', label: 'settings.system.shortcut.label', also: ['settings.system.shortcut.hint'] },
   { section: 'system', label: 'settings.connection.secrets.label' },
   { section: 'system', label: 'settings.transfer.label', also: ['settings.transfer.eyebrow', 'settings.transfer.hint'] },
 
-  {
-    section: 'companion',
-    label: 'settings.companion.look.label',
-    also: ['settings.companion.look.animal', 'settings.companion.size.label', 'settings.companion.character.hint']
-  },
+  { section: 'companion', label: 'settings.companion.look.animal', also: ['settings.companion.character.hint', 'settings.companion.character.dog', 'settings.companion.character.ferret'] },
+  { section: 'companion', label: 'settings.companion.size.label', also: ['settings.companion.size.hint'] },
   { section: 'companion', label: 'settings.companion.stay.label', also: ['settings.companion.stay.hint'] },
+  { section: 'companion', label: 'settings.companion.walk.label', also: ['settings.companion.walk.hint'] },
+  { section: 'companion', label: 'settings.companion.follow.label', also: ['settings.companion.follow.hint'] },
   { section: 'companion', label: 'settings.companion.shortcut.label', also: ['settings.companion.shortcut.hint'] },
-  {
-    section: 'companion',
-    label: 'settings.companion.alertWhen.label',
-    also: ['settings.companion.alertWhen.chat', 'settings.companion.alertWhen.plan', 'settings.companion.group.alerts']
-  },
+  { section: 'companion', label: 'settings.companion.terminalAlerts.label', also: ['settings.companion.group.alerts', 'settings.companion.terminalAlerts.hint'] },
+  { section: 'companion', label: 'settings.companion.planAlerts.label', also: ['settings.companion.group.alerts', 'settings.companion.planAlerts.hint'] },
   { section: 'companion', label: 'settings.companion.focusAssist.label', also: ['settings.companion.focusAssist.hint'] },
-  {
-    section: 'companion',
-    label: 'settings.companion.times.label',
-    also: ['settings.companion.leadTime.label', 'settings.companion.morning.label', 'settings.companion.group.reminders']
-  },
+  { section: 'companion', label: 'settings.companion.leadTime.label', also: ['settings.companion.group.reminders', 'settings.companion.leadTime.hint'] },
+  { section: 'companion', label: 'settings.companion.morning.label', also: ['settings.companion.group.reminders', 'settings.companion.morning.hint'] },
   { section: 'companion', label: 'settings.companion.askModel.label', also: ['settings.companion.askModel.hint'] },
+  { section: 'companion', label: 'settings.companion.voice.label', also: ['settings.companion.group.dictation', 'settings.companion.voice.hint'] },
+  { section: 'companion', label: 'settings.companion.voice.shortcut.label', also: ['settings.companion.voice.shortcut.hint'] },
+  { section: 'companion', label: 'settings.companion.voice.model.label', also: ['settings.companion.group.dictation'] },
   { section: 'companion', label: 'settings.companion.capture.label', also: ['settings.companion.capture.hint'] },
-  { section: 'companion', label: 'settings.companion.voice.label', also: ['settings.companion.voice.hint'] },
   { section: 'companion', label: 'settings.companion.obsidian.label', also: ['settings.companion.obsidian.hint'] },
+  { section: 'companion', label: 'settings.companion.obsidian.folder.label', also: ['settings.companion.obsidian.folder.hint'] },
+  { section: 'companion', label: 'settings.companion.obsidian.export.label', also: ['settings.companion.obsidian.export.hint'] },
 
   { section: 'ops', label: 'settings.interventions.runbooksDir', also: ['settings.interventions.runbooksDirHelp'] },
   { section: 'ops', label: 'settings.interventions.runbookFolders' },
-  { section: 'ops', label: 'settings.interventions.reports' },
-  { section: 'ops', label: 'settings.interventions.handovers' },
-  { section: 'ops', label: 'settings.ops.folder.label', also: ['settings.ops.group.audit'] },
+  { section: 'ops', label: 'settings.interventions.reports', also: ['settings.interventions.reportsHelp'] },
+  { section: 'ops', label: 'settings.interventions.handovers', also: ['settings.interventions.handoversHelp'] },
+  { section: 'ops', label: 'settings.ops.folder.label', also: ['settings.ops.group.audit', 'settings.ops.lead'] },
   { section: 'ops', label: 'settings.ops.verify.label', also: ['settings.ops.verify.hint', 'settings.ops.verify.week'] }
 ]
 
@@ -127,6 +114,9 @@ export function searchSettings(query: string, t: TFunction, platform: string, in
   const elsewhere: SettingsHit[] = []
   for (const entry of index) {
     if (entry.only === 'windows' && platform !== 'win32') continue
+    if (entry.only === 'notWindows' && platform === 'win32') continue
+    if (entry.only === 'mac' && platform !== 'darwin') continue
+    if (entry.only === 'notMac' && platform === 'darwin') continue
     const text = t(entry.label)
     const label = foldText(text)
     const all = label + ' ' + (entry.also ?? []).map((k) => foldText(t(k))).join(' ')

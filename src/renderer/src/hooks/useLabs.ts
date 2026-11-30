@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from 'react'
 import type { AppConfig, AssistantPrefs } from '../types'
 
-// The hidden "experimental features" switch (config.json `labs`), as every component reads
-// it. One store per window rather than a provider: the main window, the pop-outs and any
-// other window that renders a gated component each hear `config:labs` on their own, and a
-// component needs no wrapper to ask. Read once from the config, then followed, so turning it
-// on or off in Settings shows or hides the gated UI everywhere without a restart.
+// The experiments behind developer mode, as every component reads them. One store per
+// window rather than a provider: the main window, the pop-outs and any other window that
+// renders a gated component each hear the broadcasts on their own, and a component needs no
+// wrapper to ask. Read once from the config, then followed, so a change in Settings shows or
+// hides the gated UI everywhere without a restart.
 //
-// The assistant orb's own switch (config.json `assistant`) sits under labs and is kept the
-// same way, so both come from one small store factory.
+// Three flags, one small store factory: developer mode (config.json `devMode`, the Alpha
+// menu's lock), and the two switches inside that menu, the remote experiments (`labs`) and
+// the assistant orb (`assistant`). A switch is in effect only while developer mode is on;
+// locking it again keeps the switches as they were.
 
 type Api = typeof window.electronAPI
 
@@ -48,6 +50,11 @@ function flagStore(read: (config: AppConfig) => boolean, follow: (api: Api, set:
   }
 }
 
+const devModeStore = flagStore(
+  (config) => config.devMode === true,
+  (api, set) => api.onDevMode(set)
+)
+
 const labsStore = flagStore(
   (config) => config.labs === true,
   (api, set) => api.onLabs(set)
@@ -58,26 +65,39 @@ const assistantStore = flagStore(
   (api, set) => api.onAssistant(set)
 )
 
-/** Whether the experimental features are on. False until the config has been read. */
-export function useLabs(): boolean {
+/** Developer mode: the version in Settings carries the wrench and opens the Alpha menu. */
+export function useDevMode(): boolean {
+  return useSyncExternalStore(devModeStore.subscribe, devModeStore.snapshot) === true
+}
+
+/** The remote experiments' own switch, whatever developer mode says: what the menu shows. */
+export function useLabsSwitch(): boolean {
   return useSyncExternalStore(labsStore.subscribe, labsStore.snapshot) === true
 }
 
-/** The assistant orb's own switch, whatever labs says: what Settings shows as set. */
+/** Whether the remote experiments are on: their switch and developer mode. False until the
+ *  config has been read. */
+export function useLabs(): boolean {
+  const devMode = useSyncExternalStore(devModeStore.subscribe, devModeStore.snapshot)
+  const labs = useSyncExternalStore(labsStore.subscribe, labsStore.snapshot)
+  return devMode === true && labs === true
+}
+
+/** The assistant orb's own switch, whatever developer mode says: what the menu shows. */
 export function useAssistantSwitch(): boolean {
   return useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot) === true
 }
 
 /**
- * Whether the assistant orb shows: its own switch on AND labs on. null while either is
- * still unread, so a caller that sends the user away when it is off (a deep link landing
- * before the config is read) can wait rather than bounce.
+ * Whether the assistant orb shows: its own switch on AND developer mode on. null while
+ * either is still unread, so a caller that sends the user away when it is off (a deep link
+ * landing before the config is read) can wait rather than bounce.
  */
 export function useAssistant(): boolean | null {
-  const labs = useSyncExternalStore(labsStore.subscribe, labsStore.snapshot)
+  const devMode = useSyncExternalStore(devModeStore.subscribe, devModeStore.snapshot)
   const on = useSyncExternalStore(assistantStore.subscribe, assistantStore.snapshot)
-  if (labs === false || on === false) return false
-  if (labs === null || on === null) return null
+  if (devMode === false || on === false) return false
+  if (devMode === null || on === null) return null
   return true
 }
 

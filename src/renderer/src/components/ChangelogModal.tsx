@@ -23,6 +23,14 @@ const CHANGELOG: Entry[] = [
     tag: 'new',
     sections: [
       {
+        title: 'Settings',
+        items: [
+          'One kind of control for each kind of choice: a switch for on and off, a segmented control for two to four options, a list for the rest, all the same width and aligned on the right. Buttons in the rows are one small style with a verb; one that removes something is red and comes last.',
+          'The version at the bottom of the Settings menu is one line: the version, whether it is up to date, and buttons to check for updates and see the changes. The author and the licence moved to the foot of the changes.',
+          'Pages are regrouped: Language sits with the model and accounts in General, System has a group for the operating system, Companion has its own Dictation group, and Ops shows each folder’s path under its name.'
+        ]
+      },
+      {
         title: 'Chats',
         items: [
           'The bar of running chats at the top of the window keeps to one line. Chats waiting on you come first, then the ones working; what does not fit goes behind a “+N” that lists the rest.',
@@ -1629,6 +1637,13 @@ export default function ChangelogModal({ onClose }: Props) {
               ))}
             </div>
           ))}
+        </div>
+
+        {/* Credits and licence: they moved here from the foot of the Settings nav, which is
+            one line now (SYSTEM-DESIGN.md §10). */}
+        <div className="changelog-credits">
+          <span>{t('settings.about.author')}</span>
+          <span>{t('settings.about.license')}</span>
         </div>
       </div>
     </div>

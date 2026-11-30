@@ -8,9 +8,10 @@
 
 import { outcomeOf, type OpsRunOutcome } from './ops-audit-pure'
 
-/** Both switches, or the question is refused: labs, and the assistant's own under it. */
-export function mayAskAssistant(labs: boolean, assistant: boolean): boolean {
-  return labs && assistant
+/** Both, or the question is refused: developer mode unlocked, and the assistant's own
+ *  switch in the Alpha menu. The remote experiments' switch beside it plays no part. */
+export function mayAskAssistant(devMode: boolean, assistant: boolean): boolean {
+  return devMode && assistant
 }
 
 export const ASSISTANT_QUESTION_MAX = 1000

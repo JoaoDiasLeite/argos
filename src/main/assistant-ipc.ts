@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { getConfig, providerFor, setAssistantPrefs } from './config'
-import { isLabsOn } from './labs'
+import { isDevModeOn } from './labs'
 import { resolvePolicy } from './ai-policy'
 import { getEngine } from './providers/registry'
 import { readJsonFile } from './json-file'
@@ -49,7 +49,7 @@ import {
 // may look a few things up through an in-process server of read-only tools
 // (assistant-tools.ts). It can reach nothing else: the run is stopped if it starts with any
 // tool that is not one of those (assistant-run.ts). Hidden is main's promise too, so every
-// handler here refuses unless labs and the assistant's own switch are both on. One
+// handler here refuses unless developer mode and the assistant's own switch are both on. One
 // question at a time; the answer streams to the window that asked.
 
 /** What main hands this module: the state it reads for the snapshot, and the env a run
@@ -109,7 +109,7 @@ const ASSISTANT_TIMEOUT_MS = 60_000
  *  are taken over all of these, so a busy day is not cut at eight. */
 const SNAPSHOT_RUNS_READ = 50
 
-const assistantOn = (): boolean => mayAskAssistant(isLabsOn(), getConfig().assistant === true)
+const assistantOn = (): boolean => mayAskAssistant(isDevModeOn(), getConfig().assistant === true)
 
 /** What Argos is told about the app right now (read here, picked field by field there),
  *  and the run behind each intervention it numbers, for the lookups to resolve. */
@@ -293,7 +293,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
   })
 
   // Argos's settings, one object for all of them (assistant-prefs-pure.ts). Refused, as
-  // every assistant handler is, while labs or the assistant's switch is off: the prefs are
+  // every assistant handler is, while developer mode or the assistant's switch is off: the prefs are
   // answered as they stand, nothing is saved and no window is told.
   ipcMain.handle('config:set-assistant-prefs', (_, patch: unknown): AssistantPrefs => {
     if (!assistantOn()) return getConfig().assistantPrefs
