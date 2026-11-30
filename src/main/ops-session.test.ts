@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -667,8 +667,9 @@ describe('a call the CLI withdraws', () => {
     const { fake, session } = await start({ exec: () => ({ stdout: 'reloaded' }) }, waitingAsk(seen))
     const ctl = new AbortController()
     const pending = callOpsTool(session, 'run', RELOAD, ctl.signal)
-    await new Promise((r) => setTimeout(r, 10))
-    expect(seen).toHaveLength(1)
+    // Wait for the ask to be reached rather than a fixed 10 ms: on a busy CI runner the
+    // decision and the ledger writes before it can take longer than that.
+    await vi.waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]?.aborted).toBe(false)
     ctl.abort()
     expect(await pending).toEqual({ text: UNANSWERED_MESSAGES['call-cancelled'], isError: true })
