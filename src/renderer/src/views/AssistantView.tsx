@@ -147,12 +147,12 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
       />
       <AssistantCards
         entries={talk.cards}
-        onConfirm={async (id) => {
+        onConfirm={async (id, edit) => {
           // The click is the only way in: main hands the intent back once, and only a
-          // non-null one runs.
-          const intent = await window.electronAPI.assistantProposalConfirm(id)
+          // non-null one runs. A todo card main ran itself ('applied'): nothing to go to.
+          const intent = await window.electronAPI.assistantProposalConfirm(id, edit)
           if (!intent) return false
-          await onIntent?.(intent)
+          if (intent.kind !== 'applied') await onIntent?.(intent)
           return true
         }}
       />

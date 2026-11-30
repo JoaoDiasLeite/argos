@@ -1,5 +1,6 @@
-import type { AssistantProposalCard, AssistantProposalIntent, AssistantProposalSection, AssistantProposalView } from '../types'
+import type { AssistantCardEdit, AssistantProposalCard, AssistantProposalIntent, AssistantProposalSection, AssistantProposalView } from '../types'
 import { SETTINGS_SECTIONS } from '../../../shared/settings-section-ids'
+import { cleanTodoTitle, type TodoDueChoice } from '../../../shared/assistant-todo'
 
 // Argos's proposal cards (labs), the parts that need no React. A card is a sentence and one
 // button; the button runs `navigationFor(intent)` only with the intent main handed back
@@ -84,4 +85,40 @@ export function navigationFor(intent: unknown): Navigation | null {
     default:
       return null
   }
+}
+
+/** The i18n key of a card's one button: what the click does, in a word. */
+export function confirmKeyFor(kind: AssistantProposalCard['kind']):
+  | 'app.assistant.card.confirm'
+  | 'app.assistant.card.confirmAdd'
+  | 'app.assistant.card.confirmDone'
+  | 'app.assistant.card.confirmRemind' {
+  switch (kind) {
+    case 'todo-add':
+      return 'app.assistant.card.confirmAdd'
+    case 'todo-done':
+      return 'app.assistant.card.confirmDone'
+    case 'todo-remind':
+      return 'app.assistant.card.confirmRemind'
+    default:
+      return 'app.assistant.card.confirm'
+  }
+}
+
+/** What an add card's fields hold, as the user left them. */
+export interface TodoDraftFields {
+  title: string
+  due: TodoDueChoice
+}
+
+/**
+ * What a click sends with an add card: the title and due as the user left them, or null
+ * when the title is not one main would save (empty, more than one line's worth, too long),
+ * in which case the button stays off. Main checks it again. Any other card sends nothing.
+ */
+export function cardEditFor(card: AssistantProposalCard, fields: TodoDraftFields | undefined): AssistantCardEdit | undefined | null {
+  if (card.label.key !== 'app.assistant.card.todoAdd') return undefined
+  const f = fields ?? { title: card.label.params.title, due: card.label.params.due }
+  const title = cleanTodoTitle(f.title)
+  return title ? { title, due: f.due } : null
 }

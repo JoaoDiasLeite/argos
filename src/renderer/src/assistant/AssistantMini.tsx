@@ -111,8 +111,9 @@ export default function AssistantMini() {
           streaming={streaming}
           announce={announcementFor(view.caption, captionText)}
         />
-        {/* Main confirms the card and sends its intent to the main window; this window never holds it. */}
-        <AssistantCards entries={talk.cards} onConfirm={(id) => window.electronAPI.assistantProposalOpen(id)} />
+        {/* Main confirms the card and sends its intent to the main window (or, for a todo
+            card, saves it itself); this window never holds it. */}
+        <AssistantCards entries={talk.cards} onConfirm={(id, edit) => window.electronAPI.assistantProposalOpen(id, edit)} />
       </div>
       <AssistantAskLine
         question={talk.question}

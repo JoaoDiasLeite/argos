@@ -5,6 +5,7 @@ import {
   createProposalBook,
   proposalAuditEvent,
   resolveProposal,
+  withCardEdit,
   type ExpiredBy,
   type HeldProposal,
   type ProposalCard,
@@ -33,8 +34,10 @@ export interface AssistantProposals {
   /** The question is over: it takes no more proposals. Not `delivered` (it failed, was
    *  stopped or timed out): its cards expire unseen. */
   endAsk(askId: string, delivered: boolean): Promise<void>
-  /** The user's click: the intent, once, or null (unknown, used, expired, or not logged). */
-  confirm(id: unknown): Promise<ProposalIntent | null>
+  /** The user's click: the intent, once, or null (unknown, used, expired, or not logged).
+   *  `edit` is what the user changed on an add card (its title, its due), checked before the
+   *  card is spent: an edit the card does not allow leaves it as it was and returns null. */
+  confirm(id: unknown, edit?: unknown): Promise<ProposalIntent | null>
   dismiss(id: unknown): Promise<boolean>
   /** Every card expires: the gate or the proposals switch went off. */
   expireAll(by: Extract<ExpiredBy, 'gate' | 'proposals-off'>): Promise<void>
@@ -95,17 +98,21 @@ export function createAssistantProposals(deps: {
       if (!delivered) await logExpired(book.expire(askId), 'question-failed')
     },
 
-    async confirm(raw) {
+    async confirm(raw, edit) {
       const id = idOf(raw)
       if (!id) return null
       await sweep()
+      // The edit first, so a title the card does not allow never spends the card.
+      const peeked = book.peek(id)
+      const edited = peeked ? withCardEdit(peeked.intent, edit) : null
+      if (peeked && !edited) return null
       const t = book.take(id)
       if (!t.ok) {
         if (t.expired) await logExpired([t.expired], 'time')
         return null
       }
       // Logged before it is handed over: a confirmation the ledger did not take runs nothing.
-      return (await log(proposalAuditEvent('assistant.confirmed', t.held))) ? t.held.intent : null
+      return (await log(proposalAuditEvent('assistant.confirmed', t.held))) ? (edited ?? t.held.intent) : null
     },
 
     async dismiss(raw) {
