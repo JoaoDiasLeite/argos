@@ -243,6 +243,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
   assistantOpenMain: () => ipcRenderer.send('assistant:open-main'),
   assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => ipcRenderer.send('assistant:orb-drag', phase),
   assistantSummonShortcut: () => ipcRenderer.invoke('assistant:summon-shortcut'),
+  // Voice (phase 6). In: push-to-talk in the main or summon window, transcribed by main with
+  // the companion's dictation (status and install stay companion.voiceStatus/voiceInstall).
+  // Out: main sends what to say to the window that asked; the window says when it ended.
+  assistantVoiceTranscribe: (wav: ArrayBuffer) => ipcRenderer.invoke('assistant:voice-transcribe', wav),
+  assistantVoicePrepare: () => ipcRenderer.send('assistant:voice-prepare'),
+  assistantVoicePhase: (phase: 'idle' | 'recording' | 'transcribing') => ipcRenderer.send('assistant:voice-phase', phase),
+  onAssistantSpeak: (cb: (msg: unknown) => void) => {
+    const fn = (_: unknown, msg: unknown) => cb(msg)
+    ipcRenderer.on('assistant:speak', fn)
+    return () => ipcRenderer.removeListener('assistant:speak', fn)
+  },
+  onAssistantSpeechStop: (cb: (msg: unknown) => void) => {
+    const fn = (_: unknown, msg: unknown) => cb(msg)
+    ipcRenderer.on('assistant:speech-stop', fn)
+    return () => ipcRenderer.removeListener('assistant:speech-stop', fn)
+  },
+  assistantSpeechEnded: (id: string, reason: 'done' | 'no-voice' | 'failed') => ipcRenderer.send('assistant:speech-ended', { id, reason }),
+  assistantSpeechBarge: () => ipcRenderer.send('assistant:speech-barge'),
   onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
     const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)
     ipcRenderer.on('assistant:delta', fn)

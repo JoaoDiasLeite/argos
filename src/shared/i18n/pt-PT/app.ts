@@ -200,7 +200,13 @@ const app: Record<keyof typeof en, string> = {
   'assistant.card.chatStop': 'Parar a conversa "{name}"',
   'assistant.card.confirmStop': 'Parar',
   'assistant.card.diagnosis': 'Abrir um despiste (só leitura) em "{name}". És tu que o inicias lá.',
-  'assistant.card.production': 'Este servidor está marcado como produção.'
+  'assistant.card.production': 'Este servidor está marcado como produção.',
+  'assistant.voice.hold': 'Mantém premido para falar',
+  'assistant.voice.listening': 'A ouvir…',
+  'assistant.voice.sending': 'A enviar… Esc para cancelar',
+  'assistant.voice.none': 'Não ouvi nada.',
+  'assistant.voice.unavailable': 'O ditado não está instalado (Definições, Companheiro).',
+  'assistant.voice.holdTitle': 'Mantém premido para falar, ou mantém Ctrl+Espaço na linha para perguntar. Larga para enviar; Esc cancela.'
 }
 
 export default app

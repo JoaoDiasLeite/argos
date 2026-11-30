@@ -199,5 +199,12 @@ export default {
   'assistant.card.chatStop': 'Stop the chat "{name}"',
   'assistant.card.confirmStop': 'Stop',
   'assistant.card.diagnosis': 'Open a read-only diagnosis on "{name}". You start it there.',
-  'assistant.card.production': 'This server is marked production.'
+  'assistant.card.production': 'This server is marked production.',
+  // Voice (phase 6): push-to-talk in the view and the summon window.
+  'assistant.voice.hold': 'Hold to talk',
+  'assistant.voice.listening': 'Listening…',
+  'assistant.voice.sending': 'Sending… Esc to cancel',
+  'assistant.voice.none': 'I heard nothing.',
+  'assistant.voice.unavailable': 'Dictation is not installed (Settings, Companion).',
+  'assistant.voice.holdTitle': 'Hold to talk, or hold Ctrl+Space in the line to ask. Release to send; Esc cancels.'
 } satisfies Record<string, string>

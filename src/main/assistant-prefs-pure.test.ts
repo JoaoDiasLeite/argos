@@ -15,7 +15,8 @@ describe('cleanAssistantPrefs', () => {
       miniOrb: false,
       proposals: false,
       voiceIn: false,
-      voiceOut: false
+      voiceOut: false,
+      voiceEngine: 'os'
     })
   })
 
@@ -36,7 +37,8 @@ describe('cleanAssistantPrefs', () => {
       miniOrb: true,
       proposals: true,
       voiceIn: true,
-      voiceOut: true
+      voiceOut: true,
+      voiceEngine: 'local'
     }
     expect(cleanAssistantPrefs(BASE, next)).toEqual(next)
   })
@@ -52,7 +54,8 @@ describe('cleanAssistantPrefs', () => {
       miniOrb: 'true',
       proposals: 1,
       voiceIn: {},
-      voiceOut: []
+      voiceOut: [],
+      voiceEngine: 'azure'
     })
     expect(out).toEqual(BASE)
   })
@@ -79,6 +82,15 @@ describe('cleanAssistantPrefs', () => {
     const set = cleanAssistantPrefs(BASE, { summonShortcut: 'Ctrl+K' })
     expect(cleanAssistantPrefs(set, { summonShortcut: '   ' }).summonShortcut).toBe('')
     expect(cleanAssistantPrefs(set, { summonShortcut: 'x'.repeat(200) }).summonShortcut).toBe('Ctrl+K')
+  })
+
+  it('takes only a known voice engine', () => {
+    const local = cleanAssistantPrefs(BASE, { voiceEngine: 'local' })
+    expect(local.voiceEngine).toBe('local')
+    expect(cleanAssistantPrefs(local, { voiceEngine: 'os' }).voiceEngine).toBe('os')
+    for (const bad of ['OS', 'web-speech', '', null, 1, {}]) {
+      expect(cleanAssistantPrefs(local, { voiceEngine: bad }).voiceEngine).toBe('local')
+    }
   })
 
   it('drops keys that are not settings', () => {

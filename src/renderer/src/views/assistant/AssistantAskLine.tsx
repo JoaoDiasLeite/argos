@@ -1,8 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useT } from '../../i18n'
 import { askAssistant, pinExchange, stopAssistant, type PinnedExchange } from '../../lib/assistant-talk'
 import { factIntent } from '../../lib/assistant-fact-pure'
 import AssistantFactCard from './AssistantFactCard'
+import { AssistantMic, AssistantVoiceLine } from './AssistantMic'
+import { useAssistantPrefs } from '../../hooks/useLabs'
+import { useAssistantVoice } from '../../lib/assistant-voice'
+import { isTalkKey, joinDraft } from '../../lib/assistant-voice-pure'
 
 interface Props {
   /** The question asked, kept on screen above the line. */
@@ -23,16 +27,40 @@ export function focusAskLine(): void {
 export default function AssistantAskLine({ question, asking, pinned, budgetRefused }: Props) {
   const t = useT()
   const [draft, setDraft] = useState('')
+  // The line as it stands, for the voice's send at the end of its countdown.
+  const draftRef = useRef('')
+  draftRef.current = draft
+  const askingRef = useRef(asking)
+  askingRef.current = asking
+  const voiceOn = useAssistantPrefs()?.voiceIn === true
   // "Remember that …" asks nothing: it opens a card with the user's own words.
   const [fact, setFact] = useState<string | null>(null)
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (asking || !draft.trim()) return
-    const kept = factIntent(draft)
+  const send = (text: string): void => {
+    if (!text.trim()) return
+    const kept = factIntent(text)
     if (kept) setFact(kept)
-    else void askAssistant(draft)
+    else void askAssistant(text)
+    draftRef.current = ''
     setDraft('')
   }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (asking) return
+    send(draft)
+  }
+  // Push-to-talk: the transcript only fills the line, and is sent as typed text would be
+  // once the moment to cancel has passed. It never reaches a card.
+  const voice = useAssistantVoice({
+    enabled: voiceOn,
+    onText: (text) => {
+      const next = joinDraft(draftRef.current, text)
+      draftRef.current = next
+      setDraft(next)
+    },
+    onSend: () => {
+      if (!askingRef.current) send(draftRef.current)
+    }
+  })
   return (
     <div className="assistant-ask">
       {fact !== null && (
@@ -76,13 +104,23 @@ export default function AssistantAskLine({ question, asking, pinned, budgetRefus
             type="text"
             className="text-input"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              voice.edit()
+              setDraft(e.target.value)
+            }}
+            onKeyDown={(e) => {
+              if (!voiceOn || asking || !isTalkKey(e)) return
+              // Held in the line: talk while it is down. Never typed, and the repeat is ignored.
+              e.preventDefault()
+              if (!e.repeat) voice.press('key')
+            }}
             placeholder={t('app.assistant.ask.placeholder')}
             aria-label={t('app.assistant.ask.placeholder')}
             maxLength={1000}
             data-assistant-ask=""
             autoFocus
           />
+          {voiceOn && <AssistantMic voice={voice} disabled={asking} onReleased={focusAskLine} />}
           {asking ? (
             <button type="button" className="btn-ghost" onClick={() => {
                 stopAssistant()
@@ -97,6 +135,7 @@ export default function AssistantAskLine({ question, asking, pinned, budgetRefus
             </button>
           )}
         </div>
+        {voiceOn && <AssistantVoiceLine voice={voice} />}
       </form>
     </div>
   )

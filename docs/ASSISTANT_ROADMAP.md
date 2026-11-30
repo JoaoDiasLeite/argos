@@ -52,7 +52,7 @@ answer instead (see the adjustments at the end).
 
 ## Phase 1: knows itself and the day (3.15.0)
 
-**Status: done in code** on `feat/assistant-knows-itself`, shipping as 3.15.0 once merged.
+**Status: done** (#107; the other headless runs closed in #106).
 The other headless runs were closed in #106. Still to check in the running app: the four
 questions under "Done when".
 
@@ -84,6 +84,8 @@ and "how did the Nexus intervention end", it answers each correctly from fresh s
 
 ## Phase 2: remembers (3.16.0)
 
+**Status: done** (#108).
+
 - **Saved conversations.** One JSON file per day under `userData/assistant/`, the turns
   only (question, answer, time, model, lookups used, cost). Kept 30 days, then deleted.
   A "Forget all" button in Settings, and the file is left out of the `.argos` export
@@ -102,6 +104,10 @@ Decision for the owner: whether conversations are kept at all by default, and fo
 long. Proposal: on, 30 days.
 
 ## Phase 3: answers well (3.17.0)
+
+**Status: done** (#112). The Codex and Gemini spike was a no-go: neither CLI can run with no
+built-in tools nor report its tools at start, so Argos stays Claude-only. Median first words
+are about 3.5 to 4.5 s, most of it the CLI starting; under 3 s needs a pre-warmed process.
 
 - **An eval set.** `src/main/assistant-eval/`: around 40 questions, each with a frozen
   snapshot, the facts the answer must hold and the claims it must not make (invented
@@ -129,6 +135,8 @@ passes, and the median time to first word is under 3 s.
 
 ## Phase 4: the view is a place to live in (3.18.0)
 
+**Status: done** (#113).
+
 - **Suggested questions.** Three chips under the line to ask, picked by fixed rules from
   state ("What's waiting for me?" when something waits, "How did Nexus end?" after an
   intervention ends). No model picks them.
@@ -145,6 +153,9 @@ passes, and the median time to first word is under 3 s.
   caption are a live region; every control has a name; reduced motion keeps a still orb.
 
 ## Phase 5: acts, with a click (3.19.0 and on)
+
+**Status: done**: navigation (#114), Companion (#115), Planner and sprints (#116), chats
+(#117), read-only diagnosis (#118). Full eval 63/64 or better at each step, no proposal mistakes.
 
 The largest step, and the one rule 4 was written for. Argos never acts; it **proposes**,
 and the user acts by confirming.
@@ -174,6 +185,11 @@ Decision for the owner: whether step 5 (starting a diagnosis) belongs here at al
 stays a button in Servers.
 
 ## Phase 6: voice (after phase 5 has been used)
+
+**Status: done with the system voice** (this PR). The local Piper voice (pt_PT tugão + an
+English voice, through sherpa-onnx) is a seam in the code, waiting on a listening test and a
+GPL-3 check of the espeak-ng data. Without an installed pt-PT system voice Argos stays silent
+in Portuguese rather than use a Brazilian one.
 
 - **Voice in.** Push-to-talk only, reusing the companion's local dictation
   (`src/main/companion-voice.ts`): the transcript fills the line to ask and is sent on
