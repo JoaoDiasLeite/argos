@@ -197,5 +197,7 @@ export default {
   'assistant.card.chatPromptEmpty': 'Write what the new chat should do.',
   'assistant.card.confirmStart': 'Start',
   'assistant.card.chatStop': 'Stop the chat "{name}"',
-  'assistant.card.confirmStop': 'Stop'
+  'assistant.card.confirmStop': 'Stop',
+  'assistant.card.diagnosis': 'Open a read-only diagnosis on "{name}". You start it there.',
+  'assistant.card.production': 'This server is marked production.'
 } satisfies Record<string, string>

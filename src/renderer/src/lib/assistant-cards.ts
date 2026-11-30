@@ -55,6 +55,9 @@ export type Navigation =
   | { to: 'start-chat'; projectPath: string; prompt: string }
   /** A chat's terminal closed: what its own "Close terminal" button does. */
   | { to: 'stop-chat'; chatId: string }
+  /** The intervention start screen with this host chosen, in its read-only mode (what a
+   *  host's "Ops" button opens). Nothing starts: the user presses Start there. */
+  | { to: 'diagnosis'; hostId: string }
 
 const VIEW_OF: Record<AssistantProposalView, Extract<Navigation, { to: 'view' }>> = {
   // The Servers entry of the rail opens the group's first member (NavRail's VIEW_GROUPS).
@@ -94,6 +97,8 @@ export function navigationFor(intent: unknown): Navigation | null {
     }
     case 'chat-stop':
       return text(i.chatId) ? { to: 'stop-chat', chatId: i.chatId } : null
+    case 'diagnosis-open':
+      return text(i.hostId) ? { to: 'diagnosis', hostId: i.hostId } : null
     default:
       return null
   }

@@ -382,6 +382,7 @@ export interface AssistantProposalCard {
     | 'sprint-move'
     | 'chat-start'
     | 'chat-stop'
+    | 'diagnosis-open'
   label:
     | {
         key:
@@ -401,6 +402,8 @@ export interface AssistantProposalCard {
     /** `prompt` is the user's own question with the request taken off it, shown whole in a
      *  field the user may edit; empty when the question held none. */
     | { key: 'app.assistant.card.chatStart'; params: { name: string; prompt: string } }
+    /** `production`: the server is marked production in the app; the card says so. */
+    | { key: 'app.assistant.card.diagnosis'; params: { name: string; production: boolean } }
   /** Epoch ms: past it, confirm answers null. */
   expiresAt: number
 }
@@ -416,6 +419,9 @@ export type AssistantProposalIntent =
   | { kind: 'open-view'; view: AssistantProposalView }
   | { kind: 'chat-start'; projectPath: string; prompt: string }
   | { kind: 'chat-stop'; chatId: string }
+  /** The intervention start screen on this stored host, in its read-only mode: nothing
+   *  starts until the user presses Start there. */
+  | { kind: 'diagnosis-open'; hostId: string }
 
 /** What the user may change on a card before the click: a todo's title and due, a Planner
  *  task's title and day, or a new chat's first prompt. */
