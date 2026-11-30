@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../../i18n'
-import { cardEditFor, confirmKeyFor, liveCards, nextExpiry, type CardEntry, type TodoDraftFields } from '../../lib/assistant-cards'
+import { cardEditFor, confirmKeyFor, draftOf, liveCards, nextExpiry, type CardEntry, type DraftFields } from '../../lib/assistant-cards'
 import { markCardGone, removeCard } from '../../lib/assistant-talk'
 import Select from '../../components/Select'
 import type { AssistantCardEdit, AssistantProposalCard } from '../../types'
 import { TODO_DUE_CHOICES, TODO_TITLE_MAX, isTodoDueChoice } from '../../../../shared/assistant-todo'
+import { PLANNER_DAY_CHOICES, isPlannerDayChoice } from '../../../../shared/assistant-planner'
 import './AssistantCard.css'
 
 type T = ReturnType<typeof useT>
@@ -17,8 +18,11 @@ export function cardSentence(t: T, label: AssistantProposalCard['label']): strin
     case 'app.assistant.card.openView':
       return t(label.key, { view: t(`app.assistant.card.view.${label.params.view}`) })
     case 'app.assistant.card.todoAdd':
+    case 'app.assistant.card.plannerTask':
       // The title is in the field under it, for the user to edit.
       return t(label.key)
+    case 'app.assistant.card.sprintMove':
+      return t(label.key, { name: label.params.name, to: label.params.to })
     case 'app.assistant.card.todoRemind':
       return t(label.key, { name: label.params.name, when: t(`app.assistant.card.remind.${label.params.offset}`) })
     default:
@@ -37,9 +41,9 @@ interface Props {
 /**
  * What Argos proposed with its answer. Each card is a sentence and one button, apart from the
  * ask form: Enter or a spoken question never reach it, the button is never focused on its own
- * and has no shortcut. Only a click calls onConfirm. An add card also holds the todo's title,
- * in a field the user may edit (Enter there does nothing: only the button adds it), and when
- * it is due. A card goes when its time is up, when it is dismissed, or with the next question
+ * and has no shortcut. Only a click calls onConfirm. An add card (a todo, or a task for this
+ * week's plan) also holds its title, in a field the user may edit (Enter there does nothing:
+ * only the button adds it), and when it is due or which day it goes on. A card goes when its time is up, when it is dismissed, or with the next question
  * (the store clears them).
  */
 export default function AssistantCards({ entries, onConfirm }: Props) {
@@ -48,7 +52,7 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
   // One click at a time: a second press while main is answering must not spend the card.
   const [busy, setBusy] = useState(false)
   // What the user typed or picked on an add card, by card id; absent: as main proposed it.
-  const [fields, setFields] = useState<Record<string, TodoDraftFields>>({})
+  const [fields, setFields] = useState<Record<string, DraftFields>>({})
   // Look again when the nearest card runs out.
   useEffect(() => {
     const at = nextExpiry(entries, Date.now())
@@ -62,12 +66,14 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
     <ul className="assistant-cards" aria-label={t('app.assistant.card.list')}>
       {shown.map((e) => {
         const label = e.card.label
-        const add = !e.gone && label.key === 'app.assistant.card.todoAdd' ? label.params : null
-        const draft = add ? (fields[e.card.id] ?? { title: add.title, due: add.due }) : undefined
+        const start = e.gone ? undefined : draftOf(e.card)
+        const draft = start ? (fields[e.card.id] ?? start) : undefined
         const edit = cardEditFor(e.card, draft)
-        const setDraft = (patch: Partial<TodoDraftFields>): void => {
-          if (draft) setFields((prev) => ({ ...prev, [e.card.id]: { ...draft, ...patch } }))
+        const setDraft = (patch: { title: string } | { due: string } | { day: string }): void => {
+          if (draft) setFields((prev) => ({ ...prev, [e.card.id]: { ...draft, ...patch } as DraftFields }))
         }
+        // A Planner task's day, or a todo's due: the choices and their words.
+        const planner = !!draft && 'day' in draft
         return (
           <li key={e.card.id} className={`assistant-card${e.gone ? ' gone' : ''}${draft ? ' has-fields' : ''}`}>
             <span className="assistant-card-text">{e.gone ? t('app.assistant.card.expired') : cardSentence(t, label)}</span>
@@ -107,27 +113,45 @@ export default function AssistantCards({ entries, onConfirm }: Props) {
                 <input
                   type="text"
                   className="text-input assistant-card-title"
-                  aria-label={t('app.assistant.card.todoTitle')}
+                  aria-label={t(planner ? 'app.assistant.card.plannerTitle' : 'app.assistant.card.todoTitle')}
                   value={draft.title}
                   maxLength={TODO_TITLE_MAX}
                   disabled={busy}
                   onChange={(ev) => setDraft({ title: ev.target.value })}
                 />
-                <Select
-                  className="assistant-card-due"
-                  aria-label={t('app.assistant.card.todoDue')}
-                  value={draft.due}
-                  disabled={busy}
-                  onChange={(ev) => {
-                    if (isTodoDueChoice(ev.target.value)) setDraft({ due: ev.target.value })
-                  }}
-                >
-                  {TODO_DUE_CHOICES.map((d) => (
-                    <option key={d} value={d}>
-                      {t(`app.assistant.card.due.${d}`)}
-                    </option>
-                  ))}
-                </Select>
+                {'day' in draft ? (
+                  <Select
+                    className="assistant-card-due"
+                    aria-label={t('app.assistant.card.plannerDay')}
+                    value={draft.day}
+                    disabled={busy}
+                    onChange={(ev) => {
+                      if (isPlannerDayChoice(ev.target.value)) setDraft({ day: ev.target.value })
+                    }}
+                  >
+                    {PLANNER_DAY_CHOICES.map((d) => (
+                      <option key={d} value={d}>
+                        {t(`app.assistant.card.day.${d}`)}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Select
+                    className="assistant-card-due"
+                    aria-label={t('app.assistant.card.todoDue')}
+                    value={draft.due}
+                    disabled={busy}
+                    onChange={(ev) => {
+                      if (isTodoDueChoice(ev.target.value)) setDraft({ due: ev.target.value })
+                    }}
+                  >
+                    {TODO_DUE_CHOICES.map((d) => (
+                      <option key={d} value={d}>
+                        {t(`app.assistant.card.due.${d}`)}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </div>
             )}
           </li>

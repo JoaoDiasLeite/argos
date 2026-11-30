@@ -178,5 +178,18 @@ export default {
   'assistant.card.due.tomorrow': 'Tomorrow',
   'assistant.card.confirmAdd': 'Add',
   'assistant.card.confirmDone': 'Mark done',
-  'assistant.card.confirmRemind': 'Remind me'
+  'assistant.card.confirmRemind': 'Remind me',
+  'assistant.card.plannerTask': "Add to this week's plan",
+  'assistant.card.sprintMove': 'Move "{name}" to the sprint "{to}"',
+  'assistant.card.plannerTitle': 'Title of the task',
+  'assistant.card.plannerDay': 'Which day',
+  'assistant.card.day.unscheduled': 'No day (backlog)',
+  'assistant.card.day.mon': 'Monday',
+  'assistant.card.day.tue': 'Tuesday',
+  'assistant.card.day.wed': 'Wednesday',
+  'assistant.card.day.thu': 'Thursday',
+  'assistant.card.day.fri': 'Friday',
+  'assistant.card.day.sat': 'Saturday',
+  'assistant.card.day.sun': 'Sunday',
+  'assistant.card.confirmMove': 'Move'
 } satisfies Record<string, string>

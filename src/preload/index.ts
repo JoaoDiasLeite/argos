@@ -470,12 +470,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Planner
   plannerGet: (weekStart: string) => ipcRenderer.invoke('planner:get', weekStart),
   plannerSave: (week: unknown) => ipcRenderer.invoke('planner:save', week),
+  // Main changed a week itself (a Planner card of Argos the user confirmed): read it again.
+  onPlannerChanged: (cb: (weekStart: string) => void) => {
+    const fn = (_: unknown, p: { weekStart?: unknown } | undefined) => {
+      if (typeof p?.weekStart === 'string') cb(p.weekStart)
+    }
+    ipcRenderer.on('planner:changed', fn)
+    return () => ipcRenderer.removeListener('planner:changed', fn)
+  },
 
   plannerAssist: (payload: unknown) => ipcRenderer.invoke('planner:assist', payload),
 
   // Sprints (Scrum board / standups / burndown)
   sprintList: () => ipcRenderer.invoke('sprint:list'),
   sprintSave: (sprint: unknown) => ipcRenderer.invoke('sprint:save', sprint),
+  // Main changed the sprints itself (a sprint move of Argos the user confirmed): read them again.
+  onSprintsChanged: (cb: () => void) => {
+    const fn = () => cb()
+    ipcRenderer.on('sprints:changed', fn)
+    return () => ipcRenderer.removeListener('sprints:changed', fn)
+  },
   sprintDelete: (id: string) => ipcRenderer.invoke('sprint:delete', id),
   standupGenerate: (payload: unknown) => ipcRenderer.invoke('standup:generate', payload),
   sprintBackfill: (payload: unknown) => ipcRenderer.invoke('sprint:backfill', payload),

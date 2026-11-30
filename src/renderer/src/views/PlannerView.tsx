@@ -7,6 +7,8 @@ import ModelPicker from '../components/ModelPicker'
 import AccountPicker from '../components/AccountPicker'
 import Sheet from '../components/Sheet'
 import { useDebouncedSaver } from '../hooks/useDebouncedSaver'
+import { cleanPlannerTitle, withPlannerTask } from '../../../shared/assistant-planner'
+import { TODO_TITLE_MAX } from '../../../shared/assistant-todo'
 import SprintBoard, { PlannerModeToggle, PlannerMode } from './SprintBoard'
 import './views.css'
 import './PlannerView.css'
@@ -194,6 +196,24 @@ export default function PlannerView({
     }
   }, [weekStart])
 
+  // Main changed the week on screen itself (a Planner card of Argos, confirmed in the small
+  // window while this one shows the Planner): what is on screen is older, and a save of it
+  // would write over the change. A pending save is dropped and the week read again.
+  useEffect(() => {
+    let cancelled = false
+    const off = window.electronAPI.onPlannerChanged((changed) => {
+      if (changed !== weekStart) return
+      saver.discard(changed)
+      void window.electronAPI.plannerGet(changed).then((w) => {
+        if (!cancelled && w) setWeek(w)
+      })
+    })
+    return () => {
+      cancelled = true
+      off()
+    }
+  }, [weekStart, saver])
+
   // Debounced persistence on every mutation.
   const mutate = (fn: (w: WeekPlan) => WeekPlan) => {
     setWeek((prev) => {
@@ -204,10 +224,13 @@ export default function PlannerView({
   }
 
   // ─── Mutations ───────────────────────────────────────────────────────────
+  // The same edit a confirmed Planner card of Argos makes (src/shared/assistant-planner.ts).
   const addTask = (day: number | null, title: string) => {
-    const t = title.trim()
-    if (!t) return
-    mutate((w) => ({ ...w, tasks: [...w.tasks, { id: uid(), title: t, day, done: false, effort: 'medium' }] }))
+    // A title typed here is never refused for its length (Argos's card refuses, the user can
+    // shorten it there); cut it to the shared limit so the shared edit accepts it.
+    const clipped = title.slice(0, TODO_TITLE_MAX)
+    if (!cleanPlannerTitle(clipped)) return
+    mutate((w) => withPlannerTask(w, { title: clipped, day }, uid()) ?? w)
   }
   const updateTask = (id: string, patch: Partial<PlannerTask>) =>
     mutate((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))

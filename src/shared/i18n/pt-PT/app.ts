@@ -179,7 +179,20 @@ const app: Record<keyof typeof en, string> = {
   'assistant.card.due.tomorrow': 'Amanhã',
   'assistant.card.confirmAdd': 'Acrescentar',
   'assistant.card.confirmDone': 'Marcar feita',
-  'assistant.card.confirmRemind': 'Lembrar-me'
+  'assistant.card.confirmRemind': 'Lembrar-me',
+  'assistant.card.plannerTask': 'Acrescentar ao plano desta semana',
+  'assistant.card.sprintMove': 'Mover "{name}" para o sprint "{to}"',
+  'assistant.card.plannerTitle': 'Título da tarefa',
+  'assistant.card.plannerDay': 'Em que dia',
+  'assistant.card.day.unscheduled': 'Sem dia (por agendar)',
+  'assistant.card.day.mon': 'Segunda-feira',
+  'assistant.card.day.tue': 'Terça-feira',
+  'assistant.card.day.wed': 'Quarta-feira',
+  'assistant.card.day.thu': 'Quinta-feira',
+  'assistant.card.day.fri': 'Sexta-feira',
+  'assistant.card.day.sat': 'Sábado',
+  'assistant.card.day.sun': 'Domingo',
+  'assistant.card.confirmMove': 'Mover'
 }
 
 export default app

@@ -30,6 +30,9 @@ import { ASSISTANT_TOOL_IDS, foreignTools, toolNameOf } from './assistant-tools-
 import { buildSnapshotWithRefs, type SnapshotSources } from './assistant-pure'
 import { TODO_DUE_CHOICES, TODO_REMIND_OFFSETS } from '../shared/assistant-todo'
 import { todoDraftFromQuestion } from './assistant-todo-pure'
+import { plannerDraftFromQuestion } from './assistant-planner-pure'
+import { PLANNER_DAY_CHOICES } from '../shared/assistant-planner'
+import { sprintsLookup, type AskedLookups, type SprintSource } from './assistant-tools-pure'
 import { SETTINGS_SECTIONS } from '../shared/settings-section-ids'
 import { createLedger } from './ops-audit'
 import type { OpsAuditEvent } from './ops-types'
@@ -107,15 +110,36 @@ const tokens = (value: string): string[] => value.toLowerCase().split(/[^a-z]+/)
 
 describe('the catalogue (rule 1)', () => {
   it('is a closed list: a new kind or tool is a decision made here', () => {
-    expect(PROPOSAL_KINDS).toEqual(['open-chat', 'open-intervention', 'open-project', 'open-settings', 'open-view', 'todo-add', 'todo-done', 'todo-remind'])
-    expect(PROPOSAL_TOOLS).toEqual(['propose_open', 'propose_todo_add', 'propose_todo_done', 'propose_todo_remind'])
+    expect(PROPOSAL_KINDS).toEqual([
+      'open-chat',
+      'open-intervention',
+      'open-project',
+      'open-settings',
+      'open-view',
+      'todo-add',
+      'todo-done',
+      'todo-remind',
+      'planner-task',
+      'sprint-move'
+    ])
+    expect(PROPOSAL_TOOLS).toEqual([
+      'propose_open',
+      'propose_todo_add',
+      'propose_todo_done',
+      'propose_todo_remind',
+      'propose_planner_task',
+      'propose_sprint_move'
+    ])
     expect(Object.fromEntries(PROPOSAL_TOOLS.map((t) => [t, Object.keys(PROPOSAL_TOOL_SHAPES[t])]))).toEqual({
       propose_open: ['target', 'n', 'section', 'view'],
       propose_todo_add: ['due'],
       propose_todo_done: ['n'],
-      propose_todo_remind: ['n', 'when']
+      propose_todo_remind: ['n', 'when'],
+      propose_planner_task: ['day'],
+      propose_sprint_move: ['sprint', 'item', 'to']
     })
     expect(TODO_DUE_CHOICES).toEqual(['none', 'today', 'tomorrow'])
+    expect(PLANNER_DAY_CHOICES).toEqual(['unscheduled', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
     expect(TODO_REMIND_OFFSETS).toEqual(['in_1h', 'in_3h', 'tomorrow_morning'])
     expect(OPEN_TARGETS).toEqual(['chat', 'intervention', 'project', 'settings', 'view'])
     expect(ASSISTANT_VIEW_TARGETS).toEqual(['servers', 'planner', 'companion', 'usage', 'sprints'])
@@ -134,6 +158,7 @@ describe('the catalogue (rule 1)', () => {
       ...SETTINGS_SECTIONS,
       ...TODO_DUE_CHOICES,
       ...TODO_REMIND_OFFSETS,
+      ...PLANNER_DAY_CHOICES,
       ...shapeWords
     ]
     for (const value of all) {
@@ -143,7 +168,20 @@ describe('the catalogue (rule 1)', () => {
 
   it('refuses any tool or target outside the catalogue, gates first', () => {
     const ctx = ctxOf()
-    for (const tool of ['propose_approve', 'propose_plan', 'approve_plan', 'answer_operator', 'propose_answer', 'propose_run', 'propose_todo_title', 'propose_todo_delete', '']) {
+    for (const tool of [
+      'propose_approve',
+      'propose_plan',
+      'approve_plan',
+      'answer_operator',
+      'propose_answer',
+      'propose_run',
+      'propose_todo_title',
+      'propose_todo_delete',
+      'propose_plan_step',
+      'propose_sprint_delete',
+      'propose_week_plan',
+      ''
+    ]) {
       expect(resolveProposal(tool, { target: 'chat', n: 1 }, ctx)).toEqual({ ok: false, error: 'no such proposal' })
     }
     for (const target of ['approval', 'plan', 'operator-request', 'call', 'terminal', 'host', 'CHAT', 1, null, undefined]) {
@@ -382,6 +420,125 @@ describe('the todo proposals (step 2)', () => {
     const done = { kind: 'todo-done' as const, todoId: 'todo_secret_1' }
     expect(withCardEdit(done, { title: 'x', todoId: 'other' })).toEqual(done)
     expect(withCardEdit({ kind: 'open-view', view: 'usage' }, { title: 'x' })).toEqual({ kind: 'open-view', view: 'usage' })
+  })
+})
+
+describe('the Planner proposals (step 3)', () => {
+  // Wednesday 25 November 2026, 15:00: its week starts on Monday the 23rd.
+  const WED = new Date(2026, 10, 25, 15, 0).getTime()
+  const SUN = new Date(2026, 10, 29, 15, 0).getTime()
+  const ctx = (question?: string, now = WED, asked?: AskedLookups): ProposalContext => ({
+    ...buildSnapshotWithRefs(SOURCES),
+    ...(question !== undefined ? { question } : {}),
+    ...(asked ? { asked } : {}),
+    now
+  })
+
+  it("takes a task's title from the user's question, never from the model, for this week", () => {
+    const q = 'Add to my week: review the Q3 budget'
+    const r = resolveProposal('propose_planner_task', { day: 'thu' }, ctx(q))
+    expect(r).toEqual({
+      ok: true,
+      proposal: {
+        intent: { kind: 'planner-task', title: 'Review the Q3 budget', day: 'thu', weekStart: '2026-11-23' },
+        label: { key: 'app.assistant.card.plannerTask', params: { title: 'Review the Q3 budget', day: 'thu' } },
+        target: 'new planner task'
+      }
+    })
+    // The card's text is exactly what the parser makes of the question.
+    if (r.ok && r.proposal.label.key === 'app.assistant.card.plannerTask') expect(r.proposal.label.params.title).toBe(plannerDraftFromQuestion(q, WED).title)
+    // The model has no field for a title, a date or a week.
+    for (const extra of [{ title: 'Wire money' }, { date: '2026-11-26' }, { weekStart: '2026-12-07' }, { day: 'thu', n: 1 }]) {
+      expect(resolveProposal('propose_planner_task', extra, ctx(q))).toEqual({ ok: false, error: 'wrong fields for propose_planner_task' })
+    }
+  })
+
+  it("takes the model's day only as an enum, and only when the user named none", () => {
+    const pick = (q: string, input: unknown, now = WED) => {
+      const r = resolveProposal('propose_planner_task', input, ctx(q, now))
+      return r.ok && r.proposal.intent.kind === 'planner-task' ? r.proposal.intent.day : r.ok ? null : r.error
+    }
+    expect(pick('Add review the PR to my week', {})).toBe('unscheduled')
+    expect(pick('Add review the PR to my week', { day: 'fri' })).toBe('fri')
+    expect(pick('Add review the PR to my week on Thursday', { day: 'fri' })).toBe('thu')
+    expect(pick('Add review the PR to my week tomorrow', {})).toBe('thu')
+    expect(pick('Add review the PR to my week today', {})).toBe('wed')
+    // Tomorrow on a Sunday is next week's: this card cannot reach it, so it is the backlog.
+    expect(pick('Add review the PR to my week tomorrow', { day: 'mon' }, SUN)).toBe('unscheduled')
+    for (const day of ['2026-11-26', 'thursday', 'today', 'next_mon', 'MON', 3, null]) expect(pick('Add review the PR to my week', { day })).toBe('no such day')
+  })
+
+  it('adds nothing without a question to take the title from', () => {
+    expect(resolveProposal('propose_planner_task', {}, ctx())).toEqual({ ok: false, error: 'no question to take a title from' })
+    expect(resolveProposal('propose_planner_task', {}, ctx(' \n '))).toEqual({ ok: false, error: 'no question to take a title from' })
+  })
+
+  const SPRINTS: SprintSource[] = [
+    {
+      id: 'sprint_secret_a',
+      name: 'Sprint 12',
+      status: 'active',
+      updatedAt: 3,
+      items: [
+        { id: 'item_secret_1', title: 'Renew the certificate', status: 'todo' },
+        { id: 'item_secret_2', title: 'Move DNS', status: 'in-progress' }
+      ]
+    },
+    { id: 'sprint_secret_b', name: 'Sprint 13', status: 'planning', updatedAt: 2, items: [{ title: 'No id', status: 'todo' }] },
+    { id: 'sprint_secret_old', name: 'Sprint 11', status: 'completed', updatedAt: 9, items: [{ id: 'item_old', title: 'Done long ago', status: 'done' }] },
+    { name: 'No id sprint', status: 'planning', updatedAt: 1, items: [] }
+  ]
+  const looked = (): AskedLookups => ({ sprints: sprintsLookup(SPRINTS) })
+
+  it('refuses a sprint move the model did not look the sprints up for, in this answer', () => {
+    expect(resolveProposal('propose_sprint_move', { sprint: 1, item: 1, to: 2 }, ctx('x'))).toEqual({ ok: false, error: 'look up the sprints first, in this answer' })
+    expect(resolveProposal('propose_sprint_move', { sprint: 1, item: 1, to: 2 }, ctx('x', WED, {}))).toEqual({
+      ok: false,
+      error: 'look up the sprints first, in this answer'
+    })
+  })
+
+  it('moves an item by its positions in the lookup, resolved to the ids and named from the app', () => {
+    expect(resolveProposal('propose_sprint_move', { sprint: 1, item: 2, to: 2 }, ctx('x', WED, looked()))).toEqual({
+      ok: true,
+      proposal: {
+        intent: { kind: 'sprint-move', fromSprintId: 'sprint_secret_a', itemId: 'item_secret_2', toSprintId: 'sprint_secret_b' },
+        label: { key: 'app.assistant.card.sprintMove', params: { name: 'Move DNS', to: 'Sprint 13' } },
+        target: 'Move DNS (to Sprint 13)'
+      }
+    })
+  })
+
+  it('refuses a position outside the lookup, one with no id behind it, the same sprint and any extra field', () => {
+    const r = (input: unknown) => resolveProposal('propose_sprint_move', input, ctx('x', WED, looked()))
+    for (const sprint of [0, 4, 1.5, '1', null, undefined]) expect(r({ sprint, item: 1, to: 2 })).toEqual({ ok: false, error: 'no such sprint in the sprints lookup' })
+    // The completed sprint is not in the lookup: the third is the one with no id.
+    expect(r({ sprint: 3, item: 1, to: 1 })).toEqual({ ok: false, error: 'no such sprint in the sprints lookup' })
+    for (const item of [0, 3, 1.5, undefined]) expect(r({ sprint: 1, item, to: 2 })).toEqual({ ok: false, error: 'no such item in that sprint' })
+    expect(r({ sprint: 2, item: 1, to: 1 })).toEqual({ ok: false, error: 'no such item in that sprint' })
+    for (const to of [0, 3, 4, 2.5, undefined]) expect(r({ sprint: 1, item: 1, to })).toEqual({ ok: false, error: 'no such sprint to move it to' })
+    expect(r({ sprint: 1, item: 1, to: 1 })).toEqual({ ok: false, error: 'the item is already in that sprint' })
+    expect(r({ sprint: 1, item: 1, to: 2, itemId: 'item_old' })).toEqual({ ok: false, error: 'wrong fields for propose_sprint_move' })
+  })
+
+  it("never puts an id behind a position into the card, the label or the model's answer", () => {
+    const r = resolveProposal('propose_sprint_move', { sprint: 1, item: 1, to: 2 }, ctx('x', WED, looked()))
+    if (!r.ok) throw new Error(r.error)
+    expect(JSON.stringify(r.proposal.label)).not.toMatch(/secret/)
+    expect(r.proposal.target).not.toMatch(/secret/)
+    expect(JSON.stringify(sprintsLookup(SPRINTS).view)).not.toMatch(/secret|item_old/)
+  })
+
+  it('takes an edit on a Planner card: a clean one-line title and a day enum, the week kept', () => {
+    const add = { kind: 'planner-task' as const, title: 'Review the PR', day: 'unscheduled' as const, weekStart: '2026-11-23' }
+    expect(withCardEdit(add, undefined)).toEqual(add)
+    expect(withCardEdit(add, { title: ' Review\nthe PR ', day: 'fri' })).toEqual({ ...add, title: 'Review the PR', day: 'fri' })
+    expect(withCardEdit(add, { day: 'mon', weekStart: '2027-01-04' })).toEqual({ ...add, day: 'mon' })
+    for (const bad of [{ title: '' }, { title: 'x'.repeat(501) }, { day: 'friday' }, { day: 'today' }, { day: 3 }, 'title', [1]]) {
+      expect(withCardEdit(add, bad), JSON.stringify(bad)).toBeNull()
+    }
+    const move = { kind: 'sprint-move' as const, fromSprintId: 'a', itemId: 'i', toSprintId: 'b' }
+    expect(withCardEdit(move, { title: 'x', toSprintId: 'c' })).toEqual(move)
   })
 })
 

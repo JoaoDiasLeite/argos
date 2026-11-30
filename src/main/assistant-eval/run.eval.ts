@@ -6,11 +6,11 @@ import { assistantAllowedToolIds, type ProposalIntent, type ProposalToolName } f
 import { runAssistantQuestion } from '../assistant-run'
 import { assistantToolServer } from '../assistant-tools'
 import type { OpsAuditEvent } from '../ops-types'
-import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf } from '../assistant-tools-pure'
+import { ASSISTANT_SERVER, ASSISTANT_TOOL_IDS, toolNameOf, type AskedLookups } from '../assistant-tools-pure'
 import { claudeEngine, provideClaudeSdk } from '../providers/claude'
 import type { AiEngine } from '../providers/types'
 import { ALL_CASES } from './cases'
-import { evalEnv, evalPolicy, lookupSources, type EvalTier } from './fixtures'
+import { EVAL_NOW, evalEnv, evalPolicy, lookupSources, type EvalTier } from './fixtures'
 import { formatReport, scoreCase, summarize } from './score-pure'
 import type { CaseScore, EvalOutcome } from './types'
 
@@ -87,8 +87,11 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
       const audit: OpsAuditEvent[] = []
       const book = createAssistantProposals({ append: async (e) => (audit.push(e), { ok: true }) })
       if (proposing) await book.beginAsk(askId)
+      // What this case's lookups showed by position (the sprints), as main keeps it per question.
+      const asked: AskedLookups = {}
       const propose = proposing
-        ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> => book.propose(askId, { snapshot, refs, question: c.question }, tool, input)
+        ? (tool: ProposalToolName, input: unknown): Promise<ProposeAnswer> =>
+            book.propose(askId, { snapshot, refs, question: c.question, asked, now: EVAL_NOW }, tool, input)
         : undefined
       const prompt = buildAskPrompt({
         snapshot,
@@ -103,7 +106,7 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
           canPropose: proposing
         }
       })
-      const server = await assistantToolServer(refs.runIds, lookupSources(c.lookups, c.sources), propose)
+      const server = await assistantToolServer(refs.runIds, lookupSources(c.lookups, c.sources), propose, asked)
       expect(prompt).toContain(c.question)
       expect(prompt.includes('propose_open')).toBe(proposing)
       if (dry) return

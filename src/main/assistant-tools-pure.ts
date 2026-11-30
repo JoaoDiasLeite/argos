@@ -269,47 +269,78 @@ export function weekView(week: WeekSource): WeekView {
 // ─── Sprints ────────────────────────────────────────────────────────────────
 
 export interface SprintSource {
+  /** Kept by main in the lookup's refs, never shown. */
+  id?: string
   name?: unknown
   goal?: unknown
   startDate?: unknown
   endDate?: unknown
   status: string
-  items?: readonly { title?: unknown; status: string; points?: number | null }[]
+  items?: readonly { id?: string; title?: unknown; status: string; points?: number | null }[]
   updatedAt?: number
 }
 
 export interface SprintView {
+  /** The sprint's position in this list: what a proposal names it by. */
+  n: number
   name: string
   status: string
   goal?: string
   start?: string
   end?: string
-  items: { title: string; status: string; points?: number }[]
+  /** Each item's `n` is its position in this sprint's list. */
+  items: { n: number; title: string; status: string; points?: number }[]
   itemsNotShown?: number
   totals: { todo: number; inProgress: number; done: number }
 }
 
 /**
- * The sprints that are not over: active first, then planning. Titles and states only; an
- * item's notes, its forge link and the cached forge import are other people's text.
+ * What stands behind the positions the sprints lookup showed, in one question: sprint `n`
+ * is `sprintIds[n - 1]`, its item `m` is `itemIds[n - 1][m - 1]`. Kept by main for that
+ * question's proposals; never shown. An empty string is a sprint or an item with no id,
+ * which nothing can be proposed for.
  */
-export function sprintsView(sprints: readonly SprintSource[]): SprintView[] {
+export interface SprintRefs {
+  sprintIds: string[]
+  itemIds: string[][]
+}
+
+/** The sprints lookup of one question: what the model was shown, and the refs behind it. */
+export interface SprintLookup {
+  view: SprintView[]
+  refs: SprintRefs
+}
+
+/**
+ * The sprints that are not over: active first, then planning. Titles and states only; an
+ * item's notes, its forge link and the cached forge import are other people's text. Each
+ * sprint and each item it shows is numbered, and the refs say what each number stands for:
+ * built in one pass, so the two cannot diverge.
+ */
+export function sprintsLookup(sprints: readonly SprintSource[]): SprintLookup {
   const rank = (s: SprintSource): number => (s.status === 'active' ? 0 : s.status === 'planning' ? 1 : 2)
-  return [...sprints]
+  const refs: SprintRefs = { sprintIds: [], itemIds: [] }
+  const view = [...sprints]
     .filter((s) => rank(s) < 2)
     .sort((a, b) => rank(a) - rank(b) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     .slice(0, 3)
-    .map((s) => {
+    .map((s, si) => {
       const all = (s.items ?? []).flatMap((i) => {
         const title = clip(i.title, TITLE_MAX)
         if (!title) return []
         const status = i.status === 'in-progress' || i.status === 'done' ? i.status : 'todo'
-        return [typeof i.points === 'number' ? { title, status, points: i.points } : { title, status }]
+        return [{ id: typeof i.id === 'string' ? i.id : '', title, status, points: i.points }]
       })
+      const shown = all.slice(0, ITEMS_MAX)
+      refs.sprintIds.push(typeof s.id === 'string' ? s.id : '')
+      refs.itemIds.push(shown.map((i) => i.id))
       const view: SprintView = {
+        n: si + 1,
         name: clip(s.name, 80) ?? '?',
         status: s.status === 'active' ? 'active' : 'planning',
-        items: all.slice(0, ITEMS_MAX),
+        items: shown.map((i, ii) =>
+          typeof i.points === 'number' ? { n: ii + 1, title: i.title, status: i.status, points: i.points } : { n: ii + 1, title: i.title, status: i.status }
+        ),
         totals: {
           todo: all.filter((i) => i.status === 'todo').length,
           inProgress: all.filter((i) => i.status === 'in-progress').length,
@@ -325,6 +356,21 @@ export function sprintsView(sprints: readonly SprintSource[]): SprintView[] {
       if (all.length > ITEMS_MAX) view.itemsNotShown = all.length - ITEMS_MAX
       return view
     })
+  return { view, refs }
+}
+
+/**
+ * What one question's lookups returned that a proposal of the same question may name by
+ * position. Filled by the lookup as the model calls it; absent until then, so a proposal
+ * that names a sprint the model never looked up is refused.
+ */
+export interface AskedLookups {
+  sprints?: SprintLookup
+}
+
+/** What the model is shown of the sprints. */
+export function sprintsView(sprints: readonly SprintSource[]): SprintView[] {
+  return sprintsLookup(sprints).view
 }
 
 // ─── Plan usage ─────────────────────────────────────────────────────────────
