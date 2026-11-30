@@ -312,10 +312,64 @@ export interface AssistantPrefs {
   voiceOut: boolean
 }
 
-/** 'provider': the default model is not a Claude one, and only Claude may answer for now. */
+/** 'provider': the default model is not a Claude one, and only Claude may answer for now.
+ *  'budget': today's estimated cost has reached the daily budget (budgetUsd, spentUsd).
+ *  `turnId` is there only when the turn was saved; `conversationId` goes back with the next
+ *  question (mirror of main's assistant-ipc.ts). */
 export type AssistantAskResult =
-  | { ok: true; text: string; costUsd: number }
-  | { ok: false; reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'error'; error?: string }
+  | { ok: true; text: string; costUsd: number; model: string; conversationId: string; turnId?: string }
+  | {
+      ok: false
+      reason: 'labs-off' | 'provider' | 'busy' | 'empty' | 'stopped' | 'timeout' | 'budget' | 'error'
+      error?: string
+      budgetUsd?: number
+      spentUsd?: number
+    }
+
+/** One saved question and answer (mirror of main's assistant-store-pure.ts). */
+export interface AssistantSavedTurn {
+  id: string
+  conversationId: string
+  /** When the answer came, ms. */
+  at: number
+  question: string
+  answer: string
+  model: string
+  lookups: string[]
+  costUsd: number
+}
+
+/** Saved conversations, days newest first ("YYYY-MM-DD", local), each day's newest first. A
+ *  conversation continued across midnight is listed once, under the day of its latest turn. */
+export interface AssistantHistoryList {
+  days: {
+    day: string
+    /** `at`: its latest turn; `first`: its first question, one line, at most 120 characters. */
+    conversations: { id: string; at: number; first: string; turns: number }[]
+  }[]
+}
+
+/** A fact the user chose to keep: one line, at most 200 characters, their own words. */
+export interface AssistantFact {
+  id: string
+  text: string
+  at: number
+}
+
+export type AssistantFactAddResult =
+  | { ok: true; fact: AssistantFact }
+  | { ok: false; reason: 'labs-off' | 'empty' | 'full' | 'locked' }
+
+export interface AssistantUsageTally {
+  questions: number
+  costUsd: number
+}
+
+/** Argos's own tally, newest day first, and today against the daily budget (0 = none). */
+export interface AssistantUsageResult {
+  days: ({ day: string; byModel: Record<string, AssistantUsageTally> } & AssistantUsageTally)[]
+  today: { day: string; costUsd: number; budgetUsd: number }
+}
 
 /** One agent CLI in one environment after an update run (main's cli-updates-pure.ts). */
 export interface CliUpdateResult {
@@ -1839,7 +1893,26 @@ declare global {
         askId: string
         question: string
         history: { role: 'user' | 'assistant'; text: string }[]
+        /** The conversation this question continues (from a result or the history); absent
+         *  starts a new one, and main answers with its id. */
+        conversationId?: string
+        /** A past exchange pinned to this question only; it goes in the prompt as data. */
+        pinned?: { question: string; answer: string }
       }) => Promise<AssistantAskResult>
+      /** Saved conversations; empty while labs or the assistant is off. */
+      assistantHistoryList: () => Promise<AssistantHistoryList>
+      /** One saved conversation's turns, oldest first; [] for an unknown id or while off. */
+      assistantHistoryGet: (conversationId: string) => Promise<AssistantSavedTurn[]>
+      /** "Forget all": deletes every saved conversation and fact. Argos's usage tally stays,
+       *  as the daily budget reads it. `ok: false` while off or on a failure. */
+      assistantHistoryForget: () => Promise<{ ok: boolean }>
+      assistantFactsList: () => Promise<AssistantFact[]>
+      /** Keeps a fact. Only from the user's click on the fact card: no model writes one.
+       *  'full' at 50 facts; the same text twice answers the fact already kept. */
+      assistantFactsAdd: (text: string) => Promise<AssistantFactAddResult>
+      assistantFactsDelete: (id: string) => Promise<{ ok: boolean }>
+      /** Argos's tally for the last `days` days (1 to 400), today included. */
+      assistantUsage: (days: number) => Promise<AssistantUsageResult>
       /** Stops the question in flight, if it is this one. */
       assistantStop: (askId: string) => Promise<{ ok: true }>
       /** How the intervention of an app session last ended, from its run.end in the ledger;
