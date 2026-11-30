@@ -13,6 +13,8 @@ import { useAssistantPrefs } from '../hooks/useLabs'
 import { useAssistantGlance } from '../lib/assistant-glance'
 import { lastMorningSaid, markMorningSaid, morningDue, morningLine } from '../lib/assistant-morning-pure'
 import { shortModel } from '../lib/model-id'
+import { useAssistantSpeaking, useAssistantSpeech } from '../lib/assistant-speech'
+import { useAssistantVoicePhase } from '../lib/assistant-voice'
 import AssistantChips from './assistant/AssistantChips'
 import AssistantCaption from './assistant/AssistantCaption'
 import AssistantCards from './assistant/AssistantCard'
@@ -112,7 +114,12 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
     return () => clearInterval(id)
   }, [ticking])
 
+  // Argos speaks, or the user talks to it, in this window: the orb follows.
+  useAssistantSpeech()
+  const voicePhase = useAssistantVoicePhase()
+  const spoken = useAssistantSpeaking()
   const view = withNotice(withTalk(orbView({ running, working, waiting, events, now }), talk, now), talk, said, now)
+  const orbState = voicePhase === 'recording' ? 'listen' : voicePhase === 'transcribing' ? 'think' : spoken ? 'speak' : view.state
   const captionText =
     view.caption.kind === 'talk-error' && talk.error === 'budget' && talk.budget
       ? t('app.assistant.ask.budget', { spent: talk.budget.spentUsd.toFixed(2), budget: talk.budget.budgetUsd.toFixed(2) })
@@ -129,11 +136,11 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
 
   return (
     <div className="view assistant">
-      <p className={`assistant-status ${view.state}`} role="status">
-        {t(view.ready && view.state === 'idle' ? 'app.assistant.state.ready' : `app.assistant.state.${view.state}`)}
+      <p className={`assistant-status ${orbState}`} role="status">
+        {t(view.ready && orbState === 'idle' ? 'app.assistant.state.ready' : `app.assistant.state.${orbState}`)}
         {runningCount > 1 && <span className="assistant-count">{plural(t, 'app.assistant.more', runningCount - 1)}</span>}
       </p>
-      <AssistantOrb state={view.state} />
+      <AssistantOrb state={orbState} />
       <AssistantCaption
         text={speaking ? typed : captionText}
         loud={loud}

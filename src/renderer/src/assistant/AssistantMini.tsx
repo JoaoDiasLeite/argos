@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { continueConversation, useAssistantTalk } from '../lib/assistant-talk'
 import { withTalk } from '../lib/assistant-orb-pure'
+import { useAssistantSpeech } from '../lib/assistant-speech'
 import { announcementFor } from '../lib/assistant-announce-pure'
 import { captionFor } from '../lib/assistant-caption'
 import AssistantCaption from '../views/assistant/AssistantCaption'
@@ -23,6 +24,8 @@ export default function AssistantMini() {
   const t = useT()
   const talk = useAssistantTalk()
   const asking = talk.phase === 'asking' || talk.phase === 'answering'
+  // Spoken answers: stopped when the window loses focus or hides, as well as on a click or a key.
+  useAssistantSpeech({ bargeOnBlur: true })
   const [presence, setPresence] = useState<AssistantPresence | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   // The latest talk for the focus handler, which is set up once.

@@ -205,5 +205,6 @@ export default {
   'assistant.voice.listening': 'Listening…',
   'assistant.voice.sending': 'Sending… Esc to cancel',
   'assistant.voice.none': 'I heard nothing.',
-  'assistant.voice.unavailable': 'Dictation is not installed (Settings, Companion).'
+  'assistant.voice.unavailable': 'Dictation is not installed (Settings, Companion).',
+  'assistant.voice.holdTitle': 'Hold to talk, or hold Ctrl+Space in the line to ask. Release to send; Esc cancels.'
 } satisfies Record<string, string>

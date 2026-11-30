@@ -306,7 +306,7 @@ export default {
   'alpha.remote.label': 'Remote connections and containers',
   'alpha.remote.help': 'Credentials, tunnels, gateways and VPNs for servers, and the logs, stats and actions of their containers. Off hides them; servers already set up keep connecting.',
   'alpha.assistant.help': 'A sphere that shows what the ops agent is doing, and a line to ask about it. It cannot act.',
-  'alpha.assistant.hint': 'It answers from the names and states of your interventions, chats, servers and todos, knows what you did today, and can look up the notes of an intervention, the plan for the week, the sprints, the plan usage, more of your recent chats, the titles of your notes and the CLI updates; that goes to the model of your default account. No voice yet.',
+  'alpha.assistant.hint': 'It answers from the names and states of your interventions, chats, servers and todos, knows what you did today, and can look up the notes of an intervention, the plan for the week, the sprints, the plan usage, more of your recent chats, the titles of your notes and the CLI updates; that goes to the model of your default account. Hold the mic button to talk to it, and it can speak its answers aloud.',
   'alpha.lock': 'Turn off developer mode',
   'about.assistant.label': 'Argos, the assistant',
   'about.labs.tapsLeft.one': '{n} more tap',
@@ -488,5 +488,12 @@ export default {
   'assistant.voiceOut.noVoice': 'No {lang} voice is installed in the system.',
   // {lang} in voiceOut.noVoice: the app's language, named in the sentence's language.
   'assistant.voiceOut.lang.en': 'English',
-  'assistant.voiceOut.lang.ptPT': 'Portuguese (Portugal)'
+  'assistant.voiceOut.lang.ptPT': 'Portuguese (Portugal)',
+  'assistant.voiceOut.engine.label': 'Voice',
+  'assistant.voiceOut.engine.os': 'System voice',
+  'assistant.voiceOut.engine.local': 'Local voice (coming)',
+  'assistant.voiceOut.engine.hint': 'A voice that runs inside Argos is not available yet.',
+  'assistant.voiceOut.test': 'Test voice',
+  'assistant.voiceOut.testSentence': 'Hello, I am Argos.',
+  'assistant.voiceIn.model.label': 'Dictation model'
 } satisfies Record<string, string>

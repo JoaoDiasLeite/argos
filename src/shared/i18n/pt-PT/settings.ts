@@ -306,7 +306,7 @@ const settings: Record<keyof typeof en, string> = {
   'alpha.remote.label': 'Ligações remotas e containers',
   'alpha.remote.help': 'Credenciais, túneis, gateways e VPN para servidores, e os logs, estatísticas e ações dos seus containers. Desligado, ficam escondidas; os servidores já configurados continuam a ligar.',
   'alpha.assistant.help': 'Uma esfera que mostra o que o agente de ops está a fazer, e uma linha para lhe perguntares. Não consegue agir.',
-  'alpha.assistant.hint': 'Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, sabe o que fizeste hoje e consegue ir ver as notas de uma intervenção, o plano da semana, os sprints, a utilização do plano, mais conversas recentes, os títulos das tuas notas e as atualizações das CLI; isso é enviado ao modelo da tua conta predefinida. Ainda sem voz.',
+  'alpha.assistant.hint': 'Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, sabe o que fizeste hoje e consegue ir ver as notas de uma intervenção, o plano da semana, os sprints, a utilização do plano, mais conversas recentes, os títulos das tuas notas e as atualizações das CLI; isso é enviado ao modelo da tua conta predefinida. Mantém o botão do microfone premido para falares com ele, e ele pode dizer as respostas em voz alta.',
   'alpha.lock': 'Desligar o modo de programador',
   'about.assistant.label': 'Argos, o assistente',
   'about.labs.tapsLeft.one': 'Falta {n} toque',
@@ -487,7 +487,14 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.voiceOut.hint': 'Usa uma voz instalada neste computador. Para quando falas, escreves ou clicas.',
   'assistant.voiceOut.noVoice': 'Não há nenhuma voz de {lang} instalada no sistema.',
   'assistant.voiceOut.lang.en': 'inglês',
-  'assistant.voiceOut.lang.ptPT': 'português europeu'
+  'assistant.voiceOut.lang.ptPT': 'português europeu',
+  'assistant.voiceOut.engine.label': 'Voz',
+  'assistant.voiceOut.engine.os': 'Voz do sistema',
+  'assistant.voiceOut.engine.local': 'Voz local (em breve)',
+  'assistant.voiceOut.engine.hint': 'Uma voz que corre dentro do Argos ainda não está disponível.',
+  'assistant.voiceOut.test': 'Testar a voz',
+  'assistant.voiceOut.testSentence': 'Olá, eu sou o Argos.',
+  'assistant.voiceIn.model.label': 'Modelo de ditado'
 }
 
 export default settings

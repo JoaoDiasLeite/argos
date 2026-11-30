@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { TalkState } from './assistant-orb-pure'
 import type { AssistantSavedTurn } from '../types'
 import { entriesOf, type CardEntry } from './assistant-cards'
+import { bargeSpeech } from './assistant-speech'
 
 // The conversation with Argos, the assistant (labs). Held at module level, like the ops
 // event buffers, so leaving the assistant view does not lose it or the answer still on its
@@ -71,6 +72,8 @@ export async function askAssistant(raw: string, opts: { acknowledgeBudget?: bool
   const question = raw.trim()
   if (!question || askId) return
   ensureSubscribed()
+  // A new question silences the answer still being read out (main stops it too).
+  bargeSpeech()
   const id = `ask_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   askId = id
   const history = state.turns.slice(-HISTORY_SENT)

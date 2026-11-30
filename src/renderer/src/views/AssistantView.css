@@ -82,6 +82,58 @@
 .assistant-ask-row { display: flex; gap: 8px; }
 .assistant-ask-row .text-input { flex: 1; min-width: 0; }
 
+/* Hold to talk: the mic beside the line. While held it glows with the microphone's level. */
+.assistant-mic {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  touch-action: none;
+  user-select: none;
+  --level: 0;
+}
+.assistant-mic.on {
+  color: var(--warn);
+  box-shadow: 0 0 0 calc(2px + 6px * var(--level)) color-mix(in srgb, var(--warn) 35%, transparent);
+  transition: box-shadow 80ms linear;
+}
+/* What the voice is doing, and why nothing came of it, under the line. */
+.assistant-voice-line {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-1);
+  text-align: center;
+}
+.assistant-voice-notice { color: var(--warn); }
+/* The moment to cancel before what was said is sent: a bar that empties as it passes. */
+.assistant-voice-bar {
+  flex-basis: 100%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border);
+  overflow: hidden;
+}
+.assistant-voice-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  animation: assistant-voice-count linear forwards;
+}
+@keyframes assistant-voice-count {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-mic.on { transition: none; }
+}
+
 /* What Argos said unasked, the last few: small, under the line to ask. */
 .assistant-notices {
   width: min(40rem, 100% - 48px);

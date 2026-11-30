@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
 import Hint from '../components/Hint'
 import Toggle from '../components/Toggle'
 import { useAssistantPrefs } from '../hooks/useLabs'
 import { forgetAll } from '../lib/assistant-talk'
+import { hasSystemVoice, speakTest, stopSpeakTest } from '../lib/assistant-speech'
+import { useVoiceStatus } from '../companion/dictation'
 import { displayAccelerator } from '../lib/platform'
 import type { AssistantFact, AssistantPrefs, AssistantUsageResult } from '../types'
 
@@ -112,6 +114,131 @@ function ShortcutRow({ value, registered, onCommit }: { value: string; registere
         />
       </div>
     </div>
+  )
+}
+
+/** The dictation model's state under the "talk to Argos" switch, with its download. The
+ *  companion's Settings Download button is off unless companion dictation is on, so Argos
+ *  has its own; it is the same model and the same install. */
+function VoiceModelRow() {
+  const t = useT()
+  const [status, refresh] = useVoiceStatus(true)
+  const api = window.electronAPI.companion
+  const value = ((): { text: string; state?: 'ok' | 'err'; error?: string } => {
+    if (!status) return { text: t('settings.companion.voice.model.checking') }
+    if (!status.platformSupported) return { text: t('settings.companion.voice.model.unsupported'), state: 'err' }
+    if (status.modelSource === 'meeting-notes') return { text: t('settings.companion.voice.model.meetingNotes'), state: 'ok' }
+    if (status.modelSource === 'argos') return { text: t('settings.companion.voice.model.ready'), state: 'ok' }
+    if (status.error && !status.downloading)
+      return { text: t('settings.companion.voice.model.missing'), error: t('settings.companion.voice.model.failed', { error: status.error }) }
+    return { text: t('settings.companion.voice.model.missing') }
+  })()
+  const p = status?.downloading ? status.progress : null
+  return (
+    <div className="srow sub">
+      <div className="srow-text">
+        <span className="srow-label">
+          {t('settings.assistant.voiceIn.model.label')}
+          <span className={`srow-value${value.state ? ' ' + value.state : ''}`}>{value.text}</span>
+        </span>
+        {value.error && <span className="help settings-error settings-voice-model">{value.error}</span>}
+        {p && (
+          <span className="settings-voice-progress">
+            <span
+              className="settings-voice-bar"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round((p.received / Math.max(1, p.total)) * 100)}
+            >
+              <i style={{ width: `${p.phase === 'extract' ? 100 : Math.min(100, (p.received / Math.max(1, p.total)) * 100)}%` }} />
+            </span>
+            <span className="help settings-voice-mb">
+              {p.phase === 'extract'
+                ? t('companion.voice.extracting')
+                : t('companion.voice.progress', { received: Math.round(p.received / 1e6), total: Math.round(p.total / 1e6) })}
+            </span>
+          </span>
+        )}
+      </div>
+      {status?.downloading ? (
+        <div className="srow-end">
+          <button type="button" className="btn-ghost small" onClick={() => void api.voiceCancelInstall().then(refresh)}>
+            {t('settings.companion.voice.model.cancel')}
+          </button>
+        </div>
+      ) : status && !status.modelPresent && status.platformSupported ? (
+        <div className="srow-end">
+          <button type="button" className="btn-ghost small" onClick={() => void api.voiceInstall().then(refresh)}>
+            {t('settings.companion.voice.model.download')}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** The spoken-answers rows: the engine (the system voice; a local one is not built yet) and
+ *  a test through the same voice choice. */
+function VoiceOutRows({ engine, onEngine }: { engine: AssistantPrefs['voiceEngine']; onEngine: (e: AssistantPrefs['voiceEngine']) => void }) {
+  const t = useT()
+  const { language } = useLanguage()
+  /** null until the system voices have been read. */
+  const [voice, setVoice] = useState<boolean | null>(null)
+  const [testing, setTesting] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    void hasSystemVoice(language).then((ok) => !cancelled && setVoice(ok))
+    return () => {
+      cancelled = true
+    }
+  }, [language])
+  // Leaving the screen cuts a test short.
+  useEffect(() => stopSpeakTest, [])
+  const test = async () => {
+    setTesting(true)
+    const r = await speakTest(t('settings.assistant.voiceOut.testSentence'), language)
+    if (r === 'no-voice') setVoice(false)
+    if (r !== 'cancelled') setTesting(false)
+  }
+  const noVoice = voice === false && engine === 'os'
+  return (
+    <>
+      <div className="srow sub">
+        <div className="srow-text">
+          <span className="srow-label">
+            {t('settings.assistant.voiceOut.engine.label')}
+            <Hint text={t('settings.assistant.voiceOut.engine.hint')} />
+          </span>
+          {noVoice && (
+            <span className="help settings-warn" role="status">
+              {t('settings.assistant.voiceOut.noVoice', {
+                lang: t(language === 'pt-PT' ? 'settings.assistant.voiceOut.lang.ptPT' : 'settings.assistant.voiceOut.lang.en')
+              })}
+            </span>
+          )}
+        </div>
+        <div className="seg-control" role="radiogroup" aria-label={t('settings.assistant.voiceOut.engine.label')}>
+          <button type="button" role="radio" aria-checked={engine === 'os'} className={engine === 'os' ? 'on' : ''} onClick={() => engine !== 'os' && onEngine('os')}>
+            {t('settings.assistant.voiceOut.engine.os')}
+          </button>
+          {/* Not built: it would speak nothing. Shown so it is known to be coming. */}
+          <button type="button" role="radio" aria-checked={engine === 'local'} className={engine === 'local' ? 'on' : ''} disabled>
+            {t('settings.assistant.voiceOut.engine.local')}
+          </button>
+        </div>
+      </div>
+      <div className="srow sub">
+        <div className="srow-text">
+          <span className="srow-label">{t('settings.assistant.voiceOut.test')}</span>
+        </div>
+        <div className="srow-end">
+          <button type="button" className="btn-ghost small" disabled={testing || engine !== 'os'} onClick={() => void test()}>
+            {t('settings.assistant.voiceOut.test')}
+          </button>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -260,6 +387,30 @@ export default function AssistantSettings() {
           <Toggle checked={prefs.proposals} label={t('settings.assistant.proposals.label')} onChange={(on) => patch({ proposals: on })} />
         </div>
       </div>
+      <div className="srow">
+        <div className="srow-text">
+          <span className="srow-label">
+            {t('settings.assistant.voiceIn.label')}
+            <Hint text={t('settings.assistant.voiceIn.hint')} />
+          </span>
+        </div>
+        <div className="srow-end">
+          <Toggle checked={prefs.voiceIn} label={t('settings.assistant.voiceIn.label')} onChange={(on) => patch({ voiceIn: on })} />
+        </div>
+      </div>
+      {prefs.voiceIn && <VoiceModelRow />}
+      <div className="srow">
+        <div className="srow-text">
+          <span className="srow-label">
+            {t('settings.assistant.voiceOut.label')}
+            <Hint text={t('settings.assistant.voiceOut.hint')} />
+          </span>
+        </div>
+        <div className="srow-end">
+          <Toggle checked={prefs.voiceOut} label={t('settings.assistant.voiceOut.label')} onChange={(on) => patch({ voiceOut: on })} />
+        </div>
+      </div>
+      {prefs.voiceOut && <VoiceOutRows engine={prefs.voiceEngine} onEngine={(e) => patch({ voiceEngine: e })} />}
 
       <div className="srow">
         <div className="srow-text">
