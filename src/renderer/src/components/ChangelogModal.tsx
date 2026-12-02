@@ -19,8 +19,8 @@ interface Entry {
 const CHANGELOG: Entry[] = [
   {
     version: '3.15.0',
-    date: '2026-11-30',
-    tag: 'new',
+    date: '2026-12-02',
+    tag: 'latest',
     sections: [
       {
         title: 'Settings',
@@ -38,13 +38,18 @@ const CHANGELOG: Entry[] = [
           'A chat waiting on an approval stays on the bar until you answer it, and hiding it no longer marks it read.',
           'Old WSL chats are no longer marked unread when a read of their transcript fails part-way.'
         ]
+      },
+      {
+        title: 'Fixes',
+        items: [
+          'The tasks Argos runs in the background (the Planner’s assist, the standup, the sprint backfill, the Companion’s reading of dates and the explanation of a command) no longer attach the connectors of your claude.ai account, and leave no session among your Claude Code conversations.'
+        ]
       }
     ]
   },
   {
     version: '3.14.0',
     date: '2026-11-30',
-    tag: 'latest',
     sections: [
       {
         title: 'Agent CLIs',
