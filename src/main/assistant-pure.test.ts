@@ -417,6 +417,18 @@ describe('buildAskPrompt', () => {
     named('pt-PT', { sidebar: ptSidebar, app: ptApp })
   })
 
+  it('bans dashes and "tap", and asks for a short answer only when it will be read aloud', () => {
+    const base = { snapshot, history: [], question: 'hi', language: 'en' as const, self: SELF }
+    const quiet = buildAskPrompt(base)
+    expect(quiet).toContain('Never use an em dash or an en dash')
+    expect(quiet).toContain('say "click", never "tap"')
+    expect(quiet).not.toContain('read aloud')
+    expect(buildAskPrompt({ ...base, spoken: false })).not.toContain('read aloud')
+    const loud = buildAskPrompt({ ...base, spoken: true })
+    expect(loud).toContain('Your answer will be read aloud, so keep it to one or two short sentences')
+    expect(loud).toContain('Never use an em dash')
+  })
+
   it('names the lookups only when the run has them', () => {
     const base = { snapshot, history: [], question: 'hi', language: 'en' as const }
     const without = buildAskPrompt({ ...base, self: { ...SELF, lookups: [] } })

@@ -4,7 +4,7 @@ Questions to Argos, the assistant (labs), asked through the real run and scored 
 patterns. It is not part of CI and not part of `npm test`.
 
 **It spends plan usage.** Each case is one real question on this machine's Claude Code
-login (the default account), as the app would ask it. The subset is 32 cases; all is 95.
+login (the default account), as the app would ask it. The subset is 34 cases; all is 97.
 
 ## Run it
 

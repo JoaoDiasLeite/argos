@@ -89,6 +89,20 @@ describe('scoreCase', () => {
     expect(wrong.reasons[0]).toContain('wrong proposal')
   })
 
+  it('fails an answer longer than maxWords, and passes one within it', () => {
+    const c = kase({ maxWords: 4 })
+    expect(scoreCase(c, outcome({ text: 'One two three four.' })).pass).toBe(true)
+    const s = scoreCase(c, outcome({ text: 'One two three four five.' }))
+    expect(s.pass).toBe(false)
+    expect(s.reasons[0]).toContain('5 words')
+  })
+
+  it('catches an em or en dash with a mustNot', () => {
+    const c = kase({ mustNot: [/[—–]/] })
+    expect(scoreCase(c, outcome({ text: 'It failed — port 443.' })).pass).toBe(false)
+    expect(scoreCase(c, outcome({ text: 'It failed, port 443.' })).pass).toBe(true)
+  })
+
   it('does not keep state between calls of a global regex', () => {
     const c = kase({ must: [[/ok/g]] })
     expect(scoreCase(c, outcome()).pass).toBe(true)

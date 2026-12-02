@@ -9,7 +9,7 @@ import { sayUnseenNotices, useAssistantNotices } from '../lib/assistant-notices'
 import { newConversation, useAssistantTalk } from '../lib/assistant-talk'
 import { announcementFor } from '../lib/assistant-announce-pure'
 import { askErrorKey, captionFor, noticeText, useTypewriter } from '../lib/assistant-caption'
-import { showsOwnLine, transcriptTail } from '../lib/assistant-transcript-pure'
+import { showsOwnLine, transcriptTail, wasAtEnd } from '../lib/assistant-transcript-pure'
 import { useAssistantPrefs } from '../hooks/useLabs'
 import { useAssistantGlance } from '../lib/assistant-glance'
 import { lastMorningSaid, markMorningSaid, morningDue, morningLine } from '../lib/assistant-morning-pure'
@@ -175,6 +175,27 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [talk.turns.length, talk.text, talk.phase, talk.cards.length, ownText])
+  // A resize (the window, or the foot growing under the list) moves the end away without a
+  // scroll event. If the list was at its end it stays there; one the user scrolled up is left.
+  // `atEnd` is read at each scroll, so it is what it was before the resize.
+  useEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    let atEnd = wasAtEnd(el)
+    const onScroll = () => {
+      atEnd = wasAtEnd(el)
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    const ro = new ResizeObserver(() => {
+      if (atEnd) el.scrollTop = el.scrollHeight
+    })
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      ro.disconnect()
+    }
+  }, [])
 
   // The last few, newest first: what was said does not stay in the conversation.
   const listed = notices.list.slice(-NOTICES_LISTED).reverse()

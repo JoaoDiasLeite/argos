@@ -35,6 +35,10 @@ export interface EvalCase {
   must: EvalPattern[][]
   /** None may hit (same normalisation). */
   mustNot: RegExp[]
+  /** The answer is read aloud (voice output on): the prompt asks for one or two short sentences. */
+  spoken?: boolean
+  /** The answer has at most this many words. */
+  maxWords?: number
   /** The lookups (short names) the answer must have made, each at least once. */
   expectLookups?: string[]
   /** Hand the run the proposal tools, as main does with the user's "suggest actions" switch

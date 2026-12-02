@@ -412,7 +412,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
           canPropose: proposing
         },
         facts: quietly('read the facts', () => store().listFacts().map((f) => f.text)) ?? [],
-        pinned: cleanPinned(p.pinned)
+        pinned: cleanPinned(p.pinned),
+        spoken: prefs.voiceOut === true
       })
       const ledger = deps.getOpsLedger()
       // What this question's lookups showed by position (the sprints), filled as the model

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { showsOwnLine, transcriptTail } from './assistant-transcript-pure'
+import { showsOwnLine, transcriptTail, wasAtEnd } from './assistant-transcript-pure'
 
 const turns = [
   { role: 'user' as const, text: 'q' },
@@ -41,5 +41,23 @@ describe('showsOwnLine', () => {
     expect(showsOwnLine({ kind: 'notice', text: 'x' }, 'none', 4)).toBe(true)
     expect(showsOwnLine({ kind: 'note', text: 'n', fresh: false }, 'cut', 2)).toBe(true)
     expect(showsOwnLine({ kind: 'ready', text: 'last note' }, 'none', 2)).toBe(true)
+  })
+})
+
+describe('wasAtEnd', () => {
+  it('is true at the end and within the slack of it', () => {
+    expect(wasAtEnd({ scrollTop: 600, clientHeight: 400, scrollHeight: 1000 })).toBe(true)
+    expect(wasAtEnd({ scrollTop: 561, clientHeight: 400, scrollHeight: 1000 })).toBe(true)
+    expect(wasAtEnd({ scrollTop: 560, clientHeight: 400, scrollHeight: 1000 })).toBe(true)
+  })
+  it('is false once the user scrolled further up', () => {
+    expect(wasAtEnd({ scrollTop: 559, clientHeight: 400, scrollHeight: 1000 })).toBe(false)
+    expect(wasAtEnd({ scrollTop: 0, clientHeight: 400, scrollHeight: 1000 })).toBe(false)
+  })
+  it('is true when everything fits', () => {
+    expect(wasAtEnd({ scrollTop: 0, clientHeight: 400, scrollHeight: 300 })).toBe(true)
+  })
+  it('takes another slack', () => {
+    expect(wasAtEnd({ scrollTop: 590, clientHeight: 400, scrollHeight: 1000 }, 5)).toBe(false)
   })
 })
