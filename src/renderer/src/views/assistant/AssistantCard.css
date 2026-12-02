@@ -41,3 +41,6 @@
 /* A start card's first prompt: shown whole, line breaks and all; it scrolls past 14 lines. */
 .assistant-card-prompt { flex: 1; min-width: 0; min-height: 0; max-height: 14em; resize: vertical; white-space: pre-wrap; }
 .assistant-card-due { flex: none; }
+/* In the view the cards close the conversation, at its width; the summon window keeps the
+   rule above. */
+.view.assistant .assistant-cards { width: auto; padding: 0; margin-top: -8px; }

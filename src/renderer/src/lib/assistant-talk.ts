@@ -13,6 +13,10 @@ import { bargeSpeech } from './assistant-speech'
 export interface TalkTurn {
   role: 'user' | 'assistant'
   text: string
+  /** When it was asked or answered: for the view only, never sent back. */
+  at?: number
+  /** An answer's model and estimated cost in USD: for the view only. */
+  cost?: { model: string; costUsd: number }
 }
 
 export interface PinnedExchange {
@@ -76,10 +80,11 @@ export async function askAssistant(raw: string, opts: { acknowledgeBudget?: bool
   bargeSpeech()
   const id = `ask_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   askId = id
-  const history = state.turns.slice(-HISTORY_SENT)
+  const history = state.turns.slice(-HISTORY_SENT).map(({ role, text }) => ({ role, text }))
+  const askedAt = Date.now()
   const pinned = state.pinned
   const conversationId = state.conversationId
-  set({ phase: 'asking', text: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, question, at: Date.now(), cards: [] })
+  set({ phase: 'asking', text: '', error: undefined, budget: undefined, cost: undefined, lookup: undefined, question, at: askedAt, cards: [] })
   let res: Awaited<ReturnType<typeof window.electronAPI.assistantAsk>>
   try {
     res = await window.electronAPI.assistantAsk({
@@ -99,14 +104,15 @@ export async function askAssistant(raw: string, opts: { acknowledgeBudget?: bool
   if (res.ok) {
     // The whole answer as main collected it: a delta lost on the way must not leave a gap.
     const text = res.text || state.text
+    const cost = res.model ? { model: res.model, costUsd: res.costUsd } : undefined
     set({
       phase: 'done',
       text,
       lookup: undefined,
       at: Date.now(),
-      turns: [...state.turns, { role: 'user', text: question }, { role: 'assistant', text }],
+      turns: [...state.turns, { role: 'user', text: question, at: askedAt }, { role: 'assistant', text, at: Date.now(), cost }],
       conversationId: res.conversationId,
-      cost: res.model ? { model: res.model, costUsd: res.costUsd } : undefined,
+      cost,
       cards: entriesOf(res.cards),
       // A pin goes with one question: the one just answered. A pin set while it was in
       // flight waits for the next. A failed question keeps it for the retry.
@@ -156,8 +162,8 @@ export async function continueConversation(conversationId: string): Promise<bool
     cards: [],
     at: Date.now(),
     turns: last.flatMap((t): TalkTurn[] => [
-      { role: 'user', text: t.question },
-      { role: 'assistant', text: t.answer }
+      { role: 'user', text: t.question, at: t.at },
+      { role: 'assistant', text: t.answer, at: t.at, cost: t.model ? { model: t.model, costUsd: t.costUsd } : undefined }
     ]),
     conversationId
   })
