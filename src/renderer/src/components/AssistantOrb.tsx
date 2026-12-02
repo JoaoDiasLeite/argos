@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { OrbState } from '../lib/assistant-orb-pure'
 
 // The assistant orb (labs): a sphere of points with radial spikes and a small core at its
@@ -20,6 +20,8 @@ interface Props {
   /** The sphere's size as a share of the box's smaller side (0.42 leaves room for the
    *  speaking burst; a small orb in a disc can afford more). */
   fill?: number
+  /** How many points the sphere has. A small orb takes fewer, so they stay apart. */
+  points?: number
 }
 
 interface Tuning {
@@ -46,14 +48,18 @@ interface Point {
 }
 
 // Fibonacci sphere: evenly spread points, each with its own phase.
-const POINTS: Point[] = Array.from({ length: N }, (_, i) => {
-  const y = 1 - (2 * (i + 0.5)) / N
+const makePoints = (n: number): Point[] => Array.from({ length: n }, (_, i) => {
+  const y = 1 - (2 * (i + 0.5)) / n
   const r = Math.sqrt(1 - y * y)
   const g = i * 2.399963
   return { x: Math.cos(g) * r, y, z: Math.sin(g) * r, ph: ((i * 0.618034) % 1) * TAU }
 })
 
-export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
+/** The sphere's radius the drawing was tuned at: dots and lines shrink below it. */
+const R_TUNED = 104
+
+export default function AssistantOrb({ state, maxFps, fill = 0.42, points = N }: Props) {
+  const POINTS = useMemo(() => makePoints(Math.max(40, Math.round(points))), [points])
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stateRef = useRef<OrbState>(state)
@@ -138,6 +144,8 @@ export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
       ctx.clearRect(0, 0, W, H)
       // From the smaller side, with a floor so the orb never collapses in a short window.
       const R = Math.max(24, Math.min(W, H) * fill)
+      // A small orb is the same drawing, smaller: its dots and lines shrink with it.
+      const sz = Math.max(0.55, Math.min(1, R / R_TUNED))
       const cx = W / 2
       const cy = H / 2
       const ca = Math.cos(ang)
@@ -201,7 +209,7 @@ export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
         ctx.fill()
       }
 
-      ctx.lineWidth = 0.8
+      ctx.lineWidth = 0.8 * sz
       for (const p of POINTS) {
         let d = 0
         let L = 0.03
@@ -227,7 +235,7 @@ export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
         const q1 = proj(p.x * T, p.y * T, p.z * T)
         const depth = (q0[2] + 0.9) / 1.8
         const al = 0.2 + 0.8 * depth
-        const rad = 0.9 + (0.7 * (q1[2] + 1)) / 2
+        const rad = (0.9 + (0.7 * (q1[2] + 1)) / 2) * sz
         const tip = thinking ? q0 : q1
 
         ctx.strokeStyle = base
@@ -239,7 +247,7 @@ export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
         ctx.stroke()
         ctx.globalAlpha = al * 0.6
         ctx.beginPath()
-        ctx.arc(q0[0], q0[1], 0.7, 0, TAU)
+        ctx.arc(q0[0], q0[1], 0.7 * sz, 0, TAU)
         ctx.fill()
         ctx.globalAlpha = al
         ctx.beginPath()
@@ -257,7 +265,7 @@ export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
           ctx.stroke()
           ctx.globalAlpha = ga
           ctx.beginPath()
-          ctx.arc(q1[0], q1[1], 0.9 + 0.8 * glow, 0, TAU)
+          ctx.arc(q1[0], q1[1], (0.9 + 0.8 * glow) * sz, 0, TAU)
           ctx.fill()
         }
       }
@@ -275,7 +283,7 @@ export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
       wrap.removeEventListener('mousemove', onMove)
       wrap.removeEventListener('mouseleave', onLeave)
     }
-  }, [])
+  }, [POINTS, fill, maxFps])
 
   // A still orb does not loop, so a new state is drawn here.
   useEffect(() => redrawRef.current?.(), [state])

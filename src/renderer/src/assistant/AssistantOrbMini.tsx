@@ -9,8 +9,9 @@ import './AssistantOrbMini.css'
 // The mini orb (assistant.html#orb): Argos's state as a small coloured orb, always on top,
 // with the count of unseen notices and a warm ring when something waits on the user. No
 // text: no caption and no names, so it can sit on a shared screen. It is the view's own
-// sphere, on a small disc so it reads over any wallpaper, redrawn at a capped rate since this
-// window is always up; still under reduced motion.
+// sphere and nothing else (no disc, no frame: the owner wants the mini orb to look like the
+// main one), with fewer points so they stay apart at this size, redrawn at a capped rate
+// since this window is always up; still under reduced motion.
 //
 // Main moves the window: a press says so, the release says so again, and main tells a click
 // (toggles the summon window) from a drag (the orb goes where it was dropped, remembered
@@ -73,7 +74,7 @@ export default function AssistantOrbMini() {
       onContextMenu={(e) => e.preventDefault()}
     >
       <span className="orb-mini-ball" aria-hidden="true">
-        <AssistantOrb state={state} maxFps={24} fill={0.6} />
+        <AssistantOrb state={state} maxFps={24} points={200} />
       </span>
       {badge && (
         <span className="orb-mini-badge" aria-hidden="true">

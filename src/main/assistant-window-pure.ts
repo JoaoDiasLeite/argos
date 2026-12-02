@@ -63,7 +63,7 @@ export interface Point {
 }
 
 /** The mini orb's window, in DIPs: a square, the orb drawn inside with room for its badge. */
-export const ORB_SIZE = 72
+export const ORB_SIZE = 96
 /** How far from the work area's edges the orb sits by default (bottom right). */
 const ORB_MARGIN = 24
 /** A pointer that travels further than this between down and up was a drag, not a click. */
