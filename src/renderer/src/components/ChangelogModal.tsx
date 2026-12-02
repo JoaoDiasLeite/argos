@@ -18,9 +18,22 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
-    version: '3.15.0',
+    version: '3.15.1',
     date: '2026-12-02',
     tag: 'latest',
+    sections: [
+      {
+        title: 'Fixes',
+        items: [
+          'Only the title bar moves the window. A double click on the empty space of a view (Settings, Home, the side menu and others) no longer maximises or restores it.',
+          'Controls that lay over those areas answer the mouse again: some switches could only be reached with the keyboard.'
+        ]
+      }
+    ]
+  },
+  {
+    version: '3.15.0',
+    date: '2026-12-02',
     sections: [
       {
         title: 'Settings',
