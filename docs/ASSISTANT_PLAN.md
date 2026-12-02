@@ -173,8 +173,12 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
 - `src/renderer/src/components/AssistantOrb.tsx`: the canvas. One loop reading the state
   from a ref; stops with the view and while the window is hidden; theme tokens for colour;
   honours reduced motion.
-- `src/renderer/src/views/AssistantView.tsx`: status line, orb, caption, the Open button,
-  the line to ask.
+- `src/renderer/src/views/AssistantView.tsx`: two columns. Beside the orb, the day's counts
+  (`assistant/AssistantToday.tsx`: a count that is not zero asks its fixed question), the
+  Open button, the last notices and the earlier conversations; then the conversation, every
+  exchange listed, with the line to ask under it. What follows the finished exchanges is
+  decided in `lib/assistant-transcript-pure.ts`. Tested. Under 900 px the day becomes a
+  strip over the conversation.
 - `src/renderer/src/hooks/useLabs.ts`: `useAssistant()`, null until the config is read so
   a deep link is not bounced before the switches are known.
 

@@ -152,6 +152,12 @@ passes, and the median time to first word is under 3 s.
 - **Accessibility pass.** The orb is decorative for a screen reader; the state and the
   caption are a live region; every control has a name; reduced motion keeps a still orb.
 
+**The view after phase 6: the panel.** Of three directions drawn for the view (a plain
+conversation, the orb as presence, a panel), the owner chose the panel on 2026-12-01: the
+orb and the day's counts in a column, the whole conversation beside it. The counts are the
+glance the chips already read, so nothing new reaches the screen or the model; a count asks
+its chip's fixed question, and the morning line and the chips stay as they were.
+
 ## Phase 5: acts, with a click (3.19.0 and on)
 
 **Status: done**: navigation (#114), Companion (#115), Planner and sprints (#116), chats
