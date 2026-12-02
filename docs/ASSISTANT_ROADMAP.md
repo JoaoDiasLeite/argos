@@ -284,7 +284,7 @@ change it. The phases above stand otherwise.
 ## Next: the view and the voice (opened 2026-11-30)
 
 The owner watched a recording of Argos answering aloud and found the voice poor and the
-view weak. Nothing below is decided yet; this is where to pick up.
+view weak. The view is settled (below); the voice is still open.
 
 ### The view
 
@@ -295,7 +295,8 @@ What is wrong with the view as built:
 - Everything is stacked and centred with the same weight; "New conversation" sits in the
   middle of the screen like the main action.
 - A large gap between the orb and the answer, then everything crowded at the bottom.
-- The orb (hundreds of points on spokes) reads as noise.
+- The orb (hundreds of points on spokes) read as noise in a still frame. The owner does
+  not agree once it moves: see below.
 - Answers are long centred paragraphs, with dashes and "tap the card" on a desktop.
 
 Three directions, drawn as mockups (pt-PT, dark theme):
@@ -310,10 +311,14 @@ https://claude.ai/artifact/YT3GaRhRfpfNmd5992u4iQ
 - **C, Painel:** the orb and the day's glance on the left (waiting, running, ended overnight,
   due today, each a button that asks), the conversation on the right.
 
-Recommendation: C for the main window, B for the small window. The owner has not chosen.
+**Chosen and built: C, the panel** (#121). The owner then asked for the orb to stay the
+sphere it was, not the flat disc of the mockups ("only 2D, without the sphere"), and for
+speaking to look as before. The drawing is untouched; it only got its size back in the
+panel (248 px; 120 px in a short window, 64 px in the narrow strip).
 
-Whichever is chosen, also: shorter answers when voice out is on (one or two sentences),
-no dashes, "click" rather than "tap".
+Also done: the conversation follows its end after a resize, no dashes, "click" rather than
+"tap", and a sentence or two when the answer will be read aloud. The small window keeps
+its own layout; direction B was not built.
 
 ### The voice
 
@@ -336,5 +341,4 @@ no dashes, "click" rather than "tap".
 
 ### To decide
 
-1. Which direction for the view (A, B, C or a mix).
-2. Which voice: tugão, try miro or dii, or a cloud voice.
+1. Which voice: tugão, try miro or dii, or a cloud voice.
