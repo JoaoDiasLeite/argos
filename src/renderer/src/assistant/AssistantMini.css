@@ -80,3 +80,14 @@
   max-width: none;
   padding: 0 14px 8px;
 }
+
+/* The question sits above its answer here, so the line to ask does not echo it again. */
+.summon-asked {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-1);
+  padding: 0 18px 6px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.summon p.assistant-asked { display: none; }

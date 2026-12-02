@@ -15,6 +15,11 @@ import type { OrbState } from '../lib/assistant-orb-pure'
 
 interface Props {
   state: OrbState
+  /** A ceiling on redraws per second, for an orb that is always up (the mini orb). */
+  maxFps?: number
+  /** The sphere's size as a share of the box's smaller side (0.42 leaves room for the
+   *  speaking burst; a small orb in a disc can afford more). */
+  fill?: number
 }
 
 interface Tuning {
@@ -48,7 +53,7 @@ const POINTS: Point[] = Array.from({ length: N }, (_, i) => {
   return { x: Math.cos(g) * r, y, z: Math.sin(g) * r, ph: ((i * 0.618034) % 1) * TAU }
 })
 
-export default function AssistantOrb({ state }: Props) {
+export default function AssistantOrb({ state, maxFps, fill = 0.42 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stateRef = useRef<OrbState>(state)
@@ -109,10 +114,14 @@ export default function AssistantOrb({ state }: Props) {
     let amp = 0
     let tick = 0
     let raf = 0
+    let drawn = 0
+    const gap = maxFps && maxFps > 0 ? 1000 / maxFps : 0
 
     const frame = (ts: number): void => {
       if (!reduced) raf = requestAnimationFrame(frame)
       if (document.hidden && !reduced) return
+      if (gap && !reduced && ts - drawn < gap) return
+      drawn = ts
       const t = ts / 1000
       const dt = Math.min(0.05, last ? t - last : 0)
       last = t
@@ -128,7 +137,7 @@ export default function AssistantOrb({ state }: Props) {
 
       ctx.clearRect(0, 0, W, H)
       // From the smaller side, with a floor so the orb never collapses in a short window.
-      const R = Math.max(24, Math.min(W, H) * 0.42)
+      const R = Math.max(24, Math.min(W, H) * fill)
       const cx = W / 2
       const cy = H / 2
       const ca = Math.cos(ang)

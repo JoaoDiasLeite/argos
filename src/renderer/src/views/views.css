@@ -30,7 +30,6 @@
   align-items: center;
   padding: 0 24px;
   border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag;
 }
 .view-subnav .seg-control { -webkit-app-region: no-drag; }
 /* The group switcher reads as plain tabs (.seg-tabs in shared.css). The framed
@@ -141,7 +140,6 @@
   border-bottom: 1px solid var(--border);
   background: var(--bg-1);
   overflow-x: auto;
-  -webkit-app-region: drag;
 }
 /* Same strip rendered under the Servers sub-nav instead of at the top of the session
    layer. The sub-nav is the topmost strip there and already carries the drag region,
@@ -281,7 +279,6 @@
   justify-content: space-between;
   padding: 22px 28px 16px;
   border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag;
 }
 .view-header h1 { font-size: 20px; font-weight: 600; }
 .view-sub { font-size: 13px; color: var(--text-1); margin-top: 3px; }

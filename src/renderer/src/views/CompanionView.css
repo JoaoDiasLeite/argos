@@ -13,7 +13,6 @@
   padding: 14px 24px 12px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  -webkit-app-region: drag;
 }
 .cmp-strip button, .cmp-strip label { -webkit-app-region: no-drag; }
 

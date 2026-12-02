@@ -7,7 +7,6 @@
   align-items: center;
   flex-shrink: 0;
   padding: 14px 0 12px;
-  -webkit-app-region: drag;
 }
 
 .nav-items {

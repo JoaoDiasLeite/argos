@@ -12,7 +12,6 @@
   padding: 18px 24px 14px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  -webkit-app-region: drag;
 }
 .rv-head button { -webkit-app-region: no-drag; }
 .rv-head-text { flex: 1; min-width: 0; }

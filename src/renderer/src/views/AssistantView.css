@@ -293,7 +293,8 @@
 .view.assistant {
   flex-direction: row;
   overflow: hidden;
-  -webkit-app-region: drag;
+  /* Not a drag region: the title bar above moves the window. A view that drags turns a
+     double click on its empty space into maximise and restore. */
 }
 
 .assistant-side {
@@ -308,8 +309,7 @@
   min-height: 0;
   overflow-y: auto;
 }
-.assistant-side > *, .assistant-main { -webkit-app-region: no-drag; }
-.assistant-side-gap { flex: 1; min-height: 0; -webkit-app-region: drag; }
+.assistant-side-gap { flex: 1; min-height: 0; }
 
 .assistant-presence { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .view.assistant .assistant-orb { width: 248px; height: 248px; flex: none; }
