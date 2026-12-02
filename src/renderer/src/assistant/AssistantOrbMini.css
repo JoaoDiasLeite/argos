@@ -1,4 +1,4 @@
-/* The mini orb: a 72px transparent window, the orb centred with room for its badge. Its
+/* The mini orb: a 96px transparent window, the orb centred with room for its badge. Its
    colours are the view's: dust at rest, the accent while it thinks or speaks, warn while it
    waits on the user. The page rules apply only to the orb's page (main.tsx marks it): the
    summon window shares this bundle. */
@@ -31,27 +31,21 @@ html.orb-page #root {
 .orb-mini.listen { --orb-tone: var(--warn); }
 
 .orb-mini-ball {
-  width: 64px;
-  height: 64px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  overflow: hidden;
-  /* A disc under the sphere, so its points read over any wallpaper. */
-  background: color-mix(in srgb, var(--bg-1) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--orb-tone) 40%, var(--border));
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-  transition: border-color 0.3s ease;
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Just the sphere, as in the view: no disc, border or shadow behind it. */
+  background: none;
 }
+/* Scoped by element: the view owns .assistant-orb (css-scope.test.ts). */
 .orb-mini-ball div.assistant-orb { width: 100%; height: 100%; }
 .orb-mini-ball div.assistant-orb canvas { display: block; width: 100%; height: 100%; }
-/* Scoped by element: the view owns .assistant-orb (css-scope.test.ts). */
 .orb-mini:hover .orb-mini-ball { filter: brightness(1.08); }
 
-/* Something waits on the user: a warn ring, whatever the state. */
+/* Something waits on the user: a thin warn ring around the sphere, whatever the state. */
 .orb-mini.needs-you .orb-mini-ball {
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--warn) 70%, transparent),
-    0 2px 10px rgba(0, 0, 0, 0.35);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warn) 70%, transparent);
 }
 
 .orb-mini-badge {
