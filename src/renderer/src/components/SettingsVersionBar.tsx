@@ -13,6 +13,7 @@
 // the top of a narrow window.
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import type { UpdaterState } from '../types'
 import Hint from './Hint'
 import Toggle from './Toggle'
@@ -266,7 +267,10 @@ export default function SettingsVersionBar({ onShowChangelog }: { onShowChangelo
         )}
       </span>
 
-      {open && devMode && (
+      {/* In the body, after everything else: a drag region that comes later in the document
+          (the Settings pane) wins over an earlier no-drag one, and the mouse then drags the
+          window instead of reaching the switches. */}
+      {open && devMode && createPortal(
         <div className="alpha-menu" role="menu" aria-label={t('settings.alpha.title')} ref={menu} style={place}>
           <div className="alpha-head">
             <WrenchIcon size={16} />
@@ -297,7 +301,8 @@ export default function SettingsVersionBar({ onShowChangelog }: { onShowChangelo
               {t('settings.alpha.lock')}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

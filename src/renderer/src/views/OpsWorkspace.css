@@ -13,10 +13,9 @@
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
   min-width: 0;
-  -webkit-app-region: drag;
 }
 .ops-ws-header > * { -webkit-app-region: no-drag; }
-.ops-ws-spacer { flex: 1; -webkit-app-region: drag; }
+.ops-ws-spacer { flex: 1; }
 
 .ops-ws-back {
   display: inline-flex;

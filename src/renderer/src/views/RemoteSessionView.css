@@ -15,10 +15,9 @@
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
-  -webkit-app-region: drag;
 }
 .remote-session-header > * { -webkit-app-region: no-drag; }
-.remote-session-header > .remote-session-spacer { flex: 1; -webkit-app-region: drag; }
+.remote-session-header > .remote-session-spacer { flex: 1; }
 
 .remote-session-back {
   width: 28px;

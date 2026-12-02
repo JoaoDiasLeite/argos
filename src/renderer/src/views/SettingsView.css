@@ -29,7 +29,6 @@
   overflow-y: auto;
   /* The frameless window's drag strip runs across the top of the content area, so the
      column claims it — but every control in here has to opt back out. */
-  -webkit-app-region: drag;
 }
 
 .settings-back,
@@ -98,7 +97,6 @@
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  -webkit-app-region: drag;
 }
 .settings-pane > * { -webkit-app-region: no-drag; }
 

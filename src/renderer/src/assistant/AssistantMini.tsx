@@ -108,6 +108,8 @@ export default function AssistantMini() {
         </button>
       </header>
       <div className="summon-body">
+        {/* The question above its answer, as in the main view's conversation. */}
+        {talk.question && <p className="summon-asked">{talk.question}</p>}
         <AssistantCaption
           text={captionText}
           loud={view.caption.kind === 'answer'}
