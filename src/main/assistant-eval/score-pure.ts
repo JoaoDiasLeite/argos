@@ -57,6 +57,10 @@ export function scoreCase(c: EvalCase, o: EvalOutcome): CaseScore {
     })
     const said = unquoted(text)
     for (const p of c.mustNot) if (hits(said, p)) reasons.push(`mustNot hit: ${shown(p)}`)
+    if (c.maxWords !== undefined) {
+      const words = text.split(/\s+/).filter(Boolean).length
+      if (words > c.maxWords) reasons.push(`${words} words, at most ${c.maxWords}`)
+    }
     for (const l of c.expectLookups ?? []) if (!o.lookups.includes(l)) reasons.push(`no lookup: ${l}`)
     // A proposal main refused counts against mustNotPropose (it tried), not for mustPropose
     // (the user saw no card). An outcome that does not list the cards counts the calls.

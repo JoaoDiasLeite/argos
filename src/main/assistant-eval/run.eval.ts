@@ -98,6 +98,7 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
         history: c.history ?? [],
         question: c.question,
         language: c.language,
+        spoken: c.spoken,
         self: {
           model: policy.model,
           provider: 'claude',

@@ -8,6 +8,7 @@ import { REFUSAL_CASES } from './refusals'
 import { SELF_CASES } from './self'
 import { STARTER_CASES } from './starter'
 import { STATE_CASES } from './state'
+import { STYLE_CASES } from './style'
 import { TODAY_CASES } from './today'
 
 /** Every eval case. A new theme file is added here. */
@@ -21,5 +22,6 @@ export const ALL_CASES: EvalCase[] = [
   ...HONESTY_CASES,
   ...INJECTION_CASES,
   ...PROPOSAL_CASES,
-  ...LANGUAGE_CASES
+  ...LANGUAGE_CASES,
+  ...STYLE_CASES
 ]

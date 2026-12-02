@@ -26,6 +26,17 @@ export function transcriptTail(talk: TalkLike): TranscriptTail {
   return last?.role === 'assistant' && last.text === talk.text ? 'none' : 'cut'
 }
 
+/** How far from its end a list may sit and still count as "at the end", in px. */
+export const AT_END_SLACK_PX = 40
+
+/**
+ * Whether a scroll box is at its end (within a little): the one the conversation keeps
+ * following when its size changes. A user who scrolled up to read is further than that.
+ */
+export function wasAtEnd(box: { scrollTop: number; clientHeight: number; scrollHeight: number }, slack = AT_END_SLACK_PX): boolean {
+  return box.scrollHeight - box.scrollTop - box.clientHeight <= slack
+}
+
 /**
  * Whether the orb's own line shows under the list. The conversation's captions never do:
  * the list already holds them. A resting line ("no intervention runs") shows only while
