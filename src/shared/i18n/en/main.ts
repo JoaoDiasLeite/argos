@@ -266,6 +266,7 @@ export default {
   'terminal.invalidIdShort': 'Invalid terminal id',
   'terminal.invalidOpsLaunch': 'Invalid ops launch for this terminal.',
   'terminal.opsLocalOnly': 'Ops terminals run in a local shell in this version.',
+  'terminal.opsNoAntigravity': 'Ops terminals cannot run on Antigravity: it cannot be given the ops tools for one session.',
   'terminal.noSshHost': 'No stored SSH host for id {id} — it may have been deleted in Servers.',
   'terminal.opsConfigUnreadable': 'Cannot read the ops config at {path}.',
   'terminal.codexHomeFailed': 'Could not prepare the Codex home for this ops terminal.',

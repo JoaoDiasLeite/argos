@@ -6,6 +6,7 @@ import {
   initialPromptValue,
   isOpsLaunch,
   OPS_LOCAL_ONLY_ERROR,
+  OPS_NO_ANTIGRAVITY_ERROR,
   opsLaunchRefusal,
   opsPluginSettings,
   quoteArgs,
@@ -233,6 +234,18 @@ describe('typedLaunchLine', () => {
 
 describe('opsLaunchRefusal', () => {
   const ops = { env: { ARGOS_OPS_PIPE: 'p', ARGOS_OPS_TOKEN: 't' }, mcpConfigPath: WIN_PATH }
+
+  it('refuses an ops launch on Antigravity, in any shell', () => {
+    expect(opsLaunchRefusal({ ops, provider: 'gemini', cwd: 'C:\\work' }, 'win32')).toBe(OPS_NO_ANTIGRAVITY_ERROR)
+    expect(opsLaunchRefusal({ ops, provider: 'gemini' }, 'linux')).toBe(OPS_NO_ANTIGRAVITY_ERROR)
+    expect(opsLaunchRefusal({ ops, provider: 'gemini', remoteHostId: 'h1' }, 'win32')).toBe(OPS_NO_ANTIGRAVITY_ERROR)
+    expect(opsLaunchRefusal({ provider: 'gemini', cwd: 'C:\\work' }, 'win32')).toBeNull()
+  })
+
+  it('allows Claude Code and Codex in a local shell', () => {
+    expect(opsLaunchRefusal({ ops, provider: 'claude', cwd: 'C:\\work' }, 'win32')).toBeNull()
+    expect(opsLaunchRefusal({ ops, provider: 'codex', cwd: 'C:\\work' }, 'win32')).toBeNull()
+  })
 
   it('refuses an ops launch over ssh', () => {
     expect(opsLaunchRefusal({ ops, remoteHostId: 'h1' }, 'win32')).toBe(OPS_LOCAL_ONLY_ERROR)

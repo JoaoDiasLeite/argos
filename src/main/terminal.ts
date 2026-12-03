@@ -40,6 +40,7 @@ import {
   RESUME_PROMPT_ENV,
   isOpsLaunch,
   OPS_LOCAL_ONLY_ERROR,
+  OPS_NO_ANTIGRAVITY_ERROR,
   OPS_SETTINGS_FILE,
   opsPluginSettings,
   opsLaunchRefusal,
@@ -650,14 +651,21 @@ export async function createTerminal(
   promptOnCommandLine?: boolean
 }> {
   if (!isSafeId(id)) return { ok: false, error: t('main.terminal.invalidId', { id: String(id) }) }
-  // An ops chat must never fall back to an ungated CLI: a malformed launch, or one in a
-  // shell the relay cannot reach Argos from, is refused outright.
+  // An ops chat must never fall back to an ungated CLI: a malformed launch, one on a CLI
+  // that cannot be handed the ops server, or one in a shell the relay cannot reach Argos
+  // from, is refused outright.
   if (opts.ops !== undefined && !isOpsLaunch(opts.ops)) {
     return { ok: false, error: t('main.terminal.invalidOpsLaunch') }
   }
   const opsRefusal = opsLaunchRefusal(opts, process.platform)
   if (opsRefusal) {
-    return { ok: false, error: opsRefusal === OPS_LOCAL_ONLY_ERROR ? t('main.terminal.opsLocalOnly') : opsRefusal }
+    const error =
+      opsRefusal === OPS_LOCAL_ONLY_ERROR
+        ? t('main.terminal.opsLocalOnly')
+        : opsRefusal === OPS_NO_ANTIGRAVITY_ERROR
+          ? t('main.terminal.opsNoAntigravity')
+          : opsRefusal
+    return { ok: false, error }
   }
   const ops = opts.ops
 
@@ -807,13 +815,8 @@ export async function createTerminal(
           }
           env.CODEX_HOME = overlay.codexHome
           opsCleanups.set(id, overlay.cleanup)
-        } else if (provider === 'gemini') {
-          // The system-settings layer the headless Gemini engine registers its MCP servers
-          // through (prepareGeminiSystemSettings). The terminal runs Antigravity (`agy`),
-          // which shares the Gemini CLI's settings stack; that it honours this override
-          // is not verified yet.
-          env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = ops.mcpConfigPath
         } else {
+          // Claude Code. Antigravity never gets here: opsLaunchRefusal turned it away.
           writeOpsSettings(ops, accountConfigDir(opts.accountId))
         }
       }

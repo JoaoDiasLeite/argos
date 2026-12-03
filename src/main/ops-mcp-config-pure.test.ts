@@ -24,12 +24,6 @@ describe('opsMcpConfigFile', () => {
     expect(JSON.parse(f.content)).toEqual({ mcpServers: { ops: server } })
   })
 
-  it('Gemini: system settings with the server and a long tool timeout', () => {
-    const f = opsMcpConfigFile('gemini', relay, env)
-    expect(f.fileName).toBe('settings.json')
-    expect(JSON.parse(f.content)).toEqual({ mcpServers: { ops: { ...server, timeout: OPS_CLI_TOOL_TIMEOUT_SEC * 1000 } } })
-  })
-
   it('Codex: a complete config.toml with the server, its env, timeouts and the runbook trusted', () => {
     const f = opsMcpConfigFile('codex', relay, env, { runbookPath: 'C:\\runbooks\\nginx "x"' })
     expect(f.fileName).toBe('config.toml')
