@@ -533,8 +533,12 @@ Landed as planned, with these findings worth keeping:
 - **`MCP_TOOL_TIMEOUT`** is set on the Claude pty (30 min): the default is far below a
   modal wait plus a ten-minute exec. No MCP cancellation is forwarded yet: if the CLI
   gives up on a call, main still waits on the modal.
-- Not verified: that Antigravity (`agy`) honours `GEMINI_CLI_SYSTEM_SETTINGS_PATH`. The
-  Ops view shows Gemini as "tools only" but nobody has run it.
+- **2026-12-03: Antigravity is refused.** `agy` (1.5.23) does not honour
+  `GEMINI_CLI_SYSTEM_SETTINGS_PATH`: a server named there never started, while the same
+  server in `~/.gemini/config/mcp_config.json` did, and `--settings` rejects `mcpServers`.
+  With no way to hand one launch the ops server, `createTerminal` refuses an ops launch on
+  that provider and no config file is written for it. Not tried: `--add-dir` on a folder
+  holding `.agents/plugins/<name>/mcp_config.json`.
 - **2026-10-02: Codex and Gemini ops dropped from the UI**, never verified; the workspace
   always launches Claude (main's `ops:terminal-session` still takes a provider).
 
@@ -582,8 +586,8 @@ Argos only sees the screen. This phase moves the gate to a place both can reach.
   mcpConfigPath, provider }` and launch Claude Code with `--mcp-config <path>
   --strict-mcp-config --allowedTools "mcp__ops__*" --disallowedTools Bash,Edit,Write,
   MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task`; Codex through a `CODEX_HOME`
-  overlay with `[mcp_servers.ops]` (the mechanism `prepareCodexHome` already has); Gemini
-  through its system settings overlay. The ops env is set on the pty, so the relay the
+  overlay with `[mcp_servers.ops]` (the mechanism `prepareCodexHome` already has).
+  Antigravity is refused: it cannot be handed the server for one launch. The ops env is set on the pty, so the relay the
   CLI spawns inherits the token. On pty exit the terminal reports it so main can log
   `run.end`.
 - **5c — renderer:** the Ops member in the Servers group, `OpsView` (runbook list) and
