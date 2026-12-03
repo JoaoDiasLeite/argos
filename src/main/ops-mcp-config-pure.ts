@@ -7,15 +7,16 @@
  * - Codex: `config.toml`, the COMPLETE config of an overlay CODEX_HOME: the
  *   `[mcp_servers.ops]` table in the shape providers/codex.ts `toCodexMcpToml` writes,
  *   plus the runbook folder marked trusted so Codex does not ask on every launch.
- * - Gemini: `settings.json`, `{ "mcpServers": { "ops": … } }`, the system-settings
- *   overlay (GEMINI_CLI_SYSTEM_SETTINGS_PATH), the shape `toGeminiMcpServers` writes.
+ *
+ * Antigravity has no entry: `agy` takes MCP servers from its own `mcp_config.json` only,
+ * so there is no file to hand one launch (see opsLaunchRefusal in terminal-ops-pure.ts).
  *
  * The token goes in the server's own `env`, not only the pty's: Codex starts MCP servers
  * with a cleared environment plus the entry's `env`, so an inherited variable would not
  * reach the relay there.
  */
 
-export type OpsCli = 'claude' | 'codex' | 'gemini'
+export type OpsCli = 'claude' | 'codex'
 
 export interface OpsRelayCommand {
   command: string
@@ -69,11 +70,6 @@ export function opsMcpConfigFile(
   switch (provider) {
     case 'claude':
       return { fileName: 'mcp.json', content: `${JSON.stringify({ mcpServers: { ops: server } }, null, 2)}\n` }
-    case 'gemini':
-      return {
-        fileName: 'settings.json',
-        content: `${JSON.stringify({ mcpServers: { ops: { ...server, timeout: OPS_CLI_TOOL_TIMEOUT_SEC * 1000 } } }, null, 2)}\n`
-      }
     case 'codex': {
       const lines = [
         '[mcp_servers.ops]',
