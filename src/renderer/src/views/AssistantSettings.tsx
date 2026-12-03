@@ -9,7 +9,7 @@ import { useVoiceStatus } from '../companion/dictation'
 import { displayAccelerator } from '../lib/platform'
 import type { AssistantFact, AssistantPrefs, AssistantUsageResult } from '../types'
 
-/** Argos's model, as a tier main resolves against the default model's provider. */
+/** Argos's model, as a tier main resolves on Claude (ai-policy.ts). */
 const MODEL_TIERS: readonly AssistantPrefs['model'][] = ['fast', 'balanced', 'app']
 
 // What Argos keeps, and what it may spend (Settings, shown while developer mode and the assistant are

@@ -84,7 +84,7 @@ const app: Record<keyof typeof en, string> = {
   'assistant.ask.engineMissing': 'A CLI do modelo predefinido não está instalada (Definições, Geral).',
   'assistant.ask.signedOut': 'A conta predefinida não tem sessão iniciada. Inicia sessão e tenta outra vez.',
   'assistant.ask.tools': 'Parado: a execução arrancou com ferramentas que não pode ter.',
-  'assistant.ask.provider': 'Por agora o Argos só responde com um modelo Claude. Escolhe um como modelo predefinido (Definições, Geral).',
+  'assistant.ask.provider': 'O Argos responde pelo Claude Code, que está desligado. Liga-o nas Definições para perguntar.',
   'assistant.ask.stopped': 'Parado antes de chegar uma resposta.',
   'assistant.ask.budgetSpent': 'O orçamento de hoje do Argos já foi gasto. Muda-o nas Definições, Geral, ou pergunta mesmo assim.',
   'assistant.notice.intervention.approval': 'A intervenção «{name}» espera a tua aprovação.',

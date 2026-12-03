@@ -360,13 +360,13 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     if (!askId || !question) return { ok: false, reason: 'empty' }
     // A new question silences the last answer.
     stopSpeaking('new-question')
-    // Only a Claude model answers for now. On Codex and Gemini the check at init proves
-    // nothing (their adapters report no tools) and their read-only modes still hold a shell,
-    // so "it cannot act" would be a sentence, not a check. Refused until a spike shows
-    // otherwise.
+    // Only a Claude model answers. On Codex and Antigravity the check at init proves
+    // nothing (they cannot run without their built-in tools), so "it cannot act" would be a
+    // sentence, not a check.
     const prefs = getConfig().assistantPrefs
-    // The model is the tier the user chose (Settings), resolved against the default model's
-    // provider: a tier never moves Argos onto another provider.
+    // The model is the tier the user chose (Settings). The policy resolves it on Claude
+    // even when the app's default model is another provider's; it only hands back a
+    // non-Claude model when Claude Code is switched off, and that is what is refused here.
     const policy = resolvePolicy({ profile: 'assistant', mcpServerNames: [ASSISTANT_SERVER], assistantTier: prefs.model })
     const providerId = providerFor(policy.model)
     if (providerId !== 'claude') return { ok: false, reason: 'provider' }
