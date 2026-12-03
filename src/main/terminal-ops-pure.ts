@@ -167,6 +167,25 @@ export function claudeChain(
 }
 
 /**
+ * Antigravity's launch line for a local shell: `agy`, resuming the conversation this chat
+ * is linked to when it has one.
+ *
+ * No fallback chain, unlike claudeChain: an interactive `agy --resume <id>` whose
+ * conversation is gone prints a warning and carries on as a new session (measured on agy
+ * 1.5.23), so there is no failed step to recover from.
+ *
+ * The chat's first message is still typed in, not given as `-i`, although agy would
+ * submit that itself: agy leaves an `-i` prompt out of its history.jsonl, which is how a
+ * chat finds the conversation it started (agy-thread-link-pure.ts). A chat started that
+ * way would have nothing placing its own conversation, and would claim the next one
+ * started in its folder instead. `resumeId` must already be checked (safeResumeId): it
+ * goes on the line bare.
+ */
+export function agyLaunch(resumeId: string): string {
+  return resumeId ? `agy --resume ${resumeId}` : 'agy'
+}
+
+/**
  * The whole line typed into a wsl/ssh chat's interactive shell to start its CLI: clear the
  * screen, run `body`, and then end the shell with the CLI's own status. A chat terminal is
  * the CLI and nothing else, so when the CLI ends the pty has to end with it (and the

@@ -33,6 +33,7 @@ import {
 import { BusyTracker, isMouseClick, isTerminalReport } from './terminal-busy-pure'
 import { isApprovalNotification, OscScanner } from './terminal-osc-pure'
 import {
+  agyLaunch,
   claudeChain,
   claudeOpsFlags,
   INITIAL_PROMPT_ENV,
@@ -832,7 +833,7 @@ export async function createTerminal(
       const pinId = resumeId ? '' : safeResumeId(opts.pinSessionId) || ''
       // The first message rides on the command line only when this launch creates the
       // session: never on a chat's resume, which already has its task. Codex and Gemini
-      // type it. The exception is an ops resume (a resumed intervention): a new run in an
+      // type it (for Antigravity on purpose: see agyLaunch). The exception is an ops resume (a resumed intervention): a new run in an
       // old conversation, whose message goes on the --resume step, with the fallback
       // variant on the create step behind it (claudeChain's withResumePrompt).
       const opsResume = provider === 'claude' && !!resumeId && !!ops
@@ -1102,7 +1103,10 @@ function buildCliInvocation(
     // Gemini chats open Antigravity (Google's latest agentic CLI) instead of the older
     // `gemini` CLI. Its launch command is `agy` — a bare command resolved from the shell's
     // own PATH (including a Windows .cmd shim), so no node-entry resolution is needed.
-    return 'agy'
+    // `sessionId` is a conversation to resume only when it is not a pinned id to create
+    // under (createFirst): agy takes no id for a new conversation, so a pin means nothing
+    // to it.
+    return agyLaunch(createFirst ? '' : sessionId)
   }
 
   // codex

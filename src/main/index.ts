@@ -26,7 +26,7 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { loadConfig, getConfig, isProviderEnabled, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
 import { cliFailureNotice, failureSignature } from './cli-updates-pure'
@@ -225,6 +225,7 @@ import {
   AgentProvider
 } from './provider-accounts'
 import { listCodexThreads } from './codex-threads'
+import { listAgyThreads } from './agy-threads'
 import {
   pickThreadsForChats,
   titleForThread,
@@ -3615,6 +3616,26 @@ ipcMain.handle(
     return out
   }
 )
+/**
+ * The same for Antigravity terminal chats (agy-threads.ts). One login and one history on
+ * the machine, so there is no account to choose. Nothing is read with Antigravity
+ * switched off in Settings.
+ */
+ipcMain.handle('agy:link-threads', async (_, chats: LinkableChat[], claimed: string[]) => {
+  if (!Array.isArray(chats) || !chats.length || !isProviderEnabled('gemini')) return {}
+  const usable = chats.filter((c) => c && typeof c.id === 'string' && typeof c.cwd === 'string' && Number.isFinite(c.startedAt))
+  if (!usable.length) return {}
+  const threads = await listAgyThreads(Math.min(...usable.map((c) => c.startedAt)))
+  if (!threads.length) return {}
+  const picked = pickThreadsForChats(usable, threads, new Set(Array.isArray(claimed) ? claimed : []))
+  const byId = new Map(threads.map((t) => [t.id, t]))
+  const out: Record<string, { threadId: string; title: string | null }> = {}
+  for (const [chatId, threadId] of Object.entries(picked)) {
+    const thread = byId.get(threadId)
+    if (thread) out[chatId] = { threadId, title: titleForThread(thread) }
+  }
+  return out
+})
 ipcMain.handle('cc:usage', (_, force = false) => getUsage(force))
 ipcMain.handle('cc:plan-usage', (_, force = false) => getPlanUsageForIpc(!!force))
 // A scope narrows the sweep to one project AND narrows what counts as a hit to

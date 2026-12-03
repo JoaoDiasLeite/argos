@@ -121,7 +121,7 @@ export function useSessionPane(sessionId: string, api: SessionPaneApi): ChatProp
           accountId: terminalAccountId,
           wslDistro: session.wslDistro,
           remoteHostId: session.remoteHostId,
-          resumeSessionId: session.claudeSessionId,
+          resumeSessionId: terminalProvider === 'gemini' ? session.agyConversationId : session.claudeSessionId,
           pinSessionId: session.terminalSessionId
         })
     : undefined

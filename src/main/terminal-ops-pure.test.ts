@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  agyLaunch,
   claudeChain,
   claudeOpsFlags,
   initialPromptArg,
@@ -62,6 +63,19 @@ describe('quoteArgs for the ops flags', () => {
       `'--mcp-config' '${UNIX_PATH}' '--strict-mcp-config' '--allowedTools' 'mcp__ops__*' '--disallowedTools' '${DISALLOWED}'`
     )
     expect(quoteArgs('unix', ["it's"])).toBe(`'it'\\''s'`)
+  })
+})
+
+describe('agyLaunch', () => {
+  const ID = '18cce8d0-5d85-434f-9c35-545b02edda1b'
+
+  it('is a bare agy for a chat with no conversation', () => {
+    expect(agyLaunch('')).toBe('agy')
+  })
+
+  it('resumes the linked conversation, and never carries a message', () => {
+    expect(agyLaunch(ID)).toBe(`agy --resume ${ID}`)
+    expect(agyLaunch(ID)).not.toContain('-i')
   })
 })
 

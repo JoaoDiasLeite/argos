@@ -1606,18 +1606,80 @@ export default function App() {
     }
   }, [models, defaultModel, codexDefaultAccountId])
 
+  /**
+   * The same for Antigravity terminal chats: `agy` takes no id for a new conversation
+   * either. Main reads agy's own history for it (agy-threads.ts); there is one login, so
+   * no grouping by account. The link is also what the chat's terminal resumes next time.
+   * Gated on its own dirty set, filled by the same busy signal.
+   */
+  const agyLinkDirtyRef = useRef<Set<string>>(new Set())
+  const syncAgyThreadLinks = useCallback(async () => {
+    const dirty = agyLinkDirtyRef.current
+    if (!dirty.size) return
+    const candidates = sessionsRef.current.filter(
+      (s) =>
+        dirty.has(s.id) &&
+        !s.agyConversationId &&
+        s.projectPath &&
+        s.terminalStartedAt &&
+        s.hasTerminalActivity &&
+        // agy's history is this machine's: a chat inside a distro or on another box
+        // keeps its conversation over there.
+        !s.wslDistro &&
+        !s.remoteHostId &&
+        sessionProvider(s) === 'gemini'
+    )
+    // Every flagged chat is cleared, linked or not: one that is not Antigravity's never
+    // will be, and one that found nothing is flagged again by its next transition.
+    dirty.clear()
+    if (!candidates.length) return
+    const claimed = sessionsRef.current.map((s) => s.agyConversationId).filter((id): id is string => !!id)
+    let linked: Record<string, { threadId: string; title: string | null }>
+    try {
+      linked = await window.electronAPI.agyLinkThreads(
+        candidates.map((s) => ({ id: s.id, cwd: s.projectPath as string, startedAt: s.terminalStartedAt as number })),
+        claimed
+      )
+    } catch {
+      return
+    }
+    if (!Object.keys(linked).length) return
+    setSessions((prev) => {
+      const touched: Session[] = []
+      const next = prev.map((s) => {
+        const hit = linked[s.id]
+        if (!hit || s.agyConversationId) return s
+        const updated: Session = {
+          ...s,
+          agyConversationId: hit.threadId,
+          // As for Codex: only a chat still carrying the placeholder is renamed.
+          ...(hit.title && s.name === NEW_CHAT_NAME ? { name: hit.title } : {})
+        }
+        touched.push(updated)
+        return updated
+      })
+      for (const s of touched) {
+        window.electronAPI.saveSession(s)
+        if (poppedOutRef.current.has(s.id)) void window.electronAPI.popoutUpdate(s.id, { name: s.name })
+      }
+      return next
+    })
+  }, [models, defaultModel])
+
   // Runs on the same cadence, and for the same reason, as the transcript sync below: a
   // chat left working in the background has to catch up without being looked at. The
   // dirty-set gate inside makes an idle tick free.
   useEffect(() => {
     syncCodexThreadLinks()
-  }, [activeId, visibleKey, syncCodexThreadLinks])
+    syncAgyThreadLinks()
+  }, [activeId, visibleKey, syncCodexThreadLinks, syncAgyThreadLinks])
   useEffect(() => {
     const timer = setInterval(() => {
       syncCodexThreadLinks()
+      syncAgyThreadLinks()
     }, 12000)
     return () => clearInterval(timer)
-  }, [syncCodexThreadLinks])
+  }, [syncCodexThreadLinks, syncAgyThreadLinks])
 
   // Pull terminal chats' transcripts in on the cadence a terminal-driven conversation
   // actually changes on: right away and whenever the user switches to look at one (this
@@ -1769,7 +1831,10 @@ export default function App() {
       // Linking is gated on this so an idle terminal never spawns an app-server — see
       // syncCodexThreadLinks.
       const sid = sessionIdFromTerminalId(id)
-      if (sid) codexLinkDirtyRef.current.add(sid)
+      if (sid) {
+        codexLinkDirtyRef.current.add(sid)
+        agyLinkDirtyRef.current.add(sid)
+      }
       setBusyTerminalIds((prev) => {
         if (prev.has(id) === busy) return prev
         const next = new Set(prev)
