@@ -471,7 +471,7 @@ const settings: Record<keyof typeof en, string> = {
   'assistant.model.fast': 'Rápido',
   'assistant.model.balanced': 'Equilibrado (predefinido)',
   'assistant.model.app': 'O modelo predefinido da app',
-  'assistant.model.hint': 'O rápido responde mais cedo e pode falhar mais; o predefinido da app pode custar bastante mais.',
+  'assistant.model.hint': 'O Argos responde sempre pelo plano do Claude Code, seja qual for o modelo predefinido da app. O rápido responde mais cedo e pode falhar mais; o predefinido da app pode custar bastante mais, e só conta quando é um modelo Claude.',
   'assistant.shortcut.label': 'Atalho para chamar o Argos',
   'assistant.shortcut.hint': 'Abre uma pequena janela do Argos por cima do que estiver no ecrã. Vazio é nenhum.',
   'assistant.shortcut.taken': '{shortcut} já está a ser usado, por isso não fica nenhum atalho.',

@@ -471,7 +471,7 @@ export default {
   'assistant.model.fast': 'Fast',
   'assistant.model.balanced': 'Balanced (default)',
   'assistant.model.app': "The app's default model",
-  'assistant.model.hint': "Fast answers sooner and may miss more; the app's default can cost much more.",
+  'assistant.model.hint': "Argos always answers on Claude Code's plan, whatever the app's default model is. Fast answers sooner and may miss more; the app's default can cost much more, and counts only when it is a Claude model.",
   'assistant.shortcut.label': 'Shortcut to summon Argos',
   'assistant.shortcut.hint': 'Brings up a small Argos window over whatever is on screen. Empty is none.',
   'assistant.shortcut.taken': '{shortcut} is already in use, so no shortcut is set.',

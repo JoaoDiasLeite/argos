@@ -30,8 +30,9 @@ default Argos runs on **Sonnet 5.5**. It runs as the machine's Claude Code login
 default account in `~/.claude`), so it is billed to that subscription's plan windows, not
 to an API key. The `costUsd` it reports is the engine's estimate, not a charge. On Codex
 or Antigravity as the default it would run on `gpt-5.6-luna` or `gemini-3-flash-preview`,
-and no lookups. Since 3.14.0's follow-up work, on Codex or Antigravity Argos refuses to
-answer instead (see the adjustments at the end).
+and no lookups. Since 3.14.0's follow-up work it never runs on those: with one of them as the
+default Argos answers on Claude all the same, and refuses only with Claude Code switched
+off (see the adjustments at the end).
 
 ## Principles for everything below
 
@@ -256,10 +257,11 @@ change it. The phases above stand otherwise.
 
 1. **Non-Claude models get a refusal, not an answer.** On Codex and Gemini the init check
    proves nothing, since both adapters report no tools. Gemini also turns on every built-in
-   tool once an MCP server is attached. Argos therefore refuses on those models
-   (`reason: 'provider'`). Phase 3's stdio lookup server waits on a spike, and the
+   tool once an MCP server is attached. Argos therefore never runs on those
+   models: it answers on Claude whatever the app's default is, and refuses only with Claude
+   Code switched off (`reason: 'provider'`). Phase 3's stdio lookup server waits on a spike, and the
    `propose_*` tools in phase 5 stay Claude-only.
-2. **The model setting is tiers.** It is `fast | balanced | app`, resolved per provider from
+2. **The model setting is tiers.** It is `fast | balanced | app`, resolved on Claude from
    the model catalogue. "Haiku" is a Claude id, and "app default" contradicts the cheap
    clamp. Phase 3's model choice means these tiers.
 3. **Usage needs Argos's own tally.** Argos runs use `persistSession: false`, so they leave

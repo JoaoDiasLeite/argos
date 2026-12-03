@@ -341,8 +341,8 @@ export type AssistantSpeakMessage =
 export type AssistantSpeechEndReason = 'done' | 'no-voice' | 'failed'
 
 /** Why a question to Argos failed: a reason only, never the engine's words (mirror of
- *  main's assistant-ipc.ts). 'provider': the default model is not a Claude one, and only
- *  Claude may answer for now. 'budget': today's estimated cost has reached the daily budget
+ *  main's assistant-ipc.ts). 'provider': Claude Code is switched off, and only
+ *  Claude may answer. 'budget': today's estimated cost has reached the daily budget
  *  (budgetUsd, spentUsd). 'tools': the run started with tools it must not have. */
 export type AssistantAskFailure =
   | 'labs-off'

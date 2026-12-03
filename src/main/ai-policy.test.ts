@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 // config.ts imports electron; the policy only needs the default model and the
 // provider of a model id.
-const cfg = vi.hoisted(() => ({ defaultModel: 'claude-sonnet-5-5' }))
+const cfg = vi.hoisted(() => ({ defaultModel: 'claude-sonnet-5-5', claudeOn: true }))
 vi.mock('./config', () => ({
   getConfig: () => cfg,
+  isProviderEnabled: (id: string) => (id === 'claude' ? cfg.claudeOn : true),
   providerFor: (id: string | undefined) => (id?.startsWith('gpt-') ? 'codex' : id?.startsWith('gemini-') ? 'gemini' : 'claude'),
   // A slice of the bundled catalogue, in its order.
   MODELS: [
@@ -127,20 +128,39 @@ describe('resolvePolicy', () => {
       ['fast', 'claude-fable-5-1', 'claude-haiku-4-5'],
       ['balanced', 'claude-haiku-4-5', 'claude-haiku-4-5'],
       ['app', 'claude-fable-5-1', 'claude-fable-5-1'],
-      ['fast', 'gpt-6-sol', 'gpt-6-luna'],
-      ['balanced', 'gpt-6-astra', 'gpt-5.6-luna'],
-      ['app', 'gpt-6-astra', 'gpt-6-astra'],
-      ['fast', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'],
-      ['balanced', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'],
-      ['app', 'gemini-3.1-pro-preview', 'gemini-3.1-pro-preview']
+      // Another provider's default: Argos still answers on Claude, and 'app' has no Claude
+      // model to mean, so it is the cheap ceiling and never the flagship.
+      ['fast', 'gpt-6-sol', 'claude-haiku-4-5'],
+      ['balanced', 'gpt-6-astra', 'claude-sonnet-5-5'],
+      ['app', 'gpt-6-astra', 'claude-sonnet-5-5'],
+      ['fast', 'gemini-3.1-pro-preview', 'claude-haiku-4-5'],
+      ['balanced', 'gemini-3.1-pro-preview', 'claude-sonnet-5-5'],
+      ['app', 'gemini-3.1-pro-preview', 'claude-sonnet-5-5']
     ] as const)('%s on a %s default answers with %s', (tier, def, model) => {
       expect(tierModel(tier, def)).toBe(model)
     })
 
-    it('keeps the default provider whatever the tier, so a non-Claude default is still refused', () => {
-      for (const tier of ['fast', 'balanced', 'app'] as const) {
-        expect(tierModel(tier, 'gpt-6-sol').startsWith('gpt-')).toBe(true)
-        expect(tierModel(tier, 'gemini-3.1-pro-preview').startsWith('gemini-')).toBe(true)
+    it('stays on the default provider with Claude Code switched off, which the caller refuses', () => {
+      cfg.claudeOn = false
+      try {
+        expect(tierModel('fast', 'gpt-6-sol')).toBe('gpt-6-luna')
+        expect(tierModel('balanced', 'gpt-6-astra')).toBe('gpt-5.6-luna')
+        expect(tierModel('app', 'gpt-6-astra')).toBe('gpt-6-astra')
+        for (const tier of ['fast', 'balanced', 'app'] as const) {
+          expect(tierModel(tier, 'gemini-3.1-pro-preview').startsWith('gemini-')).toBe(true)
+        }
+      } finally {
+        cfg.claudeOn = true
+      }
+    })
+
+    it('never moves the other profiles onto Claude', () => {
+      cfg.defaultModel = 'gpt-6-astra'
+      try {
+        expect(resolvePolicy({ profile: 'headless-reasoning' }).model).toBe('gpt-5.6-luna')
+        expect(resolvePolicy({ profile: 'mcp-ask' }).model).toBe('gpt-5.6-luna')
+      } finally {
+        cfg.defaultModel = 'claude-sonnet-5-5'
       }
     })
 

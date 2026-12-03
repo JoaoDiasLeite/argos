@@ -1,4 +1,4 @@
-import { getConfig, MODELS, providerFor, ProviderId } from './config'
+import { getConfig, isProviderEnabled, MODELS, providerFor, ProviderId } from './config'
 
 /**
  * Least-privilege policy for every AI/SDK call in the app.
@@ -42,10 +42,13 @@ export interface ResolvePolicyInput {
   /** `mcp-ask` and `assistant`: MCP server names to expose as `mcp__<name>` tools. */
   mcpServerNames?: string[]
   /**
-   * `assistant` only: the tier the user chose for Argos (assistantPrefs.model), resolved
-   * against the provider of the default model. 'fast': that provider's cheapest model in
-   * the catalogue. 'balanced' (and absent): the cheap clamp, as every utility call.
-   * 'app': the default model as it is, unclamped.
+   * `assistant` only: the tier the user chose for Argos (assistantPrefs.model). Argos
+   * answers on Claude: on a Claude default the tier is resolved against that model, and on
+   * any other default against Claude's own tiers, while Claude Code is switched on.
+   * 'fast': the cheapest Claude model in the catalogue. 'balanced' (and absent): the cheap
+   * clamp, as every utility call. 'app': the default model as it is, unclamped, when it is
+   * a Claude one; the cheap ceiling otherwise, since there is no Claude model the user
+   * picked to spend on.
    */
   assistantTier?: 'fast' | 'balanced' | 'app'
 }
@@ -163,12 +166,23 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
       }
 
     case 'assistant': {
-      // The provider is the default model's, before the tier picks: a 'fast' Argos on a
-      // Codex default is a Codex model, which the caller refuses, never a Claude one.
+      // Argos runs on Claude whatever the app's default model is: only that engine reports
+      // its tools at init, which is what rule 4 checks (docs/ASSISTANT_PLAN.md). A Codex or
+      // Antigravity default therefore picks among Claude's tiers, and 'app' has no Claude
+      // model to mean, so it is the cheap ceiling. With Claude Code switched off the model
+      // stays the default provider's, which the caller refuses.
       const tier = input.assistantTier ?? 'balanced'
       const base = requestedModel && requestedModel.trim() ? requestedModel.trim() : fallback
-      const model =
-        tier === 'fast' ? fastModelFor(providerId) : tier === 'app' ? base : clampToCheapTier(providerId, requestedModel, fallback)
+      const onClaude = providerId !== 'claude' && isProviderEnabled('claude')
+      const model = onClaude
+        ? tier === 'fast'
+          ? fastModelFor('claude')
+          : CHEAP_CEILING.claude
+        : tier === 'fast'
+          ? fastModelFor(providerId)
+          : tier === 'app'
+            ? base
+            : clampToCheapTier(providerId, requestedModel, fallback)
       return {
         model,
         settingSources: [],
