@@ -130,6 +130,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Codex plan-usage badge (the Codex analog of ccPlanUsage below)
   codexUsage: (force?: boolean) => ipcRenderer.invoke('codex-usage:get', force),
+  // Antigravity's badge, keyed the same way (its one account is 'default')
+  agyUsage: (force?: boolean) => ipcRenderer.invoke('agy-usage:get', force),
 
   // Approvals (ops terminals)
   onApprovalRequest: (cb: (data: unknown) => void) => {

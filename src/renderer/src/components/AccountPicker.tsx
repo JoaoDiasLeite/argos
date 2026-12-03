@@ -26,7 +26,7 @@ interface Props {
 const PROVIDER_GROUPS: { label: string; provider: ProviderId }[] = [
   { label: 'Claude', provider: 'claude' },
   { label: 'Codex', provider: 'codex' },
-  { label: 'Gemini', provider: 'gemini' }
+  { label: 'Antigravity', provider: 'gemini' }
 ]
 
 export default function AccountPicker({

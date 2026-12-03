@@ -327,6 +327,7 @@ import { currentLanguage, t } from './i18n'
 import { initUpdater, getUpdaterState, checkNow, quitAndInstall } from './updater'
 import { getPlanUsageForIpc, startPlanUsageWatcher } from './plan-usage'
 import { getCodexAccountsUsage } from './codex-usage'
+import { getAgyAccountsUsage } from './agy-usage'
 import {
   syncExplorerContextMenu,
   extractLaunchAction,
@@ -2129,6 +2130,8 @@ ipcMain.handle('provider-accounts:login', (_, provider: AgentProvider, id: strin
 // Codex plan-usage badge — the Codex analog of 'cc:plan-usage' above, one entry
 // per Codex account keyed by account id (see codex-usage.ts).
 ipcMain.handle('codex-usage:get', (_, force?: boolean) => getCodexAccountsUsage(!!force))
+// The same badge for Antigravity's one account, from `agy usage --json` (agy-usage.ts).
+ipcMain.handle('agy-usage:get', (_, force?: boolean) => getAgyAccountsUsage(!!force))
 
 // ─── Ops runs (docs/OPS_AGENT_PLAN.md) ──────────────────────────────────────
 

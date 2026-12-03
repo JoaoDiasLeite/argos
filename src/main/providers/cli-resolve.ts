@@ -55,3 +55,23 @@ export function resolveGemini(): ResolvedCli {
   }
   return { command: 'gemini', prefixArgs: [] }
 }
+
+/**
+ * Antigravity's `agy`. Not an npm package: a native executable its own installer puts in
+ * `%LOCALAPPDATA%\agy\bin` on Windows and adds to the user's PATH. An app started from
+ * the Start menu before that PATH change reached it would not find a bare `agy`, so the
+ * installer's folder is tried first, then each PATH folder, for `agy.exe` itself: never a
+ * `.cmd`, which cannot be started without a shell (see above).
+ */
+export function resolveAgy(): ResolvedCli {
+  if (process.platform === 'win32') {
+    const dirs: string[] = []
+    if (process.env.LOCALAPPDATA) dirs.push(path.join(process.env.LOCALAPPDATA, 'agy', 'bin'))
+    for (const dir of (process.env.PATH ?? '').split(path.delimiter)) if (dir) dirs.push(dir)
+    for (const dir of dirs) {
+      const candidate = path.join(dir, 'agy.exe')
+      if (fs.existsSync(candidate)) return { command: candidate, prefixArgs: [] }
+    }
+  }
+  return { command: 'agy', prefixArgs: [] }
+}
