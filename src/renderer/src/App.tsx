@@ -575,6 +575,10 @@ export default function App() {
   const [codexAccountUsage, setCodexAccountUsage] = useState<
     Record<string, { utilization: number; resetsAt?: string; windowMinutes?: number }>
   >({})
+  // The same for Antigravity's one account, from `agy usage`.
+  const [geminiAccountUsage, setGeminiAccountUsage] = useState<
+    Record<string, { utilization: number; resetsAt?: string; windowMinutes?: number }>
+  >({})
 
   const activeIdRef = useRef(activeId)
   activeIdRef.current = activeId
@@ -977,6 +981,16 @@ export default function App() {
     window.electronAPI.codexUsage(false).then(setCodexAccountUsage).catch(() => {})
     if (!wasOn) void refreshProviderAccounts().catch(() => {})
   }, [enabledProviders.codex, refreshProviderAccounts])
+  // Antigravity likewise: while it was off main listed its account as not signed in
+  // without starting `agy` to ask.
+  const geminiWasOnRef = useRef(enabledProviders.gemini)
+  useEffect(() => {
+    const wasOn = geminiWasOnRef.current
+    geminiWasOnRef.current = enabledProviders.gemini
+    if (!enabledProviders.gemini) return
+    window.electronAPI.agyUsage(false).then(setGeminiAccountUsage).catch(() => {})
+    if (!wasOn) void refreshProviderAccounts().catch(() => {})
+  }, [enabledProviders.gemini, refreshProviderAccounts])
 
   // Per-account 5h-window usage, keyed by managed account id — the account picker
   // shows each account's own number inside its dropdown row (instead of a single
@@ -1244,6 +1258,7 @@ export default function App() {
       } else {
         setGeminiAccounts(next)
         setGeminiDefaultAccountId(nextDefault)
+        window.electronAPI.agyUsage(true).then(setGeminiAccountUsage).catch(() => {})
       }
       const name = next.find((a) => a.id === accountId)?.name
       setSessions((prev) =>
@@ -2330,7 +2345,7 @@ export default function App() {
     }
     if (defaultProvider === 'gemini') {
       const a = geminiAccounts.find((x) => x.id === geminiDefaultAccountId)
-      return a?.loggedIn ? { accountName: a.name } : null
+      return a?.loggedIn ? { accountName: a.name, ...geminiAccountUsage[a.id] } : null
     }
     const a = accounts.find((x) => x.id === homeStart.accountId)
     if (!a?.loggedIn) return null
@@ -2344,6 +2359,7 @@ export default function App() {
     codexAccountUsage,
     geminiAccounts,
     geminiDefaultAccountId,
+    geminiAccountUsage,
     accounts,
     accountUsage,
     homeStart.accountId
@@ -3208,6 +3224,7 @@ export default function App() {
               onManageAccounts={() => setAccountsOpen(true)}
               accountUsage={accountUsage}
               codexAccountUsage={codexAccountUsage}
+              geminiAccountUsage={geminiAccountUsage}
               onExploreProjects={() => setView('projects')}
               defaultModel={defaultModel}
               defaultAccountId={defaultAccountId}

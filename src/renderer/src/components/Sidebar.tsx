@@ -109,9 +109,11 @@ interface Props {
   /** Per-account 5h-window usage, keyed by managed account id — shown inside the picker dropdown. */
   accountUsage?: Record<string, { utilization: number; resetsAt?: string }>
   /** Per-account Codex usage (rateLimits.primary), keyed by Codex account id — the Codex
-   *  analog of `accountUsage` above. No Gemini equivalent: Antigravity's single
-   *  machine-wide login has no per-account usage to report. */
+   *  analog of `accountUsage` above. */
   codexAccountUsage?: Record<string, { utilization: number; resetsAt?: string; windowMinutes?: number }>
+  /** Antigravity's usage (its Gemini five-hour window, from `agy usage`), keyed by its one
+   *  account's id. */
+  geminiAccountUsage?: Record<string, { utilization: number; resetsAt?: string; windowMinutes?: number }>
   /** Jump to the Projects view (all historical chats, across accounts). */
   onExploreProjects: () => void
   /** App-wide default model/account — session badges only render when a session diverges from these. */
@@ -173,6 +175,7 @@ export default function Sidebar({
   onManageAccounts,
   accountUsage,
   codexAccountUsage,
+  geminiAccountUsage,
   onExploreProjects,
   defaultModel,
   defaultAccountId
@@ -424,14 +427,14 @@ export default function Sidebar({
   const accountDefaults: AccountDefaults = { defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId }
   const currentAccountId =
     selectedProvider === 'codex' ? currentCodexId : selectedProvider === 'gemini' ? currentGeminiId : currentClaudeId
-  // The in-effect account's own usage, shown as a badge on the collapsed row. Claude and
-  // Codex each have their own usage source; Gemini (Antigravity) has none to show.
+  // The in-effect account's own usage, shown as a badge on the collapsed row. Each CLI
+  // has its own usage source.
   const currentUsage =
     selectedProvider === 'claude'
       ? accountUsage?.[currentAccountId]
       : selectedProvider === 'codex'
         ? codexAccountUsage?.[currentAccountId]
-        : undefined
+        : geminiAccountUsage?.[currentAccountId]
   const visibleSessions = visibleSessionsFor(sessions, selectedProvider, currentAccountId, accountDefaults)
 
   // ── Session search ──────────────────────────────────────────────────────
@@ -766,7 +769,7 @@ export default function Sidebar({
                   [
                     ['Claude', 'claude' as ProviderId, accounts, currentClaudeId],
                     ['Codex', 'codex' as ProviderId, codexAccounts, currentCodexId],
-                    ['Gemini', 'gemini' as ProviderId, geminiAccounts, currentGeminiId]
+                    ['Antigravity', 'gemini' as ProviderId, geminiAccounts, currentGeminiId]
                   ] as const
                 ).map(([label, provider, list, currentId]) => {
                   if (list.length === 0) return null
@@ -781,7 +784,7 @@ export default function Sidebar({
                           ? accountUsage?.[a.id]
                           : provider === 'codex'
                             ? codexAccountUsage?.[a.id]
-                            : undefined
+                            : geminiAccountUsage?.[a.id]
                       const selected = provider === selectedProvider && a.id === currentId
                       return (
                         <button

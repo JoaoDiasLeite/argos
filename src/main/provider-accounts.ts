@@ -7,6 +7,7 @@ import { loadJsonFileGuarded, writeJsonFileAtomic } from './json-file'
 import { isPlainObject } from './json-load-pure'
 import { isStrictlyInside } from './path-contain-pure'
 import { checkCodexStatus } from './agent-clis'
+import { getAgyStatus } from './agy-usage'
 import { isProviderEnabled } from './config'
 import { openLinuxTerminal } from './linux-desktop'
 import { openMacTerminal } from './mac-terminal'
@@ -45,6 +46,8 @@ export interface ProviderAccount {
 
 export interface ProviderAccountStatus extends ProviderAccount {
   loggedIn: boolean
+  /** false: the CLI itself was not found. Only Antigravity reports it. */
+  installed?: boolean
   email?: string
   plan?: string
 }
@@ -315,10 +318,21 @@ export async function listProviderAccountStatus(
 ): Promise<{ accounts: ProviderAccountStatus[]; defaultAccountId: string }> {
   if (provider === 'gemini') {
     // Antigravity is a single machine-wide keyring login — present it as one fixed
-    // "Antigravity" account regardless of any legacy stored gemini accounts.
+    // "Antigravity" account regardless of any legacy stored gemini accounts. Whether it
+    // is installed and signed in comes from `agy usage` (agy-usage.ts), which starts
+    // nothing when Antigravity is switched off in Settings.
+    const status = await getAgyStatus()
     return {
       accounts: [
-        { id: 'default', name: 'Antigravity', provider: 'gemini', configDir: null, isDefault: true, loggedIn: true }
+        {
+          id: 'default',
+          name: 'Antigravity',
+          provider: 'gemini',
+          configDir: null,
+          isDefault: true,
+          loggedIn: status.loggedIn,
+          installed: status.installed
+        }
       ],
       defaultAccountId: 'default'
     }

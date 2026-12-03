@@ -12,7 +12,7 @@ interface Props {
   onChanged: () => void
 }
 
-const PROVIDER_LABEL: Record<AgentProvider, string> = { codex: 'Codex', gemini: 'Gemini' }
+const PROVIDER_LABEL: Record<AgentProvider, string> = { codex: 'Codex', gemini: 'Antigravity' }
 
 interface ProviderUiState {
   accounts: ProviderAccountStatus[]
@@ -363,6 +363,17 @@ export default function AccountsModal({ onClose, onChanged }: Props) {
     )
   }
 
+  // Its one account, as main read it from `agy usage`. Until that answer is in, nothing
+  // is claimed either way: no dot colour, and the neutral description.
+  const agy = providerUi.gemini.accounts[0]
+  const agyMeta = !agy
+    ? t('accounts.antigravity.meta')
+    : agy.installed === false
+      ? t('accounts.antigravity.notInstalled')
+      : agy.loggedIn
+        ? t('accounts.antigravity.meta')
+        : t('accounts.antigravity.signedOut')
+
   const renderAntigravitySection = () => (
     <section className="acct-section">
       <div className="eyebrow">Antigravity</div>
@@ -370,10 +381,10 @@ export default function AccountsModal({ onClose, onChanged }: Props) {
 
       <div className="acct-rows">
         <div className="acct-row">
-          <i className="acct-dot ok" />
+          <i className={`acct-dot ${agy ? (agy.loggedIn ? 'ok' : 'warn') : ''}`} />
           <div className="acct-body">
             <div className="acct-name">Antigravity</div>
-            <div className="acct-meta">{t('accounts.antigravity.meta')}</div>
+            <div className="acct-meta">{agyMeta}</div>
           </div>
           <div className="acct-actions">
             <button type="button" className="btn-ghost small" onClick={() => loginProviderAccount('gemini', 'default')} disabled={busy}>

@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'child_process'
-import { resolveCodex, resolveGemini } from './providers/cli-resolve'
+import { resolveAgy, resolveCodex } from './providers/cli-resolve'
 import { JsonRpcConnection } from './providers/jsonrpc'
 
 /**
@@ -33,7 +33,7 @@ function execCli(
   timeoutMs: number,
   envOverride?: Record<string, string>
 ): Promise<{ code: number; output: string }> {
-  const { command, prefixArgs } = id === 'codex' ? resolveCodex() : resolveGemini()
+  const { command, prefixArgs } = id === 'codex' ? resolveCodex() : resolveAgy()
   return new Promise((resolve) => {
     execFile(
       command,

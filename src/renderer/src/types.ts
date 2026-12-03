@@ -1346,6 +1346,8 @@ export interface ProviderAccountStatus {
   configDir: string | null
   isDefault: boolean
   loggedIn: boolean
+  /** false: the CLI itself was not found. Only Antigravity reports it. */
+  installed?: boolean
   email?: string
   plan?: string
 }
@@ -1990,6 +1992,8 @@ declare global {
 
       // Codex plan-usage badge (the Codex analog of ccPlanUsage below), keyed by account id
       codexUsage: (force?: boolean) => Promise<Record<string, CodexAccountUsage>>
+      // Antigravity's badge (src/main/agy-usage.ts): its one account, under 'default'
+      agyUsage: (force?: boolean) => Promise<Record<string, CodexAccountUsage>>
 
       // Approvals (ops terminals)
       onApprovalRequest: (cb: (data: ApprovalRequest) => void) => () => void
