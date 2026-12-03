@@ -3,8 +3,8 @@ import type { OpsIntervention } from '../types'
 /** Shapes shared by the Ops workspace and ChatTerminal for an ops terminal launch. The IPC
  *  itself is typed on window.electronAPI (types.ts); these name its pieces. */
 
-/** The CLI an ops terminal launches. */
-export type OpsTerminalProvider = 'claude' | 'codex' | 'gemini'
+/** The CLI an ops terminal launches. Never Antigravity: main refuses it (opsLaunchRefusal). */
+export type OpsTerminalProvider = 'claude' | 'codex'
 
 /** What the CLI's pty needs to reach the ops relay: its token env and the MCP config. */
 export interface OpsTerminalLaunch {

@@ -234,8 +234,16 @@ export function parseWslUnc(p?: string): { distro: string; linuxPath: string } |
 
 export const OPS_LOCAL_ONLY_ERROR = 'Ops terminals run in a local shell in this version.'
 
+export const OPS_NO_ANTIGRAVITY_ERROR = 'Ops terminals cannot run on Antigravity.'
+
 /**
  * Why an ops launch cannot go ahead in the terminal these options describe, or null.
+ *
+ * Never on Antigravity. `agy` reads MCP servers from its own `mcp_config.json` and from
+ * nowhere a single launch can point it at: it ignores GEMINI_CLI_SYSTEM_SETTINGS_PATH
+ * (measured on agy 1.5.23: a server named there never started, the same one in
+ * mcp_config.json did) and its `--settings` flag rejects `mcpServers`. An ops terminal
+ * there would be an agent with its own shell and no ops server.
  *
  * Local shells only in this phase. The relay the CLI spawns has to reach Argos over
  * ARGOS_OPS_PIPE, and on Windows that is a named pipe: a WSL distro cannot open a
@@ -244,10 +252,11 @@ export const OPS_LOCAL_ONLY_ERROR = 'Ops terminals run in a local shell in this 
  * a remote host, an explicit distro, or (on Windows) a folder on a WSL share.
  */
 export function opsLaunchRefusal(
-  opts: { ops?: unknown; remoteHostId?: string; wslDistro?: string; cwd?: string },
+  opts: { ops?: unknown; provider?: string; remoteHostId?: string; wslDistro?: string; cwd?: string },
   platform: string
 ): string | null {
   if (!opts.ops) return null
+  if (opts.provider === 'gemini') return OPS_NO_ANTIGRAVITY_ERROR
   if (opts.remoteHostId) return OPS_LOCAL_ONLY_ERROR
   if (platform === 'win32' && (opts.wslDistro || parseWslUnc(opts.cwd))) return OPS_LOCAL_ONLY_ERROR
   return null
