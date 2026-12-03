@@ -83,7 +83,7 @@ export default {
   'assistant.ask.engineMissing': 'The CLI for the default model is not installed (Settings, General).',
   'assistant.ask.signedOut': 'The default account is signed out. Sign in and try again.',
   'assistant.ask.tools': 'Stopped: the run started with tools it must not have.',
-  'assistant.ask.provider': 'For now Argos answers only with a Claude model. Make one the default model (Settings, General).',
+  'assistant.ask.provider': 'Argos answers through Claude Code, which is switched off. Switch it on in Settings to ask.',
   'assistant.ask.stopped': 'Stopped before an answer came.',
   'assistant.ask.budgetSpent': 'Today\'s budget for Argos is used up. Change it in Settings, General, or ask anyway.',
   'assistant.notice.intervention.approval': 'The intervention "{name}" is waiting for your approval.',

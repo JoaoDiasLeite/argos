@@ -59,14 +59,16 @@ for that one question:
 - `cli_updates`: how the last update of the agent CLIs went, per CLI and place (a WSL
   distro by position, not name), with versions and an enum result, never the error text.
 
-Its model is a setting (`assistantPrefs.model`): `fast` is the provider's tier-1 model in
-the catalogue (Haiku on Claude), `balanced` the cheap clamp (the default), `app` the
-default model unclamped. A failed question shows one fixed line for its reason (plan
+Its model is a setting (`assistantPrefs.model`), always a Claude model: `fast` is Claude's
+tier-1 model in the catalogue (Haiku), `balanced` the cheap clamp (the default), `app` the
+default model unclamped. When the app's default model is Codex's or Antigravity's, `fast`
+and `balanced` mean the same and `app` is the cheap ceiling, as there is no Claude model
+the user picked. A failed question shows one fixed line for its reason (plan
 limit, signed out, CLI missing, timeout, stopped, budget, tools, provider, other); the
 engine's own error text goes to the log only.
 
-While it looks something up the caption says so ("A ver o plano da semana…"). On any other
-default model Argos does not answer at all: it says so and gives the reason (rule 4).
+While it looks something up the caption says so ("A ver o plano da semana…"). With Claude
+Code switched off Argos does not answer at all: it says so and gives the reason (rule 4).
 
 Asked to do something, Argos says it cannot yet and names where in the app to do it.
 
@@ -121,7 +123,9 @@ has no changelog entry while it is hidden.
    The check depends on what each adapter reports at init. Codex and Gemini report no
    tools, so on them it proves nothing: Codex's read-only sandbox still gives the model a
    shell, and Gemini switches to `yolo` once an MCP server is attached. Argos therefore
-   refuses to answer on any default model that is not Claude (`reason: 'provider'`).
+   answers on Claude whatever the app's default model is, and refuses when Claude Code is
+   switched off (`reason: 'provider'`). Antigravity's `agy` was measured since (1.5.23): it
+   reports its tools at init but cannot start without its 60 built-ins.
 5. **Only the servers Argos attaches.** The run is started with `strictMcpConfig` and
    with the account's claude.ai connectors turned off. Without that, those connectors
    (Drive, Atlassian and the like) attach themselves whenever they connect before the
@@ -188,9 +192,9 @@ an assistant that is meant to span the app; rule 1 is what was kept of them.
   The view reveals it a little at a time so it reads as said.
 - Argos knows the snapshot and its four lookups, nothing else: not a server's live
   state, not a command's output, not what was said in a chat, not the files of a project.
-- Argos answers only when the default model is Claude. On Codex or Antigravity it refuses,
-  because rule 4's check cannot hold there yet. The roadmap's phase 3 gates any change to
-  that on a spike.
+- Argos answers only on Claude, because rule 4's check cannot hold on Codex or Antigravity.
+  With another provider's model as the app default it still answers, on Claude Code's
+  plan; with Claude Code switched off it refuses.
 - `plan_usage` was only seen answering "unavailable": the test instance's account is not
   authorised for the usage endpoint. Its mapping is covered by a unit test.
 - The conversation and the notices are forgotten when the window closes.
