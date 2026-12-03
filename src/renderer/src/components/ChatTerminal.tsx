@@ -884,12 +884,11 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
         resumeSessionId: resumeRef.current,
         pinSessionId: pinRef.current,
         ...(opsRef.current ? { ops: opsRef.current } : {}),
-        // Claude Code and Antigravity take a first message on their command line and submit
-        // it themselves once ready, which typing into a TUI could not be relied on to do.
-        // Main decides whether it can (a local shell, a session being created, not resumed)
-        // and says so in promptOnCommandLine. Not once it has been sent: a Restart comes
-        // through here.
-        ...((provider === 'claude' || provider === 'gemini') && promptRef.current && !sentPromptRef.current
+        // Claude Code takes a first message on its command line and submits it itself once
+        // it is ready, which typing into its TUI could not be relied on to do. Main decides
+        // whether it can (a local shell, a session being created, not resumed) and says so
+        // in promptOnCommandLine. Not once it has been sent: a Restart comes through here.
+        ...(provider === 'claude' && promptRef.current && !sentPromptRef.current
           ? { initialPrompt: promptRef.current }
           : {}),
         cols,

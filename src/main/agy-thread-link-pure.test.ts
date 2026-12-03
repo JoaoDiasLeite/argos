@@ -101,6 +101,37 @@ describe('agyThreads', () => {
     ])
   })
 
+  it('gives two chats in one folder their own conversations, each placed by its first prompt', () => {
+    const second = T0 + 300_000
+    const threads = agyThreads(
+      [
+        { workspace: 'C:\\repo', timestamp: T0 + 400, display: 'chat one, first prompt' },
+        { workspace: 'C:\\repo', timestamp: second + 400, display: 'chat two, first prompt' }
+      ],
+      [
+        { id: ID_A, createdAtMs: T0 },
+        { id: ID_B, createdAtMs: second }
+      ]
+    )
+    const chats = [
+      { id: 'two', cwd: 'C:\\repo', startedAt: second - 10_000 },
+      { id: 'one', cwd: 'C:\\repo', startedAt: T0 - 10_000 }
+    ]
+    expect(pickThreadsForChats(chats, threads)).toEqual({ one: ID_A, two: ID_B })
+  })
+
+  it('cannot tell a chat whose own conversation is unplaced from the next one in its folder', () => {
+    // Why the first message is typed and not given as -i (see agyLaunch): with chat one's
+    // conversation missing from the history, chat one is handed chat two's.
+    const second = T0 + 300_000
+    const threads = agyThreads([{ workspace: 'C:\\repo', timestamp: second + 400, display: 'chat two' }], [
+      { id: ID_A, createdAtMs: T0 },
+      { id: ID_B, createdAtMs: second }
+    ])
+    expect(threads.map((t) => t.id)).toEqual([ID_B])
+    expect(pickThreadsForChats([{ id: 'one', cwd: 'C:\\repo', startedAt: T0 - 10_000 }], threads)).toEqual({ one: ID_B })
+  })
+
   it('feeds the Codex matcher: each chat takes the conversation it started', () => {
     const threads = agyThreads(
       [

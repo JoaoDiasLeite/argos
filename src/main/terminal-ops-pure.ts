@@ -168,20 +168,21 @@ export function claudeChain(
 
 /**
  * Antigravity's launch line for a local shell: `agy`, resuming the conversation this chat
- * is linked to when it has one, or handed the chat's first message when it starts one.
+ * is linked to when it has one.
  *
  * No fallback chain, unlike claudeChain: an interactive `agy --resume <id>` whose
  * conversation is gone prints a warning and carries on as a new session (measured on agy
  * 1.5.23), so there is no failed step to recover from.
  *
- * `-i` runs the first message as agy's own initial prompt, which it submits once it is
- * ready, where typing it into the TUI raced the input box's mount. It is never given on a
- * resume, which already has its task. The value is read from INITIAL_PROMPT_ENV, as
- * Claude's is. `resumeId` must already be checked (safeResumeId): it goes on the line bare.
+ * The chat's first message is still typed in, not given as `-i`, although agy would
+ * submit that itself: agy leaves an `-i` prompt out of its history.jsonl, which is how a
+ * chat finds the conversation it started (agy-thread-link-pure.ts). A chat started that
+ * way would have nothing placing its own conversation, and would claim the next one
+ * started in its folder instead. `resumeId` must already be checked (safeResumeId): it
+ * goes on the line bare.
  */
-export function agyLaunch(kind: ShellKind, resumeId: string, withPrompt = false): string {
-  const arg = withPrompt && !resumeId ? initialPromptArg(kind) : null
-  return `agy${resumeId ? ` --resume ${resumeId}` : ''}${arg ? ` -i ${arg}` : ''}`
+export function agyLaunch(resumeId: string): string {
+  return resumeId ? `agy --resume ${resumeId}` : 'agy'
 }
 
 /**

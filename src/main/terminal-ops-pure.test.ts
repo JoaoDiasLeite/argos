@@ -69,25 +69,13 @@ describe('quoteArgs for the ops flags', () => {
 describe('agyLaunch', () => {
   const ID = '18cce8d0-5d85-434f-9c35-545b02edda1b'
 
-  it('is a bare agy for a chat with no conversation and no message', () => {
-    for (const kind of ['pwsh', 'powershell', 'cmd', 'unix'] as const) expect(agyLaunch(kind, '')).toBe('agy')
+  it('is a bare agy for a chat with no conversation', () => {
+    expect(agyLaunch('')).toBe('agy')
   })
 
-  it('resumes the linked conversation, and gives a resume no message', () => {
-    expect(agyLaunch('pwsh', ID)).toBe(`agy --resume ${ID}`)
-    expect(agyLaunch('unix', ID, true)).toBe(`agy --resume ${ID}`)
-  })
-
-  it("hands a new conversation its first message from the pty's env, per shell", () => {
-    expect(agyLaunch('pwsh', '', true)).toBe('agy -i "$env:ARGOS_INITIAL_PROMPT"')
-    expect(agyLaunch('powershell', '', true)).toBe('agy -i "$env:ARGOS_INITIAL_PROMPT"')
-    expect(agyLaunch('cmd', '', true)).toBe('agy -i "%ARGOS_INITIAL_PROMPT%"')
-    expect(agyLaunch('unix', '', true)).toBe('agy -i "$ARGOS_INITIAL_PROMPT"')
-  })
-
-  it('leaves the message to be typed where the env does not reach the CLI', () => {
-    expect(agyLaunch('wsl', '', true)).toBe('agy')
-    expect(agyLaunch('ssh', '', true)).toBe('agy')
+  it('resumes the linked conversation, and never carries a message', () => {
+    expect(agyLaunch(ID)).toBe(`agy --resume ${ID}`)
+    expect(agyLaunch(ID)).not.toContain('-i')
   })
 })
 

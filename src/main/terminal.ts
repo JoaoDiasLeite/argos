@@ -832,14 +832,12 @@ export async function createTerminal(
       const resumeId = safeResumeId(opts.resumeSessionId) || ''
       const pinId = resumeId ? '' : safeResumeId(opts.pinSessionId) || ''
       // The first message rides on the command line only when this launch creates the
-      // session: never on a chat's resume, which already has its task. Claude Code takes
-      // it as its positional prompt and Antigravity as `-i`; Codex types it. The
-      // exception is an ops resume (a resumed intervention): a new run in an
+      // session: never on a chat's resume, which already has its task. Codex and Gemini
+      // type it (for Antigravity on purpose: see agyLaunch). The exception is an ops resume (a resumed intervention): a new run in an
       // old conversation, whose message goes on the --resume step, with the fallback
       // variant on the create step behind it (claudeChain's withResumePrompt).
       const opsResume = provider === 'claude' && !!resumeId && !!ops
-      const prompt =
-        (provider === 'claude' || provider === 'gemini') && !resumeId ? initialPromptValue(kind, opts.initialPrompt) : null
+      const prompt = provider === 'claude' && !resumeId ? initialPromptValue(kind, opts.initialPrompt) : null
       const resumePrompt = opsResume ? initialPromptValue(kind, opts.initialPrompt) : null
       const fallbackPrompt = resumePrompt ? initialPromptValue(kind, opts.resumeFallbackPrompt) : null
       const createPrompt = prompt ?? fallbackPrompt
@@ -1107,8 +1105,8 @@ function buildCliInvocation(
     // own PATH (including a Windows .cmd shim), so no node-entry resolution is needed.
     // `sessionId` is a conversation to resume only when it is not a pinned id to create
     // under (createFirst): agy takes no id for a new conversation, so a pin means nothing
-    // to it. See agyLaunch for the resume and the first message.
-    return agyLaunch(kind, createFirst ? '' : sessionId, withPrompt)
+    // to it.
+    return agyLaunch(createFirst ? '' : sessionId)
   }
 
   // codex
