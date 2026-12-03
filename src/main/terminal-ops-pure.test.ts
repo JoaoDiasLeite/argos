@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
+  agyEnsured,
   agyLaunch,
+  agyLoginBat,
   claudeChain,
   claudeOpsFlags,
   initialPromptArg,
@@ -76,6 +78,43 @@ describe('agyLaunch', () => {
   it('resumes the linked conversation, and never carries a message', () => {
     expect(agyLaunch(ID)).toBe(`agy --resume ${ID}`)
     expect(agyLaunch(ID)).not.toContain('-i')
+  })
+})
+
+describe('agyEnsured', () => {
+  it('installs with the official script when agy is missing, then launches', () => {
+    for (const kind of ['pwsh', 'powershell', 'cmd'] as const) {
+      const line = agyEnsured(kind, 'agy --resume x')
+      expect(line).toContain('https://antigravity.google/cli/install.ps1')
+      expect(line.endsWith('agy --resume x')).toBe(true)
+    }
+    const unix = agyEnsured('unix', 'agy')
+    expect(unix).toContain('command -v agy >/dev/null 2>&1 || {')
+    expect(unix).toContain('https://antigravity.google/cli/install.sh')
+    expect(unix.endsWith('; agy')).toBe(true)
+  })
+
+  it('puts the install folder on PATH before looking, so a fresh install is found', () => {
+    expect(agyEnsured('pwsh', 'agy')).toMatch(/^\$env:Path = \$env:LOCALAPPDATA \+ '\\agy\\bin;' \+ \$env:Path; /)
+    expect(agyEnsured('cmd', 'agy')).toMatch(/^set PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%& /)
+    expect(agyEnsured('unix', 'agy')).toMatch(/^PATH="\$HOME\/\.local\/bin:\$PATH"; export PATH; /)
+  })
+
+  it('keeps the cmd line free of double quotes, with the pipe escaped', () => {
+    const line = agyEnsured('cmd', 'agy')
+    expect(line).not.toContain('"')
+    expect(line).toContain('install.ps1 ^| iex')
+  })
+})
+
+describe('agyLoginBat', () => {
+  it('is pure ASCII, reads the folder from the environment and ends by calling agy', () => {
+    const bat = agyLoginBat()
+    expect(/^[\x00-\x7f]*$/.test(bat)).toBe(true)
+    expect(bat).toContain('set "PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%"')
+    expect(bat).toContain('if errorlevel 1 (')
+    expect(bat.trimEnd().endsWith('call agy')).toBe(true)
+    expect(bat.split('\r\n').length).toBe(9)
   })
 })
 

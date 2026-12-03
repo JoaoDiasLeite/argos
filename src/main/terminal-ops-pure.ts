@@ -185,6 +185,75 @@ export function agyLaunch(resumeId: string): string {
   return resumeId ? `agy --resume ${resumeId}` : 'agy'
 }
 
+/** Antigravity's own installers (antigravity.google/docs, "Download and install"). They ask
+ *  nothing, need no admin rights and check the download against a SHA-512. */
+const AGY_INSTALL_PS1 = 'irm https://antigravity.google/cli/install.ps1 | iex'
+const AGY_INSTALL_SH = 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+const AGY_INSTALLING = 'Antigravity CLI not found. Installing it from antigravity.google...'
+
+/**
+ * `launch` (an agyLaunch line) for a local shell, behind a check that installs Antigravity
+ * when `agy` is not there: a machine without it only answered "'agy' is not recognized".
+ * Local shells only. A WSL distro and an SSH host keep the bare line: installing software
+ * over a hop is not something a chat does on its own.
+ *
+ * The installer's folder goes on PATH first, for this shell alone. The installer adds it
+ * to the user's PATH, but Argos and every shell it starts still carry the PATH from before
+ * the install, so without this the `agy` right after a good install would fail the same.
+ *
+ * A good install clears the screen before the launch. The notice is what holds a chat's
+ * first message back in the renderer (HOLD_PROMPT_RE in ChatTerminal.tsx), so that it is
+ * not typed into the installer; a failed install leaves it, and the error, on screen. In
+ * PowerShell the installer is run inside this very shell and throws when it fails, hence
+ * the try: without it the shell would end there.
+ *
+ * Every line is a constant apart from `launch`. The cmd one holds no double quote on
+ * purpose: node-pty escapes those as `\"` on the way to `cmd /c`, which cmd does not read
+ * as a quote. That is also why its pipe is `^|` (inside the parentheses, to PowerShell).
+ */
+export function agyEnsured(kind: 'pwsh' | 'powershell' | 'cmd' | 'unix', launch: string): string {
+  if (kind === 'pwsh' || kind === 'powershell') {
+    return (
+      `$env:Path = $env:LOCALAPPDATA + '\\agy\\bin;' + $env:Path; ` +
+      `if (-not (Get-Command agy -ErrorAction SilentlyContinue)) { Write-Host '${AGY_INSTALLING}'; try { ${AGY_INSTALL_PS1}; Clear-Host } catch { Write-Host $_ } }; ` +
+      launch
+    )
+  }
+  if (kind === 'cmd') {
+    return (
+      `set PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%& ` +
+      `(where agy >nul 2>nul || (echo ${AGY_INSTALLING}& ` +
+      `powershell -NoProfile -ExecutionPolicy Bypass -Command ${AGY_INSTALL_PS1.replace('|', '^|')} && cls)) & ` +
+      launch
+    )
+  }
+  return (
+    `PATH="$HOME/.local/bin:$PATH"; export PATH; ` +
+    `command -v agy >/dev/null 2>&1 || { echo '${AGY_INSTALLING}'; ${AGY_INSTALL_SH} && clear; }; ` +
+    launch
+  )
+}
+
+/**
+ * The batch file behind the Antigravity sign-in window on Windows: the same check as
+ * agyEnsured, written as a file, where double quotes are safe. Pure ASCII, and the folder
+ * comes from the environment at run time, never written into the script: cmd reads a .bat
+ * in the OEM codepage, which corrupts an accented profile path.
+ */
+export function agyLoginBat(): string {
+  return [
+    '@echo off',
+    'set "PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%"',
+    'where agy >nul 2>nul',
+    'if errorlevel 1 (',
+    `echo ${AGY_INSTALLING}`,
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "${AGY_INSTALL_PS1}"`,
+    ')',
+    'call agy',
+    ''
+  ].join('\r\n')
+}
+
 /**
  * The whole line typed into a wsl/ssh chat's interactive shell to start its CLI: clear the
  * screen, run `body`, and then end the shell with the CLI's own status. A chat terminal is
