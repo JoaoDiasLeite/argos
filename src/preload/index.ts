@@ -470,6 +470,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     claimed: string[],
     accountId?: string
   ) => ipcRenderer.invoke('codex:link-threads', chats, claimed, accountId),
+  agyLinkThreads: (chats: { id: string; cwd: string; startedAt: number }[], claimed: string[]) =>
+    ipcRenderer.invoke('agy:link-threads', chats, claimed),
 
   // Session tags + label vocabulary
   ccSetSessionTags: (sourceId: string, encodedDir: string, sessionId: string, tags: string[]) =>

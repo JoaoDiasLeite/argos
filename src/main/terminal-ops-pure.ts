@@ -167,6 +167,24 @@ export function claudeChain(
 }
 
 /**
+ * Antigravity's launch line for a local shell: `agy`, resuming the conversation this chat
+ * is linked to when it has one, or handed the chat's first message when it starts one.
+ *
+ * No fallback chain, unlike claudeChain: an interactive `agy --resume <id>` whose
+ * conversation is gone prints a warning and carries on as a new session (measured on agy
+ * 1.5.23), so there is no failed step to recover from.
+ *
+ * `-i` runs the first message as agy's own initial prompt, which it submits once it is
+ * ready, where typing it into the TUI raced the input box's mount. It is never given on a
+ * resume, which already has its task. The value is read from INITIAL_PROMPT_ENV, as
+ * Claude's is. `resumeId` must already be checked (safeResumeId): it goes on the line bare.
+ */
+export function agyLaunch(kind: ShellKind, resumeId: string, withPrompt = false): string {
+  const arg = withPrompt && !resumeId ? initialPromptArg(kind) : null
+  return `agy${resumeId ? ` --resume ${resumeId}` : ''}${arg ? ` -i ${arg}` : ''}`
+}
+
+/**
  * The whole line typed into a wsl/ssh chat's interactive shell to start its CLI: clear the
  * screen, run `body`, and then end the shell with the CLI's own status. A chat terminal is
  * the CLI and nothing else, so when the CLI ends the pty has to end with it (and the

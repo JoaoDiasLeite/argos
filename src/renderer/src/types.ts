@@ -84,8 +84,14 @@ export interface Session {
    * one conversation must not be repointed at another.
    */
   codexThreadId?: string
+  /**
+   * The Antigravity conversation this chat's terminal started, when its provider is
+   * Gemini. Claimed after the fact like `codexThreadId` (agy-thread-link-pure.ts), written
+   * once, and what the chat's terminal resumes when it is reopened (`agy --resume`).
+   */
+  agyConversationId?: string
   /** When this chat's embedded terminal first came up, in ms. The lower bound on which
-   *  Codex conversations can be this chat's. */
+   *  Codex or Antigravity conversations can be this chat's. */
   terminalStartedAt?: number
   /** Which Codex account this chat runs under, when its provider is Codex. */
   codexAccountId?: string
@@ -2325,6 +2331,11 @@ declare global {
         chats: { id: string; cwd: string; startedAt: number }[],
         claimed: string[],
         accountId?: string
+      ) => Promise<Record<string, { threadId: string; title: string | null }>>
+      /** The same for Antigravity terminal chats, which have one history on the machine. */
+      agyLinkThreads: (
+        chats: { id: string; cwd: string; startedAt: number }[],
+        claimed: string[]
       ) => Promise<Record<string, { threadId: string; title: string | null }>>
       /** Move the project's real folder on disk, and re-key everything that named it. */
       ccProjectMove: (

@@ -269,8 +269,9 @@ export default function Chat({
             wslDistro={session.wslDistro}
             remoteHostId={session.remoteHostId}
             /* Two ids, two intentions: resume the conversation this chat already has,
-               or create one under the id it reserved before ever starting. */
-            resumeSessionId={session.claudeSessionId}
+               or create one under the id it reserved before ever starting. An Antigravity
+               chat's conversation is the one it was linked to after it started. */
+            resumeSessionId={terminalProvider === 'gemini' ? session.agyConversationId : session.claudeSessionId}
             pinSessionId={session.terminalSessionId}
             initialPrompt={initialTerminalPrompt}
             onInitialPromptSent={onInitialTerminalPromptSent}
