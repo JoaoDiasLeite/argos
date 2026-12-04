@@ -520,7 +520,7 @@ let pwshAvailable: boolean | null = null
 function hasPwsh(): boolean {
   if (pwshAvailable !== null) return pwshAvailable
   try {
-    const result = spawnSync('where', ['pwsh.exe'], { stdio: 'ignore' })
+    const result = spawnSync('where', ['pwsh.exe'], { stdio: 'ignore', windowsHide: true })
     pwshAvailable = result.status === 0
   } catch {
     pwshAvailable = false
@@ -533,7 +533,8 @@ function hasPwsh(): boolean {
 function hasCommand(cmd: string): boolean {
   try {
     const result = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
-      stdio: 'ignore'
+      stdio: 'ignore',
+      windowsHide: true
     })
     return result.status === 0
   } catch {
