@@ -101,6 +101,7 @@ const main: Record<keyof typeof en, string> = {
   'ipc.prompts.textInvalid': 'O texto do prompt está em falta ou é demasiado longo.',
   'ipc.ai.modelError': 'O modelo devolveu um erro.',
   'ipc.ai.unparsableJson': 'Não foi possível interpretar a resposta do modelo como JSON.',
+  'ipc.ai.timedOut': 'O modelo não respondeu em {s} s e foi parado. Tenta outra vez.',
   'ipc.ai.noForgeMcp':
     'Não foi encontrado nenhum servidor MCP do GitLab ou do GitHub (verificados local e WSL). Configura um na CLI e tenta novamente.',
   'ipc.ai.wslBackfillFailed': 'A execução de preenchimento no WSL falhou.',
