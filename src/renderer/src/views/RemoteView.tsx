@@ -146,7 +146,6 @@ function hostToInput(h: SshHostPublic): SshHostInput {
     vpns: h.vpns,
     vpnId: h.vpnId,
     vpnAutoUp: h.vpnAutoUp,
-    // Not on the form, but carried so that saving the form does not drop it.
     statusServices: h.statusServices
   }
 }
@@ -301,6 +300,8 @@ export default function RemoteView({
   const [editing, setEditing] = useState<SshHostInput | null>(null)
   // The tags field as typed ("a, b,"): the list is only built when saving.
   const [tagsText, setTagsText] = useState('')
+  // Same for the Status pane's service list: split when saving, validated in main.
+  const [statusServicesText, setStatusServicesText] = useState('')
   // "Edit notes" opens the same form and lands in the notes box.
   const focusNotesRef = useRef(false)
   const [selectedTags, setSelectedTags] = useState<string[]>([])
@@ -536,6 +537,7 @@ export default function RemoteView({
     editorOpenedAt.current = Date.now()
     setWriteError(null)
     setTagsText((h.tags ?? []).join(', '))
+    setStatusServicesText((h.statusServices ?? []).join(', '))
     focusNotesRef.current = focusNotes
     setEditing(h)
   }
@@ -548,7 +550,7 @@ export default function RemoteView({
     savingRef.current = true
     setSaving(true)
     try {
-      const res = await window.electronAPI.sshSave({ ...editing, tags: parseTagsText(tagsText) })
+      const res = await window.electronAPI.sshSave({ ...editing, tags: parseTagsText(tagsText), statusServices: parseTagsText(statusServicesText) })
       if (!res.ok) {
         // Nothing was written: the sheet stays open with what was typed.
         setWriteError(res.error)
@@ -1714,6 +1716,19 @@ export default function RemoteView({
                     onChange={(e) => setTagsText(e.target.value)}
                   />
                   <p className="help">{t('remote.form.tagsHelp')}</p>
+                </div>
+                <div className="form-group">
+                  <label>
+                    {t('remote.form.statusServices')}<span className="optional">{t('remote.form.optional')}</span>
+                  </label>
+                  <input
+                    className="text-input mono"
+                    value={statusServicesText}
+                    placeholder={t('remote.form.statusServicesPlaceholder')}
+                    onChange={(e) => setStatusServicesText(e.target.value)}
+                    spellCheck={false}
+                  />
+                  <p className="help">{t('remote.form.statusServicesHelp')}</p>
                 </div>
                 <div className="form-group">
                   <label>

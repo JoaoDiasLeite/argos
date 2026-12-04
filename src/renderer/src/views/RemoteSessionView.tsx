@@ -4,6 +4,7 @@ import ChatTerminal from '../components/ChatTerminal'
 import RemoteTerminal from '../components/RemoteTerminal'
 import SftpBrowser from '../components/SftpBrowser'
 import ContainersPanel from '../components/ContainersPanel'
+import StatusPanel from '../components/StatusPanel'
 import LocalBrowser from '../components/LocalBrowser'
 import FileEditor from '../components/FileEditor'
 import PortForwardsButton from '../components/PortForwardsButton'
@@ -155,7 +156,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   // `~` stands for. A ref: read by the terminal's cwd reports, not rendered.
   const homeRef = useRef<string | null>(null)
   const [pathInput, setPathInput] = useState(cwd)
-  const [panel, setPanel] = useState<'files' | 'history' | 'containers'>('files')
+  const [panel, setPanel] = useState<'files' | 'history' | 'containers' | 'status'>('files')
   const [openFile, setOpenFile] = useState<string | null>(null)
   const [remoteHistory, setRemoteHistory] = useState<string[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -374,7 +375,10 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
       <button type="button" className={panel === 'history' ? 'on' : ''} onClick={openHistoryPanel}>{t('remote.session.history')}</button>
       {/* SSH only for now: the listing rides the host's ssh2 connection. */}
       {isSsh && (
-        <button type="button" className={panel === 'containers' ? 'on' : ''} onClick={() => setPanel('containers')}>{t('remote.session.containers')}</button>
+        <>
+          <button type="button" className={panel === 'containers' ? 'on' : ''} onClick={() => setPanel('containers')}>{t('remote.session.containers')}</button>
+          <button type="button" className={panel === 'status' ? 'on' : ''} onClick={() => setPanel('status')}>{t('remote.session.status')}</button>
+        </>
       )}
     </div>
   )
@@ -478,6 +482,8 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
               barSlot={paneSwitch}
               onOpen={(c, name, mode) => onOpenContainer?.(c, name, mode)}
             />
+          ) : panel === 'status' && isSsh ? (
+            <StatusPanel hostId={target.host.id} ready={status === 'connected'} barSlot={paneSwitch} />
           ) : panel === 'files' ? (
             isSsh ? (
               <SftpBrowser
