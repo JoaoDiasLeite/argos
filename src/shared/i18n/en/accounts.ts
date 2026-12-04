@@ -24,7 +24,7 @@ export default {
   'antigravity.intro': 'Gemini models run through Antigravity, Google’s agentic CLI, launched with {cmd}. It uses a single machine-wide login stored in your OS keyring, so there is just one account.',
   'antigravity.meta': 'Machine-wide login via agy, stored in your OS keyring',
   'antigravity.signedOut': 'Not signed in, or agy could not be reached. Log in to sign in.',
-  'antigravity.notInstalled': 'agy was not found on this computer. Install Antigravity, then log in.',
+  'antigravity.notInstalled': 'agy was not found on this computer. Log in installs Antigravity first, then opens it.',
   'antigravity.loginHint': 'Log in opens Antigravity in a terminal. Complete the Google sign-in there.',
 
   // Account picker

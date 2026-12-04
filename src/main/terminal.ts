@@ -33,6 +33,7 @@ import {
 import { BusyTracker, isMouseClick, isTerminalReport } from './terminal-busy-pure'
 import { isApprovalNotification, OscScanner } from './terminal-osc-pure'
 import {
+  agyEnsured,
   agyLaunch,
   claudeChain,
   claudeOpsFlags,
@@ -1106,7 +1107,8 @@ function buildCliInvocation(
     // `sessionId` is a conversation to resume only when it is not a pinned id to create
     // under (createFirst): agy takes no id for a new conversation, so a pin means nothing
     // to it.
-    return agyLaunch(createFirst ? '' : sessionId)
+    // Behind a check that installs it first when this machine does not have it (agyEnsured).
+    return agyEnsured(kind, agyLaunch(createFirst ? '' : sessionId))
   }
 
   // codex
@@ -1227,7 +1229,7 @@ export function startCliInTerminal(
     if (provider === 'gemini') {
       // Over a wsl/ssh hop the shell ends with the CLI, as for claude (typedLaunchLine).
       if (kind === 'wsl' || kind === 'ssh') writeLaunch(id, p, typedLaunchLine('agy'))
-      else p.write(`${clear}agy${kind === 'pwsh' || kind === 'powershell' || kind === 'cmd' ? '\r' : '\n'}`)
+      else p.write(`${clear}${agyEnsured(kind, 'agy')}${kind === 'unix' ? '\n' : '\r'}`)
       return { ok: true }
     }
 

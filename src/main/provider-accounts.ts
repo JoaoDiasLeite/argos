@@ -12,6 +12,7 @@ import { isProviderEnabled } from './config'
 import { openLinuxTerminal } from './linux-desktop'
 import { openMacTerminal } from './mac-terminal'
 import { shownCommand } from './mac-terminal-pure'
+import { agyEnsured, agyLoginBat } from './terminal-ops-pure'
 
 /**
  * Multi-account support for Codex and Gemini logins — the Codex/Gemini analog of
@@ -243,7 +244,12 @@ export async function loginProviderAccount(
   // Gemini/Antigravity has exactly one machine-wide login (OS keyring, not a config
   // dir), so it always uses the bare command — never a per-account env override, which
   // would only relocate config while the credentials stayed in the keyring anyway.
-  if (!account || !dir || provider === 'gemini') {
+  if (provider === 'gemini') {
+    // Antigravity may not be on this machine at all: the window installs it first when
+    // `agy` is missing (agyEnsured), where a bare `agy` only answered "not recognized".
+    return launchLoginTerminal('gemini-default', bareCommand, {}, { bat: agyLoginBat(), sh: agyEnsured('unix', bareCommand) })
+  }
+  if (!account || !dir) {
     return launchLoginTerminal(`${provider}-default`, bareCommand, {})
   }
   fs.mkdirSync(dir, { recursive: true })
@@ -261,12 +267,15 @@ export async function loginProviderAccount(
 async function launchLoginTerminal(
   idForTempFile: string,
   command: string,
-  envOverride: Record<string, string>
+  envOverride: Record<string, string>,
+  /** What the window runs when it is more than `command`, which stays what the UI shows:
+      the whole batch file on Windows, the shell line elsewhere. */
+  script?: { bat: string; sh: string }
 ): Promise<{ launched: boolean; command: string }> {
   if (process.platform === 'darwin') {
     // A `.command` file opened with `open -a Terminal`: scripting Terminal through
     // osascript needs the Automation permission, and its failure went unreported.
-    const launched = await openMacTerminal(`${idForTempFile}-login`, command, envOverride)
+    const launched = await openMacTerminal(`${idForTempFile}-login`, script?.sh ?? command, envOverride)
     return { launched, command: shownCommand(command, envOverride) }
   }
   try {
@@ -277,7 +286,7 @@ async function launchLoginTerminal(
       // script body, which also sidesteps the OEM-codepage path-corruption issue
       // accounts.ts's loginAccount() documents for non-ASCII paths.
       const bat = path.join(os.tmpdir(), `${idForTempFile}-login-${Date.now()}.bat`)
-      fs.writeFileSync(bat, `@echo off\r\ncall ${command}\r\n`)
+      fs.writeFileSync(bat, script?.bat ?? `@echo off\r\ncall ${command}\r\n`)
       child = spawn('cmd.exe', ['/c', 'start', '', 'cmd', '/k', bat], {
         detached: true,
         stdio: 'ignore',
@@ -287,7 +296,7 @@ async function launchLoginTerminal(
       const prefix = Object.entries(envOverride)
         .map(([k, v]) => `${k}='${v}' `)
         .join('')
-      if (!openLinuxTerminal(`${prefix}${command}`)) {
+      if (!openLinuxTerminal(`${prefix}${script?.sh ?? command}`)) {
         return { launched: false, command: `${prefix}${command}` }
       }
     }

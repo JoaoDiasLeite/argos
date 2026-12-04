@@ -25,7 +25,7 @@ const accounts: Record<keyof typeof en, string> = {
   'antigravity.intro': 'Os modelos Gemini são executados através do Antigravity, a CLI agêntica da Google, iniciada com {cmd}. Utiliza um único início de sessão para toda a máquina, guardado no porta-chaves do sistema operativo, por isso existe apenas uma conta.',
   'antigravity.meta': 'Início de sessão único da máquina via agy, guardado no porta-chaves do sistema',
   'antigravity.signedOut': 'Sem sessão iniciada, ou não foi possível contactar o agy. Inicia sessão.',
-  'antigravity.notInstalled': 'O agy não foi encontrado neste computador. Instala o Antigravity e depois inicia sessão.',
+  'antigravity.notInstalled': 'O agy não foi encontrado neste computador. Iniciar sessão instala primeiro o Antigravity e depois abre-o.',
   'antigravity.loginHint': 'Iniciar sessão abre o Antigravity num terminal. Conclui aí o início de sessão na Google.',
 
   // Account picker

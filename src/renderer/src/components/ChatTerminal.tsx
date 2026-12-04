@@ -167,6 +167,10 @@ function hasVisibleContent(term: Terminal): boolean {
 // typed into it is lost, and its Enter answers the question with the default — "No,
 // exit" — so a run in a fresh runbook folder died with code 1 before the user saw why.
 const TRUST_PROMPT_RE = /trust this folder|trust the files in this folder/i
+// The same hold while Antigravity is being installed in this terminal (agyEnsured in main
+// prints this line, and clears the screen once the install is done): the message would be
+// typed into the installer, not into the CLI.
+const HOLD_PROMPT_RE = new RegExp(`${TRUST_PROMPT_RE.source}|Antigravity CLI not found`, 'i')
 
 /** The rows on screen, as text. */
 function viewportLines(term: Terminal): string[] {
@@ -790,7 +794,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
     function typeInitialPrompt(): void {
       const text = promptRef.current
       if (!text) return
-      if (termRef.current && viewportShows(termRef.current, TRUST_PROMPT_RE)) {
+      if (termRef.current && viewportShows(termRef.current, HOLD_PROMPT_RE)) {
         holdingPromptRef.current = true
         return
       }
@@ -837,7 +841,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
         }
         // The trust question has been answered: give the CLI that follows it the same beat
         // to bind its input as a first launch gets.
-        if (holdingPromptRef.current && !viewportShows(term, TRUST_PROMPT_RE)) {
+        if (holdingPromptRef.current && !viewportShows(term, HOLD_PROMPT_RE)) {
           holdingPromptRef.current = false
           clearTimeout(promptTimerRef.current)
           promptTimerRef.current = setTimeout(typeInitialPrompt, INITIAL_PROMPT_DELAY_MS)
