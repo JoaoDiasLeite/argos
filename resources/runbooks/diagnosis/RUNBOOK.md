@@ -11,7 +11,7 @@ Diagnóstico só de leitura de um servidor: recolhe o estado do sistema, dos ser
 
 ## Como trabalhar
 
-1. Não há plano para aprovar: cada chamada passa pela policy e fica registada. O `propose_plan` é opcional. Começa sempre por `snapshot.sh`, que junta numa chamada o sistema, a carga, a memória, os discos, os serviços falhados, os processos que mais consomem, as portas, os reboots, os OOM e o HTTP local.
+1. Não há plano para aprovar: cada chamada passa pela policy e fica registada. O `propose_plan` é opcional. Só o `tls-check.sh` e o `getent` pedem aprovação ao operador, porque contactam um nome que escolhes; conta com essa pergunta. Começa sempre por `snapshot.sh`, que junta numa chamada o sistema, a carga, a memória, os discos, os serviços falhados, os processos que mais consomem, as portas, os reboots, os OOM e o HTTP local.
 2. Regista com a ferramenta `note` o estado do diagnóstico, que é a base do relatório de passagem:
    - cada hipótese, quando a formas: `kind` hypothesis, um `id` curto (por exemplo `puma-orfao`) e `status` open;
    - a mesma hipótese, com o mesmo `id`, quando a evidência a confirma (confirmed) ou a afasta (ruled_out), com a linha de output que o mostra em `evidence`;
