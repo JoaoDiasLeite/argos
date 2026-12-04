@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { gzipSync } from 'zlib'
+import { generateKeyPairSync } from 'crypto'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
 import { ASSISTANT_PREFS_DEFAULTS } from './assistant-prefs-pure'
@@ -48,6 +49,15 @@ import {
   type ProjectLine
 } from './profile-transfer-pure'
 import { SECRET_FIELDS } from './ssh-host-pure'
+import { fingerprintOf } from './ssh-trust-pure'
+
+/** A trust entry as verifyHostKey stores it, for a freshly generated ed25519 key. */
+function hostKey(): { fp: string; type: string; key: string } {
+  const x = Buffer.from(generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x ?? '', 'base64url')
+  const str = (b: Buffer): Buffer => Buffer.concat([Buffer.from([0, 0, 0, b.length]), b])
+  const blob = Buffer.concat([str(Buffer.from('ssh-ed25519')), str(x)])
+  return { fp: fingerprintOf(blob), type: 'ssh-ed25519', key: blob.toString('base64') }
+}
 
 const FROM_HOME = 'C:\\Users\\JoãoLeite'
 const TO_HOME = 'C:\\Users\\jdl'
@@ -302,21 +312,65 @@ describe('hosts', () => {
   })
 
   it('keeps this machine trusted keys over imported ones', () => {
-    expect(mergeTrust({ a: 'mine' }, { a: 'theirs', b: 'new' })).toEqual({ a: 'mine', b: 'new' })
+    const [mine, theirs, other] = [hostKey(), hostKey(), hostKey()]
+    expect(mergeTrust({ 'a.example:22': mine }, { 'a.example:22': theirs, 'b.example:22': other })).toEqual({
+      trust: { 'a.example:22': mine, 'b.example:22': other },
+      refused: 0
+    })
   })
 
   it('keeps a local entry of either shape over an imported one with another fingerprint', () => {
-    const theirs = { fp: 'SHA256:theirs', type: 'ssh-ed25519', key: 'AAAA' }
-    const mineObj = { fp: 'SHA256:mine', type: 'ssh-ed25519', key: 'BBBB' }
-    expect(mergeTrust({ a: 'SHA256:mine', b: mineObj }, { a: theirs, b: theirs, c: theirs })).toEqual({ a: 'SHA256:mine', b: mineObj, c: theirs })
+    const [mine, theirs] = [hostKey(), hostKey()]
+    const local = { 'a.example:22': mine.fp, 'b.example:22': mine }
+    const imported = { 'a.example:22': theirs, 'b.example:22': theirs, 'c.example:22': theirs }
+    expect(mergeTrust(local, imported).trust).toEqual({ ...local, 'c.example:22': theirs })
   })
 
   it('fills a local fingerprint-only entry with the imported key of the same fingerprint', () => {
-    const theirs = { fp: 'SHA256:same', type: 'ssh-ed25519', key: 'AAAA' }
-    expect(mergeTrust({ a: 'SHA256:same' }, { a: theirs })).toEqual({ a: theirs })
-    expect(mergeTrust({ a: { fp: 'SHA256:same' } }, { a: theirs })).toEqual({ a: theirs })
+    const theirs = hostKey()
+    expect(mergeTrust({ 'a.example:22': theirs.fp }, { 'a.example:22': theirs }).trust).toEqual({ 'a.example:22': theirs })
+    expect(mergeTrust({ 'a.example:22': { fp: theirs.fp } }, { 'a.example:22': theirs }).trust).toEqual({ 'a.example:22': theirs })
     // An imported fingerprint-only entry has nothing to add.
-    expect(mergeTrust({ a: 'SHA256:same' }, { a: 'SHA256:same' })).toEqual({ a: 'SHA256:same' })
+    expect(mergeTrust({ 'a.example:22': theirs.fp }, { 'a.example:22': theirs.fp }).trust).toEqual({ 'a.example:22': theirs.fp })
+  })
+
+  it('never fills a pinned fingerprint with a key that does not hash to it', () => {
+    const [real, attacker] = [hostKey(), hostKey()]
+    // The server's fingerprint is public; the blob next to it is the attacker's.
+    const forged = { ...attacker, fp: real.fp }
+    expect(mergeTrust({ 'a.example:22': real.fp }, { 'a.example:22': forged })).toEqual({ trust: { 'a.example:22': real.fp }, refused: 1 })
+  })
+
+  it('takes a legacy fingerprint-only entry for a new endpoint', () => {
+    const { fp } = hostKey()
+    expect(mergeTrust({}, { 'a.example:22': fp })).toEqual({ trust: { 'a.example:22': { fp } }, refused: 0 })
+  })
+
+  it('refuses and counts entries no first connection could have stored', () => {
+    const good = hostKey()
+    const other = hostKey()
+    const imported = {
+      '*:22': good,
+      '@cert-authority:22': good,
+      'a.example,b.example:22': good,
+      'c.example:70000': good,
+      'd.example:22': { ...good, fp: other.fp },
+      'e.example:22': { ...good, type: 'ssh-rsa' },
+      'f.example:22': { ...good, key: 'not base64!' },
+      'g.example:22': good
+    }
+    expect(mergeTrust({}, imported)).toEqual({ trust: { 'g.example:22': good }, refused: 7 })
+  })
+
+  it('treats another spelling of a local endpoint as refused, never as a second entry', () => {
+    const [mine, theirs] = [hostKey(), hostKey()]
+    const res = mergeTrust({ 'host.example:22': mine }, { 'Host.example:22': theirs, 'host.example:022': theirs })
+    expect(res).toEqual({ trust: { 'host.example:22': mine }, refused: 2 })
+  })
+
+  it('keeps a scoped key behind its gateway and refuses a bad scope', () => {
+    const k = hostKey()
+    expect(mergeTrust({}, { 'ssh_aaa/10.0.0.5:22': k, 'bad id/10.0.0.5:22': k })).toEqual({ trust: { 'ssh_aaa/10.0.0.5:22': k }, refused: 1 })
   })
 })
 

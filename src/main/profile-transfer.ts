@@ -15,6 +15,7 @@ import type {
 } from '../shared/profile-transfer'
 import { PROFILE_FILE_EXTENSION } from '../shared/profile-transfer'
 import { t } from './i18n'
+import { plural } from '../shared/i18n'
 import { importLedgerDay } from './ops-audit'
 import { importedLedgerDate } from './ops-audit-pure'
 import { getAllProjects, getSources, type ClaudeSource } from './claude-data'
@@ -844,7 +845,8 @@ async function applyProfile(
   ctx: ImportContext,
   secrets: SecretsPayload | null,
   importedHosts: Imported[],
-  importedCredentials: Imported[]
+  importedCredentials: Imported[],
+  skipped: ImportSkip[]
 ): Promise<void> {
   const { remap } = ctx
   const pj = ctx.profile.json
@@ -873,7 +875,9 @@ async function applyProfile(
   if (isPlainObject(pj['auth-state.json'])) await writeJsonAtomic(path.join(ud, 'auth-state.json'), pj['auth-state.json'])
   if (isPlainObject(pj['ssh-trust.json'])) {
     const local = await readJson(path.join(ud, 'ssh-trust.json'))
-    await writeJsonAtomic(path.join(ud, 'ssh-trust.json'), mergeTrust(isPlainObject(local) ? local : {}, pj['ssh-trust.json']))
+    const { trust, refused } = mergeTrust(isPlainObject(local) ? local : {}, pj['ssh-trust.json'])
+    await writeJsonAtomic(path.join(ud, 'ssh-trust.json'), trust)
+    if (refused) skipped.push({ name: 'ssh-trust.json', reason: plural(t, 'main.profile.hostKeysRefused', refused) })
   }
 
   // Shared credentials first, so the servers that link them never point at a missing one;
@@ -1135,7 +1139,7 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
   const skipped: ImportSkip[] = []
   try {
     const ctx = await planProfile(opened.header, profile)
-    await applyProfile(ctx, secrets, importedHosts, importedCredentials)
+    await applyProfile(ctx, secrets, importedHosts, importedCredentials, skipped)
     await applyProfileDirs(ctx, skipped, path.basename(req.path))
     await applyAssistant(ctx, skipped)
 

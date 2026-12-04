@@ -8,7 +8,7 @@ import { promisify } from 'util'
 import * as path from 'path'
 import { encodeProjectPath } from './codex-data-pure'
 import { projectNameKey } from './project-move-pure'
-import { parseTrustEntry, type TrustEntry } from './ssh-trust-pure'
+import { canonicalTrustKey, parseTrustEntry, verifiedTrustEntry, type TrustEntry } from './ssh-trust-pure'
 import { SECRET_FIELDS, hostAuthSource, stripSecrets, type HostSecrets, type SecretField } from './ssh-host-pure'
 import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
 import {
@@ -772,16 +772,30 @@ export function mergeCompanionList(localText: string | null, importedText: strin
  * The one exception fills in rather than replaces: a local fingerprint-only entry takes the
  * imported type and key when the fingerprints are equal, since that key is the one already
  * trusted here.
+ * An imported entry is taken only as a first connection could have left it: under the exact
+ * store key trustKey writes for a literal host (canonicalTrustKey), and with a key that is
+ * what it claims to be (verifiedTrustEntry). Anything else is left out and counted in
+ * `refused`; a `*` entry would otherwise become a known_hosts line that matches every server.
  */
-export function mergeTrust(local: Record<string, unknown>, imported: Record<string, unknown>): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...imported, ...local }
-  for (const [endpoint, raw] of Object.entries(local)) {
-    const mine = parseTrustEntry(raw)
-    const theirs = parseTrustEntry(imported[endpoint])
-    if (!mine || mine.key || !theirs?.type || !theirs.key || theirs.fp !== mine.fp) continue
+export function mergeTrust(local: Record<string, unknown>, imported: Record<string, unknown>): { trust: Record<string, unknown>; refused: number } {
+  const merged: Record<string, unknown> = { ...local }
+  let refused = 0
+  for (const [storeKey, raw] of Object.entries(imported)) {
+    const endpoint = canonicalTrustKey(storeKey)
+    const theirs = endpoint === null ? null : verifiedTrustEntry(raw)
+    if (endpoint === null || !theirs) {
+      refused++
+      continue
+    }
+    if (!Object.prototype.hasOwnProperty.call(merged, endpoint)) {
+      merged[endpoint] = theirs
+      continue
+    }
+    const mine = parseTrustEntry(merged[endpoint])
+    if (!mine || mine.key || !theirs.type || !theirs.key || theirs.fp !== mine.fp) continue
     merged[endpoint] = { fp: mine.fp, type: theirs.type, key: theirs.key } satisfies TrustEntry
   }
-  return merged
+  return { trust: merged, refused }
 }
 
 // ─── Chats ↔ projects ─────────────────────────────────────────────────────────

@@ -4,7 +4,7 @@ import * as path from 'path'
 import { Client, ConnectConfig } from 'ssh2'
 import { randomUUID } from 'crypto'
 import { isEndpointKeyStored, trustedKnownHostsPath, verifyHostKey, type TrustVia } from './ssh-trust'
-import { sshOptionPath, trustAlias, trustKey } from './ssh-trust-pure'
+import { trustAlias, trustedKnownHostsOptions, trustKey } from './ssh-trust-pure'
 import { t } from './i18n'
 import { isLabsOn } from './labs'
 import { tryKeyboardFor } from './labs-pure'
@@ -952,7 +952,7 @@ export async function getSshTerminalCommand(
   }
   // One argv element each, never shell-quoted; sshOptionPath only applies ssh's own
   // option syntax (the userData path can hold spaces, `%` and non-ASCII characters).
-  args.push('-o', `UserKnownHostsFile=${sshOptionPath(knownHosts)}`, '-o', 'StrictHostKeyChecking=yes')
+  args.push(...trustedKnownHostsOptions(knownHosts))
   if (jump) {
     // ProxyCommand rather than -J: -J's inner ssh gets none of the -o options above (it would
     // check the gateway against ~/.ssh/known_hosts), and the -F file that could carry them is
