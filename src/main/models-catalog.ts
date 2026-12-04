@@ -71,7 +71,8 @@ async function discoverCodexModels(): Promise<DiscoveredModel[]> {
     // with a usage error). Each entry carries its full instructions, ~0.5 MB in all.
     const { stdout } = await execFileAsync(command, [...prefixArgs, 'debug', 'models'], {
       timeout: 4000,
-      maxBuffer: 8 * 1024 * 1024
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true
     })
     if (!stdout) return []
     const parsed = JSON.parse(stdout)
