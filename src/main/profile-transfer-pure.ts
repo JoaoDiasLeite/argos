@@ -11,6 +11,9 @@ import { projectNameKey } from './project-move-pure'
 import { canonicalTrustKey, parseTrustEntry, verifiedTrustEntry, type TrustEntry } from './ssh-trust-pure'
 import { SECRET_FIELDS, hostAuthSource, stripSecrets, type HostSecrets, type SecretField } from './ssh-host-pure'
 import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
+import { safeResumeId } from './terminal-ops-pure'
+import type { AppConfig } from './config'
+import type { ImportFolder } from '../shared/profile-transfer'
 import {
   FACTS_MAX,
   STORE_VERSION,
@@ -357,6 +360,42 @@ export async function openBundle(input: Readable, opts: { skipFiles?: boolean } 
   return { header, lines: body() }
 }
 
+// ─── Bounds ───────────────────────────────────────────────────────────────────
+//
+// A `.argos` file is input from outside, so the lists its profile line carries are capped
+// before anything reads them: the import preview and the import itself both see the capped
+// profile. The folders it carries (sprints, ledger, companion) and its transcripts are not
+// capped: a real ledger or transcript can run to tens of MB.
+
+/** Servers, shared credentials, server groups and pinned host keys a file may carry, each. */
+export const MAX_IMPORT_LIST = 5000
+/** One server, credential, group or host key as JSON. A server's notes (MAX_NOTES_LENGTH,
+ *  20 000 characters), tags, tunnels and VPNs fit in it many times over. */
+export const MAX_IMPORT_ENTRY_CHARS = 256 * 1024
+
+/** The profile line with each list cut to the caps; `refused` counts what was left out. */
+export function boundProfile(profile: ProfileLine): { profile: ProfileLine; refused: number } {
+  let refused = 0
+  const small = (x: unknown): boolean => (JSON.stringify(x) ?? '').length <= MAX_IMPORT_ENTRY_CHARS
+  const capped = <T>(items: T[]): T[] => {
+    const out: T[] = []
+    for (const x of items) {
+      if (out.length >= MAX_IMPORT_LIST || !small(x)) refused++
+      else out.push(x)
+    }
+    return out
+  }
+  const json = { ...profile.json }
+  const groups = json['ssh-groups.json']
+  if (isObj(groups) && Array.isArray(groups.groups)) json['ssh-groups.json'] = { ...groups, groups: capped(groups.groups) }
+  const trust = json['ssh-trust.json']
+  if (isObj(trust)) json['ssh-trust.json'] = Object.fromEntries(capped(Object.entries(trust)))
+  return {
+    profile: { ...profile, json, sshHosts: capped(profile.sshHosts), sshCredentials: capped(profile.sshCredentials) },
+    refused
+  }
+}
+
 // ─── File name ────────────────────────────────────────────────────────────────
 
 export function defaultExportName(now: Date): string {
@@ -638,6 +677,111 @@ export function stripLocalStoreKeys(store: Record<string, unknown>): Record<stri
   return out
 }
 
+/** config.json keys an import takes from the file, each replacing this machine's whole value. */
+export const CONFIG_IMPORT_KEYS = [
+  'defaultModel',
+  'limits',
+  'ui',
+  'system',
+  'ops',
+  'companion',
+  'providers',
+  'updateClis',
+  'devMode',
+  'labs',
+  'assistant',
+  // assistantPrefsAfterImport relies on this one travelling.
+  'assistantPrefs'
+] as const
+
+/** config.json keys that describe this machine: an import leaves them as they are here. */
+export const CONFIG_LOCAL_KEYS = ['cliUpdateFailures'] as const
+
+// Every AppConfig key is either imported or local: a setting added later without being
+// classified here fails the typecheck, instead of silently not travelling.
+type UnclassifiedConfigKey = Exclude<keyof AppConfig, (typeof CONFIG_IMPORT_KEYS)[number] | (typeof CONFIG_LOCAL_KEYS)[number]>
+const everyConfigKeyClassified: [UnclassifiedConfigKey] extends [never] ? true : UnclassifiedConfigKey = true
+void everyConfigKeyClassified
+
+/** The folder settings under `ops` that hold one path each. */
+const OPS_FOLDER_KEYS = ['reportsDir', 'handoversDir', 'runbooksDir'] as const
+
+/**
+ * A network share or device path: `\\host\share`, `//host/share`, `\\?\…`, `\\.\…`. Opening
+ * one from an imported setting would write client reports to someone else's machine, read
+ * runbooks from it, or send this user's Windows credentials to it (NTLM) on first access.
+ */
+export function isNetworkOrDevicePath(p: string): boolean {
+  return /^[\\/]{2}/.test(p.trim()) || /^\\\?\?\\/.test(p.trim())
+}
+
+const folderOf = (key: string, v: unknown): ImportFolder | null =>
+  typeof v === 'string' && v.trim() ? { key, path: v, refused: isNetworkOrDevicePath(v) } : null
+
+/** The folder settings an imported config.json carries, in the order Settings shows them. */
+export function importedFolders(imported: unknown): ImportFolder[] {
+  if (!isObj(imported)) return []
+  const out: ImportFolder[] = []
+  const ops = imported.ops
+  if (isObj(ops)) {
+    for (const k of OPS_FOLDER_KEYS) {
+      const f = folderOf(`ops.${k}`, ops[k])
+      if (f) out.push(f)
+    }
+    if (Array.isArray(ops.runbookFolders)) {
+      for (const v of ops.runbookFolders) {
+        const f = folderOf('ops.runbookFolders', v)
+        if (f) out.push(f)
+      }
+    }
+  }
+  const vault = isObj(imported.companion) ? folderOf('companion.obsidianVault', imported.companion.obsidianVault) : null
+  if (vault) out.push(vault)
+  return out
+}
+
+/**
+ * config.json after an import: the keys in CONFIG_IMPORT_KEYS that the file carries replace
+ * this machine's, anything else stays as it is here, and a key the file adds that Argos does
+ * not know is dropped. A folder setting that is a network or device path is not taken (see
+ * isNetworkOrDevicePath): this machine's value stays, or none, and the folder is listed in
+ * `refused`. config.ts cleans every value again when it loads the file.
+ */
+export function mergeImportedConfig(
+  local: Record<string, unknown>,
+  imported: Record<string, unknown>
+): { config: Record<string, unknown>; refused: ImportFolder[] } {
+  const config: Record<string, unknown> = { ...local }
+  for (const k of CONFIG_IMPORT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(imported, k)) config[k] = imported[k]
+  }
+  const refused = importedFolders(imported).filter((f) => f.refused)
+  if (!refused.length) return { config, refused }
+
+  const localOps = isObj(local.ops) ? local.ops : {}
+  if (isObj(imported.ops)) {
+    const ops: Record<string, unknown> = { ...imported.ops }
+    for (const k of OPS_FOLDER_KEYS) {
+      const v = ops[k]
+      if (typeof v !== 'string' || !isNetworkOrDevicePath(v)) continue
+      if (localOps[k] !== undefined) ops[k] = localOps[k]
+      else delete ops[k]
+    }
+    if (Array.isArray(ops.runbookFolders)) {
+      ops.runbookFolders = ops.runbookFolders.filter((v) => typeof v !== 'string' || !isNetworkOrDevicePath(v))
+    }
+    config.ops = ops
+  }
+  if (isObj(imported.companion)) {
+    const v = imported.companion.obsidianVault
+    if (typeof v === 'string' && isNetworkOrDevicePath(v)) {
+      const localVault = isObj(local.companion) ? local.companion.obsidianVault : undefined
+      config.companion = { ...imported.companion, obsidianVault: typeof localVault === 'string' ? localVault : '' }
+    }
+  }
+  return { config, refused }
+}
+
 export interface AccountLike {
   id: string
   name: string
@@ -690,7 +834,31 @@ export function mergeAccountGroup(
   return { group: base, created }
 }
 
-export type HostLike = { id: string; elevation?: string; credentialId?: string; authSource?: string } & HostSecrets
+export type HostLike = {
+  id: string
+  name?: unknown
+  host?: unknown
+  port?: unknown
+  username?: unknown
+  jumpHostId?: unknown
+  elevation?: string
+  credentialId?: string
+  authSource?: string
+} & HostSecrets
+
+/** A saved server the import pointed somewhere else, and what was done so this machine's
+ *  secrets do not follow it there. */
+export interface HostAddressChange {
+  id: string
+  name: string
+  /** 'secrets-dropped': its own saved secrets were not kept. 'address-kept': its login
+   *  comes from a shared credential or its group, so this machine's address stayed. */
+  kept: 'secrets-dropped' | 'address-kept'
+}
+
+/** Where a host's login goes. A host logging in with its own fields also sends its user. */
+const LINKED_ADDRESS_FIELDS = ['host', 'port', 'jumpHostId'] as const
+const OWN_ADDRESS_FIELDS = [...LINKED_ADDRESS_FIELDS, 'username'] as const
 
 /**
  * Merge SSH hosts (or shared credentials, which hold the same secrets) by id: imported fields
@@ -698,8 +866,15 @@ export type HostLike = { id: string; elevation?: string; credentialId?: string; 
  * when the merged entry no longer uses one (its elevation mode is not `other`), as saving it
  * from the form would, and a host that now links a shared credential, or inherits its
  * group's, keeps no secret of its own.
+ *
+ * A server whose imported entry has another address (host, port, gateway, or its user when it
+ * logs in with its own fields) does not take this machine's secrets there: its own kept ones
+ * are dropped, and one whose login comes from a shared credential or its group, whose secret
+ * is not on the entry, keeps this machine's address. Compared exactly: a false difference
+ * only costs typing the password again. Each such server is added to `changes`. Secrets the
+ * file itself carries are the file's own, and go wherever it says.
  */
-export function mergeHosts<T extends HostLike>(local: T[], imported: T[]): T[] {
+export function mergeHosts<T extends HostLike>(local: T[], imported: T[], changes: HostAddressChange[] = []): T[] {
   const out = local.map((h) => ({ ...h }))
   for (const h of imported) {
     if (!h || typeof h.id !== 'string') continue
@@ -710,13 +885,28 @@ export function mergeHosts<T extends HostLike>(local: T[], imported: T[]): T[] {
     }
     const prev = out[idx]
     const merged: T = { ...h }
+    const own = hostAuthSource(h) === 'own'
+    // Only servers have an address; a shared credential is a login, wherever it is used.
+    const moved = 'host' in prev && (own ? OWN_ADDRESS_FIELDS : LINKED_ADDRESS_FIELDS).some((f) => prev[f] !== h[f])
+    const name = typeof h.name === 'string' && h.name ? h.name : h.id
+    if (moved && !own) {
+      for (const f of LINKED_ADDRESS_FIELDS) {
+        if (prev[f] === undefined) delete merged[f]
+        else merged[f] = prev[f] as T[typeof f]
+      }
+      changes.push({ id: h.id, name, kept: 'address-kept' })
+    }
+    const dropLocal = moved && own
     for (const k of SECRET_FIELDS) {
-      const v = h[k] || prev[k]
+      const v = h[k] || (dropLocal ? undefined : prev[k])
       if (v) merged[k] = v as T[SecretField]
       else delete merged[k]
     }
     if (merged.elevation !== 'other') delete merged.elevationPassword
     if (hostAuthSource(merged) !== 'own') for (const k of SECRET_FIELDS) delete merged[k]
+    // Reported only when a secret the merge would otherwise have kept was left behind.
+    const lost = SECRET_FIELDS.some((k) => prev[k] && !h[k] && (k !== 'elevationPassword' || merged.elevation === 'other'))
+    if (dropLocal && lost) changes.push({ id: h.id, name, kept: 'secrets-dropped' })
     out[idx] = merged
   }
   return out
@@ -886,6 +1076,24 @@ export function sourceAccountId(sourceId: string): string {
 }
 
 export const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/
+
+/** The fields of a chat record that name a CLI conversation. The chat's terminal puts the
+ *  first three bare on the CLI's command line (`--resume <id>`, `--session-id <id>`). */
+export const CHAT_CLI_ID_FIELDS = ['claudeSessionId', 'terminalSessionId', 'agyConversationId', 'codexThreadId'] as const
+
+/**
+ * An imported chat record whose ids are all of the shape Argos and the CLIs write: its own id
+ * a CHAT_ID, and each CLI conversation id it names one safeResumeId accepts. A record with
+ * any other id, such as `--dangerously-skip-permissions` as its Claude session, is refused
+ * whole rather than repaired.
+ */
+export function chatRecordIdsOk(record: Record<string, unknown>): boolean {
+  if (typeof record.id !== 'string' || !CHAT_ID.test(record.id)) return false
+  return CHAT_CLI_ID_FIELDS.every((k) => {
+    const v = record[k]
+    return v === undefined || v === null || v === '' || safeResumeId(v) !== null
+  })
+}
 
 /** A file name for an archived chat transcript, or null if it is anything else. */
 export function safeMdName(name: unknown): string | null {

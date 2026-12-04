@@ -17,6 +17,7 @@ import {
   opsLaunchRefusal,
   opsPluginSettings,
   quoteArgs,
+  safeResumeId,
   typedLaunchLine,
   withOpsEnvPrefix
 } from './terminal-ops-pure'
@@ -456,5 +457,21 @@ describe('claudeOpsFlags with a settings overlay', () => {
 
   it('leaves --settings out without an overlay', () => {
     expect(claudeOpsFlags('/m.json')).not.toContain('--settings')
+  })
+})
+
+describe('safeResumeId', () => {
+  it('takes the UUIDs the CLIs write', () => {
+    expect(safeResumeId(SID)).toBe(SID)
+    expect(safeResumeId('18cce8d0-5d85-434f-9c35-545b02edda1b')).toBe('18cce8d0-5d85-434f-9c35-545b02edda1b')
+  })
+
+  it('refuses an id the CLI would read as a flag of its own', () => {
+    expect(safeResumeId('--dangerously-skip-permissions')).toBeNull()
+    expect(safeResumeId('-p')).toBeNull()
+  })
+
+  it('refuses anything that is not a short run of letters, digits and dashes', () => {
+    for (const v of ['', 'a b', 'a;b', 'a'.repeat(129), 42, null, undefined]) expect(safeResumeId(v)).toBeNull()
   })
 })

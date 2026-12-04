@@ -74,6 +74,16 @@ export interface ImportProjectPreview {
   transcripts: number
 }
 
+/** A folder setting the file carries (where reports, handovers and runbooks are, the
+ *  Obsidian vault), after the home folder is remapped. */
+export interface ImportFolder {
+  /** The setting, as `ops.reportsDir` or `companion.obsidianVault`. */
+  key: string
+  path: string
+  /** A network or device path: not imported, this machine's setting stays. */
+  refused: boolean
+}
+
 export interface ImportPreview {
   /** The file the user picked; passed back to profileImport. */
   path: string
@@ -92,6 +102,8 @@ export interface ImportPreview {
   hasSecrets: boolean
   /** The file carries Argos's conversations (day files) and facts; absent when it does not. */
   assistant?: { days: number; facts: number }
+  /** The folder settings the file carries, so the user sees where Argos will read and write. */
+  folders: ImportFolder[]
 }
 
 export type ImportPreviewResult =
