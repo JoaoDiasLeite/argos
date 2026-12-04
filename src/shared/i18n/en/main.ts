@@ -154,6 +154,8 @@ export default {
   'containers.composeMissing': 'Neither "docker compose" nor "docker-compose" is available, so project actions cannot run here.',
   'containers.podmanComposeMissing': '"podman compose" is not available here, so project actions are not supported. Use the buttons on each container.',
 
+  'status.garbled': 'The server did not answer the status check as expected',
+
   'ssh.hostNotFound': 'Host not found',
   'ssh.connectedAs': 'Connected as {user}@{host}:{port} in {ms} ms',
   'ssh.connectedBut': 'Connected, but: {error}',

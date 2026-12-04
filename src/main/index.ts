@@ -155,6 +155,7 @@ import {
   stopHostForwards
 } from './port-forwards'
 import { remoteContainers } from './remote-containers'
+import { remoteStatus } from './remote-status'
 import { localContainers } from './local-containers'
 import { composeAction, containerAction, containerStats } from './container-actions'
 import { listDistros, testDistro, testDistroClaude, runWslOneShot, uncToWslPath, wslHistory, wslHome, listWslDriveMap, wslClipboardImageCapable, wslToLinuxPaths, wslShareRoot } from './wsl'
@@ -3282,6 +3283,7 @@ ipcMain.handle('sftp:upload', (_, hostId: string, dir: string, localPaths?: stri
 )
 ipcMain.handle('sftp:history', (_, hostId: string) => sftpHistory(hostId))
 ipcMain.handle('remote:containers', (_, hostId: string) => remoteContainers(hostId))
+ipcMain.handle('remote:status', (_, hostId: string) => remoteStatus(hostId))
 ipcMain.handle('local:containers', () => localContainers())
 // Start / stop / restart a container or a compose project, and the running ones' CPU and
 // memory: experimental, refused with labs off whatever the renderer shows. The source is a

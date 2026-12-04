@@ -227,7 +227,7 @@ describe('what closes pooled connections', () => {
 
   it('organisation and elevation edits of a host do not', () => {
     const a = resolve(linked, [cred])
-    expect(hostConnectionChanged(a, { ...a, name: 'x', tags: ['t'], notes: 'n', favorite: true, elevation: 'none', elevationPassword: undefined })).toBe(false)
+    expect(hostConnectionChanged(a, { ...a, name: 'x', tags: ['t'], notes: 'n', favorite: true, statusServices: ['nginx'], elevation: 'none', elevationPassword: undefined })).toBe(false)
     expect(hostConnectionChanged(a, { ...a, port: 22 })).toBe(true)
     expect(hostConnectionChanged({ ...a, port: 22 }, { ...a, port: 0 })).toBe(false)
   })

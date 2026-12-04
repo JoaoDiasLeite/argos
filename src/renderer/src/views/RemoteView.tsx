@@ -145,7 +145,9 @@ function hostToInput(h: SshHostPublic): SshHostInput {
     jumpHostId: h.jumpHostId,
     vpns: h.vpns,
     vpnId: h.vpnId,
-    vpnAutoUp: h.vpnAutoUp
+    vpnAutoUp: h.vpnAutoUp,
+    // Not on the form, but carried so that saving the form does not drop it.
+    statusServices: h.statusServices
   }
 }
 
