@@ -125,7 +125,7 @@ export type { CompanionPrefs } from './companion-types'
 /** A hand-edited config cannot grow the loose runbook list without bound. */
 export const OPS_MAX_RUNBOOK_FOLDERS = 100
 
-interface AppConfig {
+export interface AppConfig {
   defaultModel: string
   limits: UsageLimits
   ui: UiPrefs

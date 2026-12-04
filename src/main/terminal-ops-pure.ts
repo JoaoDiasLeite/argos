@@ -167,6 +167,16 @@ export function claudeChain(
 }
 
 /**
+ * A CLI session id that may go bare on a launch line (`--resume <id>`, `--session-id <id>`):
+ * only the characters of the UUIDs Claude Code, Codex and Antigravity use, and never a
+ * leading `-`, which the CLI would read as a flag of its own (`--dangerously-skip-permissions`
+ * from an imported chat record). null for anything else.
+ */
+export function safeResumeId(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/.test(v) ? v : null
+}
+
+/**
  * Antigravity's launch line for a local shell: `agy`, resuming the conversation this chat
  * is linked to when it has one.
  *

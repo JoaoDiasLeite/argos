@@ -51,6 +51,7 @@ import {
   quoteCmd,
   quotePwsh,
   quoteUnix,
+  safeResumeId,
   typedLaunchLine,
   withOpsEnvPrefix,
   type OpsTerminalLaunch,
@@ -1047,12 +1048,6 @@ export function killTerminal(id: string): { ok: boolean } {
   terminalInfo.delete(id)
   forgetOps(id)
   return { ok: true }
-}
-
-// Only characters found in Claude Code session ids (UUID-like) — guards against injecting
-// anything into the shell command line.
-function safeResumeId(v: unknown): string | null {
-  return typeof v === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(v) ? v : null
 }
 
 // quotePwsh / quoteCmd / quoteUnix live in terminal-ops-pure.ts, beside their tests.
