@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { spawn } from 'child_process'
+import { systemExe } from './local-exe'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -290,7 +291,7 @@ async function launchLoginTerminal(
       // accounts.ts's loginAccount() documents for non-ASCII paths.
       const bat = path.join(os.tmpdir(), `${idForTempFile}-login-${Date.now()}.bat`)
       fs.writeFileSync(bat, script?.bat ?? `@echo off\r\ncall ${command}\r\n`)
-      child = spawn('cmd.exe', ['/c', 'start', '', 'cmd', '/k', bat], {
+      child = spawn(systemExe('cmd.exe'), ['/c', 'start', '', systemExe('cmd.exe'), '/k', bat], {
         detached: true,
         stdio: 'ignore',
         env: { ...process.env, ...envOverride }

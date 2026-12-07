@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { exeForSpawn } from './local-exe'
 import {
   CONTAINER_ACTION_TIMEOUT_MS,
   STATS_TIMEOUT_MS,
@@ -45,7 +46,8 @@ type Ran = { ok: true; code: number | null; stdout: string; stderr: string } | {
 function runLocal(cmd: string, args: string[], timeoutMs: number): Promise<Ran> {
   return new Promise((resolve) => {
     try {
-      execFile(cmd, args, { timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
+      // By absolute path: the runtime is never looked up in the current directory.
+      execFile(exeForSpawn(cmd), args, { timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
         if (!err) return resolve({ ok: true, code: 0, stdout: String(stdout), stderr: String(stderr) })
         const e = err as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
         if (e.code === 'ENOENT') return resolve({ ok: false, error: e.message, missing: true })

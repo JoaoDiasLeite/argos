@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { iterJsonl, tailJsonlEntries } from './jsonl'
-import { resolveAgy } from './providers/cli-resolve'
+import { forSpawn, resolveAgy } from './providers/cli-resolve'
 import {
   agyHistoryLine,
   agyThreads,
@@ -79,7 +79,7 @@ async function readStarts(sinceMs: number): Promise<AgyTranscriptStart[]> {
 
 /** The titles agy gave its conversations. Best effort: {} when it cannot be asked. */
 function readTitles(): Promise<Record<string, string>> {
-  const { command, prefixArgs } = resolveAgy()
+  const { command, prefixArgs } = forSpawn(resolveAgy())
   return new Promise((resolve) => {
     try {
       execFile(

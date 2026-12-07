@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { execFile } from 'child_process'
+import { systemExe } from './local-exe'
 import { randomUUID } from 'crypto'
 import { unlink, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -69,7 +70,7 @@ export async function syncExplorerContextMenu(
     // reg import reads UTF-16LE with a BOM, which keeps non-ASCII install paths intact.
     await writeFile(file, Buffer.from(`﻿${script}`, 'utf16le'))
     await new Promise<void>((resolve, reject) => {
-      execFile('reg.exe', ['import', file], { windowsHide: true }, (err) =>
+      execFile(systemExe('reg.exe'), ['import', file], { windowsHide: true }, (err) =>
         err ? reject(err) : resolve()
       )
     })

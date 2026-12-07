@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { spawn } from 'child_process'
+import { systemExe } from './local-exe'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -293,7 +294,7 @@ export async function loginAccount(id: string): Promise<{ launched: boolean; com
       // so the user can see the login prompt/URL.
       const bat = path.join(os.tmpdir(), `claude-login-${id}.bat`)
       fs.writeFileSync(bat, `@echo off\r\ncall "%CLAUDE_BIN%"\r\n`)
-      child = spawn('cmd.exe', ['/c', 'start', '', 'cmd', '/k', bat], {
+      child = spawn(systemExe('cmd.exe'), ['/c', 'start', '', systemExe('cmd.exe'), '/k', bat], {
         detached: true,
         stdio: 'ignore',
         env: { ...process.env, CLAUDE_CONFIG_DIR: dir, CLAUDE_BIN: claudeBin }

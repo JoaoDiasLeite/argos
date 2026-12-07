@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseNumstat, parsePorcelainZ } from './git-pure'
+import { gitArgv, GIT_PREFIX, parseNumstat, parsePorcelainZ } from './git-pure'
 import { repoNameFromRemoteUrl } from './git'
 
 describe('repoNameFromRemoteUrl', () => {
@@ -104,5 +104,42 @@ describe('parseNumstat', () => {
   it('keeps accents and spaces, and handles empty output', () => {
     expect(parseNumstat(z('1\t1\tcafé au lait.txt')).has('café au lait.txt')).toBe(true)
     expect(parseNumstat('').size).toBe(0)
+  })
+})
+
+describe('gitArgv', () => {
+  it('turns off the repository fsmonitor command on every call', () => {
+    expect(GIT_PREFIX).toContain('core.fsmonitor=false')
+    for (const args of [['status', '--porcelain=v1'], ['rev-parse', 'HEAD'], ['config', '--get', 'user.email']]) {
+      const argv = gitArgv(args)
+      expect(argv.slice(0, GIT_PREFIX.length)).toEqual(GIT_PREFIX)
+      expect(argv.slice(GIT_PREFIX.length)).toEqual(args)
+    }
+  })
+
+  it('keeps quotePath off', () => {
+    expect(gitArgv(['log'])).toContain('core.quotePath=false')
+  })
+
+  it('refuses external diff drivers and textconv in diff and show', () => {
+    expect(gitArgv(['diff', 'HEAD', '--', 'a.txt']).slice(GIT_PREFIX.length)).toEqual([
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      'HEAD',
+      '--',
+      'a.txt'
+    ])
+    expect(gitArgv(['show', 'HEAD:a.txt']).slice(GIT_PREFIX.length)).toEqual([
+      'show',
+      '--no-ext-diff',
+      '--no-textconv',
+      'HEAD:a.txt'
+    ])
+    expect(gitArgv(['diff', '--numstat', '-z'])).toContain('--no-ext-diff')
+  })
+
+  it('leaves other subcommands without those flags', () => {
+    expect(gitArgv(['status'])).not.toContain('--no-ext-diff')
   })
 })

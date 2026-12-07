@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { costFromTokens } from './cost'
-import { resolveCodex } from './cli-resolve'
+import { forSpawn, resolveCodex } from './cli-resolve'
 import { ZERO_USAGE } from './types'
 import { t } from '../i18n'
 import type { AiEngine, EngineMessage, EngineRequest } from './types'
@@ -180,7 +180,7 @@ async function* runCodexProcess(
   prompt: string,
   codexHome: string | undefined
 ): AsyncGenerator<EngineMessage> {
-  const { command, prefixArgs } = resolveCodex()
+  const { command, prefixArgs } = forSpawn(resolveCodex())
 
   const child = spawn(command, [...prefixArgs, ...buildArgs(req)], {
     cwd: req.cwd,

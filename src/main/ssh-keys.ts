@@ -1,4 +1,5 @@
 import { spawn } from 'child_process'
+import { exeForSpawn } from './local-exe'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -136,7 +137,7 @@ export function generateKey(name: string, comment?: string): Promise<GenerateKey
 
     let child
     try {
-      child = spawn('ssh-keygen', args, { windowsHide: true })
+      child = spawn(exeForSpawn('ssh-keygen'), args, { windowsHide: true })
     } catch (e) {
       return resolve({ ok: false, error: e instanceof Error ? e.message : String(e) })
     }
