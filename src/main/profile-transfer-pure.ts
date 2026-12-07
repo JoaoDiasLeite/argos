@@ -695,7 +695,7 @@ export const CONFIG_IMPORT_KEYS = [
 ] as const
 
 /** config.json keys that describe this machine: an import leaves them as they are here. */
-export const CONFIG_LOCAL_KEYS = ['cliUpdateFailures'] as const
+export const CONFIG_LOCAL_KEYS = ['cliUpdateFailures', 'agyInstallConsent'] as const
 
 // Every AppConfig key is either imported or local: a setting added later without being
 // classified here fails the typecheck, instead of silently not travelling.
