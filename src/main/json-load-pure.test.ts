@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyJsonRead, isPlainObject, staleCorruptCopies } from './json-load-pure'
+import { classifyJsonRead, isPlainObject, resolveStateLoad, staleCorruptCopies } from './json-load-pure'
 import { isStrictlyInside } from './path-contain-pure'
 
 const errno = (code: string): Error => Object.assign(new Error(code), { code })
@@ -63,5 +63,23 @@ describe('isStrictlyInside', () => {
     expect(isStrictlyInside(root, j('acc_1', '..', '..', 'x'))).toBe(false)
     expect(isStrictlyInside(root, win ? 'C:\\Users' : '/home')).toBe(false)
     expect(isStrictlyInside(root, '')).toBe(false)
+  })
+})
+
+describe('resolveStateLoad', () => {
+  const ok = (v: number) => ({ kind: 'ok' as const, value: v })
+
+  it('a missing file is the default, an ok one its value', () => {
+    expect(resolveStateLoad({ kind: 'missing' }, () => 'default', () => 'value', 'x')).toBe('default')
+    expect(resolveStateLoad(ok(2), () => 0, (v) => v * 10, 'x')).toBe(20)
+  })
+
+  it('a damaged file throws instead of becoming the default', () => {
+    expect(() => resolveStateLoad({ kind: 'corrupt' }, () => 0, (v: number) => v, 'The week')).toThrow('The week is damaged')
+  })
+
+  it('a locked file throws with its code', () => {
+    const error = Object.assign(new Error('busy'), { code: 'EBUSY' })
+    expect(() => resolveStateLoad({ kind: 'unreadable', error }, () => 0, (v: number) => v, 'The week')).toThrow('could not be read (EBUSY)')
   })
 })

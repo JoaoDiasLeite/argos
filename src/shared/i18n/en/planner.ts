@@ -140,5 +140,6 @@ export default {
   'review.approvePartial': 'Approve {left} of {n} steps',
   'review.reject': 'Reject',
   'review.hints': 'Enter approves · Esc rejects',
-  'saveFailed': 'Could not save your changes. Check disk space and permissions.'
+  'saveFailed': 'Could not save your changes. Check disk space and permissions.',
+  'loadFailed': 'Could not load this week.'
 } satisfies Record<string, string>

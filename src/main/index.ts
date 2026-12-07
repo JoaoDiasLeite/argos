@@ -68,7 +68,7 @@ import {
   mcpServersForProject
 } from './mcp'
 import { getWeek, saveWeek, WeekPlan } from './planner'
-import { listSprints, saveSprint, deleteSprint, Sprint } from './sprints'
+import { listSprints, loadSprints, saveSprint, deleteSprint, Sprint } from './sprints'
 import {
   BackfillKind,
   buildBacklogBackfillPrompt,
@@ -4268,7 +4268,7 @@ ipcMain.handle('planner:save', (_, week: WeekPlan) => plannerSave(week))
 
 // ─── Sprints (Scrum board / standups / burndown) ───────────────────────────────
 
-ipcMain.handle('sprint:list', () => listSprints())
+ipcMain.handle('sprint:list', () => loadSprints())
 /** `sprint:save`: a sprint saved as given, and the Companion told (its promoted todos read
  *  through to the sprint). Also what a confirmed sprint move of Argos saves through. */
 function sprintSave(sprint: Sprint): Sprint {
@@ -4290,7 +4290,14 @@ ipcMain.handle('sprint:save', (_, sprint: Sprint) => sprintSave(sprint))
 function applyPlannerIntent(intent: PlannerIntent): boolean {
   switch (intent.kind) {
     case 'planner-task': {
-      const next = withPlannerTask(getWeek(intent.weekStart), { title: intent.title, day: plannerDayIndex(intent.day) }, randomUUID())
+      // A week that cannot be read is not added to: the card fails rather than save over it.
+      let current: WeekPlan
+      try {
+        current = getWeek(intent.weekStart)
+      } catch {
+        return false
+      }
+      const next = withPlannerTask(current, { title: intent.title, day: plannerDayIndex(intent.day) }, randomUUID())
       if (!next) return false
       plannerSave(next)
       sendToMainWindow('planner:changed', { weekStart: intent.weekStart })

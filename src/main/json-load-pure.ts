@@ -42,3 +42,29 @@ export function staleCorruptCopies(names: string[], base: string, keep: number):
     .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)))
   return copies.slice(0, Math.max(0, copies.length - keep))
 }
+
+/**
+ * Turn a load into a value, or throw when the file is there but could not be used.
+ * For a store whose callers cannot tell "nothing saved yet" from "could not read what
+ * was saved": a damaged or locked file must not come back as the empty default, or the
+ * next save writes the default over it. `what` names the file in the message.
+ */
+export function resolveStateLoad<T, V>(
+  load: JsonLoad<V>,
+  whenMissing: () => T,
+  fromValue: (v: V) => T,
+  what: string
+): T {
+  switch (load.kind) {
+    case 'missing':
+      return whenMissing()
+    case 'ok':
+      return fromValue(load.value)
+    case 'corrupt':
+      throw new Error(`${what} is damaged and could not be read`)
+    case 'unreadable': {
+      const code = (load.error as NodeJS.ErrnoException | null)?.code
+      throw new Error(`${what} could not be read${code ? ` (${code})` : ''}`)
+    }
+  }
+}

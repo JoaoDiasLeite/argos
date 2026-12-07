@@ -1,7 +1,8 @@
 import { app } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
-import { readJsonFile, writeJsonFileAtomic } from './json-file'
+import { loadJsonFileGuarded, writeJsonFileAtomic } from './json-file'
+import { isSavedSprint, loadSprintFiles } from './sprint-load-pure'
 // What the cached backfill went looking for — one definition, shared with the importer.
 import type { BackfillKind } from './sprint-backfill-pure'
 import type { Forge } from './forge-pure'
@@ -113,15 +114,30 @@ function normalize(s: Sprint): Sprint {
   }
 }
 
-/** All sprints, most recently updated first. */
-export function listSprints(): Sprint[] {
+export interface SprintList {
+  /** Every sprint that could be read, most recently updated first. */
+  sprints: Sprint[]
+  /** Sprint files that exist but could not be read; they stay on disk untouched. */
+  unreadable: string[]
+}
+
+/**
+ * Every sprint, most recently updated first, and which files could not be read. A folder
+ * that cannot be listed throws: the board must say so rather than show no sprints.
+ */
+export function loadSprints(): SprintList {
   ensureSprintsDir()
+  const files = fs.readdirSync(sprintsDir).filter((f) => f.endsWith('.json'))
+  const { sprints, unreadable } = loadSprintFiles(files, (f) =>
+    loadJsonFileGuarded<Sprint>(path.join(sprintsDir, f), isSavedSprint as (v: unknown) => v is Sprint)
+  )
+  return { sprints: sprints.map(normalize).sort((a, b) => b.updatedAt - a.updatedAt), unreadable }
+}
+
+/** The readable sprints, for callers inside main that have no screen to tell. */
+export function listSprints(): Sprint[] {
   try {
-    return fs
-      .readdirSync(sprintsDir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => normalize(readJsonFile<Sprint>(path.join(sprintsDir, f))))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+    return loadSprints().sprints
   } catch {
     return []
   }

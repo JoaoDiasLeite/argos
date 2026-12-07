@@ -23,7 +23,9 @@ const mcp: Record<keyof typeof en, string> = {
   'add.arguments': 'Argumentos',
   'add.url': 'URL',
   'add.hint': 'Guardado em ~/.claude.json (âmbito global). É feita primeiro uma cópia de segurança.',
-  'add.button': 'Adicionar'
+  'add.button': 'Adicionar',
+  'loadFailed': 'Não foi possível ler os servidores MCP.',
+  'changeFailed': 'Não foi possível guardar a alteração: {error}'
 }
 
 export default mcp

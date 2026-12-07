@@ -219,7 +219,9 @@ const sprints: Record<keyof typeof en, string> = {
   'backfill.all': 'Todos',
   'backfill.row.pr': 'PR',
   'backfill.row.mr': 'MR',
-  'saveFailed': 'Não foi possível guardar as alterações. Verifica o espaço em disco e as permissões.'
+  'saveFailed': 'Não foi possível guardar as alterações. Verifica o espaço em disco e as permissões.',
+  'loadFailed': 'Não foi possível carregar os teus sprints.',
+  'unreadable': 'Não foi possível ler estes ficheiros de sprint e por isso não são mostrados: {files}. Continuam intactos no disco.'
 }
 
 export default sprints
