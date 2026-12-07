@@ -5,6 +5,7 @@ import { describeOpsRequest } from '../lib/ops-approval'
 import DiffView from './DiffView'
 import CommandExplain from './CommandExplain'
 import { useModalA11y } from '../hooks/useModalA11y'
+import { useApprovalGuard } from '../hooks/useArmedAfter'
 import { useT } from '../i18n'
 import { modLabel } from '../lib/shortcuts'
 import './ApprovalModal.css'
@@ -63,19 +64,20 @@ export default function ApprovalModal({ request, onDecide, onStop }: Props) {
   // to avoid a double call. Focus trap + focus-restore still apply.
   useModalA11y(dialogRef, () => onDecide(false), { escapeToClose: false })
 
-  // Keyboard: Ctrl/Cmd+Enter = allow, Esc = deny. Enter is ignored for the first 400 ms
-  // after the request appears, so a keystroke meant for the terminal cannot approve it.
-  const shownAt = useRef(Date.now())
+  // Keyboard: Ctrl/Cmd+Enter = allow, Esc = deny. Allow follows the shared arming rule (not
+  // in the first moments, never from a held key), so a keystroke meant for the terminal
+  // cannot approve it; the button is disabled for the same window. Deny is never delayed.
+  const { armed, acceptAllow } = useApprovalGuard(request.approvalId)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-        if (Date.now() - shownAt.current >= 400) onDecide(true)
+        if (acceptAllow(e)) onDecide(true)
       }
       else if (e.key === 'Escape') onDecide(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onDecide])
+  }, [onDecide, acceptAllow])
 
   const filePath = str(input.file_path || input.path)
 
@@ -150,7 +152,7 @@ export default function ApprovalModal({ request, onDecide, onStop }: Props) {
             </button>
           )}
           <button className="btn-ghost" onClick={() => onDecide(false)}>{t('ops.approval.modal.deny')}</button>
-          <button className="btn-primary" onClick={() => onDecide(true)}>{t('ops.approval.modal.allowOnce')}</button>
+          <button className="btn-primary" disabled={!armed} onClick={() => { if (acceptAllow()) onDecide(true) }}>{t('ops.approval.modal.allowOnce')}</button>
         </div>
       </div>
     </div>
