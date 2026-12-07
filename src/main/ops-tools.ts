@@ -109,6 +109,15 @@ const loggerOpts = (): ExecOpts => ({ timeoutMs: LOGGER_TIMEOUT_MS, maxOutputByt
 
 const text = (t: string, isError = false): OpsToolResult => ({ content: [{ type: 'text', text: t }], isError })
 
+/**
+ * Added to the result of a call that ran but whose outcome (call.finished, write.backup)
+ * the ledger could not take (ARCH-16). The call cannot be taken back, so the model is told,
+ * and asked to tell the operator, rather than the gap staying silent.
+ */
+export function outcomeNotLoggedNote(error: string): string {
+  return `Warning: this call ran, but the ops ledger could not record its outcome (${error}). Tell the operator that the audit log is missing this result.`
+}
+
 /** An ExecResult for a file operation, so read/list/write log the same call.finished shape as a command. */
 function fileExec(ok: boolean, out: string, err: string, durationMs: number): ExecResult {
   return {
@@ -150,6 +159,12 @@ export async function earlierRunsInScope(
 export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
   const { runId } = ctx
   const limits = effectiveLimits(ctx.runbook.policy)
+
+  /** Log what a call that already ran did: '' when written, else a line for its result. */
+  async function logOutcome(event: OpsAuditEvent): Promise<string> {
+    const r = await ctx.log(event)
+    return r.ok ? '' : `\n${outcomeNotLoggedNote(r.error)}`
+  }
 
   // ── The host's syslog ──
 
@@ -298,21 +313,23 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
       // `sudo -n` runs as sent, never with a password: one that sudo refuses goes to the
       // operator's own session through ask_operator instead.
       const r = await loggedExec(input.hostId, hostName, call, () => backend.exec(input.hostId, argv, opts))
-      await ctx.log(finishedEventFrom(r, runId, callId))
+      const lost = await logOutcome(finishedEventFrom(r, runId, callId))
       const note = sudoNonInteractiveRefused(argv, r) ? `\n${SUDO_ASK_OPERATOR_NOTE}` : ''
-      return text(toolResultText(r) + note, execIsError(r))
+      return text(toolResultText(r) + note + lost, execIsError(r))
     }
     // Always the plain attempt first, even with the host's password already kept: when
     // sudo needs none (NOPASSWD, or a cached timestamp), a password sent on stdin would be
     // read by the command itself. Only once sudo has said it wants one does the password
     // go out, and then with -k (withSudoStdin), so sudo reads it rather than skip the prompt.
     const first = await loggedExec(input.hostId, hostName, call, () => backend.exec(input.hostId, argv, opts))
-    await ctx.log(finishedEventFrom(first, runId, callId))
-    if (!sudoNeedsPassword(argv, first)) return text(toolResultText(first), execIsError(first))
+    const lostFirst = await logOutcome(finishedEventFrom(first, runId, callId))
+    // The first attempt's text, with the warning when its outcome went unrecorded.
+    const firstText = (): string => toolResultText(first) + lostFirst
+    if (!sudoNeedsPassword(argv, first)) return text(firstText(), execIsError(first))
 
     let password = ctx.sudoPasswords.get(input.hostId)
     if (password === undefined) {
-      if (!ctx.askSecret) return text(`${toolResultText(first)}\n${SUDO_PASSWORD_NOTE}`, true)
+      if (!ctx.askSecret) return text(`${firstText()}\n${SUDO_PASSWORD_NOTE}`, true)
       const given = ctx.abort.signal.aborted
         ? null
         : await ctx.askSecret({
@@ -321,13 +338,13 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
             prompt: `sudo on ${hostName} needs a password for: ${argv.join(' ')}. It is kept in memory for this run only and never written to the ledger.`
           })
       if (given === null || ctx.abort.signal.aborted) {
-        return text(`${toolResultText(first)}\n${SUDO_DECLINED_NOTE}`, true)
+        return text(`${firstText()}\n${SUDO_DECLINED_NOTE}`, true)
       }
       password = given
       ctx.sudoPasswords.set(input.hostId, password)
       await ctx.log({ kind: 'sudo.password-supplied', runId, hostId: input.hostId })
     } else if (opts.signal.aborted) {
-      return text(`${toolResultText(first)}\nRefused: the run was stopped or the call withdrawn, so it was not retried with the password.`, true)
+      return text(`${firstText()}\nRefused: the run was stopped or the call withdrawn, so it was not retried with the password.`, true)
     }
 
     const retryId = `${callId}-retry`
@@ -337,14 +354,14 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
       reason: 'retry with sudo password'
     })
     const started = decided.ok ? await ctx.log({ kind: 'call.started', runId, callId: retryId }) : decided
-    if (!started.ok) return text(`${toolResultText(first)}\nThe ops ledger is unavailable, so the retry with the password did not run.`, true)
+    if (!started.ok) return text(`${firstText()}\nThe ops ledger is unavailable, so the retry with the password did not run.`, true)
     const retry = await loggedExec(input.hostId, hostName, { ...call, callId: retryId }, () =>
       backend.exec(input.hostId, withSudoStdin(argv), { ...opts, stdin: `${password}\n` })
     )
-    await ctx.log(finishedEventFrom(retry, runId, retryId))
+    const lostRetry = await logOutcome(finishedEventFrom(retry, runId, retryId))
     // Refused again: the password is wrong (or was changed), so the next sudo asks anew.
     if (sudoNeedsPassword(argv, retry)) ctx.sudoPasswords.delete(input.hostId)
-    return text(toolResultText(retry), execIsError(retry))
+    return text(toolResultText(retry) + lostFirst + lostRetry, execIsError(retry))
   }
 
   /** The `call.decided` canUseTool logged for this call, rebuilt from the same gate result. */
@@ -444,37 +461,37 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
             })
             if (!ended) await hostLog(input.hostId, hostName, call, { event: 'end', result })
           }
-          await ctx.log(finishedEventFrom(result, runId, callId))
+          const lost = await logOutcome(finishedEventFrom(result, runId, callId))
           // A script that runs sudo inside gets no password: the model gets the stderr and
           // a plain instruction to stop.
           const note = sudoNeedsPassword(gate.argv, result) ? `\n${SUDO_PASSWORD_NOTE}` : ''
-          return text(toolResultText(result) + note, execIsError(result))
+          return text(toolResultText(result) + note + lost, execIsError(result))
         }
 
         case 'read': {
           const r = await backend.read(input.hostId, gate.path ?? input.path, limits.readMaxBytes, opts.signal)
           const shown = readResultText(r)
-          await ctx.log(
+          const lost = await logOutcome(
             finishedEventFrom(
               shown.isError ? fileExec(false, '', shown.text, Date.now() - t0) : fileExec(true, shown.text, '', Date.now() - t0),
               runId,
               callId
             )
           )
-          return text(shown.text, shown.isError)
+          return text(shown.text + lost, shown.isError)
         }
 
         case 'list': {
           const r = await backend.list(input.hostId, gate.path ?? input.path, opts.signal)
           const shown = listResultText(r)
-          await ctx.log(
+          const lost = await logOutcome(
             finishedEventFrom(
               shown.isError ? fileExec(false, '', shown.text, Date.now() - t0) : fileExec(true, shown.text, '', Date.now() - t0),
               runId,
               callId
             )
           )
-          return text(shown.text, shown.isError)
+          return text(shown.text + lost, shown.isError)
         }
 
         case 'write': {
@@ -487,26 +504,28 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
             event: 'end',
             result: { ok: r.ok, exitCode: r.ok ? 0 : 1, timedOut: false, durationMs: Date.now() - t0, ...(r.ok ? {} : { error: r.error }) }
           })
-          if (r.ok && r.backupPath) {
-            await ctx.log({
-              kind: 'write.backup',
-              runId,
-              callId,
-              path: p,
-              backupPath: r.backupPath,
-              beforeSha256: r.beforeSha256 ?? '',
-              afterSha256: r.afterSha256
-            })
-          }
+          const lostBackup =
+            r.ok && r.backupPath
+              ? await logOutcome({
+                  kind: 'write.backup',
+                  runId,
+                  callId,
+                  path: p,
+                  backupPath: r.backupPath,
+                  beforeSha256: r.beforeSha256 ?? '',
+                  afterSha256: r.afterSha256
+                })
+              : ''
           const shown = writeResultText(r, p)
-          await ctx.log(
+          const lost = await logOutcome(
             finishedEventFrom(
               shown.isError ? fileExec(false, '', shown.text, Date.now() - t0) : fileExec(true, shown.text, '', Date.now() - t0),
               runId,
               callId
             )
           )
-          return text(shown.text, shown.isError)
+          // One warning is enough when both lines were lost.
+          return text(shown.text + (lost || lostBackup), shown.isError)
         }
       }
       return text('Refused: unknown ops tool.', true)

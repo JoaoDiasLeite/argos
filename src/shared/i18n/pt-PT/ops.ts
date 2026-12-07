@@ -164,6 +164,8 @@ const ops: Record<keyof typeof en, string> = {
   'report.chainBrokenAt': 'cadeia quebrada na linha {line}',
   'report.chainBroken': 'cadeia quebrada',
   'report.chainImported': 'importado, cadeia coerente mas origem não verificável',
+  'report.chainInterrupted': 'cadeia verificada, escrita interrompida na linha {lines}',
+  'report.manifestBroken': 'entradas perdidas ou alteradas depois de registadas',
   // views/OpsWorkspace
   'workspace.policyLine': '{access} · {strict}',
   'workspace.readOnly': 'runbook só de leitura',

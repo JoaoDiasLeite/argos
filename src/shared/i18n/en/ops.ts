@@ -163,6 +163,8 @@ export default {
   'report.chainBrokenAt': 'chain broken at line {line}',
   'report.chainBroken': 'chain broken',
   'report.chainImported': 'imported, chain consistent but origin not verifiable',
+  'report.chainInterrupted': 'chain verified, interrupted write at line {lines}',
+  'report.manifestBroken': 'entries lost or changed since they were recorded',
   // views/OpsWorkspace
   'workspace.policyLine': '{access} · {strict}',
   'workspace.readOnly': 'read-only runbook',

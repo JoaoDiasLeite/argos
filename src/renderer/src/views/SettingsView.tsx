@@ -24,6 +24,8 @@ import {
   ClaudePermissions,
   ModelInfo,
   OpsDirs,
+  OpsManifestNote,
+  OpsManifestProblem,
   OpsPrefs,
   ProviderAccountStatus,
   ProviderId,
@@ -427,6 +429,31 @@ export default function SettingsView({
     )
   }
 
+  // What verify adds to a day that is still ok: torn writes, and the manifest's note.
+  const verifyNotes = (r: { interrupted?: number[]; manifest?: OpsManifestNote }): string[] => {
+    const out: string[] = []
+    if (r.interrupted?.length) out.push(t('settings.ops.verify.interrupted', { lines: r.interrupted.join(', ') }))
+    if (r.manifest?.kind === 'none') out.push(t('settings.ops.verify.manifestNone'))
+    if (r.manifest?.kind === 'behind') {
+      out.push(t('settings.ops.verify.manifestBehind', { lines: plural(t, 'settings.ops.verify.lines', r.manifest.lines - r.manifest.recorded) }))
+    }
+    return out
+  }
+  // Why a day whose chain held does not match what the manifest recorded.
+  const manifestProblemText = (m: OpsManifestProblem): string => {
+    const lines = (n: number): string => plural(t, 'settings.ops.verify.lines', n)
+    switch (m.kind) {
+      case 'shorter':
+        return t('settings.ops.verify.shorter', { lines: lines(m.lines), recorded: m.recorded })
+      case 'head-differs':
+        return t('settings.ops.verify.headDiffers', { recorded: m.recorded })
+      case 'missing':
+        return t('settings.ops.verify.missing', { lines: lines(m.recorded) })
+      case 'unrecorded':
+        return t('settings.ops.verify.unrecorded', { lines: lines(m.lines) })
+    }
+  }
+
   const verifyLedger = async () => {
     setVerifying(true)
     setVerifyResult(null)
@@ -446,22 +473,26 @@ export default function SettingsView({
     intact: number
     empty: number
     imported: number
-    /** `chain`: the day's hash chain itself failed, not the reading of it. */
-    broken: { date: string; reason: string; chain?: boolean }[]
+    /** `chain`: the day's hash chain or its manifest failed, not the reading of it. `manifest`: the latter. */
+    broken: { date: string; reason: string; chain?: boolean; manifest?: boolean }[]
+    /** Ok days with something to say (a torn write, the manifest behind or missing). */
+    notes: string[]
   } | null>(null)
   const verifyWeek = async () => {
     setVerifying(true)
     setVerifyResult(null)
     setWeekResult(null)
-    const out = { intact: 0, empty: 0, imported: 0, broken: [] as { date: string; reason: string; chain?: boolean }[] }
+    const out = { intact: 0, empty: 0, imported: 0, broken: [] as { date: string; reason: string; chain?: boolean; manifest?: boolean }[], notes: [] as string[] }
     try {
       for (let i = 0; i < 7; i++) {
         const date = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)
         const r = await window.electronAPI.opsVerify(date)
-        if (!r.ok) out.broken.push({ date, reason: r.reason, chain: r.brokenAt !== undefined || !!r.imported })
+        if (!r.ok && r.manifest) out.broken.push({ date, reason: manifestProblemText(r.manifest), chain: true, manifest: true })
+        else if (!r.ok) out.broken.push({ date, reason: r.reason, chain: r.brokenAt !== undefined || !!r.imported })
         else if (r.imported) out.imported++
         else if (r.lines === 0) out.empty++
         else out.intact++
+        if (r.ok) out.notes.push(...verifyNotes(r).map((n) => `${date}: ${n}`))
       }
     } catch (e) {
       out.broken.push({ date: utcToday(), reason: e instanceof Error ? e.message : String(e) })
@@ -471,10 +502,10 @@ export default function SettingsView({
     }
   }
 
-  // The days whose hash chain the last check found broken, for the banner over Audit. A day
-  // that could not be read (or a check that threw) is not one: its row line says why.
+  // The days whose hash chain or manifest the last check found broken, for the banner over
+  // Audit. A day that could not be read (or a check that threw) is not one: its row line says why.
   const brokenDays =
-    verifyResult && !verifyResult.ok && (verifyResult.brokenAt !== undefined || !!verifyResult.imported)
+    verifyResult && !verifyResult.ok && (verifyResult.brokenAt !== undefined || !!verifyResult.imported || !!verifyResult.manifest)
       ? [verifyDate]
       : (weekResult?.broken.filter((b) => b.chain).map((b) => b.date) ?? [])
 
@@ -1375,8 +1406,9 @@ export default function SettingsView({
                   )}
                 </div>
                 <div className="settings-group">
-                  {/* The one case on this page that earns a banner: the log was tampered with
-                      or damaged. Routine results stay on the row's second line. */}
+                  {/* The one case on this page that earns a banner: the log was changed, cut
+                      short or lost. Routine results (a torn write included) stay on the row's
+                      second line. */}
                   {brokenDays.length > 0 && (
                     <div className="block err settings-banner" role="alert">
                       {t('settings.ops.verify.banner', { dates: brokenDays.join(', ') })}
@@ -1418,13 +1450,14 @@ export default function SettingsView({
                         <span className={`settings-result ${weekResult.broken.length ? 'err' : weekResult.intact ? 'ok' : ''}`} role="status">
                           {weekResult.broken.length
                             ? weekResult.broken
-                                .map((b) => t('settings.ops.verify.weekBroken', { date: b.date, reason: b.reason }))
+                                .map((b) => t(b.manifest ? 'settings.ops.verify.weekProblem' : 'settings.ops.verify.weekBroken', { date: b.date, reason: b.reason }))
                                 .join(' ')
                             : t('settings.ops.verify.weekOk', {
                                 intact: weekResult.intact,
                                 empty: weekResult.empty,
                                 imported: weekResult.imported
                               })}
+                          {weekResult.notes.length > 0 && ` ${t('settings.ops.verify.weekNotes', { notes: weekResult.notes.join('; ') })}`}
                         </span>
                       )}
                       {verifyResult && (
@@ -1442,9 +1475,12 @@ export default function SettingsView({
                               ? verifyResult.brokenAt !== undefined
                                 ? t('settings.ops.verify.importedBrokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
                                 : t('settings.ops.verify.importedBroken', { reason: verifyResult.reason })
-                              : verifyResult.brokenAt !== undefined
-                                ? t('settings.ops.verify.brokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
-                                : t('settings.ops.verify.broken', { reason: verifyResult.reason })}
+                              : verifyResult.manifest
+                                ? manifestProblemText(verifyResult.manifest)
+                                : verifyResult.brokenAt !== undefined
+                                  ? t('settings.ops.verify.brokenAt', { line: verifyResult.brokenAt, reason: verifyResult.reason })
+                                  : t('settings.ops.verify.broken', { reason: verifyResult.reason })}
+                          {verifyResult.ok && verifyNotes(verifyResult).map((n) => ` · ${n}`).join('')}
                           {/* An imported day is never shown as plainly verified: its chain cannot prove where it was written. */}
                           {verifyResult.ok && verifyResult.imported && (
                             <>

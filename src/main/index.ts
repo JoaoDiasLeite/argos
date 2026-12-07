@@ -2905,6 +2905,8 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
   const cliSessionId = cli.resumeSessionId ?? cli.pinSessionId
 
   const abort = new AbortController()
+  // Once per run: a full disk fails every line after the first, and one notice says it.
+  let ledgerFailureShown = false
   const opened = await openOpsSession({
     appSessionId: terminalId,
     runbookPath,
@@ -2942,7 +2944,12 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
     },
     askSecret: (req) => requestOpsSecret(terminalId, req, abort.signal),
     askOperator: (req) => requestOpsOperator(terminalId, req, abort.signal),
-    onEvent: (line) => send('ops:event', { appSessionId: terminalId, runId: line.event.runId, line })
+    onEvent: (line) => send('ops:event', { appSessionId: terminalId, runId: line.event.runId, line }),
+    onLedgerError: (error) => {
+      if (ledgerFailureShown) return
+      ledgerFailureShown = true
+      notifyCompanion(t('main.opsLedger.failed.title'), t('main.opsLedger.failed.body', { error }))
+    }
   })
   if (!opened.ok) return { ok: false, error: opened.error }
 

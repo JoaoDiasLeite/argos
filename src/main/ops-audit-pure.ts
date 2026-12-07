@@ -1,13 +1,24 @@
 /**
- * The ops audit ledger's line format, hash chain and per-run fold
+ * The ops audit ledger's line format, hash chain, manifest and per-run fold
  * (docs/OPS_AGENT_PLAN.md §5). Pure: the disk half (`ops-audit.ts`, O_APPEND writes under
  * userData/ops-audit/) lives elsewhere, so the format can be tested without Electron.
  *
- * The chain is tamper-EVIDENT, not tamper-proof. Each line carries the sha256 of the
- * previous line's exact text, so an edited, deleted or reordered line breaks the chain at
- * the next link. Anyone with write access can still rewrite the whole file and recompute
- * every hash; nothing here is signed. What it buys is that a casual edit or a trimmed file
- * is detectable, not that the file is trustworthy against its own owner.
+ * What the ledger detects is damage by ACCIDENT, not changes by whoever owns the folder:
+ * - Each line carries the sha256 of the previous line's exact text, so a line edited,
+ *   deleted, inserted or moved anywhere before the last one breaks the chain at the next link.
+ * - The chain alone cannot see the end of a file: lines cut off the end, or a last line
+ *   edited along with its hash, leave a chain that verifies. So a manifest next to the day
+ *   files (LEDGER_MANIFEST) records each day's entry count and the hash of its last entry,
+ *   rewritten after every append. Against it verify reports a day shorter than recorded, a
+ *   last entry or a whole day that differs from what was recorded, a recorded day whose file
+ *   is gone, and a day file the manifest never recorded.
+ * - An append cut off mid-line (crash, power loss, full disk) is a torn tail, reported as an
+ *   interrupted write and not as damage; the next append marks it (`ledger.torn`) and the
+ *   chain carries on past it.
+ * What it does not detect: nothing is signed and nothing is kept outside this folder, so
+ * whoever can write the folder can rewrite a day, recompute every hash and rewrite the
+ * manifest to match, and verify says intact. A day written before the manifest existed is
+ * recorded as it stood at the first append after the upgrade, and checked from then on.
  */
 
 import { createHash } from 'crypto'
@@ -54,12 +65,22 @@ export function buildLine(
   return { raw, line }
 }
 
+/** The runId of the ledger's own lines (`ledger.torn`), which belong to no run. */
+export const LEDGER_RUN_ID = 'argos-ledger' as const
+
+/**
+ * `json`: the text parsed as JSON at all. A line that does not is what a cut-off write
+ * leaves (no strict prefix of a JSON object parses); a JSON line of the wrong shape was
+ * written whole and then changed, which is damage, never a torn write.
+ */
 type ScanItem =
   | { lineNo: number; raw: string; line: OpsAuditLine }
-  | { lineNo: number; raw: string; error: string }
+  | { lineNo: number; raw: string; error: string; json: boolean }
 
 interface Scan {
+  /** Every non-blank line, the last one included even without its newline. */
   items: ScanItem[]
+  /** The last line when it has no newline and is not JSON: an append cut off mid-line. */
   partial?: { line: number; text: string }
 }
 
@@ -73,38 +94,55 @@ function shapeError(value: unknown): string | null {
   return null
 }
 
+function scanItem(raw: string, lineNo: number): ScanItem {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (err) {
+    return { lineNo, raw, error: `invalid JSON: ${(err as Error).message}`, json: false }
+  }
+  const bad = shapeError(parsed)
+  return bad ? { lineNo, raw, error: bad, json: true } : { lineNo, raw, line: parsed as OpsAuditLine }
+}
+
 /**
  * One pass over the file. Blank lines are skipped (an editor may leave one at the end).
  * The writer always ends a line with `\n` in the same write, so a last segment without a
- * newline is an interrupted append: reported as partial and left out, never an error.
+ * newline is an interrupted append. When it is JSON all the same, only the newline was
+ * lost and it is an entry like any other; when it is not, it is `partial`.
  */
 function scan(text: string): Scan {
   const segments = text.split('\n')
   const last = segments.pop() as string
   const items: ScanItem[] = []
   segments.forEach((raw, i) => {
-    if (raw.trim() === '') return
-    const lineNo = i + 1
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch (err) {
-      items.push({ lineNo, raw, error: `invalid JSON: ${(err as Error).message}` })
-      return
-    }
-    const bad = shapeError(parsed)
-    if (bad) items.push({ lineNo, raw, error: bad })
-    else items.push({ lineNo, raw, line: parsed as OpsAuditLine })
+    if (raw.trim() !== '') items.push(scanItem(raw, i + 1))
   })
   const out: Scan = { items }
-  if (last.trim() !== '') out.partial = { line: segments.length + 1, text: last }
+  if (last.trim() !== '') {
+    const item = scanItem(last, segments.length + 1)
+    items.push(item)
+    if ('error' in item && !item.json) out.partial = { line: item.lineNo, text: last }
+  }
   return out
+}
+
+/**
+ * The entries of a day file: its non-blank lines that are JSON, in order, as written. What
+ * the manifest counts and hashes, and what an append chains onto (the last one), so the
+ * writer and verify agree on them. A torn fragment is never one.
+ */
+export function ledgerEntries(text: string): string[] {
+  return scan(text)
+    .items.filter((i) => !('error' in i) || i.json)
+    .map((i) => i.raw)
 }
 
 /**
  * Parse a ledger file's text. Bad lines are reported with their 1-based line number and
  * never thrown, so one corrupt line does not hide the rest of the day. `partial` is the
- * trailing line with no newline, when there is one.
+ * trailing line with no newline that is not JSON, when there is one; a torn line that a
+ * later append ended is in `errors`, and its `ledger.torn` marker in `lines`.
  */
 export function parseLedger(text: string): {
   lines: OpsAuditLine[]
@@ -117,8 +155,9 @@ export function parseLedger(text: string): {
   const raws: string[] = []
   const errors: { line: number; reason: string }[] = []
   for (const item of s.items) {
-    if ('error' in item) errors.push({ line: item.lineNo, reason: item.error })
-    else {
+    if ('error' in item) {
+      if (s.partial?.line !== item.lineNo) errors.push({ line: item.lineNo, reason: item.error })
+    } else {
       lines.push(item.line)
       raws.push(item.raw)
     }
@@ -126,17 +165,54 @@ export function parseLedger(text: string): {
   return s.partial ? { lines, raws, errors, partial: s.partial } : { lines, raws, errors }
 }
 
+/** The `ledger.torn` event for these fragment lines (oldest first), as the writer logs it. */
+export function tornMarker(fragments: string[]): Extract<OpsAuditEvent, { kind: 'ledger.torn' }> {
+  return { kind: 'ledger.torn', runId: LEDGER_RUN_ID, lines: fragments.length, sha256: sha256Hex(fragments.join('\n')) }
+}
+
+function marks(line: OpsAuditLine, fragments: ScanItem[]): boolean {
+  const e = line.event
+  if (e.kind !== 'ledger.torn') return false
+  const want = tornMarker(fragments.map((f) => f.raw))
+  return e.lines === want.lines && e.sha256 === want.sha256
+}
+
 /**
- * Verify the hash chain over the complete lines. An unparseable line is itself a broken
- * link (its successor's hash may still match, but we cannot vouch for its content). A
- * trailing partial line is ignored: the chain is reported ok up to it.
+ * Verify the hash chain. Torn versus corrupt:
+ * - A TORN write is a run of non-blank lines that are not JSON at all, either at the very
+ *   end of the file (nothing written after it yet: the last entry was cut off) or followed
+ *   at once by the `ledger.torn` line the next append wrote for exactly those lines, which
+ *   chains to the last good line before them. Reported in `interrupted` (line numbers);
+ *   the chain is checked on past it.
+ * - CORRUPT is anything else, reported at the first bad line, where checking stops as
+ *   before: a line that is not JSON with no marker after it (in the middle of a file),
+ *   JSON of the wrong shape, or any line (the last one included) whose `prev` is not the
+ *   hash of the entry before it.
+ * A torn tail that once was a whole last entry looks the same here; the manifest tells
+ * them apart (verifyDay: the file is then one entry shorter than recorded).
  */
 export function verifyChain(
   text: string
-): { ok: true; lines: number } | { ok: false; brokenAt: number; reason: string } {
+): { ok: true; lines: number; interrupted?: number[] } | { ok: false; brokenAt: number; reason: string } {
   const s = scan(text)
   let prevRaw: string | null = null
+  let lines = 0
+  let fragments: ScanItem[] = []
+  const interrupted: number[] = []
   for (const item of s.items) {
+    if ('error' in item && !item.json) {
+      fragments.push(item)
+      continue
+    }
+    if (fragments.length > 0) {
+      // Not JSON in the middle of a file is torn only when the next line says so.
+      if ('error' in item || !marks(item.line, fragments)) {
+        const f = fragments[0] as Extract<ScanItem, { error: string }>
+        return { ok: false, brokenAt: f.lineNo, reason: f.error }
+      }
+      interrupted.push(...fragments.map((f) => f.lineNo))
+      fragments = []
+    }
     if ('error' in item) return { ok: false, brokenAt: item.lineNo, reason: item.error }
     const expected = prevRaw === null ? GENESIS : sha256Hex(prevRaw)
     if (item.line.prev !== expected) {
@@ -150,8 +226,127 @@ export function verifyChain(
       }
     }
     prevRaw = item.raw
+    lines++
   }
-  return { ok: true, lines: s.items.length }
+  // A torn tail with nothing written after it yet.
+  interrupted.push(...fragments.map((f) => f.lineNo))
+  return interrupted.length > 0 ? { ok: true, lines, interrupted } : { ok: true, lines }
+}
+
+// ─── The manifest ───────────────────────────────────────────────────────────────────
+//
+// `<ledger>/ledger-manifest.json`: per local day, how many entries (ledgerEntries) its file
+// holds and the sha256 of the last one, as the writer left them. Written whole, temp file
+// then rename, after every append, so a crash leaves the old manifest or the new one, never
+// half of each. The day file is appended first and the manifest second: a crash between
+// the two leaves the manifest one entry behind the file, which verify reads as "behind"
+// (a note), never as a loss. A manifest that is missing or does not parse is built again,
+// at the next append, from the day files as they are then.
+//
+// It catches what happens to the day files by accident: lines lost off the end, a last
+// entry or a whole day that changed, a day file lost, or one copied in. It does not catch
+// an edit that rewrites the manifest too: it sits in the same folder, unsigned, by design.
+// Imported days (imported/) are never in it: they have their own manifest and hashes.
+
+export const LEDGER_MANIFEST = 'ledger-manifest.json'
+
+/** One day in the manifest: its entry count and the sha256 of its last entry's text. */
+export interface OpsDayHead {
+  lines: number
+  head: string
+}
+
+export type OpsLedgerManifest = Record<string, OpsDayHead>
+
+/** The manifest's days, or null when there is none or it does not parse (a torn write). */
+export function parseLedgerManifest(text: string | null): OpsLedgerManifest | null {
+  if (text === null) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const days = raw && typeof raw === 'object' ? (raw as { days?: unknown }).days : undefined
+  if (!days || typeof days !== 'object' || Array.isArray(days)) return null
+  const out: OpsLedgerManifest = {}
+  for (const [date, v] of Object.entries(days as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !v || typeof v !== 'object') continue
+    const e = v as Record<string, unknown>
+    if (typeof e.lines === 'number' && Number.isInteger(e.lines) && e.lines > 0 && typeof e.head === 'string') {
+      out[date] = { lines: e.lines, head: e.head }
+    }
+  }
+  return out
+}
+
+/** Compact: it is rewritten on every append, about 100 bytes a day. */
+export function serializeLedgerManifest(m: OpsLedgerManifest): string {
+  return JSON.stringify({ version: 1, days: m })
+}
+
+/** A day file's manifest entry, or null when it holds no entry. */
+export function dayHead(text: string): OpsDayHead | null {
+  const entries = ledgerEntries(text)
+  return entries.length === 0 ? null : { lines: entries.length, head: sha256Hex(entries[entries.length - 1]) }
+}
+
+/**
+ * A day against the manifest. The notes (verify still says ok):
+ * - none: there is no manifest (a ledger from before it, or lost); the end of the file
+ *   cannot be checked until the next append builds one.
+ * - behind: the file holds the recorded entries and more after them. By one is the normal
+ *   trace of a crash between an append and its manifest write.
+ * The problems (verify says the day does not check out):
+ * - shorter: fewer entries than recorded; lines were lost off the end.
+ * - head-differs: the entry the manifest recorded last is not the one in the file: the end
+ *   of the file, or the whole day, was rewritten.
+ * - missing: the manifest recorded the day and its file is gone.
+ * - unrecorded: a day file with more than one entry the manifest never recorded: it was
+ *   copied in or restored from elsewhere (one entry is the crash case, "behind").
+ */
+export type OpsManifestNote = { kind: 'none' } | { kind: 'behind'; recorded: number; lines: number }
+export type OpsManifestProblem =
+  | { kind: 'shorter'; recorded: number; lines: number }
+  | { kind: 'head-differs'; recorded: number; lines: number }
+  | { kind: 'missing'; recorded: number }
+  | { kind: 'unrecorded'; lines: number }
+export type OpsManifestCheck = OpsManifestNote | OpsManifestProblem
+
+/**
+ * `entries`: the day file's (ledgerEntries), null when it has no file. `manifest`: null when
+ * there is none. Null back: the day is exactly as recorded, or there is nothing to compare.
+ */
+export function checkManifest(entries: string[] | null, manifest: OpsLedgerManifest | null, date: string): OpsManifestCheck | null {
+  const n = entries?.length ?? 0
+  if (manifest === null) return n > 0 ? { kind: 'none' } : null
+  const rec = manifest[date]
+  if (!rec) {
+    if (n === 0) return null
+    return n === 1 ? { kind: 'behind', recorded: 0, lines: 1 } : { kind: 'unrecorded', lines: n }
+  }
+  if (entries === null) return { kind: 'missing', recorded: rec.lines }
+  if (n < rec.lines) return { kind: 'shorter', recorded: rec.lines, lines: n }
+  if (sha256Hex(entries[rec.lines - 1]) !== rec.head) return { kind: 'head-differs', recorded: rec.lines, lines: n }
+  return n === rec.lines ? null : { kind: 'behind', recorded: rec.lines, lines: n }
+}
+
+export function isManifestProblem(c: OpsManifestCheck | null | undefined): c is OpsManifestProblem {
+  return !!c && c.kind !== 'none' && c.kind !== 'behind'
+}
+
+/** The English reason a manifest problem gives in OpsVerifyResult (the screens word their own). */
+function manifestReason(c: OpsManifestProblem): string {
+  switch (c.kind) {
+    case 'shorter':
+      return `the file has ${c.lines} entries, the manifest recorded ${c.recorded}: entries were lost off the end`
+    case 'head-differs':
+      return `entry ${c.recorded} is not the one the manifest recorded: the end of the file or the whole day was rewritten`
+    case 'missing':
+      return `the day's file is missing; the manifest recorded ${c.recorded} entries`
+    case 'unrecorded':
+      return 'the manifest never recorded this day: the file was copied in or restored from elsewhere'
+  }
 }
 
 // ─── Imported days ──────────────────────────────────────────────────────────────────
@@ -220,32 +415,49 @@ export interface OpsImportedVerify {
   archive?: string
 }
 
+/**
+ * `interrupted`: line numbers of torn writes in the local file (verifyChain), the day
+ * still ok. `manifest`: what the manifest said when it was not a plain match: a note on
+ * an ok day, the reason on a failed one (then without `brokenAt`: the chain itself held).
+ */
 export type OpsVerifyResult =
-  | { ok: true; lines: number; imported?: OpsImportedVerify }
-  | { ok: false; brokenAt?: number; reason: string; imported?: OpsImportedVerify }
+  | { ok: true; lines: number; interrupted?: number[]; manifest?: OpsManifestNote; imported?: OpsImportedVerify }
+  | { ok: false; brokenAt?: number; reason: string; manifest?: OpsManifestProblem; imported?: OpsImportedVerify }
 
 /**
  * One day's verdict from its local and imported files (null: not there). `lines` counts
  * the local file only; `imported` is present whenever the imported file was checked, so
  * the screen never shows an imported chain as plainly verified. A broken local chain is
- * reported first. An imported file that no longer matches the hash the manifest took at
- * import time is broken too.
+ * reported first, then a local day that does not match the manifest. An imported file
+ * that no longer matches the hash the import manifest took at import time is broken too.
+ * `ledger`: the local manifest (null: there is none) to hold the local file against;
+ * absent, it is not checked (the caller set the local file aside, or has no manifest view).
  */
-export function verifyDay(local: string | null, imported: string | null, entry?: OpsImportedDay): OpsVerifyResult {
+export function verifyDay(
+  local: string | null,
+  imported: string | null,
+  entry?: OpsImportedDay,
+  ledger?: { manifest: OpsLedgerManifest | null; date: string }
+): OpsVerifyResult {
   let localLines = 0
+  let interrupted: number[] | undefined
   if (local !== null) {
     const v = verifyChain(local)
     if (!v.ok) return v
     localLines = v.lines
+    interrupted = v.interrupted
   }
-  if (imported === null) return { ok: true, lines: localLines }
+  const m = ledger ? checkManifest(local === null ? null : ledgerEntries(local), ledger.manifest, ledger.date) : null
+  if (isManifestProblem(m)) return { ok: false, reason: manifestReason(m), manifest: m }
+  const notes = { ...(interrupted ? { interrupted } : {}), ...(m ? { manifest: m } : {}) }
+  if (imported === null) return { ok: true, lines: localLines, ...notes }
   const meta = entry ? { importedAt: entry.importedAt, archive: entry.archive } : {}
   if (entry && sha256Hex(imported) !== entry.sha256) {
     return { ok: false, reason: 'the imported file changed after it was imported', imported: { lines: 0, ...meta } }
   }
   const v = verifyChain(imported)
   if (!v.ok) return { ...v, imported: { lines: 0, ...meta } }
-  return { ok: true, lines: localLines, imported: { lines: v.lines, ...meta } }
+  return { ok: true, lines: localLines, ...notes, imported: { lines: v.lines, ...meta } }
 }
 
 /** Events of one run, in file order. */
@@ -499,6 +711,8 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
       case 'hostkey.forgotten':
       case 'hostkey.replace-failed':
       case 'hostkey.forget-failed':
+      // The ledger's own note on a torn write has its own runId too.
+      case 'ledger.torn':
         break
       case 'run.end':
         s.endedAt = at

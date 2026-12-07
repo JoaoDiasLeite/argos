@@ -1556,6 +1556,14 @@ export interface OpsImportedVerify {
   archive?: string
 }
 
+/** A local ledger day against the manifest, as ops:verify reports it (ops-audit-pure.ts checkManifest). */
+export type OpsManifestNote = { kind: 'none' } | { kind: 'behind'; recorded: number; lines: number }
+export type OpsManifestProblem =
+  | { kind: 'shorter'; recorded: number; lines: number }
+  | { kind: 'head-differs'; recorded: number; lines: number }
+  | { kind: 'missing'; recorded: number }
+  | { kind: 'unrecorded'; lines: number }
+
 /**
  * The model's ask_operator, waiting for the operator (`ops:operator-request`). `askId` is
  * the ledger's id for it: the `operator.asked` / `operator.answered` lines carry the same
@@ -2555,13 +2563,15 @@ declare global {
        *  missing; the runbooks folder only opens when one is set. */
       opsOpenFolder: (which: 'reports' | 'handovers' | 'runbooks' | 'audit') => Promise<{ ok: true; path: string } | { ok: false; error: string }>
       /** `imported`: the day (or, with runId, that run's file) came from a profile archive; its
-       *  chain is consistent but its origin cannot be verified. `lines` counts local lines only. */
+       *  chain is consistent but its origin cannot be verified. `lines` counts local lines only.
+       *  `interrupted`: lines an interrupted write left, the day still ok. `manifest`: the
+       *  manifest's note on an ok day, or why a day whose chain held does not check out. */
       opsVerify: (
         date: string,
         runId?: string
       ) => Promise<
-        | { ok: true; lines: number; imported?: OpsImportedVerify }
-        | { ok: false; brokenAt?: number; reason: string; imported?: OpsImportedVerify }
+        | { ok: true; lines: number; interrupted?: number[]; manifest?: OpsManifestNote; imported?: OpsImportedVerify }
+        | { ok: false; brokenAt?: number; reason: string; manifest?: OpsManifestProblem; imported?: OpsImportedVerify }
       >
       opsLedgerInfo: () => Promise<{ dir: string; files: number; bytes: number }>
       onOpsEvent: (cb: (data: OpsLiveEvent) => void) => () => void
