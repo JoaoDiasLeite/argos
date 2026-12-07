@@ -324,6 +324,8 @@ export default {
   'profile.error.notArgos': 'This file is not an Argos profile.',
   'profile.ledgerDayExists': 'This machine already has an ops ledger for {date}, so the imported one was not added.',
   'profile.assistantFactsFull': 'Argos keeps at most 50 facts, so {n} of the imported ones were left out.',
+  'profile.hostKeysRefused.one': '{n} server key in the file was not imported, because no connection to a server could have saved it that way. This machine does not trust it.',
+  'profile.hostKeysRefused.other': '{n} server keys in the file were not imported, because no connection to a server could have saved them that way. This machine does not trust them.',
   'profile.assistantLocalUnreadable': 'The copy on this machine could not be read, so it was left as it was.',
   'profile.assistantImportBad': 'The copy in the file is damaged, so it was not imported.',
   'profile.error.corrupt': 'The profile file is damaged and could not be read.',

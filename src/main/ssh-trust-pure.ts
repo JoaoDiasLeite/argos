@@ -3,6 +3,7 @@
  * OpenSSH known_hosts text derived from them. No Electron, no fs.
  */
 import { createHash } from 'crypto'
+import { isSafeSshHost } from './ssh-host-pure'
 
 /**
  * One trusted endpoint. `fp` is `SHA256:<base64, no padding>` of the wire key blob; `type`
@@ -81,16 +82,60 @@ export function splitEndpoint(endpoint: string): { host: string; port: number } 
 
 const SAFE_TYPE = /^[\x21-\x7e]+$/
 const SAFE_B64 = /^[A-Za-z0-9+/]+=*$/
-const SAFE_HOST = /^[^\s#,[\]]+$/
 
-/** The known_hosts text for every entry that carries its full key; one line each. */
+/**
+ * The store key itself, when it is exactly what trustKey writes for a literal host: a DNS
+ * name or an IP address (isSafeSshHost, unbracketed), lowercased, with a plain decimal port.
+ * Anything else is null. This keeps known_hosts patterns (`*`, `?`, `!`), markers
+ * (`@cert-authority`, `@revoked`), comma lists and hashed `|1|` names out, and makes
+ * `Host.example:22`, `host.example:022` and `host.example:22` one endpoint, not three.
+ */
+export function canonicalTrustKey(storeKey: string): string | null {
+  const { gatewayId, endpoint } = splitTrustKey(storeKey)
+  const ep = splitEndpoint(endpoint)
+  if (!ep || ep.host.startsWith('[') || !isSafeSshHost(ep.host)) return null
+  const key = trustKey(ep.host, ep.port, gatewayId)
+  return key === storeKey ? key : null
+}
+
+/** The host key types ssh2 can be handed by a server (its SUPPORTED_SERVER_HOST_KEY, with the
+ *  rsa-sha2-* algorithms carrying an `ssh-rsa` blob): the only types verifyHostKey stores. */
+const HOST_KEY_TYPES = new Set(['ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'ssh-rsa', 'ssh-dss'])
+/** `SHA256:` and 43 unpadded base64 characters, as hostFingerprint writes. */
+const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/
+
+/** hostFingerprint's value for a wire key blob. */
+export function fingerprintOf(blob: Buffer): string {
+  return `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/, '')}`
+}
+
+/**
+ * A stored value as a first connection could have left it, or null. The object form must
+ * carry a key type from HOST_KEY_TYPES and a strict base64 blob whose own type string is that
+ * type and whose fingerprint is `fp`. The legacy fingerprint-only form cannot be checked
+ * against a key, so only its shape is: it never reaches known_hosts.
+ */
+export function verifiedTrustEntry(raw: unknown): TrustEntry | null {
+  const entry = parseTrustEntry(raw)
+  if (!entry || !FINGERPRINT.test(entry.fp)) return null
+  if (entry.type === undefined && entry.key === undefined) return { fp: entry.fp }
+  if (!entry.type || !entry.key || !HOST_KEY_TYPES.has(entry.type) || entry.key.length > 16384) return null
+  const blob = Buffer.from(entry.key, 'base64')
+  // Buffer.from skips what is not base64; re-encoding must give the same text back.
+  if (blob.toString('base64') !== entry.key) return null
+  if (keyTypeOf(blob) !== entry.type || fingerprintOf(blob) !== entry.fp) return null
+  return { fp: entry.fp, type: entry.type, key: entry.key }
+}
+
+/** The known_hosts text for every entry that carries its full key; one line each. Only a
+ *  store key canonicalTrustKey accepts is written, whatever put it in the store. */
 export function knownHostsFile(store: Record<string, TrustEntry>): string {
   const lines: string[] = []
   for (const [storeKey, entry] of Object.entries(store)) {
     if (!entry?.type || !entry.key) continue
     const { gatewayId, endpoint } = splitTrustKey(storeKey)
     const ep = splitEndpoint(endpoint)
-    if (!ep || !SAFE_HOST.test(ep.host) || !SAFE_TYPE.test(entry.type) || !SAFE_B64.test(entry.key)) continue
+    if (!ep || canonicalTrustKey(storeKey) === null || !SAFE_TYPE.test(entry.type) || !SAFE_B64.test(entry.key)) continue
     // A host behind a gateway is listed under its alias only: `[10.0.0.5]:22` would match
     // the same address at every client.
     if (gatewayId !== undefined) lines.push(`${trustAlias(storeKey)} ${entry.type} ${entry.key}`)
@@ -108,4 +153,15 @@ export function knownHostsFile(store: Record<string, TrustEntry>): string {
 export function sshOptionPath(p: string): string {
   const escaped = p.replace(/%/g, '%%')
   return /\s/.test(escaped) ? `"${escaped}"` : escaped
+}
+
+/**
+ * The `ssh` CLI options that make Argos' generated known_hosts the only trust, as argv
+ * elements. GlobalKnownHostsFile is pointed at the same file rather than at `none`, which
+ * OpenSSH documents only for UserKnownHostsFile: elsewhere it would be a file named `none`
+ * in the working folder. Either way /etc/ssh/ssh_known_hosts (or ProgramData's) is not read.
+ */
+export function trustedKnownHostsOptions(knownHostsPath: string): string[] {
+  const p = sshOptionPath(knownHostsPath)
+  return ['-o', `UserKnownHostsFile=${p}`, '-o', `GlobalKnownHostsFile=${p}`, '-o', 'StrictHostKeyChecking=yes']
 }

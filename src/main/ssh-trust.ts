@@ -1,14 +1,14 @@
 import { app, dialog } from 'electron'
-import { createHash, randomUUID } from 'crypto'
+import { randomUUID } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { t } from './i18n'
-import { keyTypeOf, knownHostsFile, parseTrustEntry, trustKey, type TrustEntry } from './ssh-trust-pure'
+import { fingerprintOf, keyTypeOf, knownHostsFile, parseTrustEntry, trustKey, type TrustEntry } from './ssh-trust-pure'
 
 const pending = new Map<string, Promise<boolean>>()
 
 export function hostFingerprint(key: Buffer): string {
-  return `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`
+  return fingerprintOf(key)
 }
 
 const storePath = (): string => path.join(app.getPath('userData'), 'ssh-trust.json')

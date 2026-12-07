@@ -325,6 +325,8 @@ const main: Record<keyof typeof en, string> = {
   'profile.error.notArgos': 'Este ficheiro não é um perfil do Argos.',
   'profile.ledgerDayExists': 'Este computador já tem um registo de ops de {date}, por isso o importado não foi adicionado.',
   'profile.assistantFactsFull': 'O Argos guarda no máximo 50 factos, por isso {n} dos importados ficaram de fora.',
+  'profile.hostKeysRefused.one': '{n} chave de servidor do ficheiro não foi importada, porque nenhuma ligação a um servidor a poderia ter guardado assim. Este computador não confia nela.',
+  'profile.hostKeysRefused.other': '{n} chaves de servidor do ficheiro não foram importadas, porque nenhuma ligação a um servidor as poderia ter guardado assim. Este computador não confia nelas.',
   'profile.assistantLocalUnreadable': 'Não foi possível ler a cópia deste computador, por isso ficou como estava.',
   'profile.assistantImportBad': 'A cópia no ficheiro está danificada, por isso não foi importada.',
   'profile.error.corrupt': 'O ficheiro do perfil está danificado e não pôde ser lido.',
