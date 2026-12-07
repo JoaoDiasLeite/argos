@@ -70,7 +70,7 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
           const latest = readStore()
           if (parseTrustEntry(latest[endpoint])?.fp === fingerprint) {
             latest[endpoint] = fresh
-            writeAtomic(storePath(), JSON.stringify(latest, null, 2))
+            writeAtomic(storePath(), JSON.stringify(latest, null, 2), 0o600)
           }
         } catch (error) {
           console.error(`[ssh-trust] could not record the key for ${endpoint}: ${error instanceof Error ? error.message : String(error)}`)
@@ -90,7 +90,7 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
     const current = parseTrustEntry(latest[endpoint])
     if (current && current.fp !== fingerprint) return false
     latest[endpoint] = entryFor(key, fingerprint)
-    writeAtomic(storePath(), JSON.stringify(latest, null, 2))
+    writeAtomic(storePath(), JSON.stringify(latest, null, 2), 0o600)
     return true
   })()
   pending.set(pendingKey, decision)

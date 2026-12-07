@@ -14,6 +14,7 @@ const onboarding: Record<keyof typeof en, string> = {
   'connect.useApiKey': 'Utilizar uma chave de API',
   'connect.savedChip': 'Guardada',
   'connect.apiKeyDesc': 'Guardada encriptada no porta-chaves do sistema operativo. Os terminais e as tarefas em segundo plano (standup, assistente do planeador) utilizam-na.',
+  'connect.apiKeyPlain': 'Esta máquina não tem porta-chaves, por isso a chave fica guardada sem cifra na pasta de dados do Argos. Instala ou desbloqueia o gnome-keyring ou o KWallet para a proteger.',
   'connect.recheck': 'Verificar novamente',
   'connect.skip': 'Ignorar',
   'connect.start': 'Começar a utilizar o Argos',

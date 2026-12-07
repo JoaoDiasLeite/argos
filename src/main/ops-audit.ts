@@ -10,6 +10,7 @@
  */
 import { promises as fsp } from 'fs'
 import * as path from 'path'
+import { SECRET_DIR_MODE, SECRET_FILE_MODE } from './secret-files-pure'
 import {
   buildLine,
   IMPORT_MANIFEST,
@@ -117,9 +118,9 @@ export async function importLedgerDay(
   const local = await readIfExists(path.join(dir, `${date}.jsonl`))
   if (local !== null) return local === text ? 'same' : 'conflict'
   const importedDir = path.join(dir, IMPORTED_DIR)
-  await fsp.mkdir(importedDir, { recursive: true })
+  await fsp.mkdir(importedDir, { recursive: true, mode: SECRET_DIR_MODE })
   try {
-    await fsp.writeFile(path.join(importedDir, `${date}.jsonl`), text, { flag: 'wx' })
+    await fsp.writeFile(path.join(importedDir, `${date}.jsonl`), text, { flag: 'wx', mode: SECRET_FILE_MODE })
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code !== 'EEXIST') throw e
     return (await readIfExists(path.join(importedDir, `${date}.jsonl`))) === text ? 'same' : 'conflict'
@@ -128,7 +129,7 @@ export async function importLedgerDay(
   const manifest = parseImportManifest(await readIfExists(manifestFile))
   manifest[date] = { importedAt: at.toISOString(), archive, sha256: sha256Hex(text) }
   const tmp = `${manifestFile}.tmp`
-  await fsp.writeFile(tmp, serializeImportManifest(manifest), 'utf-8')
+  await fsp.writeFile(tmp, serializeImportManifest(manifest), { encoding: 'utf-8', mode: SECRET_FILE_MODE })
   await fsp.rename(tmp, manifestFile)
   return 'imported'
 }
@@ -196,14 +197,14 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
     try {
       const date = dayOf(at)
       if (!state || state.date !== date) {
-        await fsp.mkdir(dir, { recursive: true })
+        await fsp.mkdir(dir, { recursive: true, mode: SECRET_DIR_MODE })
         const tail = await readTail(fileFor(date))
         state = { date, prevRaw: tail.last, needsNewline: tail.partial }
       }
       const { raw } = buildLine(state.prevRaw, event, at)
       // A cut-off last line stays in the file as evidence (verify reports it); we only make
       // sure our line does not fuse with it.
-      await fsp.appendFile(fileFor(date), (state.needsNewline ? '\n' : '') + raw + '\n', { flag: 'a' })
+      await fsp.appendFile(fileFor(date), (state.needsNewline ? '\n' : '') + raw + '\n', { flag: 'a', mode: SECRET_FILE_MODE })
       state.prevRaw = raw
       state.needsNewline = false
       return { ok: true, raw }

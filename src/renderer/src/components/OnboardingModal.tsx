@@ -20,6 +20,12 @@ export default function OnboardingModal({ onFinish }: Props) {
   // Focus trap and focus-restore are still applied.
   useModalA11y(dialogRef, null, { escapeToClose: false })
 
+  // Optimistic until the main process answers, so the warning never flashes on a keyring machine.
+  const [secretsEncrypted, setSecretsEncrypted] = useState(true)
+  useEffect(() => {
+    window.electronAPI.sshSecretStorage().then((s) => setSecretsEncrypted(s.encrypted)).catch(() => {})
+  }, [])
+
   const refresh = async () => setAuth(await window.electronAPI.authStatus())
   useEffect(() => {
     refresh()
@@ -122,6 +128,9 @@ export default function OnboardingModal({ onFinish }: Props) {
                 />
                 <button className="btn-ghost" onClick={saveKey} disabled={!key.trim() || busy}>{t('common.save')}</button>
               </div>
+            )}
+            {auth?.mode === 'api-key' && !secretsEncrypted && (
+              <p className="help">{t('onboarding.connect.apiKeyPlain')}</p>
             )}
 
             <div className="ob-actions">

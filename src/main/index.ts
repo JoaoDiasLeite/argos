@@ -338,6 +338,7 @@ import {
 import { refreshJumpList } from './jumplist'
 import { extendLinuxPath, setOpenAtLogin } from './linux-desktop'
 import { extendDarwinEnv } from './shell-env'
+import { tightenSecretFiles } from './secret-files'
 import {
   mainWindowCloseAction,
   microphoneAccessFromStatus,
@@ -845,6 +846,8 @@ app.whenReady().then(async () => {
   // notification clicks to this checkout's electron.exe.
   if (!is.dev) app.setAsDefaultProtocolClient(PROTOCOL)
   ensureDirs()
+  // Files an older version wrote with the default mode stop being readable by other local users.
+  tightenSecretFiles(app.getPath('userData'))
   startSessionMigration()
   loadAuthState()
   // A Claude Code self-update that renamed the CLI but never wrote the replacement leaves every

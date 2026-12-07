@@ -1,4 +1,4 @@
-import { app, safeStorage } from 'electron'
+import { app } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { Client, ConnectConfig } from 'ssh2'
@@ -136,19 +136,7 @@ function updateHosts(mutate: (hosts: StoredSshHost[]) => StoredSshHost[]): Hosts
   return res.ok ? { ok: true, hosts: listHosts() } : res
 }
 
-/** Whether saved secrets are really encrypted: on Linux without a keyring Electron reports
- * encryption as available but uses a hard-coded key ('basic_text'). */
-export function secretStorageState(): { encrypted: boolean; backend?: string } {
-  const available = safeStorage.isEncryptionAvailable()
-  if (process.platform !== 'linux') return { encrypted: available }
-  let backend: string | undefined
-  try {
-    backend = safeStorage.getSelectedStorageBackend()
-  } catch {
-    backend = undefined
-  }
-  return { encrypted: available && backend !== 'basic_text', backend }
-}
+export { secretStorageState } from './secret-storage'
 
 /** The hosts as the renderer sees them: the login each one really uses (its own or its
  *  credential's), never a secret, plus the name of a linked credential. */
