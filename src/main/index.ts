@@ -101,6 +101,7 @@ import {
   getHost,
   testConnection,
   testClaude,
+  askAgainAboutHostKeys,
   secretStorageState,
   listCredentials,
   saveCredential,
@@ -122,6 +123,8 @@ import {
 import { toPublicHost } from './ssh-host-pure'
 import { credentialConnectionChanged, hostConnectionChanged } from './ssh-credential-pure'
 import { listSshKeys, generateKey } from './ssh-keys'
+import { forgetTrustedKey, listTrustedKeys, setHostKeyAuditSink } from './ssh-trust'
+import { hostKeyAuditEvent } from './ssh-trust-pure'
 import { isLabsOn } from './labs'
 import { labsActionAllowed, mayAutoStartForwards } from './labs-pure'
 import {
@@ -3402,8 +3405,16 @@ ipcMain.handle('ssh:group-delete', (_, id: string) => {
   }
   return res
 })
-ipcMain.handle('ssh:test', (_, id: string) => testConnection(id))
-ipcMain.handle('ssh:test-claude', (_, id: string) => testClaude(id))
+// `explicit`: the Servers screen's Test buttons, not a status dot; a changed key the operator
+// refused earlier is asked about again (askAgainAboutHostKeys).
+ipcMain.handle('ssh:test', (_, id: string, explicit?: unknown) => {
+  if (explicit === true && typeof id === 'string') askAgainAboutHostKeys(id)
+  return testConnection(id)
+})
+ipcMain.handle('ssh:test-claude', (_, id: string, explicit?: unknown) => {
+  if (explicit === true && typeof id === 'string') askAgainAboutHostKeys(id)
+  return testClaude(id)
+})
 ipcMain.handle('ssh:secret-storage', () => secretStorageState())
 // Which secrets a host's terminal can use right now, counting a password typed at the connect
 // prompt for its live session. Flags only, for the terminal's buttons; never the values.
@@ -3453,6 +3464,16 @@ ipcMain.handle('vpn:known', () => knownVpnStates())
 setVpnChangedSink((ev) => send('vpn:changed', ev))
 ipcMain.handle('ssh:keys-list', () => listSshKeys())
 ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string) => generateKey(name, comment))
+// Trusted host keys (ssh-trust.ts): the list never carries a key blob. Forgetting one is a
+// trust change, so main window only, an exact store key, and recorded in the audit log.
+ipcMain.handle('ssh:trust-list', () => listTrustedKeys(listHosts()))
+ipcMain.handle('ssh:trust-forget', (e, storeKey: unknown) => {
+  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
+  if (typeof storeKey !== 'string' || !storeKey) return { ok: false, error: 'bad request' }
+  return forgetTrustedKey(storeKey, listHosts())
+})
+// A replaced or forgotten host key goes to the ops audit log as a line outside any run.
+setHostKeyAuditSink(async (change) => (await getOpsLedger().append(hostKeyAuditEvent(change, opsOperator()))).ok)
 
 // ─── SFTP (Remote Session file browser) ────────────────────────────────────
 

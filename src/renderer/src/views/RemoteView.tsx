@@ -18,6 +18,7 @@ import {
 import ContainersPanel, { type ContainerSource } from '../components/ContainersPanel'
 import PortForwardsEditor from '../components/PortForwardsEditor'
 import ActiveTunnels from '../components/ActiveTunnels'
+import TrustedHostKeys from '../components/TrustedHostKeys'
 import Menu, { MoreIcon } from '../components/Menu'
 import Sheet from '../components/Sheet'
 import Markdown from '../components/Markdown'
@@ -460,8 +461,8 @@ export default function RemoteView({
           ? await window.electronAPI.wslTest(sel.name)
           : await window.electronAPI.wslTestClaude(sel.name)
         : which === 'conn'
-          ? await window.electronAPI.sshTest(sel.id)
-          : await window.electronAPI.sshTestClaude(sel.id)
+          ? await window.electronAPI.sshTest(sel.id, true)
+          : await window.electronAPI.sshTestClaude(sel.id, true)
     const p: Probe = { ok: res.ok, message: res.message, at: Date.now(), ms: Date.now() - started }
     setProbes((prev) => ({ ...prev, [key]: { ...prev[key], [which]: p } }))
     setProbing(null)
@@ -834,6 +835,7 @@ export default function RemoteView({
             </div>
             <p className="help">{t('remote.keys.generateHelp')}</p>
             {genError && <p className="rv-error-text">{genError}</p>}
+            <TrustedHostKeys />
           </div>
         </div>
       </div>

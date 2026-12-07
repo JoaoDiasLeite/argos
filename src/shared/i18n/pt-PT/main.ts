@@ -51,10 +51,19 @@ const main: Record<keyof typeof en, string> = {
   'quitGuard.quit': 'Sair mesmo assim',
 
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
-  'sshTrust.changed.title': 'A chave do anfitrião SSH foi alterada',
-  'sshTrust.changed.message': 'A ligação a {endpoint} foi recusada.',
-  'sshTrust.changed.detail':
-    'Confiável: {known}\nRecebida: {fingerprint}\nConfirma a identidade do servidor junto do respetivo administrador antes de alterar a confiança.',
+  'sshTrust.changed.title': 'A chave SSH do servidor foi alterada',
+  'sshTrust.changed.messageNamed': '{name} ({endpoint}) apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
+  'sshTrust.changed.messageBare': '{endpoint} apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
+  'sshTrust.changed.compare':
+    'Chave confiável ({knownType}):\n{known}\n\nChave apresentada agora ({type}):\n{fingerprint}\n\nUma chave alterada pode significar que o servidor foi reinstalado ou que algo está a intercetar a ligação. Confirma a nova impressão digital com o cliente por outro canal antes de a substituíres. A substituição fica registada no registo de auditoria.',
+  'sshTrust.changed.typeUnknown': 'tipo não registado',
+  'sshTrust.changed.keep': 'Continuar a recusar',
+  'sshTrust.changed.replace': 'Substituir a chave',
+  'sshTrust.changed.notRecorded': 'A chave confiável não foi alterada: não foi possível escrever no registo de auditoria.',
+  'sshTrust.changed.notSaved': 'A chave confiável não foi alterada: não foi possível guardá-la. O registo de auditoria indica-o.',
+  'sshTrust.changed.notSavedNotUndone':
+    'A chave confiável não foi alterada: não foi possível guardá-la. Também não foi possível corrigir o registo de auditoria, que continua a mostrar a alteração.',
+  'sshTrust.forget.notFound': 'Essa chave do servidor já não é confiável.',
   'sshTrust.via': '{endpoint} através do gateway {gateway}',
   'sshTrust.verify.title': 'Verificar o servidor SSH',
   'sshTrust.verify.message': 'Confiar em {endpoint}?',
@@ -182,6 +191,7 @@ const main: Record<keyof typeof en, string> = {
   'ssh.claudeNoOutput': 'O claude não produziu nenhuma saída',
   'ssh.timedOut': 'O servidor não respondeu em 20 s',
   'ssh.notTrusted': 'A chave do servidor não é de confiança; o terminal não foi aberto',
+  'ssh.keyChangedRefused': 'A chave do servidor {name} mudou e não foi substituída; o terminal não foi aberto',
   'ssh.noSavedPassword': 'Sem palavra-passe guardada: o Argos pede-a quando abrires uma sessão neste servidor',
   'ssh.noSavedPassphrase': 'A chave está cifrada e a frase-passe não está guardada: o Argos pede-a quando abrires uma sessão neste servidor',
   'ssh.connectCancelled': 'Ligação cancelada',

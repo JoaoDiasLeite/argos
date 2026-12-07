@@ -494,6 +494,11 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
       case 'assistant.confirmed':
       case 'assistant.dismissed':
       case 'assistant.expired':
+      // Host-key changes are outside any run too (runId 'argos-ssh-trust').
+      case 'hostkey.replaced':
+      case 'hostkey.forgotten':
+      case 'hostkey.replace-failed':
+      case 'hostkey.forget-failed':
         break
       case 'run.end':
         s.endedAt = at

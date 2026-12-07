@@ -355,6 +355,32 @@ export type OpsAuditEvent =
       expiredBy?: 'next-question' | 'time' | 'gate' | 'proposals-off' | 'question-failed'
     }
   | {
+      /**
+       * A trusted SSH host key was replaced (the operator compared both fingerprints on a
+       * changed key and chose to replace it) or forgotten from the trust list. Not an
+       * intervention: like the assistant's lines, every such line carries one constant
+       * runId, 'argos-ssh-trust' (SSH_TRUST_AUDIT_RUN_ID), and never has a run.start.
+       * Each is written before the change is saved; when saving then fails, a
+       * hostkey.replace-failed / hostkey.forget-failed line for the same endpoint says the
+       * change did not happen.
+       */
+      kind: 'hostkey.replaced' | 'hostkey.forgotten' | 'hostkey.replace-failed' | 'hostkey.forget-failed'
+      runId: 'argos-ssh-trust'
+      /** The trust store key: `host:port`, or `<gatewayId>/host:port` behind a gateway. */
+      endpoint: string
+      serverName?: string
+      gatewayName?: string
+      oldFingerprint: string
+      oldType?: string
+      /** hostkey.replaced and hostkey.replace-failed only. */
+      newFingerprint?: string
+      newType?: string
+      /** The *-failed kinds only: why the change was not saved. */
+      error?: string
+      /** The OS account running Argos. */
+      by: string
+    }
+  | {
       kind: 'run.end'
       runId: string
       ok: boolean

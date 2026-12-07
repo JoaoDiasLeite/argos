@@ -532,11 +532,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshGroupsList: () => ipcRenderer.invoke('ssh:groups-list'),
   sshGroupSave: (group: unknown) => ipcRenderer.invoke('ssh:group-save', group),
   sshGroupDelete: (id: string) => ipcRenderer.invoke('ssh:group-delete', id),
-  sshTest: (id: string) => ipcRenderer.invoke('ssh:test', id),
-  sshTestClaude: (id: string) => ipcRenderer.invoke('ssh:test-claude', id),
+  sshTest: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test', id, explicit === true),
+  sshTestClaude: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test-claude', id, explicit === true),
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
   sshKeysGenerate: (name: string, comment?: string) =>
     ipcRenderer.invoke('ssh:keys-generate', name, comment),
+  sshTrustList: () => ipcRenderer.invoke('ssh:trust-list'),
+  sshTrustForget: (storeKey: string) => ipcRenderer.invoke('ssh:trust-forget', storeKey),
   sshSecretStorage: () => ipcRenderer.invoke('ssh:secret-storage'),
   sshSecretFlags: (hostId: string) => ipcRenderer.invoke('ssh:secret-flags', hostId),
   // Local port forwards: ids only; main reads the forward from the saved host.
