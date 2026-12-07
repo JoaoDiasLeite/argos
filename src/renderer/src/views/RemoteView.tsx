@@ -18,6 +18,7 @@ import {
 import ContainersPanel, { type ContainerSource } from '../components/ContainersPanel'
 import PortForwardsEditor from '../components/PortForwardsEditor'
 import ActiveTunnels from '../components/ActiveTunnels'
+import TrustedHostKeys from '../components/TrustedHostKeys'
 import Menu, { MoreIcon } from '../components/Menu'
 import Sheet from '../components/Sheet'
 import Markdown from '../components/Markdown'
@@ -834,6 +835,7 @@ export default function RemoteView({
             </div>
             <p className="help">{t('remote.keys.generateHelp')}</p>
             {genError && <p className="rv-error-text">{genError}</p>}
+            <TrustedHostKeys />
           </div>
         </div>
       </div>

@@ -537,6 +537,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
   sshKeysGenerate: (name: string, comment?: string) =>
     ipcRenderer.invoke('ssh:keys-generate', name, comment),
+  sshTrustList: () => ipcRenderer.invoke('ssh:trust-list'),
+  sshTrustForget: (storeKey: string) => ipcRenderer.invoke('ssh:trust-forget', storeKey),
   sshSecretStorage: () => ipcRenderer.invoke('ssh:secret-storage'),
   sshSecretFlags: (hostId: string) => ipcRenderer.invoke('ssh:secret-flags', hostId),
   // Local port forwards: ids only; main reads the forward from the saved host.

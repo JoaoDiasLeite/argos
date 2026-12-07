@@ -647,7 +647,7 @@ export function buildConnectConfig(h: EffectiveSshHost, opts: ConnectAuthOptions
       hasPassword: !!h.password
     }),
     hostVerifier: (key: Buffer, callback: (valid: boolean) => void) => {
-      verifyHostKey(h.host, h.port || 22, key, opts.via).then(callback, () => callback(false))
+      verifyHostKey(h.host, h.port || 22, key, opts.via, h.name).then(callback, () => callback(false))
     }
   }
   if (h.authType === 'password') {

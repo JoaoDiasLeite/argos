@@ -4,8 +4,36 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { t } from './i18n'
 import { keyTypeOf, knownHostsFile, parseTrustEntry, trustKey, type TrustEntry } from './ssh-trust-pure'
+import {
+  changedKeyDialogText,
+  createTrustGate,
+  forgetTrustEntry,
+  replaceChangedKey,
+  trustListView,
+  type HostKeyChangeRecord,
+  type TrustListHost,
+  type TrustListItem
+} from './ssh-trust-pure'
 
-const pending = new Map<string, Promise<boolean>>()
+// One trust question per endpoint at a time, first use and changed key alike.
+const gate = createTrustGate()
+
+// Where a replaced or forgotten key is recorded (the ops audit log, wired in index.ts).
+// Without it nothing is replaced or forgotten: no trust change goes unrecorded.
+let auditSink: ((change: HostKeyChangeRecord) => Promise<boolean>) | null = null
+
+export function setHostKeyAuditSink(sink: ((change: HostKeyChangeRecord) => Promise<boolean>) | null): void {
+  auditSink = sink
+}
+
+async function recordChange(change: HostKeyChangeRecord): Promise<boolean> {
+  try {
+    if (auditSink && (await auditSink(change))) return true
+  } catch (error) {
+    console.error(`[ssh-trust] could not record the key change for ${change.storeKey}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return false
+}
 
 export function hostFingerprint(key: Buffer): string {
   return `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`
@@ -53,8 +81,9 @@ function entryFor(key: Buffer, fingerprint: string): TrustEntry {
 }
 
 /** Trust belongs to a network endpoint, independently of account and saved-host ids; behind a
- *  gateway, to that endpoint as seen from that gateway (`via`). */
-export async function verifyHostKey(host: string, port: number, key: Buffer, via?: TrustVia): Promise<boolean> {
+ *  gateway, to that endpoint as seen from that gateway (`via`). `serverName`, the saved
+ *  server's name, is only for the changed-key dialog. */
+export async function verifyHostKey(host: string, port: number, key: Buffer, via?: TrustVia, serverName?: string): Promise<boolean> {
   const endpoint = storeKeyOf(host, port, via)
   // What the dialogs name: the address, and the gateway it is reached through.
   const shown = via ? t('main.sshTrust.via', { endpoint: `${host.toLowerCase()}:${port}`, gateway: via.name }) : endpoint
@@ -78,23 +107,89 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
       }
       return true
     }
-    await dialog.showMessageBox({ type: 'error', title: t('main.sshTrust.changed.title'), message: t('main.sshTrust.changed.message', { endpoint: shown }), detail: t('main.sshTrust.changed.detail', { known: known.fp, fingerprint }), buttons: [t('common.close')] })
-    return false
+    // A changed key: the operator compares both fingerprints and may replace the stored one
+    // for this endpoint and scope only, which this attempt then goes on with. Refusing is
+    // the default and Esc; there is no "don't ask again".
+    const presented = entryFor(key, fingerprint)
+    return gate.run(
+      endpoint,
+      fingerprint,
+      () =>
+        replaceChangedKey(
+          {
+            ask: async () => {
+              const text = changedKeyDialogText(t, { shown, serverName, known, presented })
+              const result = await dialog.showMessageBox({ type: 'warning', title: text.title, message: text.message, detail: text.detail, buttons: text.buttons, defaultId: 0, cancelId: 0, noLink: true })
+              return result.response === 1
+            },
+            read: readStore,
+            write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2)),
+            record: async (change) => {
+              if (await recordChange(change)) return true
+              await dialog.showMessageBox({ type: 'error', title: t('main.sshTrust.changed.title'), message: t('main.sshTrust.changed.notRecorded'), buttons: [t('common.close')] })
+              return false
+            },
+            refreshKnownHosts: trustedKnownHostsPath
+          },
+          { storeKey: endpoint, serverName, gatewayName: via?.name, known, presented }
+        ),
+      () => verifyHostKey(host, port, key, via, serverName)
+    )
   }
-  const pendingKey = `${endpoint}/${fingerprint}`
-  if (pending.has(pendingKey)) return pending.get(pendingKey)!
-  const decision = (async () => {
-    const result = await dialog.showMessageBox({ type: 'question', title: t('main.sshTrust.verify.title'), message: t('main.sshTrust.verify.message', { endpoint: shown }), detail: t('main.sshTrust.verify.detail', { fingerprint }), buttons: [t('common.cancel'), t('main.sshTrust.verify.trust')], defaultId: 0, cancelId: 0, noLink: true })
-    if (result.response !== 1) return false
-    const latest = readStore()
-    const current = parseTrustEntry(latest[endpoint])
-    if (current && current.fp !== fingerprint) return false
-    latest[endpoint] = entryFor(key, fingerprint)
-    writeAtomic(storePath(), JSON.stringify(latest, null, 2))
-    return true
-  })()
-  pending.set(pendingKey, decision)
-  try { return await decision } finally { pending.delete(pendingKey) }
+  return gate.run(
+    endpoint,
+    fingerprint,
+    async () => {
+      const result = await dialog.showMessageBox({ type: 'question', title: t('main.sshTrust.verify.title'), message: t('main.sshTrust.verify.message', { endpoint: shown }), detail: t('main.sshTrust.verify.detail', { fingerprint }), buttons: [t('common.cancel'), t('main.sshTrust.verify.trust')], defaultId: 0, cancelId: 0, noLink: true })
+      if (result.response !== 1) return false
+      const latest = readStore()
+      const current = parseTrustEntry(latest[endpoint])
+      if (current && current.fp !== fingerprint) return false
+      latest[endpoint] = entryFor(key, fingerprint)
+      writeAtomic(storePath(), JSON.stringify(latest, null, 2))
+      return true
+    },
+    () => verifyHostKey(host, port, key, via, serverName)
+  )
+}
+
+/** Every trusted endpoint, named by the saved servers it belongs to; never a key blob. */
+export function listTrustedKeys(hosts: TrustListHost[]): { ok: true; items: TrustListItem[] } | { ok: false; error: string } {
+  try {
+    return { ok: true, items: trustListView(readStore(), hosts) }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * Forgets one trusted endpoint (an exact store key), so its next connection asks as a first
+ * connection does. Recorded in the audit log first; not forgotten when that fails. The
+ * known_hosts file is rewritten without it.
+ */
+export async function forgetTrustedKey(storeKey: string, hosts: TrustListHost[]): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const store = readStore()
+    const forgotten = forgetTrustEntry(store, storeKey)
+    if (!forgotten) return { ok: false, error: t('main.sshTrust.forget.notFound') }
+    const item = trustListView({ [storeKey]: store[storeKey] }, hosts)[0]
+    const recorded = await recordChange({
+      action: 'forgotten',
+      storeKey,
+      ...(item?.servers[0] ? { serverName: item.servers[0].name } : {}),
+      ...(item?.gatewayName ? { gatewayName: item.gatewayName } : {}),
+      oldFingerprint: forgotten.removed.fp,
+      ...(forgotten.removed.type ? { oldType: forgotten.removed.type } : {})
+    })
+    if (!recorded) return { ok: false, error: t('main.sshTrust.changed.notRecorded') }
+    // Read again and remove only the key that was recorded: one trusted anew meanwhile stays.
+    const latest = forgetTrustEntry(readStore(), storeKey)
+    if (latest && latest.removed.fp === forgotten.removed.fp) writeAtomic(storePath(), JSON.stringify(latest.store, null, 2))
+    await trustedKnownHostsPath()
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 /** Whether this endpoint's full key (not only its fingerprint) is in the store, under its

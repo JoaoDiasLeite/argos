@@ -43,9 +43,15 @@ export default {
 
   'sshTrust.storeUnreadable': 'SSH trust store could not be read. Connection refused.',
   'sshTrust.changed.title': 'SSH host key changed',
-  'sshTrust.changed.message': 'Connection to {endpoint} was refused.',
-  'sshTrust.changed.detail':
-    'Trusted: {known}\nReceived: {fingerprint}\nVerify the server identity with its administrator before changing trust.',
+  'sshTrust.changed.messageNamed': '{name} ({endpoint}) presented a different host key. The connection is refused for now.',
+  'sshTrust.changed.messageBare': '{endpoint} presented a different host key. The connection is refused for now.',
+  'sshTrust.changed.compare':
+    'Trusted key ({knownType}):\n{known}\n\nKey presented now ({type}):\n{fingerprint}\n\nA changed key can mean the server was reinstalled, or that something is intercepting the connection. Confirm the new fingerprint with the client through another channel before replacing it. A replacement is recorded in the audit log.',
+  'sshTrust.changed.typeUnknown': 'type not recorded',
+  'sshTrust.changed.keep': 'Keep refusing',
+  'sshTrust.changed.replace': 'Replace the key',
+  'sshTrust.changed.notRecorded': 'The trusted key was not changed: the audit log could not be written.',
+  'sshTrust.forget.notFound': 'That host key is no longer trusted.',
   'sshTrust.via': '{endpoint} through the gateway {gateway}',
   'sshTrust.verify.title': 'Verify SSH server',
   'sshTrust.verify.message': 'Trust {endpoint}?',

@@ -41,9 +41,15 @@ const main: Record<keyof typeof en, string> = {
 
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
   'sshTrust.changed.title': 'A chave do anfitrião SSH foi alterada',
-  'sshTrust.changed.message': 'A ligação a {endpoint} foi recusada.',
-  'sshTrust.changed.detail':
-    'Confiável: {known}\nRecebida: {fingerprint}\nConfirma a identidade do servidor junto do respetivo administrador antes de alterar a confiança.',
+  'sshTrust.changed.messageNamed': '{name} ({endpoint}) apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
+  'sshTrust.changed.messageBare': '{endpoint} apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
+  'sshTrust.changed.compare':
+    'Chave confiável ({knownType}):\n{known}\n\nChave apresentada agora ({type}):\n{fingerprint}\n\nUma chave alterada pode significar que o servidor foi reinstalado ou que algo está a intercetar a ligação. Confirma a nova impressão digital com o cliente por outro canal antes de a substituíres. A substituição fica registada no registo de auditoria.',
+  'sshTrust.changed.typeUnknown': 'tipo não registado',
+  'sshTrust.changed.keep': 'Continuar a recusar',
+  'sshTrust.changed.replace': 'Substituir a chave',
+  'sshTrust.changed.notRecorded': 'A chave confiável não foi alterada: não foi possível escrever no registo de auditoria.',
+  'sshTrust.forget.notFound': 'Essa chave do servidor já não é confiável.',
   'sshTrust.via': '{endpoint} através do gateway {gateway}',
   'sshTrust.verify.title': 'Verificar o servidor SSH',
   'sshTrust.verify.message': 'Confiar em {endpoint}?',

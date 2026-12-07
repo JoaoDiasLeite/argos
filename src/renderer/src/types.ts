@@ -1233,6 +1233,21 @@ export interface SshKeyInfo {
 
 export type GenerateKeyResult = { ok: true; key: SshKeyInfo } | { ok: false; error: string }
 
+/** One trusted SSH host key (`ssh:trust-list`; TrustListItem in src/main/ssh-trust-pure.ts).
+ *  The fingerprint only, never the key itself. */
+export interface TrustedHostKey {
+  /** What `ssh:trust-forget` takes: `host:port`, or `<gatewayId>/host:port`. */
+  storeKey: string
+  host: string
+  port: number
+  gatewayId?: string
+  gatewayName?: string
+  /** The saved servers at this address, port and gateway. */
+  servers: { id: string; name: string }[]
+  type?: string
+  fingerprint: string
+}
+
 /** Whether saved secrets are really encrypted (`ssh:secret-storage`; see src/main/ssh.ts). */
 export interface SecretStorageState {
   encrypted: boolean
@@ -2450,6 +2465,8 @@ declare global {
       sshTestClaude: (id: string) => Promise<{ ok: boolean; message: string }>
       sshKeysList: () => Promise<SshKeyInfo[]>
       sshKeysGenerate: (name: string, comment?: string) => Promise<GenerateKeyResult>
+      sshTrustList: () => Promise<{ ok: true; items: TrustedHostKey[] } | { ok: false; error: string }>
+      sshTrustForget: (storeKey: string) => Promise<{ ok: true } | { ok: false; error: string }>
       sshSecretStorage: () => Promise<SecretStorageState>
       sshSecretFlags: (hostId: string) => Promise<HostSecretFlags | null>
       forwardStart: (hostId: string, forwardId: string) => Promise<ForwardStartResult>
