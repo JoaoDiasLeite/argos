@@ -3,9 +3,10 @@ import { EventEmitter } from 'events'
 import { FakeSftpServer } from './sftp-server-fake'
 
 /**
- * The Remote Session editor's save (sftpWrite) over an in-memory SFTP server: the file is
- * replaced atomically on a private channel, so a dropped or stalled save leaves the previous
- * version and the tab's own session channel untouched (ARCH-10).
+ * The Remote Session editor's save (sftpWrite) over an in-memory SFTP server, on a private
+ * channel: an existing file is written in place, a new one created atomically, and a failed
+ * save says truthfully what state it left, without touching the tab's own session channel
+ * (ARCH-10).
  */
 
 const state = vi.hoisted(() => ({ srv: null as unknown as { channel(): unknown } }))
@@ -54,33 +55,37 @@ afterEach(() => {
 })
 
 describe('sftpWrite (the editor save)', () => {
-  it('replaces the file through a temp file and posix-rename, keeping its mode', async () => {
+  it('writes an existing file in place, keeping its node and mode', async () => {
+    const node = srv.nodes.get('/etc/app/app.conf')
     expect(await sftpWrite('h1', '/etc/app/app.conf', 'new')).toEqual({ ok: true })
     expect(srv.text('/etc/app/app.conf')).toBe('new')
-    expect(srv.nodes.get('/etc/app/app.conf')?.mode).toBe(0o640)
-    expect(srv.log.some((l) => /^posix-rename \/etc\/app\/\.app\.conf\.argos-[0-9a-f]{16}\.tmp -> \/etc\/app\/app\.conf$/.test(l))).toBe(true)
+    expect(srv.nodes.get('/etc/app/app.conf')).toBe(node)
+    expect(node?.mode).toBe(0o640)
+    expect(srv.log.some((l) => /^(posix-rename|rename) /.test(l))).toBe(false)
     expect(srv.ls('/etc/app')).toEqual(['/etc/app/app.conf'])
   })
 
-  it('a stalled save times out on its own channel: the file and the tab session are untouched', async () => {
+  it('creates a new file through a temp file and posix-rename', async () => {
+    expect(await sftpWrite('h1', '/etc/app/new.conf', '')).toEqual({ ok: true })
+    expect(srv.text('/etc/app/new.conf')).toBe('')
+    expect(srv.log.some((l) => /^posix-rename \/etc\/app\/\.new\.conf\.argos-[0-9a-f]{16}\.tmp -> \/etc\/app\/new\.conf$/.test(l))).toBe(true)
+    expect(srv.ls('/etc/app')).toEqual(['/etc/app/app.conf', '/etc/app/new.conf'])
+  })
+
+  it('a stalled save times out on its own channel and says the file may be incomplete; the tab session is untouched', async () => {
     vi.useFakeTimers()
     srv.stall = (op) => op === 'write'
     const running = sftpWrite('h1', '/etc/app/app.conf', 'new')
     await vi.advanceTimersByTimeAsync(35_000)
-    expect(await running).toEqual({ ok: false, error: 'main.sftp.write.unchanged {"error":"main.sftp.write.noAnswer"}' })
-    expect(srv.text('/etc/app/app.conf')).toBe('old')
-    expect(srv.ls('/etc/app')).toEqual(['/etc/app/app.conf'])
+    expect(await running).toEqual({ ok: false, error: 'main.sftp.write.partial {"error":"main.sftp.write.noAnswer"}' })
     // The session's own channel (the first) was never ended.
     expect(srv.channels[0].ended).toBe(0)
     expect(srv.channels[1].ended).toBe(1)
   })
 
-  it('a folder the login cannot create files in is refused with its own message', async () => {
-    srv.readOnlyDirs.add('/etc/app')
-    expect(await sftpWrite('h1', '/etc/app/app.conf', 'new')).toEqual({
-      ok: false,
-      error: 'main.sftp.write.dirNotWritable {"dir":"/etc/app","file":"/etc/app/app.conf"}'
-    })
+  it('a file the server will not open for writing is reported unchanged', async () => {
+    srv.refuse = (op) => (op === 'open' ? Object.assign(new Error('Permission denied'), { code: 3 }) : null)
+    expect(await sftpWrite('h1', '/etc/app/app.conf', 'new')).toEqual({ ok: false, error: 'main.sftp.write.unchanged {"error":"Permission denied"}' })
     expect(srv.text('/etc/app/app.conf')).toBe('old')
   })
 })

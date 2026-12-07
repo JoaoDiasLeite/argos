@@ -151,18 +151,14 @@ export default {
   'sftp.dialog.save': 'Save file',
   'sftp.dialog.upload': 'Upload files',
   'sftp.uploadFailed': 'Upload failed: {names}',
-  'sftp.write.dirNotWritable':
-    "Can't save safely: you can't create files in {dir}, so {file} can't be replaced in one step. Nothing was changed.",
-  'sftp.write.ownership':
-    "Can't save: {file} belongs to an owner or group your login can't give the new version, and the service that reads it could stop working. Nothing was changed.",
   'sftp.write.notAFile': '{file} is not a regular file. Nothing was changed.',
   'sftp.write.danglingLink': "{file} is a link to a file that doesn't exist. Nothing was changed.",
   'sftp.write.noAnswer': 'the server stopped answering',
   'sftp.write.unchanged': "Couldn't save: {error}. The file on the server was not changed.",
   'sftp.write.oldOrNew':
-    "Couldn't confirm the save: {error}. The file on the server has either its previous or its new content, complete either way. Reopen it to check.",
-  'sftp.write.aside':
-    "Couldn't save: {error}. The previous version was moved to {aside} and couldn't be put back: move it back to {file}.",
+    "Couldn't confirm the save: {error}. The new file either wasn't created on the server or was created with all its content. Reload the folder to check.",
+  'sftp.write.partial':
+    "Couldn't save: {error}. The file on the server may now be empty or incomplete. Save again before closing the editor, which still has your full text.",
   'sftp.write.tempLeft': '{message} A temporary file may remain at {temp}.',
 
   'containers.timedOut': 'No answer from the server within 20 s',

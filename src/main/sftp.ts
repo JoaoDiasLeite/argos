@@ -25,7 +25,6 @@ import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-p
 import { ConnectionHolds, REMOTE_SESSION_HOLD } from './ssh-holds-pure'
 import {
   atomicWrite,
-  dirOf,
   SFTP_STEP_TIMEOUT_MS,
   type AtomicWriteOutcome,
   type TargetState,
@@ -581,10 +580,11 @@ export async function sftpRead(
 }
 
 /**
- * The editor's save. The file is replaced atomically (remote-write-pure.ts), so a link that
- * drops mid-save leaves the previous version, never an empty or half-written file. On a
- * private channel with every request bounded: a stalled save ends that channel, not the
- * session's, so the tab's browser and terminal carry on.
+ * The editor's save (remote-write-pure.ts): an existing file is written in place, keeping its
+ * owner, group, mode, label and ACLs; a new one is created atomically. A save in place that
+ * fails midway can leave the file incomplete, and the message says so (the editor makes no
+ * backup). On a private channel with every request bounded: a stalled save ends that channel,
+ * not the session's, so the tab's browser and terminal carry on.
  */
 export async function sftpWrite(
   hostId: string,
@@ -610,22 +610,17 @@ export async function sftpWrite(
       b.end()
     }
     if (out.ok) return { ok: true }
-    const after =
-      out.leftover
-        ? await recoverOnFreshChannel(
-            async () => {
-              // Through the pool again: a link that dropped has been evicted, and this redials
-              // (without asking for anything) so the temp file still goes.
-              const again = await getSession(hostId, false)
-              if (!again.ok) return null
-              const fresh = await openChannel(again.session.conn, SFTP_RECOVER_TIMEOUT_MS)
-              return fresh instanceof Error ? null : fresh
-            },
-            out.leftover,
-            out.state
-          )
-        : { left: out.leftover, state: out.state }
-    return { ok: false, error: editorWriteError(filePath, out.reason, editorErrorText(!!out.stalled, out.detail), after.state, after.left) }
+    const left = out.leftover
+      ? await recoverOnFreshChannel(async () => {
+          // Through the pool again: a link that dropped has been evicted, and this redials
+          // (without asking for anything) so the temp file still goes.
+          const again = await getSession(hostId, false)
+          if (!again.ok) return null
+          const fresh = await openChannel(again.session.conn, SFTP_RECOVER_TIMEOUT_MS)
+          return fresh instanceof Error ? null : fresh
+        }, out.leftover)
+      : null
+    return { ok: false, error: editorWriteError(filePath, out.reason, editorErrorText(!!out.stalled, out.detail), out.state, left) }
   } finally {
     release()
   }
@@ -636,12 +631,10 @@ const editorErrorText = (stalled: boolean, detail: string): string => (stalled ?
 
 function editorWriteError(file: string, reason: WriteFailure, error: string, state: TargetState, left: WriteLeftover | null): string {
   let msg: string
-  if (reason === 'dir-not-writable') msg = t('main.sftp.write.dirNotWritable', { dir: dirOf(file), file })
-  else if (reason === 'ownership') msg = t('main.sftp.write.ownership', { file })
-  else if (reason === 'not-a-file') msg = t('main.sftp.write.notAFile', { file })
+  if (reason === 'not-a-file') msg = t('main.sftp.write.notAFile', { file })
   else if (reason === 'dangling-link') msg = t('main.sftp.write.danglingLink', { file })
   else if (state === 'old-or-new') msg = t('main.sftp.write.oldOrNew', { error })
-  else if (state === 'aside') msg = t('main.sftp.write.aside', { error, aside: left?.aside ?? '', file })
+  else if (state === 'partial') msg = t('main.sftp.write.partial', { error })
   else msg = t('main.sftp.write.unchanged', { error })
   return left?.temp ? t('main.sftp.write.tempLeft', { message: msg, temp: left.temp }) : msg
 }

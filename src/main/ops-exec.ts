@@ -283,11 +283,13 @@ function entryType(st: Stats): string {
 }
 
 /**
- * Backup, then replace the file atomically (remote-write-pure.ts): it is never left empty or
- * half-written, whatever drops. The backup keeps the original's permission bits, since it may
- * be a file only root should read, and is checked for size before the write goes on. No backup
- * is made for a file that does not exist yet; any other stat failure refuses the write, because
- * "could not back up" must not quietly become "wrote without a backup".
+ * Backup, then write (remote-write-pure.ts): an existing file in place, keeping its owner,
+ * group, mode, label and ACLs; a new one created atomically. A write in place that fails
+ * midway can leave the file empty or incomplete, so the backup comes first: it keeps the
+ * original's permission bits, since it may be a file only root should read, and is checked for
+ * size before the write goes on, and a failure names it. No backup is made for a file that does
+ * not exist yet; any other stat failure refuses the write, because "could not back up" must not
+ * quietly become "wrote without a backup".
  */
 async function write(hostId: string, filePath: string, content: string, backup: boolean, signal?: AbortSignal): Promise<OpsWriteResult> {
   if (!isSafeRemotePath(filePath)) return { ok: false, error: 'Invalid remote path' }
@@ -321,22 +323,19 @@ async function write(hostId: string, filePath: string, content: string, backup: 
   if ('reason' in done) {
     // What the write's own channel could not remove (it stalled, or the link dropped) is
     // tried once more on a fresh one.
-    const after =
-      done.leftover
-        ? await recoverOnFreshChannel(async () => freshChannel(hostId), done.leftover, done.state)
-        : { left: done.leftover, state: done.state }
-    // A backup taken before the failure is on the server: say where, since the ledger only
-    // records write.backup for a write that worked.
-    const kept = backupPath ? ` The backup of the previous file is at ${backupPath}.` : ''
-    return { ok: false, error: describeWriteFailure(filePath, { ...done, ...after }) + kept }
+    const left = done.leftover ? await recoverOnFreshChannel(async () => freshChannel(hostId), done.leftover) : null
+    // A backup taken before the failure is on the server: say where (and, for a file left
+    // partly written, to restore it), since the ledger only records write.backup for a write
+    // that worked.
+    return { ok: false, error: describeWriteFailure(filePath, { ...done, left, ...(backupPath ? { backup: backupPath } : {}) }) }
   }
   if (!done.ok) return done
   return {
     ok: true,
+    ...(done.created ? { created: true as const } : {}),
     ...(backupPath ? { backupPath } : {}),
     ...(beforeSha256 ? { beforeSha256 } : {}),
-    afterSha256: sha256Hex(bytes),
-    ...(done.asideLeft ? { note: `The previous version could not be removed and is still at ${done.asideLeft}.` } : {})
+    afterSha256: sha256Hex(bytes)
   }
 }
 

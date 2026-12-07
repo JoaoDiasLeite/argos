@@ -185,6 +185,7 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       files[p] = content
       return {
         ok: true,
+        ...(before === undefined ? { created: true as const } : {}),
         ...(backupPath ? { backupPath } : {}),
         ...(beforeSha256 ? { beforeSha256 } : {}),
         afterSha256: sha256Hex(content)

@@ -51,9 +51,9 @@ export interface OpsListEntry {
 
 export type OpsListResult = { ok: true; entries: OpsListEntry[] } | { ok: false; error: string }
 
-/** `note`: something the model should know about a write that worked (a leftover copy). */
+/** `created`: the file did not exist and was created; without it, an existing file was written in place. */
 export type OpsWriteResult =
-  | { ok: true; backupPath?: string; beforeSha256?: string; afterSha256: string; note?: string }
+  | { ok: true; created?: true; backupPath?: string; beforeSha256?: string; afterSha256: string }
   | { ok: false; error: string }
 
 /**

@@ -150,18 +150,14 @@ const main: Record<keyof typeof en, string> = {
   'sftp.dialog.save': 'Guardar ficheiro',
   'sftp.dialog.upload': 'Carregar ficheiros',
   'sftp.uploadFailed': 'O carregamento falhou: {names}',
-  'sftp.write.dirNotWritable':
-    'Não é possível guardar em segurança: não podes criar ficheiros em {dir}, por isso {file} não pode ser substituído de uma só vez. Nada foi alterado.',
-  'sftp.write.ownership':
-    'Não é possível guardar: {file} pertence a um dono ou grupo que a tua sessão não consegue dar à nova versão, e o serviço que o lê poderia deixar de funcionar. Nada foi alterado.',
   'sftp.write.notAFile': '{file} não é um ficheiro normal. Nada foi alterado.',
   'sftp.write.danglingLink': '{file} é uma ligação para um ficheiro que não existe. Nada foi alterado.',
   'sftp.write.noAnswer': 'o servidor deixou de responder',
   'sftp.write.unchanged': 'Não foi possível guardar: {error}. O ficheiro no servidor não foi alterado.',
   'sftp.write.oldOrNew':
-    'Não foi possível confirmar a gravação: {error}. O ficheiro no servidor tem o conteúdo anterior ou o novo, completo em qualquer dos casos. Volta a abri-lo para confirmar.',
-  'sftp.write.aside':
-    'Não foi possível guardar: {error}. A versão anterior foi movida para {aside} e não foi possível repô-la: volta a colocá-la em {file}.',
+    'Não foi possível confirmar a gravação: {error}. O ficheiro novo ou não foi criado no servidor ou foi criado com todo o conteúdo. Atualiza a pasta para confirmar.',
+  'sftp.write.partial':
+    'Não foi possível guardar: {error}. O ficheiro no servidor pode ter ficado vazio ou incompleto. Guarda outra vez antes de fechar o editor, que ainda tem o teu texto completo.',
   'sftp.write.tempLeft': '{message} Pode ter ficado um ficheiro temporário em {temp}.',
 
   'containers.timedOut': 'O servidor não respondeu em 20 s',
