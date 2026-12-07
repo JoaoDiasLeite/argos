@@ -7,6 +7,7 @@
  * again at the next ops launch, so updating Claude Code is enough to get past the refusal
  * without restarting Argos.
  */
+import { systemExe } from './local-exe'
 import { spawn } from 'child_process'
 import * as fs from 'fs'
 import { claudeHelpHasToolsFlag } from './terminal-ops-pure'
@@ -26,7 +27,7 @@ const runHelp: HelpRunner = (env) =>
   new Promise((resolve) => {
     const win = process.platform === 'win32'
     const child = win
-      ? spawn('cmd.exe', ['/d', '/s', '/c', '""%CLAUDE_BIN%" --help"'], { env, windowsHide: true, windowsVerbatimArguments: true })
+      ? spawn(systemExe('cmd.exe'), ['/d', '/s', '/c', '""%CLAUDE_BIN%" --help"'], { env, windowsHide: true, windowsVerbatimArguments: true })
       : spawn(process.env.SHELL || '/bin/sh', [...(process.platform === 'darwin' ? ['-l'] : []), '-c', '"$CLAUDE_BIN" --help'], { env })
     let out = ''
     let done = false
@@ -38,7 +39,7 @@ const runHelp: HelpRunner = (env) =>
     }
     const timer = setTimeout(() => {
       // Killing cmd.exe would leave the claude under it running; taskkill takes the tree.
-      if (win && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
+      if (win && child.pid) spawn(systemExe('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
       else child.kill()
       finish(null)
     }, HELP_TIMEOUT_MS)
