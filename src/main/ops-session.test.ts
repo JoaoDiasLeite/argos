@@ -432,7 +432,8 @@ describe('ops session through callOpsTool', () => {
   it('Stop during a stalled read ends the call, and the run can still finish', async () => {
     const { fake, session, call, abort } = await start({ stallFiles: true })
     const reading = call('read', { hostId: 'h1', path: '/etc/nginx/nginx.conf' })
-    await new Promise((r) => setTimeout(r, 10))
+    // Wait for the read to reach the host: a stop before that refuses the call instead.
+    await vi.waitFor(() => expect(fake.calls.map((c) => c.kind)).toContain('read'))
     abort.abort()
     expect(await reading).toEqual({ text: 'read failed: stopped before the server answered', isError: true })
     // The end of the run sweeps uploads on the same host's queue: it must not wait behind the read.
