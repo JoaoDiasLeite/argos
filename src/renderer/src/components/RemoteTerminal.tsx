@@ -169,8 +169,8 @@ export default function RemoteTerminal({
 
     // A CLI with no local clipboard of its own (Claude Code in a WSL distro without
     // Windows interop, or anything over SSH) asks the terminal to copy for it. See
-    // lib/osc52.ts.
-    registerOsc52Copy(term)
+    // lib/osc52.ts. This shell is always on a remote host, so it never writes the clipboard.
+    registerOsc52Copy(term, 'ssh')
     registerCwdReports(term, (p) => onCwdRef.current?.(p))
     registerTerminalLinks(term)
 

@@ -9,7 +9,7 @@ import { useLabs } from '../hooks/useLabs'
 import { TERMINAL_THEME } from './terminal-theme'
 import TerminalContextMenu, { terminalMenuItems } from './TerminalContextMenu'
 import { TerminalAccelContext } from './terminal-accel'
-import { registerOsc52Copy } from '../lib/osc52'
+import { registerOsc52Copy, terminalKindOf } from '../lib/osc52'
 import { registerCwdReports } from '../lib/terminal-cwd'
 import { imagePasteRoute } from '../lib/terminal-image-paste'
 import { registerTerminalLinks } from '../lib/terminal-links'
@@ -434,8 +434,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
     // A CLI with no local clipboard of its own (Claude Code in a WSL distro without
     // Windows interop, or anything over SSH) asks the terminal to copy for it. See
-    // lib/osc52.ts.
-    registerOsc52Copy(term)
+    // lib/osc52.ts. Not over ssh, where the server's output must not write the clipboard.
+    registerOsc52Copy(term, terminalKindOf({ remoteHostId, wslDistro }))
     registerTerminalLinks(term)
     registerCwdReports(term, (p) => onCwdRef.current?.(p))
 
