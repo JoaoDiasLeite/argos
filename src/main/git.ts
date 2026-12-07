@@ -13,6 +13,9 @@ const GIT_SLOW_TIMEOUT_MS = 60_000
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
 const GIT_PREFIX = ['-c', 'core.quotePath=false']
 
+// windowsHide on every call: Argos has no console of its own, so without it Windows gives
+// each git a console window, and a slow one (a WSL folder, a busy machine) shows it.
+
 function git(
   cwd: string,
   args: string[],
@@ -22,7 +25,7 @@ function git(
     execFile(
       'git',
       [...GIT_PREFIX, ...args],
-      { cwd, maxBuffer: 20 * 1024 * 1024, timeout, env: GIT_ENV },
+      { cwd, maxBuffer: 20 * 1024 * 1024, timeout, env: GIT_ENV, windowsHide: true },
       (err, stdout, stderr) => {
         const e = err as { code?: unknown; killed?: boolean; signal?: string } | null
         resolve({
@@ -65,7 +68,23 @@ export interface GitStatus {
   behind: number
 }
 
-export async function getStatus(cwd: string): Promise<GitStatus> {
+/** The status reads under way, by folder. */
+const statusInFlight = new Map<string, Promise<GitStatus>>()
+
+/**
+ * One read per folder at a time: a second ask while the first is still running gets the
+ * same answer. A status is some eight git processes, and Home used to ask again on every
+ * change to the list of chats, so a slow folder piled them up by the dozen.
+ */
+export function getStatus(cwd: string): Promise<GitStatus> {
+  const running = statusInFlight.get(cwd)
+  if (running) return running
+  const read = readStatus(cwd).finally(() => statusInFlight.delete(cwd))
+  statusInFlight.set(cwd, read)
+  return read
+}
+
+async function readStatus(cwd: string): Promise<GitStatus> {
   if (!cwd || !fs.existsSync(cwd)) return { isRepo: false, branch: '', files: [], ahead: 0, behind: 0 }
 
   const inside = await git(cwd, ['rev-parse', '--is-inside-work-tree'])
@@ -248,7 +267,7 @@ function gitShowBuffer(cwd: string, spec: string): Promise<Buffer> {
     execFile(
       'git',
       [...GIT_PREFIX, 'show', spec],
-      { cwd, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: GIT_SLOW_TIMEOUT_MS, env: GIT_ENV },
+      { cwd, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: GIT_SLOW_TIMEOUT_MS, env: GIT_ENV, windowsHide: true },
       (err, stdout) => {
         // A timeout must not read as "file is new": that would show the whole file as added.
         if (err && (err as { killed?: boolean }).killed) reject(new Error('git show timed out'))
