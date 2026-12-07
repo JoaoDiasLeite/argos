@@ -106,6 +106,7 @@ import { useAssistant, useLabs } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
 import { mergeById } from './lib/merge-by-id'
 import { selectPending, transcriptGrowth, withoutIds } from './lib/pending-bar-pure'
+import { singleFlight } from './lib/single-flight-pure'
 import { plural, type MessageKey } from '../../shared/i18n'
 import './styles/App.css'
 // Pulled in directly (rather than left to each lazy view) so the `.view-loading`
@@ -1422,7 +1423,7 @@ export default function App() {
   // A high-water mark of reads that reached the end of the file: a read main reports as
   // incomplete is skipped whole (see transcriptGrowth in pending-bar-pure.ts).
   const transcriptLengthRef = useRef<Map<string, number>>(new Map())
-  const syncTerminalChats = useCallback(async () => {
+  const syncTerminalChatsPass = useCallback(async () => {
     const candidates = sessionsRef.current.filter(
       (s) => s.projectPath && (s.claudeSessionId || s.terminalSessionId) && s.hasTerminalActivity
     )
@@ -1507,6 +1508,10 @@ export default function App() {
       )
     }
   }, [])
+  // One pass at a time: a pass over a slow (WSL) share can outlast the 12 s tick or a pane
+  // switch, and two passes in flight decide from the same stale snapshot. A request made
+  // meanwhile runs once, after the current pass.
+  const syncTerminalChats = useMemo(() => singleFlight(syncTerminalChatsPass), [syncTerminalChatsPass])
 
   /**
    * Give each Codex terminal chat the name of the conversation it started.
