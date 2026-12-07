@@ -53,9 +53,11 @@ import {
   quoteUnix,
   typedLaunchLine,
   withOpsEnvPrefix,
+  type AgyLineMode,
   type OpsTerminalLaunch,
   type ShellKind
 } from './terminal-ops-pure'
+import { agyLineModeForLaunch } from './agy-install'
 
 import { builtinRunbookDir } from './ops-builtin'
 
@@ -786,6 +788,20 @@ export async function createTerminal(
       kind = picked.kind
       spawnCwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : defaultChatDir()
       const provider = opts.provider ?? 'claude'
+      // Antigravity missing from this machine: the installer is run only once the user has
+      // agreed (agy-install.ts), so the question comes before anything is spawned.
+      let agyMode: AgyLineMode = 'launch'
+      if (provider === 'gemini') {
+        agyMode = await agyLineModeForLaunch()
+        // Another create for this id may have spawned while the question was open.
+        const raced = terminals.get(id)
+        if (raced) {
+          if (configs.get(id) === sig) {
+            return { ok: true, shell: shellKinds.get(id), cliLaunched: launched.has(id), reused: true, buffer: outputBuffers.get(id) ?? '' }
+          }
+          killTerminal(id)
+        }
+      }
       if (provider === 'claude') {
         const configDir = accountConfigDir(opts.accountId)
         if (configDir) {
@@ -842,7 +858,7 @@ export async function createTerminal(
       const resumePrompt = opsResume ? initialPromptValue(kind, opts.initialPrompt) : null
       const fallbackPrompt = resumePrompt ? initialPromptValue(kind, opts.resumeFallbackPrompt) : null
       const createPrompt = prompt ?? fallbackPrompt
-      const cliCmd = buildCliInvocation(kind, provider, resumeId || pinId, id, !resumeId && !!pinId, ops, !!createPrompt, !!resumePrompt)
+      const cliCmd = buildCliInvocation(kind, provider, resumeId || pinId, id, !resumeId && !!pinId, ops, !!createPrompt, !!resumePrompt, agyMode)
       if (cliCmd && createPrompt) env[INITIAL_PROMPT_ENV] = createPrompt
       if (cliCmd && resumePrompt) env[RESUME_PROMPT_ENV] = resumePrompt
       if (cliCmd && (prompt || resumePrompt)) promptOnCommandLine = true
@@ -1071,7 +1087,8 @@ function buildCliInvocation(
   createFirst = false,
   ops?: OpsTerminalLaunch,
   withPrompt = false,
-  withResumePrompt = false
+  withResumePrompt = false,
+  agyMode: AgyLineMode = 'launch'
 ): string | null {
   if (kind !== 'pwsh' && kind !== 'powershell' && kind !== 'cmd' && kind !== 'unix') return null
 
@@ -1107,8 +1124,9 @@ function buildCliInvocation(
     // `sessionId` is a conversation to resume only when it is not a pinned id to create
     // under (createFirst): agy takes no id for a new conversation, so a pin means nothing
     // to it.
-    // Behind a check that installs it first when this machine does not have it (agyEnsured).
-    return agyEnsured(kind, agyLaunch(createFirst ? '' : sessionId))
+    // Behind a check that installs it first when this machine does not have it (agyEnsured),
+    // as far as the user agreed to that (agyMode: agy-install.ts).
+    return agyEnsured(kind, agyLaunch(createFirst ? '' : sessionId), agyMode)
   }
 
   // codex
@@ -1180,11 +1198,23 @@ function claudeLaunchCommand(
   return `clear; ${claudeChain(kind, sessionId, createFirst, extra)}\n`
 }
 
+/**
+ * What startCliInTerminal's Antigravity line is to do about a missing `agy`, asked of the
+ * user first when it matters: only a local shell whose CLI has not been launched yet. A
+ * WSL distro or an SSH host never gets the installer, so nothing is asked for them.
+ */
+export async function agyModeForTerminal(id: string): Promise<AgyLineMode> {
+  const kind = shellKinds.get(id)
+  if (!kind || kind === 'wsl' || kind === 'ssh' || launched.has(id)) return 'launch'
+  return agyLineModeForLaunch()
+}
+
 export function startCliInTerminal(
   id: string,
   provider: 'claude' | 'codex' | 'gemini',
   resumeSessionId?: string,
-  pinSessionId?: string
+  pinSessionId?: string,
+  agyMode: AgyLineMode = 'launch'
 ): { ok: boolean } {
   if (!isSafeId(id)) return { ok: false }
   const p = terminals.get(id)
@@ -1229,7 +1259,7 @@ export function startCliInTerminal(
     if (provider === 'gemini') {
       // Over a wsl/ssh hop the shell ends with the CLI, as for claude (typedLaunchLine).
       if (kind === 'wsl' || kind === 'ssh') writeLaunch(id, p, typedLaunchLine('agy'))
-      else p.write(`${clear}${agyEnsured(kind, 'agy')}${kind === 'unix' ? '\n' : '\r'}`)
+      else p.write(`${clear}${agyEnsured(kind, 'agy', agyMode)}${kind === 'unix' ? '\n' : '\r'}`)
       return { ok: true }
     }
 

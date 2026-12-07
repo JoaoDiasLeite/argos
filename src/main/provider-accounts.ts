@@ -13,6 +13,7 @@ import { openLinuxTerminal } from './linux-desktop'
 import { openMacTerminal } from './mac-terminal'
 import { shownCommand } from './mac-terminal-pure'
 import { agyEnsured, agyLoginBat } from './terminal-ops-pure'
+import { agyLineModeForLaunch } from './agy-install'
 
 /**
  * Multi-account support for Codex and Gemini logins — the Codex/Gemini analog of
@@ -247,7 +248,9 @@ export async function loginProviderAccount(
   if (provider === 'gemini') {
     // Antigravity may not be on this machine at all: the window installs it first when
     // `agy` is missing (agyEnsured), where a bare `agy` only answered "not recognized".
-    return launchLoginTerminal('gemini-default', bareCommand, {}, { bat: agyLoginBat(), sh: agyEnsured('unix', bareCommand) })
+    // The installer runs only if the user agrees to it (agy-install.ts).
+    const mode = await agyLineModeForLaunch()
+    return launchLoginTerminal('gemini-default', bareCommand, {}, { bat: agyLoginBat(mode), sh: agyEnsured('unix', bareCommand, mode) })
   }
   if (!account || !dir) {
     return launchLoginTerminal(`${provider}-default`, bareCommand, {})

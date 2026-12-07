@@ -187,9 +187,19 @@ export function agyLaunch(resumeId: string): string {
 
 /** Antigravity's own installers (antigravity.google/docs, "Download and install"). They ask
  *  nothing, need no admin rights and check the download against a SHA-512. */
-const AGY_INSTALL_PS1 = 'irm https://antigravity.google/cli/install.ps1 | iex'
-const AGY_INSTALL_SH = 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+export const AGY_INSTALL_PS1 = 'irm https://antigravity.google/cli/install.ps1 | iex'
+export const AGY_INSTALL_SH = 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
 const AGY_INSTALLING = 'Antigravity CLI not found. Installing it from antigravity.google...'
+/** What a refused install leaves on screen, above the shell's own "not found". It starts
+ *  like AGY_INSTALLING on purpose: the renderer holds a chat's first message while either
+ *  is on screen (HOLD_PROMPT_RE), so it is not typed into a shell with no CLI. */
+const AGY_DECLINED = 'Antigravity CLI not found. It was not installed. Install it from https://antigravity.google/docs and open this again.'
+
+/** How a line for `agy` treats a machine without it. `install`: run Google's installer
+ *  (only once the user agreed: agy-install-pure.ts). `launch`: Argos found `agy`, no
+ *  installer in the line. `declined`: the user said no, say how to install and let the shell
+ *  show its own error. */
+export type AgyLineMode = 'install' | 'launch' | 'declined'
 
 /**
  * `launch` (an agyLaunch line) for a local shell, behind a check that installs Antigravity
@@ -211,7 +221,21 @@ const AGY_INSTALLING = 'Antigravity CLI not found. Installing it from antigravit
  * purpose: node-pty escapes those as `\"` on the way to `cmd /c`, which cmd does not read
  * as a quote. That is also why its pipe is `^|` (inside the parentheses, to PowerShell).
  */
-export function agyEnsured(kind: 'pwsh' | 'powershell' | 'cmd' | 'unix', launch: string): string {
+export function agyEnsured(
+  kind: 'pwsh' | 'powershell' | 'cmd' | 'unix',
+  launch: string,
+  mode: AgyLineMode = 'install'
+): string {
+  if (mode !== 'install') {
+    // The installer's folder still goes first on PATH: an `agy` installed since this
+    // process started is there, and not yet on the PATH the shell inherited.
+    const note = mode === 'declined' ? AGY_DECLINED : ''
+    if (kind === 'pwsh' || kind === 'powershell') {
+      return `$env:Path = $env:LOCALAPPDATA + '\agy\bin;' + $env:Path; ${note ? `Write-Host '${note}'; ` : ''}${launch}`
+    }
+    if (kind === 'cmd') return `set PATH=%LOCALAPPDATA%\agy\bin;%PATH%& ${note ? `echo ${note}& ` : ''}${launch}`
+    return `PATH="$HOME/.local/bin:$PATH"; export PATH; ${note ? `echo '${note}'; ` : ''}${launch}`
+  }
   if (kind === 'pwsh' || kind === 'powershell') {
     return (
       `$env:Path = $env:LOCALAPPDATA + '\\agy\\bin;' + $env:Path; ` +
@@ -240,7 +264,16 @@ export function agyEnsured(kind: 'pwsh' | 'powershell' | 'cmd' | 'unix', launch:
  * comes from the environment at run time, never written into the script: cmd reads a .bat
  * in the OEM codepage, which corrupts an accented profile path.
  */
-export function agyLoginBat(): string {
+export function agyLoginBat(mode: AgyLineMode = 'install'): string {
+  if (mode !== 'install') {
+    return [
+      '@echo off',
+      'set "PATH=%LOCALAPPDATA%\agy\bin;%PATH%"',
+      ...(mode === 'declined' ? [`echo ${AGY_DECLINED}`] : []),
+      'call agy',
+      ''
+    ].join('\r\n')
+  }
   return [
     '@echo off',
     'set "PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%"',

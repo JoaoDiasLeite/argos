@@ -240,6 +240,7 @@ import {
   killTerminal,
   listTerminals,
   startCliInTerminal,
+  agyModeForTerminal,
   killAllTerminals,
   setTerminalSecretHintSink,
   terminalSendSecret
@@ -3939,18 +3940,20 @@ ipcMain.handle('terminal:kill', (_, id: string) => {
 ipcMain.handle('terminal:list', () => listTerminals())
 ipcMain.handle(
   'terminal:start-cli',
-  (
+  async (
     _,
     id: string,
     provider: 'claude' | 'codex' | 'gemini',
     resumeSessionId?: string,
     pinSessionId?: string
   ) => {
+    // Antigravity may need its installer: the user is asked first (agy-install.ts).
+    const agyMode = provider === 'gemini' ? await agyModeForTerminal(id) : undefined
     const sid = resumeSessionId || pinSessionId
     if (provider === 'claude' && typeof sid === 'string' && sid) terminalClaudeSessions.set(id, sid)
     // Another CLI in a pty that ran Claude: a hook about that old session is not about it.
     else if (provider !== 'claude') terminalClaudeSessions.delete(id)
-    return startCliInTerminal(id, provider, resumeSessionId, pinSessionId)
+    return startCliInTerminal(id, provider, resumeSessionId, pinSessionId, agyMode)
   }
 )
 

@@ -340,7 +340,13 @@ const main: Record<keyof typeof en, string> = {
   'cliUpdates.failed.single': 'Não foi possível atualizar o {cli} em {env}. Os detalhes estão em Definições, Geral.',
   'cliUpdates.failed.singleLocal': 'Não foi possível atualizar o {cli} neste computador. Os detalhes estão em Definições, Geral.',
   'cliUpdates.failed.many': 'Não foi possível atualizar {count} CLIs de agente. Os detalhes estão em Definições, Geral.',
-  'labs.off': 'Esta é uma funcionalidade experimental, e está desligada (Definições: o menu Alpha, a partir da versão).'
+  'labs.off': 'Esta é uma funcionalidade experimental, e está desligada (Definições: o menu Alpha, a partir da versão).',
+  'agyInstall.title': 'Instalar o Antigravity?',
+  'agyInstall.message': 'O Antigravity (agy) não está instalado neste computador.',
+  'agyInstall.detail':
+    'O Argos vai executar o instalador da Google para o Antigravity:\n\n{command}\n\nDescarrega de {url}. Isto só te é perguntado uma vez: depois de aceitares, o Argos instala-o sozinho quando faltar.',
+  'agyInstall.dontInstall': 'Não instalar',
+  'agyInstall.install': 'Instalar',
 }
 
 export default main
