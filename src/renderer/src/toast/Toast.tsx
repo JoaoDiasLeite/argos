@@ -3,7 +3,7 @@ import { ApprovalRequest } from '../types'
 import { applyTheme } from '../lib/theme'
 import { mergeById } from '../lib/merge-by-id'
 import { opsToastEyebrow, opsToastNeedsMainWindow, opsToastQuestion } from '../lib/ops-approval'
-import { useArmedAfter } from '../hooks/useArmedAfter'
+import { useApprovalGuard } from '../hooks/useArmedAfter'
 import { rich } from '../lib/t-rich'
 import { useT } from '../i18n'
 import type { TFunction } from '../../../shared/i18n'
@@ -77,12 +77,12 @@ export default function Toast() {
   const head = queue[0]
   // The next request takes the same spot when this one is answered: its buttons stay dead
   // for a moment, so a double click cannot answer what was never read.
-  const armed = useArmedAfter(head?.approvalId ?? '')
+  const { armed, acceptAllow } = useApprovalGuard(head?.approvalId ?? '')
   const answered = useRef(new Set<string>())
   if (!head) return <div className="toast-shell toast-empty" />
 
   const decide = (allow: boolean) => {
-    if (!armed || answered.current.has(head.approvalId)) return
+    if ((allow && !acceptAllow()) || answered.current.has(head.approvalId)) return
     answered.current.add(head.approvalId)
     // The main process broadcasts approval:resolved which prunes the queue here,
     // so we don't need to optimistically remove — but doing so keeps the UI snappy.
@@ -124,7 +124,7 @@ export default function Toast() {
               {plan ? t('app.toast.approve') : t('app.toast.allow')}
             </button>
           )}
-          <button className="toast-btn deny" disabled={!armed} onClick={() => decide(false)}>
+          <button className="toast-btn deny" onClick={() => decide(false)}>
             {t('app.toast.deny')}
           </button>
           <span className="toast-spacer" />
@@ -154,7 +154,7 @@ export default function Toast() {
         <button className="toast-btn allow" disabled={!armed} onClick={() => decide(true)}>
           {t('app.toast.allow')}
         </button>
-        <button className="toast-btn deny" disabled={!armed} onClick={() => decide(false)}>
+        <button className="toast-btn deny" onClick={() => decide(false)}>
           {t('app.toast.deny')}
         </button>
         <span className="toast-spacer" />
