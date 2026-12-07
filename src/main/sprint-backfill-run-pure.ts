@@ -23,7 +23,8 @@ export const STANDUP_TIMEOUT_MS = 120_000
  * implementations (GitLab's own and the community ones; GitHub's own and the older
  * reference one) that do not agree on names, so the list is the union of their
  * list/get/search tools for issues, merge or pull requests and projects, as known when
- * this was written: not checked against a running server, `wm-git-mcp` included. A name a
+ * this was written. `wm-git-mcp`'s names (`read_issue`, `view_merge_request`) are the ones
+ * its server lists; the others were not checked against a running server. A name a
  * server does not have approves nothing; a tool not listed here is denied, so a server
  * whose read tools are named otherwise returns nothing until they are added here.
  */
@@ -36,8 +37,10 @@ export const FORGE_READ_TOOLS: Record<Forge, readonly string[]> = {
     'list_issues',
     'my_issues',
     'get_issue',
+    'read_issue',
     'list_merge_requests',
     'get_merge_request',
+    'view_merge_request',
     'gitlab_search'
   ],
   github: [

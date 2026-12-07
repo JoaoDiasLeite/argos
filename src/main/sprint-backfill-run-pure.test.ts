@@ -80,14 +80,14 @@ describe('forge read tools', () => {
   it('names only list, get and search tools, for both forges', () => {
     for (const forge of ['gitlab', 'github'] as const) {
       for (const tool of FORGE_READ_TOOLS[forge]) {
-        expect(tool).toMatch(/^(list|get|search|my)_|^gitlab_search$|_read$/)
+        expect(tool).toMatch(/^(list|get|search|my|read|view)_|^gitlab_search$|_read$/)
         expect(tool).not.toMatch(/create|update|delete|write|edit|close|approve|comment|note|push|fork|assign|label|merge_merge/)
       }
     }
   })
 
   it('carries the issue and the merge/pull request listing each prompt asks for', () => {
-    expect(FORGE_READ_TOOLS.gitlab).toEqual(expect.arrayContaining(['list_issues', 'list_merge_requests', 'list_projects']))
+    expect(FORGE_READ_TOOLS.gitlab).toEqual(expect.arrayContaining(['list_issues', 'list_merge_requests', 'list_projects', 'read_issue', 'view_merge_request']))
     expect(FORGE_READ_TOOLS.github).toEqual(expect.arrayContaining(['list_issues', 'list_pull_requests', 'search_repositories']))
   })
 
