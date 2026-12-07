@@ -135,7 +135,7 @@ describe('parsePolicy — rule 1: top-level shape', () => {
 
   it('rejects hosts that is not an object of string arrays, or has no groups', () => {
     expect(errorsOf(fixture({ hosts: [] })).some((e) => e.startsWith('hosts must be an object'))).toBe(true)
-    expect(errorsOf(fixture({ hosts: {}, allow: [], scripts: [] }))).toEqual(['hosts must define at least one host group.'])
+    expect(errorsOf(fixture({ hosts: {}, allow: [], scripts: [] }))).toEqual(['hosts must define at least one server group.'])
     expect(errorsOf(fixture({ hosts: { web: 'web-01', db: ['db-*'] }, allow: [], scripts: [] }))).toEqual([
       expect.stringContaining('hosts.web')
     ])
@@ -221,7 +221,7 @@ describe('parsePolicy — rule 4: rule host groups', () => {
   })
 
   it('rejects an empty hosts array', () => {
-    expect(errorsOf(withScript({ hosts: [] }))).toEqual(['scripts[0].hosts is empty; name at least one host group.'])
+    expect(errorsOf(withScript({ hosts: [] }))).toEqual(['scripts[0].hosts is empty; name at least one server group.'])
   })
 })
 
@@ -359,7 +359,7 @@ describe('parsePolicy — rule 11: unknown keys', () => {
 describe('parsePolicy — warnings', () => {
   it('warns about a host group that matches no stored host', () => {
     const r = ok(fixture({ hosts: { web: ['web-01'], db: ['db-*'], staging: ['stg-*'] } }))
-    expect(r.warnings).toEqual(['Host group "staging" matches none of the stored hosts.'])
+    expect(r.warnings).toEqual(['Server group "staging" matches none of the stored servers.'])
   })
 
   it('warns about a rule with no title', () => {

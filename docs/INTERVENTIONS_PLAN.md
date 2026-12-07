@@ -1,5 +1,7 @@
 # Interventions — the ops flow as the owner works (2.0.0)
 
+**Status: done, released in 2.0.0.** The intervention flow is the one Servers → Interventions uses today; later additions are in `OPS_AGENT_PLAN.md` and the changelog.
+
 _Planned with Fable after the first real run against the Rocky 9 VM; implemented by Opus
 subagents in the batches of §6, one commit each, each compiling on its own. Wireframes
 approved 2026-10-02: boards C2, D2, E2, F2 of the "Ops plan approval wireframe" canvas;
