@@ -90,6 +90,7 @@ import {
   getHost,
   testConnection,
   testClaude,
+  askAgainAboutHostKeys,
   secretStorageState,
   listCredentials,
   saveCredential,
@@ -3207,8 +3208,16 @@ ipcMain.handle('ssh:group-delete', (_, id: string) => {
   }
   return res
 })
-ipcMain.handle('ssh:test', (_, id: string) => testConnection(id))
-ipcMain.handle('ssh:test-claude', (_, id: string) => testClaude(id))
+// `explicit`: the Servers screen's Test buttons, not a status dot; a changed key the operator
+// refused earlier is asked about again (askAgainAboutHostKeys).
+ipcMain.handle('ssh:test', (_, id: string, explicit?: unknown) => {
+  if (explicit === true && typeof id === 'string') askAgainAboutHostKeys(id)
+  return testConnection(id)
+})
+ipcMain.handle('ssh:test-claude', (_, id: string, explicit?: unknown) => {
+  if (explicit === true && typeof id === 'string') askAgainAboutHostKeys(id)
+  return testClaude(id)
+})
 ipcMain.handle('ssh:secret-storage', () => secretStorageState())
 // Which secrets a host's terminal can use right now, counting a password typed at the connect
 // prompt for its live session. Flags only, for the terminal's buttons; never the values.

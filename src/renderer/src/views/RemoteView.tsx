@@ -461,8 +461,8 @@ export default function RemoteView({
           ? await window.electronAPI.wslTest(sel.name)
           : await window.electronAPI.wslTestClaude(sel.name)
         : which === 'conn'
-          ? await window.electronAPI.sshTest(sel.id)
-          : await window.electronAPI.sshTestClaude(sel.id)
+          ? await window.electronAPI.sshTest(sel.id, true)
+          : await window.electronAPI.sshTestClaude(sel.id, true)
     const p: Probe = { ok: res.ok, message: res.message, at: Date.now(), ms: Date.now() - started }
     setProbes((prev) => ({ ...prev, [key]: { ...prev[key], [which]: p } }))
     setProbing(null)

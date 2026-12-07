@@ -4,16 +4,20 @@
 import { describe, it, expect } from 'vitest'
 import {
   changedKeyDialogText,
+  createRefusalMemory,
   createTrustGate,
+  forgetRecordedKey,
   forgetTrustEntry,
   hostKeyAuditEvent,
   knownHostsFile,
   parseTrustEntry,
+  preflightTerminalKey,
   replaceChangedKey,
   replaceTrustEntry,
   SSH_TRUST_AUDIT_RUN_ID,
   trustListView,
   type HostKeyChangeRecord,
+  type HostKeyProbe,
   type TrustEntry
 } from './ssh-trust-pure'
 import { makeT } from '../shared/i18n'
@@ -118,7 +122,7 @@ describe('changedKeyDialogText', () => {
 
   it('in European Portuguese, addressing the operator as tu', () => {
     const text = changedKeyDialogText(makeT('pt-PT'), c)
-    expect(text.title).toBe('A chave do anfitrião SSH foi alterada')
+    expect(text.title).toBe('A chave SSH do servidor foi alterada')
     expect(text.message).toContain('Web at A (10.0.0.5:22 through the gateway Gateway A) apresentou uma chave do servidor diferente.')
     expect(text.detail).toContain('Chave confiável (ssh-ed25519):\nSHA256:old')
     expect(text.detail).toContain('Chave apresentada agora (ssh-rsa):\nSHA256:new')
@@ -136,10 +140,11 @@ describe('changedKeyDialogText', () => {
 })
 
 describe('replaceChangedKey', () => {
-  function harness(opts: { answer: boolean; recordOk?: boolean; storeAfterAsk?: Record<string, unknown> }) {
+  function harness(opts: { answer: boolean; recordOk?: boolean; storeAfterAsk?: Record<string, unknown>; writeThrows?: boolean; undoOk?: boolean }) {
     let store: Record<string, unknown> = { 'a:22': OLD, 'b:22': OLD }
     const order: string[] = []
     const records: HostKeyChangeRecord[] = []
+    const told: boolean[] = []
     const deps = {
       ask: async () => {
         order.push('ask')
@@ -152,6 +157,7 @@ describe('replaceChangedKey', () => {
       },
       write: (s: Record<string, unknown>) => {
         order.push('write')
+        if (opts.writeThrows) throw new Error('EACCES: permission denied')
         store = s
       },
       record: async (r: HostKeyChangeRecord) => {
@@ -159,11 +165,21 @@ describe('replaceChangedKey', () => {
         records.push(r)
         return opts.recordOk ?? true
       },
+      undo: async (r: HostKeyChangeRecord) => {
+        order.push('undo')
+        if (opts.undoOk === false) return false
+        records.push(r)
+        return true
+      },
+      notSaved: async (undone: boolean) => {
+        order.push('told')
+        told.push(undone)
+      },
       refreshKnownHosts: async () => {
         order.push('refresh')
       }
     }
-    return { deps, order, records, store: () => store }
+    return { deps, order, records, told, store: () => store }
   }
   const change = { storeKey: 'a:22', serverName: 'Web', gatewayName: undefined, known: OLD, presented: NEW }
 
@@ -207,6 +223,175 @@ describe('replaceChangedKey', () => {
     expect(await replaceChangedKey(h.deps, change)).toBe(false)
     expect(h.order).toEqual(['ask', 'read'])
     expect(h.store()).toEqual({ 'a:22': { fp: 'SHA256:third' } })
+  })
+
+  it('a write that fails after the line was recorded: a second line undoes it, the store is unchanged, the operator is told', async () => {
+    const h = harness({ answer: true, writeThrows: true })
+    expect(await replaceChangedKey(h.deps, change)).toBe(false)
+    expect(h.order).toEqual(['ask', 'read', 'record', 'read', 'write', 'undo', 'told'])
+    expect(h.store()).toEqual({ 'a:22': OLD, 'b:22': OLD })
+    expect(h.records.map((r) => r.action)).toEqual(['replaced', 'replace-failed'])
+    expect(h.records[1]).toEqual({ ...h.records[0], action: 'replace-failed', error: 'EACCES: permission denied' })
+    expect(h.told).toEqual([true])
+  })
+
+  it('still tells the operator when even the second line cannot be written', async () => {
+    const h = harness({ answer: true, writeThrows: true, undoOk: false })
+    expect(await replaceChangedKey(h.deps, change)).toBe(false)
+    expect(h.told).toEqual([false])
+    const thrown = harness({ answer: true, writeThrows: true })
+    thrown.deps.undo = async () => {
+      throw new Error('disk full')
+    }
+    expect(await replaceChangedKey(thrown.deps, change)).toBe(false)
+    expect(thrown.told).toEqual([false])
+  })
+
+  it('a store that changed after the line was recorded is not overwritten, and the line is undone', async () => {
+    const h = harness({ answer: true })
+    h.deps.record = async (r) => {
+      h.records.push(r)
+      h.deps.write({ 'a:22': { fp: 'SHA256:third' } })
+      return true
+    }
+    expect(await replaceChangedKey(h.deps, change)).toBe(false)
+    expect(h.store()).toEqual({ 'a:22': { fp: 'SHA256:third' } })
+    expect(h.records.map((r) => r.action)).toEqual(['replaced', 'replace-failed'])
+    expect(h.told).toEqual([true])
+    expect(h.order).not.toContain('refresh')
+  })
+})
+
+describe('forgetRecordedKey', () => {
+  function harness(opts: { recordOk?: boolean; writeThrows?: boolean; undoOk?: boolean } = {}) {
+    let store: Record<string, unknown> = { 'a:22': OLD, 'b:22': OLD }
+    const order: string[] = []
+    const records: HostKeyChangeRecord[] = []
+    const told: boolean[] = []
+    const deps = {
+      read: () => store,
+      write: (s: Record<string, unknown>) => {
+        order.push('write')
+        if (opts.writeThrows) throw new Error('EPERM: rename failed')
+        store = s
+      },
+      record: async (r: HostKeyChangeRecord) => {
+        order.push('record')
+        records.push(r)
+        return opts.recordOk ?? true
+      },
+      undo: async (r: HostKeyChangeRecord) => {
+        order.push('undo')
+        if (opts.undoOk === false) return false
+        records.push(r)
+        return true
+      },
+      notSaved: async (undone: boolean) => {
+        order.push('told')
+        told.push(undone)
+      },
+      refreshKnownHosts: async () => {
+        order.push('refresh')
+      }
+    }
+    return { deps, order, records, told, store: () => store, setStore: (s: Record<string, unknown>) => (store = s) }
+  }
+  const names = () => ({ serverName: 'Web' })
+
+  it('records first, then removes that endpoint only, then refreshes known_hosts', async () => {
+    const h = harness()
+    expect(await forgetRecordedKey(h.deps, 'a:22', names)).toBe('forgotten')
+    expect(h.order).toEqual(['record', 'write', 'refresh'])
+    expect(h.store()).toEqual({ 'b:22': OLD })
+    expect(h.records).toEqual([{ action: 'forgotten', storeKey: 'a:22', serverName: 'Web', oldFingerprint: 'SHA256:old', oldType: 'ssh-ed25519' }])
+  })
+
+  it('an unknown key and an unrecorded forget change nothing', async () => {
+    const h = harness({ recordOk: false })
+    expect(await forgetRecordedKey(h.deps, 'nope:22', names)).toBe('notFound')
+    expect(await forgetRecordedKey(h.deps, 'a:22', names)).toBe('notRecorded')
+    expect(h.order).toEqual(['record'])
+    expect(h.store()).toEqual({ 'a:22': OLD, 'b:22': OLD })
+  })
+
+  it('a write that fails after the line was recorded: a second line undoes it, the store is unchanged, the operator is told', async () => {
+    const h = harness({ writeThrows: true })
+    expect(await forgetRecordedKey(h.deps, 'a:22', names)).toBe('notSaved')
+    expect(h.store()).toEqual({ 'a:22': OLD, 'b:22': OLD })
+    expect(h.records.map((r) => r.action)).toEqual(['forgotten', 'forget-failed'])
+    expect(h.records[1].error).toBe('EPERM: rename failed')
+    expect(h.told).toEqual([true])
+    const lost = harness({ writeThrows: true, undoOk: false })
+    expect(await forgetRecordedKey(lost.deps, 'a:22', names)).toBe('notSaved')
+    expect(lost.told).toEqual([false])
+  })
+
+  it('a key trusted anew after the line was recorded stays, and the line is undone', async () => {
+    const h = harness()
+    h.deps.record = async (r) => {
+      h.records.push(r)
+      h.setStore({ 'a:22': NEW, 'b:22': OLD })
+      return true
+    }
+    expect(await forgetRecordedKey(h.deps, 'a:22', names)).toBe('notSaved')
+    expect(h.store()).toEqual({ 'a:22': NEW, 'b:22': OLD })
+    expect(h.records.map((r) => r.action)).toEqual(['forgotten', 'forget-failed'])
+  })
+})
+
+describe('createRefusalMemory', () => {
+  it('remembers a refusal for that store key and fingerprint only, until asked again', () => {
+    const m = createRefusalMemory()
+    m.remember('a:22', 'SHA256:new')
+    expect(m.isRefused('a:22', 'SHA256:new')).toBe(true)
+    // A different key presented is a new question; another endpoint or scope is not refused.
+    expect(m.isRefused('a:22', 'SHA256:other')).toBe(false)
+    expect(m.isRefused('gw1/a:22', 'SHA256:new')).toBe(false)
+    m.askAgain('a:22')
+    expect(m.isRefused('a:22', 'SHA256:new')).toBe(false)
+    m.remember('a:22', 'SHA256:new')
+    m.clearAll()
+    expect(m.isRefused('a:22', 'SHA256:new')).toBe(false)
+  })
+})
+
+describe('preflightTerminalKey', () => {
+  function deps(o: { stored: boolean[]; learn?: { ok: boolean; message: string }; probe?: HostKeyProbe }) {
+    const calls: string[] = []
+    const stored = [...o.stored]
+    return {
+      calls,
+      deps: {
+        stored: () => stored.shift() ?? false,
+        learn: async () => {
+          calls.push('learn')
+          return o.learn ?? { ok: true, message: '' }
+        },
+        probe: async () => {
+          calls.push('probe')
+          return o.probe ?? { reached: true as const, trusted: true }
+        }
+      }
+    }
+  }
+
+  it('a key not stored yet goes through the first-use check, and must be stored after it', async () => {
+    const ok = deps({ stored: [false, true] })
+    expect(await preflightTerminalKey(ok.deps)).toEqual({ ok: true })
+    expect(ok.calls).toEqual(['learn'])
+    const no = deps({ stored: [false, false], learn: { ok: false, message: 'timed out' } })
+    expect(await preflightTerminalKey(no.deps)).toEqual({ ok: false, refused: false, message: 'timed out' })
+  })
+
+  it('a stored key is looked at: a changed key refused stops the launch, one replaced or unchanged lets it go on', async () => {
+    const refused = deps({ stored: [true], probe: { reached: true, trusted: false } })
+    expect(await preflightTerminalKey(refused.deps)).toEqual({ ok: false, refused: true })
+    expect(refused.calls).toEqual(['probe'])
+    expect(await preflightTerminalKey(deps({ stored: [true], probe: { reached: true, trusted: true } }).deps)).toEqual({ ok: true })
+  })
+
+  it('no verdict (unreachable) lets the launch go on: the ssh CLI still checks the key strictly', async () => {
+    expect(await preflightTerminalKey(deps({ stored: [true], probe: { reached: false, error: 'ECONNREFUSED' } }).deps)).toEqual({ ok: true })
   })
 })
 
@@ -311,5 +496,18 @@ describe('hostKeyAuditEvent', () => {
       oldFingerprint: 'SHA256:old',
       by: 'op'
     })
+  })
+
+  it('a change not saved after all has its own kind, the same endpoint, and why', () => {
+    expect(hostKeyAuditEvent({ action: 'replace-failed', storeKey: 'a:22', oldFingerprint: 'SHA256:old', newFingerprint: 'SHA256:new', error: 'EACCES' }, 'op')).toEqual({
+      kind: 'hostkey.replace-failed',
+      runId: 'argos-ssh-trust',
+      endpoint: 'a:22',
+      oldFingerprint: 'SHA256:old',
+      newFingerprint: 'SHA256:new',
+      error: 'EACCES',
+      by: 'op'
+    })
+    expect(hostKeyAuditEvent({ action: 'forget-failed', storeKey: 'a:22', oldFingerprint: 'SHA256:old', error: 'x' }, 'op').kind).toBe('hostkey.forget-failed')
   })
 })

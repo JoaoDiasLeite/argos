@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('./config', () => ({ getConfig: () => ({ ui: { language: 'en' } }) }))
 
-import { forgetTrustedKey, hostFingerprint, listTrustedKeys, setHostKeyAuditSink, trustedKnownHostsPath, verifyHostKey } from './ssh-trust'
+import { askAgainAboutHostKey, forgetTrustedKey, hostFingerprint, listTrustedKeys, resetHostKeyRefusals, setHostKeyAuditSink, trustedKnownHostsPath, verifyHostKey } from './ssh-trust'
 import { hostKeyAuditEvent, SSH_TRUST_AUDIT_RUN_ID, type HostKeyChangeRecord } from './ssh-trust-pure'
 import { createLedger } from './ops-audit'
 import type { OpsAuditEvent } from './ops-types'
@@ -52,6 +52,8 @@ beforeEach(() => {
   shown.length = 0
   release = () => {} // dialogs answer at once unless a test holds them
   records = []
+  // Refusals live in memory for the app's life: each test starts as a fresh app does.
+  resetHostKeyRefusals()
   setHostKeyAuditSink(async (c) => {
     records.push(c)
     return true
@@ -145,6 +147,65 @@ describe('a changed host key', () => {
   })
 })
 
+describe('a refusal remembered until the app closes', () => {
+  const KEY3 = keyOf(3)
+
+  it('Keep refusing: later checks with the same key are refused without a dialog, and nothing is written', async () => {
+    writeStore({ 'web.example:22': entry(OLD) })
+    answers.push(0)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    expect(shown).toHaveLength(1)
+    expect(fs.readdirSync(userData)).toEqual(['ssh-trust.json'])
+    expect(readStore()['web.example:22'].fp).toBe(hostFingerprint(OLD))
+  })
+
+  it('a different presented key is a new question; another scope of the same address is not refused', async () => {
+    writeStore({ 'web.example:22': entry(OLD), 'gw1/web.example:22': entry(OLD) })
+    answers.push(0, 0, 0)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    expect(await verifyHostKey('web.example', 22, KEY3)).toBe(false)
+    expect(shown).toHaveLength(2)
+    expect(await verifyHostKey('web.example', 22, NEW, { id: 'gw1', name: 'GW' })).toBe(false)
+    expect(shown).toHaveLength(3)
+  })
+
+  it('an action the operator starts asks again, and can replace', async () => {
+    writeStore({ 'web.example:22': entry(OLD) })
+    answers.push(0, 1)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    askAgainAboutHostKey('WEB.example', 22)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(true)
+    expect(shown).toHaveLength(2)
+    expect(readStore()['web.example:22'].fp).toBe(hostFingerprint(NEW))
+  })
+
+  it('an audit failure or a cancelled first use is not remembered as a refusal', async () => {
+    setHostKeyAuditSink(async () => false)
+    writeStore({ 'web.example:22': entry(OLD) })
+    answers.push(1, 0, 0)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    // Replace + its error, then the question again.
+    expect(shown.map((s) => s.type)).toEqual(['warning', 'error', 'warning'])
+    answers.push(0, 0)
+    expect(await verifyHostKey('new.example', 22, NEW)).toBe(false)
+    expect(await verifyHostKey('new.example', 22, NEW)).toBe(false)
+    expect(shown.slice(3).map((s) => s.title)).toEqual(['Verify SSH server', 'Verify SSH server'])
+  })
+
+  it('forgetting the key clears the refusal: the next connection asks as a first one', async () => {
+    writeStore({ 'web.example:22': entry(OLD) })
+    answers.push(0)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(false)
+    expect(await forgetTrustedKey('web.example:22', [])).toEqual({ ok: true })
+    answers.push(1)
+    expect(await verifyHostKey('web.example', 22, NEW)).toBe(true)
+    expect(shown[1].title).toBe('Verify SSH server')
+  })
+})
+
 describe('the trust list and forgetting', () => {
   const hosts = [{ id: 'h1', name: 'Web', host: 'web.example', port: 22 }]
 
@@ -194,12 +255,14 @@ describe('host-key lines in the audit log', () => {
     }
     await ledger.append(START, at)
     await ledger.append(hostKeyAuditEvent({ action: 'replaced', storeKey: 'a:22', oldFingerprint: 'SHA256:o', newFingerprint: 'SHA256:n' }, 'op'), new Date(at.getTime() + 1000))
+    await ledger.append(hostKeyAuditEvent({ action: 'replace-failed', storeKey: 'a:22', oldFingerprint: 'SHA256:o', newFingerprint: 'SHA256:n', error: 'EACCES' }, 'op'), new Date(at.getTime() + 1500))
+    await ledger.append(hostKeyAuditEvent({ action: 'forget-failed', storeKey: 'b:22', oldFingerprint: 'SHA256:o', error: 'EPERM' }, 'op'), new Date(at.getTime() + 1600))
     await ledger.append({ kind: 'run.end', runId: 'run-1', ok: true, costUsd: 0 }, new Date(at.getTime() + 2000))
     const runs = await ledger.listRuns()
     expect(runs.ok && runs.runs.map((r) => r.runId)).toEqual(['run-1'])
-    expect(await ledger.verify('2026-12-07')).toEqual({ ok: true, lines: 3 })
+    expect(await ledger.verify('2026-12-07')).toEqual({ ok: true, lines: 5 })
     const own = await ledger.readRun(SSH_TRUST_AUDIT_RUN_ID, at)
-    expect(own.ok && own.lines.map((l) => l.event.kind)).toEqual(['hostkey.replaced'])
+    expect(own.ok && own.lines.map((l) => l.event.kind)).toEqual(['hostkey.replaced', 'hostkey.replace-failed', 'hostkey.forget-failed'])
     expect((await ledger.report(SSH_TRUST_AUDIT_RUN_ID, 'internal')).ok).toBe(false)
   })
 })

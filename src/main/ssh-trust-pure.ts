@@ -260,9 +260,14 @@ export function createTrustGate(): {
   }
 }
 
-/** What the audit log records of a replaced or forgotten key. English, as every ledger line. */
+/**
+ * What the audit log records of a replaced or forgotten key. English, as every ledger line.
+ * `replace-failed` / `forget-failed` follow a `replaced` / `forgotten` line whose change was
+ * then not saved (the store could not be written, or changed meanwhile): the first line is
+ * written before doing, so this one says it did not happen. `error` is why.
+ */
 export interface HostKeyChangeRecord {
-  action: 'replaced' | 'forgotten'
+  action: 'replaced' | 'forgotten' | 'replace-failed' | 'forget-failed'
   storeKey: string
   serverName?: string
   gatewayName?: string
@@ -270,13 +275,44 @@ export interface HostKeyChangeRecord {
   oldType?: string
   newFingerprint?: string
   newType?: string
+  error?: string
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/**
+ * Saves a change whose line is already in the audit log. When it cannot be saved, a second
+ * line undoes the claim (`undo`, false when even that could not be written) and the operator
+ * is told the key was not changed (`notSaved`). `save` returns null when the store no longer
+ * holds what was recorded, or throws when it cannot be read or written.
+ */
+async function saveRecordedChange(
+  deps: {
+    undo: (change: HostKeyChangeRecord) => Promise<boolean>
+    notSaved: (undone: boolean) => Promise<void>
+  },
+  change: HostKeyChangeRecord,
+  save: () => true | null
+): Promise<boolean> {
+  let error: string
+  try {
+    if (save()) return true
+    error = 'the trusted key changed meanwhile'
+  } catch (e) {
+    error = messageOf(e)
+  }
+  const failed: HostKeyChangeRecord = { ...change, action: change.action === 'replaced' ? 'replace-failed' : 'forget-failed', error }
+  const undone = await deps.undo(failed).catch(() => false)
+  await deps.notSaved(undone)
+  return false
 }
 
 /**
  * Replaces a changed key once the operator said so. The order is the point: ask, then check
  * the store still holds the key that was compared, then record it, and only then write. A
  * replacement that cannot be recorded is not made (the connection stays refused), and the
- * known_hosts file the ssh CLI reads is rewritten after the store.
+ * known_hosts file the ssh CLI reads is rewritten after the store. A replacement recorded
+ * and then not saved gets its undo line (see saveRecordedChange) and stays refused.
  */
 export async function replaceChangedKey(
   deps: {
@@ -284,13 +320,15 @@ export async function replaceChangedKey(
     read: () => Record<string, unknown>
     write: (store: Record<string, unknown>) => void
     record: (change: HostKeyChangeRecord) => Promise<boolean>
+    undo: (change: HostKeyChangeRecord) => Promise<boolean>
+    notSaved: (undone: boolean) => Promise<void>
     refreshKnownHosts: () => Promise<unknown>
   },
   c: { storeKey: string; serverName?: string; gatewayName?: string; known: TrustEntry; presented: TrustEntry }
 ): Promise<boolean> {
   if (!(await deps.ask())) return false
   if (!replaceTrustEntry(deps.read(), c.storeKey, c.known.fp, c.presented)) return false
-  const recorded = await deps.record({
+  const change: HostKeyChangeRecord = {
     action: 'replaced',
     storeKey: c.storeKey,
     ...(c.serverName ? { serverName: c.serverName } : {}),
@@ -299,24 +337,121 @@ export async function replaceChangedKey(
     ...(c.known.type ? { oldType: c.known.type } : {}),
     newFingerprint: c.presented.fp,
     ...(c.presented.type ? { newType: c.presented.type } : {})
-  })
-  if (!recorded) return false
+  }
+  if (!(await deps.record(change))) return false
   // Read again after the (queued) audit write: another endpoint trusted meanwhile is kept,
   // and this one is replaced only if it still holds the key that was compared.
-  const next = replaceTrustEntry(deps.read(), c.storeKey, c.known.fp, c.presented)
-  if (!next) return false
-  deps.write(next)
+  const saved = await saveRecordedChange(deps, change, () => {
+    const next = replaceTrustEntry(deps.read(), c.storeKey, c.known.fp, c.presented)
+    if (!next) return null
+    deps.write(next)
+    return true
+  })
+  if (!saved) return false
   await deps.refreshKnownHosts()
   return true
+}
+
+/**
+ * Forgets one trusted endpoint, recorded first: the entry `read` holds now is the one named
+ * in the audit line, and only that one is removed (a key trusted anew meanwhile stays, and
+ * the forget counts as not saved). A forget recorded and then not saved gets its undo line.
+ * `describe` names the entry for the line (its server and gateway).
+ */
+export async function forgetRecordedKey(
+  deps: {
+    read: () => Record<string, unknown>
+    write: (store: Record<string, unknown>) => void
+    record: (change: HostKeyChangeRecord) => Promise<boolean>
+    undo: (change: HostKeyChangeRecord) => Promise<boolean>
+    notSaved: (undone: boolean) => Promise<void>
+    refreshKnownHosts: () => Promise<unknown>
+  },
+  storeKey: string,
+  describe: (store: Record<string, unknown>) => { serverName?: string; gatewayName?: string }
+): Promise<'forgotten' | 'notFound' | 'notRecorded' | 'notSaved'> {
+  const store = deps.read()
+  const forgotten = forgetTrustEntry(store, storeKey)
+  if (!forgotten) return 'notFound'
+  const names = describe(store)
+  const change: HostKeyChangeRecord = {
+    action: 'forgotten',
+    storeKey,
+    ...(names.serverName ? { serverName: names.serverName } : {}),
+    ...(names.gatewayName ? { gatewayName: names.gatewayName } : {}),
+    oldFingerprint: forgotten.removed.fp,
+    ...(forgotten.removed.type ? { oldType: forgotten.removed.type } : {})
+  }
+  if (!(await deps.record(change))) return 'notRecorded'
+  const saved = await saveRecordedChange(deps, change, () => {
+    const latest = forgetTrustEntry(deps.read(), storeKey)
+    if (!latest || latest.removed.fp !== forgotten.removed.fp) return null
+    deps.write(latest.store)
+    return true
+  })
+  if (!saved) return 'notSaved'
+  await deps.refreshKnownHosts()
+  return 'forgotten'
+}
+
+/**
+ * "Keep refusing" on a changed key, remembered in memory until the app closes, so the
+ * background checks that retry a server (status, forwards, VPN) do not ask again and again.
+ * Only for that exact store key and presented fingerprint: a different key is a new
+ * question. Cleared when the key is replaced or forgotten, and before an attempt the
+ * operator starts on purpose (askAgain). Never written to disk.
+ */
+export function createRefusalMemory(): {
+  remember(storeKey: string, fingerprint: string): void
+  isRefused(storeKey: string, fingerprint: string): boolean
+  askAgain(storeKey: string): void
+  clearAll(): void
+} {
+  const refused = new Map<string, string>()
+  return {
+    remember: (storeKey, fingerprint) => void refused.set(storeKey, fingerprint),
+    isRefused: (storeKey, fingerprint) => refused.get(storeKey) === fingerprint,
+    askAgain: (storeKey) => void refused.delete(storeKey),
+    clearAll: () => refused.clear()
+  }
+}
+
+/** What a key-only look at a server found: the verifier's verdict, or no verdict at all
+ *  (unreachable, a gateway that could not be reached without asking, a timeout). */
+export type HostKeyProbe = { reached: true; trusted: boolean } | { reached: false; error: string }
+
+/**
+ * Before the ssh CLI opens a terminal on an endpoint (a server, or the gateway it goes
+ * through). The CLI checks the key strictly against the generated known_hosts and fails with
+ * its own message, so Argos looks first:
+ *  - a key not stored yet: the existing first-use check (`learn`), which prompts as every
+ *    first use does; afterwards the key must be stored;
+ *  - a stored key: a key-only look (`probe`), which shows the changed-key dialog when it
+ *    differs. A refusal stops the launch; a replacement is in known_hosts by then. No verdict
+ *    lets the launch go on: the CLI still refuses a key that does not match.
+ */
+export async function preflightTerminalKey(deps: {
+  stored: () => boolean
+  learn: () => Promise<{ ok: boolean; message: string }>
+  probe: () => Promise<HostKeyProbe>
+}): Promise<{ ok: true } | { ok: false; refused: true } | { ok: false; refused: false; message?: string }> {
+  if (!deps.stored()) {
+    const check = await deps.learn()
+    if (deps.stored()) return { ok: true }
+    return check.ok ? { ok: false, refused: false } : { ok: false, refused: false, message: check.message }
+  }
+  const look = await deps.probe()
+  return look.reached && !look.trusted ? { ok: false, refused: true } : { ok: true }
 }
 
 /** The runId every host-key line of the audit log carries; there is never a run.start for it. */
 export const SSH_TRUST_AUDIT_RUN_ID = 'argos-ssh-trust' as const
 
-/** The audit log line for a replaced or forgotten key; `by` is the OS account running Argos. */
+/** The audit log line for a replaced or forgotten key, or for one that was then not saved;
+ *  `by` is the OS account running Argos. */
 export function hostKeyAuditEvent(change: HostKeyChangeRecord, by: string): OpsAuditEvent {
   return {
-    kind: change.action === 'replaced' ? 'hostkey.replaced' : 'hostkey.forgotten',
+    kind: `hostkey.${change.action}`,
     runId: SSH_TRUST_AUDIT_RUN_ID,
     endpoint: change.storeKey,
     ...(change.serverName ? { serverName: change.serverName } : {}),
@@ -325,6 +460,7 @@ export function hostKeyAuditEvent(change: HostKeyChangeRecord, by: string): OpsA
     ...(change.oldType ? { oldType: change.oldType } : {}),
     ...(change.newFingerprint ? { newFingerprint: change.newFingerprint } : {}),
     ...(change.newType ? { newType: change.newType } : {}),
+    ...(change.error ? { error: change.error } : {}),
     by
   }
 }

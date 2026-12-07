@@ -2461,8 +2461,10 @@ declare global {
       sshGroupsList: () => Promise<SshGroupPublic[]>
       sshGroupSave: (group: SshGroupInput) => Promise<SshGroupsWriteResult>
       sshGroupDelete: (id: string) => Promise<SshGroupDeleteResult>
-      sshTest: (id: string) => Promise<{ ok: boolean; message: string }>
-      sshTestClaude: (id: string) => Promise<{ ok: boolean; message: string }>
+      /** `explicit`: a Test button the operator pressed, not a status dot (asks about a
+       *  refused changed host key again). */
+      sshTest: (id: string, explicit?: boolean) => Promise<{ ok: boolean; message: string }>
+      sshTestClaude: (id: string, explicit?: boolean) => Promise<{ ok: boolean; message: string }>
       sshKeysList: () => Promise<SshKeyInfo[]>
       sshKeysGenerate: (name: string, comment?: string) => Promise<GenerateKeyResult>
       sshTrustList: () => Promise<{ ok: true; items: TrustedHostKey[] } | { ok: false; error: string }>

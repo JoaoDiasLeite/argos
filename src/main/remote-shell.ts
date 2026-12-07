@@ -12,7 +12,7 @@ import {
 } from './remote-containers-pure'
 import { resolveWindowsExe } from './terminal'
 import { t } from './i18n'
-import { getHost } from './ssh'
+import { askAgainAboutHostKeys, getHost } from './ssh'
 import { elevateCommandFor } from './ssh-host-pure'
 import {
   appendTail,
@@ -188,7 +188,9 @@ export function remoteShellCreate(
   // the same id joins this one rather than opening a second channel. A live id resolves ok
   // straight away (benign re-create).
   return shells.create(id, async (ticket) => {
-    // The user opened this terminal: the connection may ask for a missing password.
+    // The user opened this terminal: the connection may ask for a missing password, and a
+    // changed key they refused earlier is asked about again.
+    askAgainAboutHostKeys(hostId)
     const res = await getRemoteClient(hostId, { interactive: true })
     if (!res.ok) return { ok: false, error: res.error }
     if (ticket.killed) return { ok: false, error: KILLED_ERROR }

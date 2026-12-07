@@ -51,6 +51,9 @@ export default {
   'sshTrust.changed.keep': 'Keep refusing',
   'sshTrust.changed.replace': 'Replace the key',
   'sshTrust.changed.notRecorded': 'The trusted key was not changed: the audit log could not be written.',
+  'sshTrust.changed.notSaved': 'The trusted key was not changed: it could not be saved. The audit log says so.',
+  'sshTrust.changed.notSavedNotUndone':
+    'The trusted key was not changed: it could not be saved. The audit log could not be corrected either, so it still shows the change.',
   'sshTrust.forget.notFound': 'That host key is no longer trusted.',
   'sshTrust.via': '{endpoint} through the gateway {gateway}',
   'sshTrust.verify.title': 'Verify SSH server',
@@ -167,6 +170,7 @@ export default {
   'ssh.claudeNoOutput': 'claude produced no output',
   'ssh.timedOut': 'No answer from the server within 20 s',
   'ssh.notTrusted': "The server's host key is not trusted; the terminal was not opened",
+  'ssh.keyChangedRefused': "{name}'s host key changed and was not replaced; the terminal was not opened",
   'ssh.noSavedPassword': 'No saved password: Argos asks for it when you open a session on this server',
   'ssh.noSavedPassphrase': "The key is encrypted and its passphrase is not saved: Argos asks for it when you open a session on this server",
   'ssh.connectCancelled': 'Connection cancelled',

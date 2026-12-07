@@ -40,7 +40,7 @@ const main: Record<keyof typeof en, string> = {
     'A aplicação continua em execução na área de notificação. Utiliza o ícone para a reabrir ou para sair.',
 
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
-  'sshTrust.changed.title': 'A chave do anfitrião SSH foi alterada',
+  'sshTrust.changed.title': 'A chave SSH do servidor foi alterada',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
   'sshTrust.changed.messageBare': '{endpoint} apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
   'sshTrust.changed.compare':
@@ -49,6 +49,9 @@ const main: Record<keyof typeof en, string> = {
   'sshTrust.changed.keep': 'Continuar a recusar',
   'sshTrust.changed.replace': 'Substituir a chave',
   'sshTrust.changed.notRecorded': 'A chave confiável não foi alterada: não foi possível escrever no registo de auditoria.',
+  'sshTrust.changed.notSaved': 'A chave confiável não foi alterada: não foi possível guardá-la. O registo de auditoria indica-o.',
+  'sshTrust.changed.notSavedNotUndone':
+    'A chave confiável não foi alterada: não foi possível guardá-la. Também não foi possível corrigir o registo de auditoria, que continua a mostrar a alteração.',
   'sshTrust.forget.notFound': 'Essa chave do servidor já não é confiável.',
   'sshTrust.via': '{endpoint} através do gateway {gateway}',
   'sshTrust.verify.title': 'Verificar o servidor SSH',
@@ -167,6 +170,7 @@ const main: Record<keyof typeof en, string> = {
   'ssh.claudeNoOutput': 'O claude não produziu nenhuma saída',
   'ssh.timedOut': 'O servidor não respondeu em 20 s',
   'ssh.notTrusted': 'A chave do servidor não é de confiança; o terminal não foi aberto',
+  'ssh.keyChangedRefused': 'A chave do servidor {name} mudou e não foi substituída; o terminal não foi aberto',
   'ssh.noSavedPassword': 'Sem palavra-passe guardada: o Argos pede-a quando abrires uma sessão neste servidor',
   'ssh.noSavedPassphrase': 'A chave está cifrada e a frase-passe não está guardada: o Argos pede-a quando abrires uma sessão neste servidor',
   'ssh.connectCancelled': 'Ligação cancelada',

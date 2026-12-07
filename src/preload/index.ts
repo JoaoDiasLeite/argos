@@ -532,8 +532,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshGroupsList: () => ipcRenderer.invoke('ssh:groups-list'),
   sshGroupSave: (group: unknown) => ipcRenderer.invoke('ssh:group-save', group),
   sshGroupDelete: (id: string) => ipcRenderer.invoke('ssh:group-delete', id),
-  sshTest: (id: string) => ipcRenderer.invoke('ssh:test', id),
-  sshTestClaude: (id: string) => ipcRenderer.invoke('ssh:test-claude', id),
+  sshTest: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test', id, explicit === true),
+  sshTestClaude: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test-claude', id, explicit === true),
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
   sshKeysGenerate: (name: string, comment?: string) =>
     ipcRenderer.invoke('ssh:keys-generate', name, comment),

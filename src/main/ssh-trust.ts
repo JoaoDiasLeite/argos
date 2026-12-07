@@ -6,8 +6,9 @@ import { t } from './i18n'
 import { keyTypeOf, knownHostsFile, parseTrustEntry, trustKey, type TrustEntry } from './ssh-trust-pure'
 import {
   changedKeyDialogText,
+  createRefusalMemory,
   createTrustGate,
-  forgetTrustEntry,
+  forgetRecordedKey,
   replaceChangedKey,
   trustListView,
   type HostKeyChangeRecord,
@@ -17,6 +18,24 @@ import {
 
 // One trust question per endpoint at a time, first use and changed key alike.
 const gate = createTrustGate()
+
+// "Keep refusing" on a changed key, until the app closes (see createRefusalMemory).
+const refusals = createRefusalMemory()
+
+/**
+ * Lets the next attempt on this endpoint ask about a changed key again, after "Keep
+ * refusing": for what the operator starts on purpose (opening a terminal or a Remote
+ * Session, Test connection), never for a background check.
+ */
+export function askAgainAboutHostKey(host: string, port: number, gatewayId?: string): void {
+  const key = trustKey(host, port, gatewayId)
+  if (key) refusals.askAgain(key)
+}
+
+/** Test hook: forget every remembered refusal, as a restart does. */
+export function resetHostKeyRefusals(): void {
+  refusals.clearAll()
+}
 
 // Where a replaced or forgotten key is recorded (the ops audit log, wired in index.ts).
 // Without it nothing is replaced or forgotten: no trust change goes unrecorded.
@@ -109,18 +128,22 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
     }
     // A changed key: the operator compares both fingerprints and may replace the stored one
     // for this endpoint and scope only, which this attempt then goes on with. Refusing is
-    // the default and Esc; there is no "don't ask again".
+    // the default and Esc; there is no "don't ask again". A refusal is remembered for this
+    // key until the app closes, so background checks that retry the server stay quiet.
+    if (refusals.isRefused(endpoint, fingerprint)) return false
     const presented = entryFor(key, fingerprint)
     return gate.run(
       endpoint,
       fingerprint,
-      () =>
-        replaceChangedKey(
+      async () => {
+        const replaced = await replaceChangedKey(
           {
             ask: async () => {
               const text = changedKeyDialogText(t, { shown, serverName, known, presented })
               const result = await dialog.showMessageBox({ type: 'warning', title: text.title, message: text.message, detail: text.detail, buttons: text.buttons, defaultId: 0, cancelId: 0, noLink: true })
-              return result.response === 1
+              if (result.response === 1) return true
+              refusals.remember(endpoint, fingerprint)
+              return false
             },
             read: readStore,
             write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2)),
@@ -129,10 +152,17 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
               await dialog.showMessageBox({ type: 'error', title: t('main.sshTrust.changed.title'), message: t('main.sshTrust.changed.notRecorded'), buttons: [t('common.close')] })
               return false
             },
+            undo: recordChange,
+            notSaved: async (undone) => {
+              await dialog.showMessageBox({ type: 'error', title: t('main.sshTrust.changed.title'), message: notSavedMessage(undone), buttons: [t('common.close')] })
+            },
             refreshKnownHosts: trustedKnownHostsPath
           },
           { storeKey: endpoint, serverName, gatewayName: via?.name, known, presented }
-        ),
+        )
+        if (replaced) refusals.askAgain(endpoint)
+        return replaced
+      },
       () => verifyHostKey(host, port, key, via, serverName)
     )
   }
@@ -162,30 +192,40 @@ export function listTrustedKeys(hosts: TrustListHost[]): { ok: true; items: Trus
   }
 }
 
+/** What the operator is told when a recorded change could not be saved: the key is as it
+ *  was, and whether the audit log says so too. */
+function notSavedMessage(undone: boolean): string {
+  return undone ? t('main.sshTrust.changed.notSaved') : t('main.sshTrust.changed.notSavedNotUndone')
+}
+
 /**
  * Forgets one trusted endpoint (an exact store key), so its next connection asks as a first
- * connection does. Recorded in the audit log first; not forgotten when that fails. The
- * known_hosts file is rewritten without it.
+ * connection does. Recorded in the audit log first; not forgotten when that fails, and a
+ * second line undoes the first when the store then cannot be saved. The known_hosts file is
+ * rewritten without it.
  */
 export async function forgetTrustedKey(storeKey: string, hosts: TrustListHost[]): Promise<{ ok: true } | { ok: false; error: string }> {
+  let undone = false
   try {
-    const store = readStore()
-    const forgotten = forgetTrustEntry(store, storeKey)
-    if (!forgotten) return { ok: false, error: t('main.sshTrust.forget.notFound') }
-    const item = trustListView({ [storeKey]: store[storeKey] }, hosts)[0]
-    const recorded = await recordChange({
-      action: 'forgotten',
+    const outcome = await forgetRecordedKey(
+      {
+        read: readStore,
+        write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2)),
+        record: recordChange,
+        undo: recordChange,
+        notSaved: async (u) => void (undone = u),
+        refreshKnownHosts: trustedKnownHostsPath
+      },
       storeKey,
-      ...(item?.servers[0] ? { serverName: item.servers[0].name } : {}),
-      ...(item?.gatewayName ? { gatewayName: item.gatewayName } : {}),
-      oldFingerprint: forgotten.removed.fp,
-      ...(forgotten.removed.type ? { oldType: forgotten.removed.type } : {})
-    })
-    if (!recorded) return { ok: false, error: t('main.sshTrust.changed.notRecorded') }
-    // Read again and remove only the key that was recorded: one trusted anew meanwhile stays.
-    const latest = forgetTrustEntry(readStore(), storeKey)
-    if (latest && latest.removed.fp === forgotten.removed.fp) writeAtomic(storePath(), JSON.stringify(latest.store, null, 2))
-    await trustedKnownHostsPath()
+      (store) => {
+        const item = trustListView({ [storeKey]: store[storeKey] }, hosts)[0]
+        return { serverName: item?.servers[0]?.name, gatewayName: item?.gatewayName }
+      }
+    )
+    if (outcome === 'notFound') return { ok: false, error: t('main.sshTrust.forget.notFound') }
+    if (outcome === 'notRecorded') return { ok: false, error: t('main.sshTrust.changed.notRecorded') }
+    if (outcome === 'notSaved') return { ok: false, error: notSavedMessage(undone) }
+    refusals.askAgain(storeKey)
     return { ok: true }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
