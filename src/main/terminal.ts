@@ -32,6 +32,7 @@ import {
   type PromptSelf,
   type SecretPromptKind
 } from './secret-prompt-pure'
+import { COALESCE_DELAY_MS, COALESCE_MAX_CHARS, OutputCoalescer } from './terminal-coalesce-pure'
 import { BusyTracker, isMouseClick, isTerminalReport } from './terminal-busy-pure'
 import { isApprovalNotification, OscScanner } from './terminal-osc-pure'
 import {
@@ -93,6 +94,23 @@ const launched = new Set<string>()
 // The renderer's xterm instance dies on unmount, so this is what a reattaching terminal
 // replays to repaint its scrollback — the pty itself keeps running throughout.
 const outputBuffers = new Map<string, string>()
+
+// Output on its way to the renderer, held for about a frame so a burst of small pty chunks
+// is one IPC message. The replay buffer above and the busy/OSC trackers still see every
+// chunk at once; only the send is delayed.
+const coalescers = new Map<string, OutputCoalescer>()
+
+/** The replay buffer for a reattaching terminal. What is still waiting to be sent is already
+ *  in it, so it is dropped rather than sent a second time to the terminal about to replay. */
+function replayBuffer(id: string): string {
+  coalescers.get(id)?.discard()
+  return outputBuffers.get(id) ?? ''
+}
+
+function dropCoalescer(id: string): void {
+  coalescers.get(id)?.discard()
+  coalescers.delete(id)
+}
 
 // The ops launch each ops terminal was created with (OPS_AGENT_PLAN.md §9, batch 5b), so
 // startCliInTerminal can apply it to a CLI it types in later, and the Codex CODEX_HOME
@@ -696,7 +714,7 @@ export async function createTerminal(
         shell: shellKinds.get(id),
         cliLaunched: launched.has(id),
         reused: true,
-        buffer: outputBuffers.get(id) ?? ''
+        buffer: replayBuffer(id)
       }
     }
     // Same id, different environment — the chat switched account/provider/distro/host/folder.
@@ -766,7 +784,7 @@ export async function createTerminal(
       const raced = terminals.get(id)
       if (raced) {
         if (configs.get(id) === sig) {
-          return { ok: true, shell: shellKinds.get(id), cliLaunched: launched.has(id), reused: true, buffer: outputBuffers.get(id) ?? '' }
+          return { ok: true, shell: shellKinds.get(id), cliLaunched: launched.has(id), reused: true, buffer: replayBuffer(id) }
         }
         killTerminal(id)
       }
@@ -800,7 +818,7 @@ export async function createTerminal(
         const raced = terminals.get(id)
         if (raced) {
           if (configs.get(id) === sig) {
-            return { ok: true, shell: shellKinds.get(id), cliLaunched: launched.has(id), reused: true, buffer: outputBuffers.get(id) ?? '' }
+            return { ok: true, shell: shellKinds.get(id), cliLaunched: launched.has(id), reused: true, buffer: replayBuffer(id) }
           }
           killTerminal(id)
         }
@@ -918,6 +936,14 @@ export async function createTerminal(
       if (working) setWaiting(tid, false)
       onBusy(tid, working)
     })
+    dropCoalescer(id)
+    const coal = new OutputCoalescer((data) => onData(id, data), {
+      delayMs: COALESCE_DELAY_MS,
+      maxChars: COALESCE_MAX_CHARS,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
+    })
+    coalescers.set(id, coal)
     p.onData((d) => {
       // A superseded pty (replaced above because the environment changed) can still flush a
       // final chunk as it dies. Dropping it keeps the replacement's buffer and screen clean.
@@ -927,7 +953,7 @@ export async function createTerminal(
       for (const payload of osc.feed(id, d)) setWaiting(id, isApprovalNotification(payload))
       const sshState = sshSecrets.get(id)
       if (sshState && sshState.pty === p) feedSshOutput(id, sshState, d)
-      onData(id, d)
+      coal.push(d)
     })
     p.onExit((e) => {
       // Exit arrives asynchronously, so a pty we replaced can report its death *after* its
@@ -938,6 +964,10 @@ export async function createTerminal(
       busy.forget(id)
       osc.forget(id)
       forgetWaiting(id)
+      // The last of the output goes out before the exit, so the screen is complete when the
+      // renderer is told the process is gone.
+      coalescers.get(id)?.flush()
+      coalescers.delete(id)
       onExit(id, e.exitCode)
       forgetOps(id)
       terminals.delete(id)
@@ -1041,6 +1071,7 @@ export function killTerminal(id: string): { ok: boolean } {
   // The terminal is genuinely going away (this also covers the deferred kill, which fires
   // through here), so its replay history goes with it.
   outputBuffers.delete(id)
+  dropCoalescer(id)
   configs.delete(id)
   const p = terminals.get(id)
   if (!p) {
@@ -1293,6 +1324,7 @@ export function killAllTerminals(): void {
   pendingKills.clear()
   launched.clear()
   outputBuffers.clear()
+  for (const id of [...coalescers.keys()]) dropCoalescer(id)
   configs.clear()
   for (const [id, p] of terminals) {
     try {
