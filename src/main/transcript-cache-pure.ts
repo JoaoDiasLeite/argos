@@ -35,6 +35,10 @@ export class StatCache<V> {
     this.map.delete(file)
   }
 
+  clear(): void {
+    this.map.clear()
+  }
+
   get size(): number {
     return this.map.size
   }
