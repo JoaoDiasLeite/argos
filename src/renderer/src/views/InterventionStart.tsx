@@ -13,6 +13,7 @@ import { IvsDropdown, RunbookField, runbookHostProblem, useRunbookPicker, type I
 import { plural, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
 import { IS_DARWIN } from '../lib/platform'
+import { useHostProbes } from '../lib/use-host-probes'
 import './InterventionStart.css'
 
 /**
@@ -58,7 +59,7 @@ function RunIcon({ d }: { d: string[] }) {
 /** The most earlier interventions a new one can be related to. */
 const MAX_RELATED = 5
 
-type DotState = 'checking' | 'ok' | 'error'
+type DotState = 'idle' | 'checking' | 'ok' | 'error'
 /** A stored host's id, or `null` until one is chosen. Every new intervention is on one
  *  server: the open scope ("any server this runbook allows") was taken off the screen
  *  (2026-11-03); resuming an older open run still works through main. */
@@ -213,7 +214,10 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
   const t = useT()
   const { locale } = useLanguage()
   const [hosts, setHosts] = useState<SshHostPublic[] | null>(null)
-  const [dots, setDots] = useState<Record<string, DotState>>({})
+  // A server's connection is probed on demand (choosing it, or its Check button), never all at
+  // once on mount: each probe is a full SSH login on a client server.
+  const { entries: probes, request: probe } = useHostProbes()
+  const dots: Record<string, DotState> = Object.fromEntries(Object.entries(probes).map(([id, e]) => [id, e.state]))
   const [server, setServer] = useState<ServerChoice>(initialHostId ?? null)
 
   /** Despiste on every mount, by decision: an intervention with a runbook is picked on purpose. */
@@ -275,27 +279,23 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
   const ticketId = useId()
   const clientId = useId()
 
-  // Hosts, then a connection test of each so the list carries a live dot.
+  // The saved servers. No connection is tried here.
   useEffect(() => {
     let cancelled = false
     window.electronAPI
       .sshList()
-      .then((list) => {
-        if (cancelled) return
-        setHosts(list)
-        setDots(Object.fromEntries(list.map((h) => [h.id, 'checking' as const])))
-        for (const h of list) {
-          window.electronAPI
-            .sshTest(h.id)
-            .then((res) => !cancelled && setDots((prev) => ({ ...prev, [h.id]: res.ok ? 'ok' : 'error' })))
-            .catch(() => !cancelled && setDots((prev) => ({ ...prev, [h.id]: 'error' })))
-        }
-      })
+      .then((list) => !cancelled && setHosts(list))
       .catch(() => !cancelled && setHosts([]))
     return () => {
       cancelled = true
     }
   }, [])
+
+  // Choosing a server is the moment its connection matters: probe it (a recent answer is
+  // reused). Starting does not wait for this; the run's own connection is the real check.
+  useEffect(() => {
+    if (server && hosts?.some((h) => h.id === server)) probe(server, 'select')
+  }, [server, hosts, probe])
 
   useEffect(() => {
     if (builtin) void loadRunbook(builtin)
@@ -487,17 +487,26 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
 
   /** The rail dot's tooltip: it is the connection, not how the last intervention ended. */
   const dotTitle = (d: DotState | undefined): string =>
-    d === 'ok' ? t('ops.start.conn.ok') : d === 'error' ? t('ops.start.conn.error') : t('ops.start.conn.checking')
+    d === 'ok' ? t('ops.start.conn.ok') : d === 'error' ? t('ops.start.conn.error') : d === 'checking' ? t('ops.start.conn.checking') : t('ops.start.conn.idle')
 
   // ── Header ─────────────────────────────────────────────────────────────────
-  const connState: DotState | undefined = selectedHost ? (dots[selectedHost.id] ?? 'checking') : undefined
-  const connText = connState === 'ok' ? t('ops.start.conn.ok') : connState === 'error' ? t('ops.start.conn.error') : t('ops.start.conn.checking')
+  const connState: DotState | undefined = selectedHost ? (dots[selectedHost.id] ?? 'idle') : undefined
+  const connText = connState === 'ok' ? t('ops.start.conn.ok') : connState === 'error' ? t('ops.start.conn.error') : connState === 'checking' ? t('ops.start.conn.checking') : t('ops.start.conn.idle')
   const headTitle =
     selectedHost ? selectedHost.name : server && hosts ? t('ops.start.unknownServer') : t('ops.start.title')
   const headSub = selectedHost ? (
     <>
       <span className={`ivs-dot ${connState}`} aria-hidden="true" />
       {hostAddress(selectedHost)} · {connText}
+      <button
+        type="button"
+        className="ivs-link"
+        disabled={connState === 'checking'}
+        aria-label={t('ops.start.conn.checkLabel', { name: selectedHost.name })}
+        onClick={() => probe(selectedHost.id, 'check')}
+      >
+        {t('ops.start.conn.check')}
+      </button>
     </>
   ) : server ? null : (
     t('ops.start.pickServer')
@@ -567,7 +576,7 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
                 onClick={() => setServer(h.id)}
               >
                 <span className="ivs-srv-top">
-                  <span className={`ivs-dot ${dots[h.id] ?? 'checking'}`} aria-hidden="true" title={dotTitle(dots[h.id])} />
+                  <span className={`ivs-dot ${dots[h.id] ?? 'idle'}`} aria-hidden="true" title={dotTitle(dots[h.id])} />
                   <span className="ivs-srv-name">{h.name}</span>
                   {isLive && <span className="ivs-live">{t('ops.start.live')}</span>}
                 </span>
