@@ -353,7 +353,7 @@ import {
 } from './shell-integration'
 import { refreshJumpList } from './jumplist'
 import { extendLinuxPath, setOpenAtLogin } from './linux-desktop'
-import { extendDarwinEnv } from './shell-env'
+import { extendDarwinEnv, extendLinuxEnv } from './shell-env'
 import { tightenSecretFiles } from './secret-files'
 import {
   mainWindowCloseAction,
@@ -438,9 +438,10 @@ if (!notifyMode && !opsMcpMode) {
     }
     app.quit()
   } else {
-    // macOS: start reading the login shell's environment now, so it overlaps startup;
-    // whenReady awaits the same promise. A no-op elsewhere.
+    // macOS and Linux: start reading the user's shell environment now, so it overlaps
+    // startup; whenReady awaits the same promises. A no-op on Windows.
     void extendDarwinEnv()
+    void extendLinuxEnv()
     app.on('second-instance', (_e, commandLine, _cwd, additionalData) => {
       // A notification relayed by a hook process: show it where the app already is.
       // Emphatically without showMainWindow() — a session on another desktop asking
@@ -853,8 +854,9 @@ app.whenReady().then(async () => {
   }
   // macOS: a Finder/Dock launch gets launchd's bare environment, so PATH lacks Homebrew,
   // nvm and the rest of what the user's shell sets up. Read it from the login shell
-  // (started early, above) before anything resolves or spawns a CLI. No-op elsewhere.
-  await extendDarwinEnv()
+  // (started early, above) before anything resolves or spawns a CLI. Linux: the same for
+  // what ~/.bashrc or ~/.zshrc add (nvm, fnm, volta, asdf). No-op on Windows.
+  await Promise.all([extendDarwinEnv(), extendLinuxEnv()])
   // Must run before anything touches userData (ensureDirs and the load* calls below): the app
   // was previously named claude-gui, so Electron now points at a fresh, empty directory. See
   // migrate-userdata.ts — it's a copy, and it no-ops once the marker is in place.
