@@ -154,6 +154,21 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
             </section>
           )}
 
+          {preview.folders.length > 0 && (
+            <section className="import-section">
+              <span className="eyebrow">{t('settings.import.folders.title')}</span>
+              {preview.folders.map((f, i) => (
+                <div key={`${f.key}::${i}`} className="import-row">
+                  <span className="import-row-main">
+                    <span className="import-row-path" title={f.path}>{f.path}</span>
+                    {f.refused && <span className="help settings-error">{t('settings.import.folders.refused')}</span>}
+                  </span>
+                </div>
+              ))}
+              <p className="help">{t('settings.import.folders.note')}</p>
+            </section>
+          )}
+
           {preview.assistant && (
             <section className="import-section">
               <p className="help">{t('settings.import.assistant')}</p>
