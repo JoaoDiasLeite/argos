@@ -197,7 +197,14 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
       const missing = await syslogProbe(hostId)
       if (missing) return await syslogWarn(hostId, hostName, missing)
       const msg = syslogMessage(
-        { intervention: runId, runbook: ctx.runbook.ref.name, operator: s.operator, host: hostName, user: s.sshUser(hostId) },
+        {
+          intervention: runId,
+          runbook: ctx.runbook.ref.name,
+          operator: s.operator,
+          host: hostName,
+          user: s.sshUser(hostId),
+          hashKey: ctx.secretKey
+        },
         call,
         ev
       )
