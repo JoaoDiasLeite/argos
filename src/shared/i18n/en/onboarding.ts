@@ -9,7 +9,7 @@ export default {
   'connect.useClaudeCode': 'Use my Claude Code account',
   'connect.detectedChip': 'Detected',
   'connect.claudeCodeDesc': 'Terminals and background tasks reuse the CLI login — no API key needed.',
-  'connect.claudeCodeHint': 'Run `claude` once and log in, then click Re-check.',
+  'connect.claudeCodeHint': 'Claude Code must be installed first: `npm i -g @anthropic-ai/claude-code`. Then run `claude` once, log in and click Re-check. If you only use Codex or Antigravity, click Skip and set them up from Accounts.',
   'connect.useApiKey': 'Use an API key',
   'connect.savedChip': 'Saved',
   'connect.apiKeyDesc': 'Stored encrypted in your OS keychain. Terminals and background tasks (standup, planner assist) use it.',

@@ -10,7 +10,7 @@ const onboarding: Record<keyof typeof en, string> = {
   'connect.useClaudeCode': 'Utilizar a minha conta Claude Code',
   'connect.detectedChip': 'Detetado',
   'connect.claudeCodeDesc': 'Os terminais e as tarefas em segundo plano reutilizam o início de sessão da CLI, sem necessidade de chave de API.',
-  'connect.claudeCodeHint': 'Executa `claude` uma vez e inicia sessão; depois clica em Verificar novamente.',
+  'connect.claudeCodeHint': 'O Claude Code tem de estar instalado primeiro: `npm i -g @anthropic-ai/claude-code`. Depois executa `claude` uma vez, inicia sessão e clica em Verificar novamente. Se só usas o Codex ou o Antigravity, clica em Ignorar e configura-os em Contas.',
   'connect.useApiKey': 'Utilizar uma chave de API',
   'connect.savedChip': 'Guardada',
   'connect.apiKeyDesc': 'Guardada encriptada no porta-chaves do sistema operativo. Os terminais e as tarefas em segundo plano (standup, assistente do planeador) utilizam-na.',
