@@ -10,7 +10,6 @@ import type {
 import { groupContainers, readStatus, statsLine, statsTone } from '../lib/container-groups'
 import { useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
-import { useLabs } from '../hooks/useLabs'
 import Menu from './Menu'
 import './ContainersPanel.css'
 
@@ -185,17 +184,16 @@ const LogsIcon = () => (
  * (a section of the Servers screen), laid out like Docker Desktop: one collapsible group per
  * compose project, with its running count, then the containers outside any project. Listed
  * when shown and on Refresh, no polling. Each row ends in a small toolbar of icon buttons:
- * a running one opens a shell in a tab of its own, and (experimental) any one opens its logs.
+ * a running one opens a shell in a tab of its own, and any one opens its logs.
  * The commands are built in main from the validated id only.
  */
 export default function ContainersPanel({ source, ready, barSlot, query, onOpen, onState, serverName, production = false }: Props) {
   const t = useT()
-  const labs = useLabs()
   const [result, setResult] = useState<RemoteContainerList | null>(null)
   const [loading, setLoading] = useState(false)
   const [runningOnly, setRunningOnly] = useState(false)
   const [folded, setFolded] = useState<Set<string>>(() => new Set())
-  // Experimental: the running rows' CPU and memory, by id; the action in flight and the
+  // The running rows' CPU and memory, by id; the action in flight and the
   // last failure, by `c:<id>` or `p:<project>`, kept apart from the listing so they outlive
   // the refresh that follows an action; and the confirmation that is open, if any.
   const [stats, setStats] = useState<Record<string, ContainerStatsRow>>({})
@@ -218,7 +216,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
         setLoading(false)
         // The figures come after the list, which does not wait for them: `stats
         // --no-stream` takes a moment. A failure is quiet, the rows just show none.
-        if (labs && res.ok && res.containers?.some((c) => c.running)) {
+        if (res.ok && res.containers?.some((c) => c.running)) {
           window.electronAPI.containerStats(sourceArg).then(
             (st) => {
               if (req === reqRef.current) setStats(st.ok ? st.stats : {})
@@ -235,7 +233,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
         setLoading(false)
       }
     )
-  }, [sourceKey, labs])
+  }, [sourceKey])
 
   useEffect(() => {
     if (ready) load()
@@ -345,7 +343,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
     const st = readStatus(c.status)
     const title = inGroup && c.service ? c.service : c.name || c.id
     const key = `c:${c.id}`
-    const fig = labs && c.running ? stats[c.id] : undefined
+    const fig = c.running ? stats[c.id] : undefined
     const line = fig ? statsLine(fig.cpu, fig.mem) : null
     const tone = fig ? statsTone(fig.cpu, fig.memPerc) : ''
     const rowBusy = busy[key] !== undefined || (c.project !== undefined && busy[`p:${c.project}`] !== undefined)
@@ -384,21 +382,20 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
             </div>
           )}
         </div>
-        {runtime && (c.running || labs) ? (
+        {runtime ? (
           <div className="ctr-actions" role="group" aria-label={t('remote.containers.actions', { name: c.name || c.id })}>
-            {/* Experimental: start, or restart and stop, before the shell and the logs so
-                the logs button keeps its place at the end of every row. */}
-            {labs &&
-              (rowBusy ? (
-                <Spinner title={t('remote.containers.busy')} />
-              ) : c.running ? (
-                <>
-                  {lifecycle('restart', <RestartIcon />)}
-                  {lifecycle('stop', <StopIcon />)}
-                </>
-              ) : (
-                lifecycle('start', <StartIcon />)
-              ))}
+            {/* Start, or restart and stop, before the shell and the logs so the logs button
+                keeps its place at the end of every row. */}
+            {rowBusy ? (
+              <Spinner title={t('remote.containers.busy')} />
+            ) : c.running ? (
+              <>
+                {lifecycle('restart', <RestartIcon />)}
+                {lifecycle('stop', <StopIcon />)}
+              </>
+            ) : (
+              lifecycle('start', <StartIcon />)
+            )}
             {c.running && (
               <button
                 type="button"
@@ -414,18 +411,16 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
             {/* A stopped container's logs matter most (why it stopped), so this one shows
                 on every row, last so it lines up down the list; the shell only where
                 there is something to enter. */}
-            {labs && (
-              <button
-                type="button"
-                className="ctr-action"
-                disabled={!ready}
-                title={ready ? t('remote.containers.viewLogs') : t('remote.containers.notConnected')}
-                aria-label={t('remote.containers.viewLogs')}
-                onClick={() => onOpen({ runtime, sudo: result?.sudo === true, id: c.id }, c.name || c.id, 'logs')}
-              >
-                <LogsIcon />
-              </button>
-            )}
+            <button
+              type="button"
+              className="ctr-action"
+              disabled={!ready}
+              title={ready ? t('remote.containers.viewLogs') : t('remote.containers.notConnected')}
+              aria-label={t('remote.containers.viewLogs')}
+              onClick={() => onOpen({ runtime, sudo: result?.sudo === true, id: c.id }, c.name || c.id, 'logs')}
+            >
+              <LogsIcon />
+            </button>
             {confirm?.key === key && (
               <ConfirmPop
                 text={confirmText(confirm)}
@@ -438,7 +433,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
           </div>
         ) : null}
       </div>
-      {labs && noteFor(key)}
+      {noteFor(key)}
       </div>
     )
   }
@@ -488,7 +483,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
         const total = g.total
         const tone = g.running === 0 ? '' : g.running === total ? ' up' : ' part'
         const key = `p:${g.project}`
-        const canAct = labs && runtime !== null && isComposeProject(g.project)
+        const canAct = runtime !== null && isComposeProject(g.project)
         const projectItem = (action: ContainerAction, icon: JSX.Element, disabled: boolean) => ({
           label: projectLabel(action),
           icon,
