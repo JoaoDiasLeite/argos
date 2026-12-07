@@ -320,6 +320,8 @@
   text-decoration: underline;
   cursor: pointer;
 }
+.ivs-link:disabled { color: var(--text-2); cursor: default; text-decoration: none; }
+.ivs-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ivs-link:hover {
   color: var(--text-0);
 }
