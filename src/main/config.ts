@@ -150,7 +150,7 @@ export interface AppConfig {
    *  it again keeps their switches as they were. See labs-pure.ts's devModeFromConfig for
    *  the configs saved before it existed. */
   devMode?: boolean
-  /** The remote experiments' switch in the Alpha menu (credentials, tunnels, gateways, VPNs,
+  /** The remote experiments' switch in the Alpha menu (credentials, gateways, VPNs,
    *  container actions). Absent or anything but true is off. Read through labs.ts's
    *  isLabsOn(), which also asks for developer mode. */
   labs?: boolean

@@ -422,7 +422,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           </span>
         </div>
         <span className="remote-session-spacer" />
-        {labs && isSsh && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
+        {isSsh && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
         <button
           type="button"
           className={`remote-session-pane-toggle${collapsed ? '' : ' on'}`}

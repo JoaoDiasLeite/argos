@@ -8,7 +8,7 @@
 // again turns them off without forgetting the choice.
 //
 // What the switch hides is the unfinished remote work of 3.9.0 (shared credentials, groups,
-// gateways, VPNs, tunnels, the connect prompt, Send password and Elevate). Turning it off
+// gateways, VPNs, the connect prompt, Send password and Elevate). Turning it off
 // hides the UI and stops the behaviour that would surprise someone who never turned it on,
 // but never touches saved data: a host set up while it was on keeps connecting the same way.
 
@@ -65,17 +65,9 @@ export function chatLoginAnswered(labs: boolean, answerable: number): boolean {
 }
 
 /**
- * Whether a host's autoStart tunnels start when its session connects. The tunnels stay saved
- * on the host; only starting them waits for the switch.
- */
-export function mayAutoStartForwards(labs: boolean): boolean {
-  return labs
-}
-
-/**
  * Whether main carries out an action only the hidden UI asks for: Send password, Elevate, a
- * VPN up or down (including "bring the VPN up and retry"), a tunnel start. Unreachable from
- * the UI with labs off; main refuses them anyway, as defence in depth.
+ * VPN up or down (including "bring the VPN up and retry"). Unreachable from the UI with labs
+ * off; main refuses them anyway, as defence in depth.
  */
 export function labsActionAllowed(labs: boolean): boolean {
   return labs

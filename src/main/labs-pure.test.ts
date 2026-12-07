@@ -6,7 +6,6 @@ import {
   labsActionAllowed,
   labsFromConfig,
   mayAskOnConnect,
-  mayAutoStartForwards,
   tryKeyboardFor
 } from './labs-pure'
 
@@ -72,10 +71,8 @@ describe('chatLoginAnswered', () => {
   })
 })
 
-describe('mayAutoStartForwards and labsActionAllowed', () => {
-  it('follow the switch', () => {
-    expect(mayAutoStartForwards(true)).toBe(true)
-    expect(mayAutoStartForwards(false)).toBe(false)
+describe('labsActionAllowed', () => {
+  it('follows the switch', () => {
     expect(labsActionAllowed(true)).toBe(true)
     expect(labsActionAllowed(false)).toBe(false)
   })
