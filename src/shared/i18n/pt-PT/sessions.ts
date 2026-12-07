@@ -54,7 +54,7 @@ const sessions: Record<keyof typeof en, string> = {
 
   'activity.label': 'Atividade',
   'activity.loading': 'A carregar…',
-  'activity.run': 'Execução',
+  'activity.run': 'Intervenção',
   'activity.panel.progress': 'Progresso',
   'activity.panel.context': 'Contexto',
   'activity.panel.activity': 'Atividade',
@@ -73,9 +73,9 @@ const sessions: Record<keyof typeof en, string> = {
   'activity.run.steps.other': '{done} de {n} passos',
   'activity.run.stop': 'Parar',
   'activity.run.endTitle':
-    'Terminar esta intervenção: as chamadas pendentes são recusadas, a CLI é fechada e regressas ao Ops',
+    'Terminar esta intervenção: as chamadas pendentes são recusadas, a CLI é fechada e regressas a Intervenções',
   'activity.run.stopTitle':
-    'Parar esta execução: as chamadas pendentes são recusadas e as ferramentas de ops da CLI deixam de funcionar',
+    'Parar esta intervenção: as chamadas pendentes são recusadas e as ferramentas de intervenção da CLI deixam de funcionar',
 
 
   'activity.section.output': 'saída',
@@ -89,28 +89,28 @@ const sessions: Record<keyof typeof en, string> = {
 
   'activity.drawer.label': 'Script {name}',
   'activity.drawer.back': 'Voltar',
-  'activity.drawer.noHost': 'sem anfitrião',
+  'activity.drawer.noHost': 'sem servidor',
   'activity.drawer.hash': 'sha256 {hash} (corresponde ao hash fixado na política)',
 
   'activity.scripts.title': 'Scripts',
-  'activity.scripts.changesHost': 'altera o anfitrião',
-  'activity.scripts.noHostTip': 'Nenhum anfitrião desta intervenção está nos grupos de anfitriões do script',
+  'activity.scripts.changesHost': 'altera o servidor',
+  'activity.scripts.noHostTip': 'Nenhum servidor desta intervenção está nos grupos de servidores do script',
   'activity.scripts.tip': '{title}\n{name} · {class} · {hosts}\nClica para pedir ao modelo que o execute',
   'activity.scripts.view': 'Ver {name}',
   'activity.scripts.viewTitle': 'Ver o script',
-  'activity.scripts.hostFor': 'Anfitrião para {name}',
+  'activity.scripts.hostFor': 'Servidor para {name}',
   'activity.scripts.args': 'argumentos (até {n})',
   'activity.scripts.runOn': 'Executar em {host}?',
 
-  'activity.host.allowed': 'Anfitrião {host} permitido às {time}',
-  'activity.host.refused': 'Anfitrião {host} recusado às {time}',
+  'activity.host.allowed': 'Servidor {host} permitido às {time}',
+  'activity.host.refused': 'Servidor {host} recusado às {time}',
 
   'activity.wait.eyebrow': 'À tua espera',
-  'activity.wait.newHost': 'novo anfitrião',
+  'activity.wait.newHost': 'novo servidor',
   'activity.wait.reach': 'O modelo quer aceder a {host}. Permitir para esta intervenção?',
   'activity.wait.allow': 'Permitir',
   'activity.wait.deny': 'Recusar',
-  'activity.wait.changesHost': 'altera o anfitrião',
+  'activity.wait.changesHost': 'altera o servidor',
   'activity.wait.read': 'leitura',
   'activity.wait.why': 'O modelo diz:',
   'activity.wait.queued.one': 'Em fila atrás de {n} chamada em {host}.',

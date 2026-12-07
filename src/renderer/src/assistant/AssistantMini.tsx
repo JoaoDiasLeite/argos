@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
+import { formatUsd } from '../lib/number-format-pure'
 import { continueConversation, useAssistantTalk } from '../lib/assistant-talk'
 import { withTalk } from '../lib/assistant-orb-pure'
 import { useAssistantSpeech } from '../lib/assistant-speech'
@@ -22,6 +23,7 @@ import './AssistantMini.css'
 
 export default function AssistantMini() {
   const t = useT()
+  const { locale } = useLanguage()
   const talk = useAssistantTalk()
   const asking = talk.phase === 'asking' || talk.phase === 'answering'
   // Spoken answers: stopped when the window loses focus or hides, as well as on a click or a key.
@@ -76,7 +78,7 @@ export default function AssistantMini() {
   const view = withTalk({ state: 'idle', caption: { kind: 'none' } }, talk, now)
   const captionText =
     view.caption.kind === 'talk-error' && talk.error === 'budget' && talk.budget
-      ? t('app.assistant.ask.budget', { spent: talk.budget.spentUsd.toFixed(2), budget: talk.budget.budgetUsd.toFixed(2) })
+      ? t('app.assistant.ask.budget', { spent: formatUsd(talk.budget.spentUsd, locale), budget: formatUsd(talk.budget.budgetUsd, locale) })
       : view.caption.kind === 'none'
         ? // The view's resting line speaks of the interventions, which this window does not
           // follow: nothing to say until something is asked.

@@ -110,8 +110,8 @@ describe('changedKeyDialogText', () => {
 
   it('shows both fingerprints and key types, the warning and two buttons, in English', () => {
     const text = changedKeyDialogText(makeT('en'), c)
-    expect(text.title).toBe('SSH host key changed')
-    expect(text.message).toBe('Web at A (10.0.0.5:22 through the gateway Gateway A) presented a different host key. The connection is refused for now.')
+    expect(text.title).toBe('SSH server key changed')
+    expect(text.message).toBe('Web at A (10.0.0.5:22 through the gateway Gateway A) presented a different server key. The connection is refused for now.')
     expect(text.detail).toContain('Trusted key (ssh-ed25519):\nSHA256:old')
     expect(text.detail).toContain('Key presented now (ssh-rsa):\nSHA256:new')
     expect(text.detail).toContain('reinstalled')
@@ -132,7 +132,7 @@ describe('changedKeyDialogText', () => {
 
   it('without a server name, and with a stored key whose type was never recorded', () => {
     const text = changedKeyDialogText(makeT('en'), { shown: 'a.example:22', known: { fp: 'SHA256:old' }, presented: { fp: 'SHA256:new' } })
-    expect(text.message).toBe('a.example:22 presented a different host key. The connection is refused for now.')
+    expect(text.message).toBe('a.example:22 presented a different server key. The connection is refused for now.')
     expect(text.detail).toContain('Trusted key (type not recorded):\nSHA256:old')
     expect(text.detail).toContain('Key presented now (type not recorded):\nSHA256:new')
     expect(changedKeyDialogText(makeT('pt-PT'), { shown: 'a', known: { fp: 'x' }, presented: { fp: 'y' } }).detail).toContain('(tipo não registado)')

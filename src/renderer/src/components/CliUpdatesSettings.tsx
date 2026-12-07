@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import type { CliUpdateResult, CliUpdatesState } from '../types'
 import Hint from './Hint'
 import Toggle from './Toggle'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
 
 const CLI_NAME: Record<CliUpdateResult['cli'], string> = {
   claude: 'Claude Code',
@@ -19,6 +19,7 @@ const CLI_NAME: Record<CliUpdateResult['cli'], string> = {
 
 export default function CliUpdatesSettings() {
   const t = useT()
+  const { locale } = useLanguage()
   const [state, setState] = useState<CliUpdatesState | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -83,7 +84,7 @@ export default function CliUpdatesSettings() {
     ? t('settings.general.cliUpdates.running')
     : state.at === null
       ? t('settings.general.cliUpdates.never')
-      : t('settings.general.cliUpdates.lastRun', { time: new Date(state.at).toLocaleTimeString() })
+      : t('settings.general.cliUpdates.lastRun', { time: new Date(state.at).toLocaleTimeString(locale) })
 
   return (
     <>

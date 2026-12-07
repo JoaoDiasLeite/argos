@@ -92,7 +92,7 @@ export type ProposalIntent =
   | { kind: 'chat-start'; projectPath: string; prompt: string }
   /** The chat's terminal closed, as its own "Close terminal" button closes it. */
   | { kind: 'chat-stop'; chatId: string }
-  /** The intervention start screen (Servers > Operations) opened with this stored host
+  /** The intervention start screen (Servers > Interventions) opened with this stored host
    *  chosen, in its read-only diagnosis mode. Nothing starts: the user presses Start there.
    *  No runbook, mode or task rides along: the screen's own default (the built-in
    *  read-only runbook) is what it shows. */
