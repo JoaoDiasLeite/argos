@@ -39,6 +39,10 @@ const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: n
 export const BUNDLE_FORMAT = 'argos-profile'
 /** 2: gzip-compressed NDJSON, streamed. (1, one JSON document, never shipped.) */
 export const BUNDLE_VERSION = 2
+/** 3: the same, plus 'sealed' lines (client data under the passphrase). Written only when a
+ *  file carries one, so an export without a passphrase stays version 2 and older builds,
+ *  which accept nothing but 2, still read it; they refuse a version 3 file outright. */
+export const BUNDLE_VERSION_SEALED = 3
 
 /** Top-level profile JSON files that travel in the bundle. */
 export const PROFILE_JSON_FILES = [
@@ -54,6 +58,16 @@ export const PROFILE_JSON_FILES = [
 
 /** Profile folders that travel file by file. */
 export const PROFILE_DIRS = ['sprints', 'planner', 'ops-audit', 'companion'] as const
+
+/**
+ * Folders of client data: command lines, host names and output excerpts of the servers the
+ * user works on. They travel only sealed under the passphrase (see 'sealed' lines), never
+ * in the profile line's clear `dirs`. Older files carry them in the clear and still import.
+ */
+export const SEALED_DIRS = ['ops-audit'] as const
+
+/** PROFILE_DIRS that may be written in the clear. */
+export const CLEAR_DIRS = PROFILE_DIRS.filter((d) => !(SEALED_DIRS as readonly string[]).includes(d))
 
 /**
  * The companion's files that travel: its todos and notes. state.json (pet position per
@@ -153,7 +167,24 @@ export interface FileLine extends BundleFile {
   project: number
 }
 
-export type BundleLine = ProfileLine | ChatLine | ProjectLine | FileLine
+/** One file of a sealed folder, encrypted: `data` is AES-256-GCM over the JSON of a SealedItem,
+ *  under the key the secrets use, with a nonce of its own. Nothing about the file is in the clear. */
+export interface SealedLine {
+  type: 'sealed'
+  iv: string
+  tag: string
+  data: string
+}
+
+export interface SealedItem {
+  /** One of SEALED_DIRS. */
+  dir: string
+  /** Relative to that folder, forward slashes. */
+  rel: string
+  text: string
+}
+
+export type BundleLine = ProfileLine | ChatLine | ProjectLine | FileLine | SealedLine
 
 export type DecodeError = 'not-argos' | 'unsupported-version' | 'corrupt'
 
@@ -174,7 +205,7 @@ export function encodeLine(line: BundleHeader | BundleLine): string {
 export function validateHeader(parsed: unknown): BundleHeader {
   const h = parsed as Partial<BundleHeader> | null
   if (!h || typeof h !== 'object' || h.format !== BUNDLE_FORMAT) throw new BundleError('not-argos')
-  if (h.version !== BUNDLE_VERSION) {
+  if (h.version !== BUNDLE_VERSION && h.version !== BUNDLE_VERSION_SEALED) {
     throw new BundleError('unsupported-version', typeof h.version === 'number' ? h.version : undefined)
   }
   if (typeof h.home !== 'string' || typeof h.userData !== 'string' || typeof h.platform !== 'string') {
@@ -235,6 +266,9 @@ export function parseLine(raw: string): BundleLine {
         const names = stringRecord(threadNames)
         return { ...(rest as unknown as ProjectLine), ...(names ? { threadNames: names } : {}) }
       }
+    case 'sealed':
+      if (typeof v.iv !== 'string' || typeof v.tag !== 'string' || typeof v.data !== 'string') throw new BundleError('corrupt')
+      return { type: 'sealed', iv: v.iv, tag: v.tag, data: v.data }
     case 'file':
       if (typeof v.project !== 'number' || typeof v.rel !== 'string' || typeof v.text !== 'string') throw new BundleError('corrupt')
       return v as unknown as FileLine
@@ -246,6 +280,11 @@ export function parseLine(raw: string): BundleLine {
 /** A file line's raw text, recognised without parsing it (see encodeLine: `type` is first). */
 export function isFileLine(raw: string): boolean {
   return raw.startsWith('{"type":"file"')
+}
+
+/** A sealed line, recognised without parsing it (its payload can be tens of MB). */
+export function isSealedLine(raw: string): boolean {
+  return raw.startsWith('{"type":"sealed"')
 }
 
 /**
@@ -352,6 +391,11 @@ export async function openBundle(input: Readable, opts: { skipFiles?: boolean } 
     for await (const line of raw) {
       if (opts.skipFiles && isFileLine(line)) {
         yield null
+        continue
+      }
+      // Counted, not opened: the preview has no key and needs only to know the file carries one.
+      if (opts.skipFiles && isSealedLine(line)) {
+        yield { type: 'sealed', iv: '', tag: '', data: '' }
         continue
       }
       yield parseLine(line)
@@ -486,6 +530,43 @@ export async function decryptSecrets(enc: EncryptedSecrets, passphrase: string):
       sshCredentials: parsed.sshCredentials && typeof parsed.sshCredentials === 'object' ? parsed.sshCredentials : {},
       apiKey: parsed.apiKey
     }
+  } catch {
+    return null
+  }
+}
+
+// ─── Sealed lines ─────────────────────────────────────────────────────────────
+//
+// Client data goes line by line under the same key the secrets envelope uses (scrypt over
+// the passphrase and the envelope's own salt), AES-256-GCM, a fresh random 96-bit nonce per
+// line. Per line rather than one blob so a ledger of tens of MB is never held twice, and so
+// a damaged line costs one file. The folder and name are inside the ciphertext.
+
+const SEALED_AAD = Buffer.from('argos-profile-sealed-1')
+
+/** The key for sealed lines: derived exactly as encryptSecrets derives its own. */
+export function deriveSealKey(passphrase: string, saltB64: string): Promise<Buffer> {
+  return scrypt(passphrase, Buffer.from(saltB64, 'base64'), 32)
+}
+
+export function sealItem(key: Buffer, item: SealedItem): SealedLine {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  cipher.setAAD(SEALED_AAD)
+  const data = Buffer.concat([cipher.update(JSON.stringify(item), 'utf8'), cipher.final()])
+  return { type: 'sealed', iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') }
+}
+
+/** The item, or null when the line was tampered with, the key is wrong or the payload is not an item. */
+export function openSealed(key: Buffer, line: SealedLine): SealedItem | null {
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(line.iv, 'base64'))
+    decipher.setAAD(SEALED_AAD)
+    decipher.setAuthTag(Buffer.from(line.tag, 'base64'))
+    const text = Buffer.concat([decipher.update(Buffer.from(line.data, 'base64')), decipher.final()]).toString('utf8')
+    const v = JSON.parse(text) as unknown
+    if (!isObj(v) || typeof v.dir !== 'string' || typeof v.rel !== 'string' || typeof v.text !== 'string') return null
+    return { dir: v.dir, rel: v.rel, text: v.text }
   } catch {
     return null
   }

@@ -138,6 +138,11 @@ export default function ExportProfileModal({ onClose }: Props) {
               <p className="help">
                 {done.counts.secrets ? t('settings.export.done.secrets') : t('settings.export.done.noSecrets')}
               </p>
+              {done.counts.ledger !== 'none' && (
+                <p className="help">
+                  {done.counts.ledger === 'sealed' ? t('settings.export.done.ledgerSealed') : t('settings.export.done.ledgerLeftOut')}
+                </p>
+              )}
             </div>
             <div className="modal-footer">
               <button type="button" className="btn-ghost" onClick={() => void window.electronAPI.profileShowFile(done.path)}>
@@ -258,6 +263,13 @@ export default function ExportProfileModal({ onClose }: Props) {
                     onChange={(e) => setConfirm(e.target.value)}
                   />
                 </div>
+                {(candidates?.ledgerDays ?? 0) > 0 && (
+                  <p className="help">
+                    {t(passphrase ? 'settings.export.ledger.sealed' : 'settings.export.ledger.leftOut', {
+                      days: plural(t, 'settings.transfer.days', candidates?.ledgerDays ?? 0)
+                    })}
+                  </p>
+                )}
                 {mismatch && confirm !== '' && <p className="help settings-error">{t('settings.export.passphrase.mismatch')}</p>}
               </section>
 

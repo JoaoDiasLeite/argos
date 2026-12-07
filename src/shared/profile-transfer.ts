@@ -30,6 +30,9 @@ export interface ExportCandidates {
   /** What Argos, the assistant, keeps here and may travel if the user ticks it. Absent while
    *  labs or the assistant is off: the dialog then does not offer it. */
   assistant?: { days: number; facts: number }
+  /** Days of ops ledger on this machine. It travels only inside the passphrase, so the dialog
+   *  says what happens to it. */
+  ledgerDays: number
 }
 
 export interface ExportRequest {
@@ -50,6 +53,9 @@ export interface ExportCounts {
   sprints: number
   servers: number
   secrets: boolean
+  /** The ops ledger: 'sealed' travelled under the passphrase, 'left-out' stayed behind for
+   *  want of one, 'none' there was none to move. */
+  ledger: 'sealed' | 'left-out' | 'none'
 }
 
 export type ExportResult =
@@ -100,6 +106,9 @@ export interface ImportPreview {
   servers: number
   accounts: string[]
   hasSecrets: boolean
+  /** The file carries an ops ledger: `sealed` under the passphrase, or in the clear (a file
+   *  from an older build). Absent when it carries none. */
+  ledger?: { days: number; sealed: boolean }
   /** The file carries Argos's conversations (day files) and facts; absent when it does not. */
   assistant?: { days: number; facts: number }
   /** The folder settings the file carries, so the user sees where Argos will read and write. */
