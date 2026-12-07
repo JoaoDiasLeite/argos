@@ -2,12 +2,106 @@ import { describe, expect, it } from 'vitest'
 import {
   ENV_MARKER,
   appendPathDirs,
+  cliShellArgs,
   darwinFallbackDirs,
   parseEnvDump,
   prependPathDirs,
   shellEnvCommand,
-  shellEnvUpdates
+  shellEnvInvocation,
+  shellEnvUpdates,
+  shellFamily,
+  unixShell
 } from './shell-env-pure'
+
+describe('cliShellArgs', () => {
+  const cmd = `"$CLAUDE_BIN" --resume abc || "$CLAUDE_BIN"`
+
+  // Linux gets the rc files' PATH through the env (extendLinuxEnv), not through -i or -l:
+  // no user aliases on the launch line, no /etc/profile resetting the merged PATH.
+  it('linux bash and zsh: plain -c, neither interactive nor login', () => {
+    expect(cliShellArgs('linux', '/bin/bash', cmd)).toEqual(['-c', cmd])
+    expect(cliShellArgs('linux', 'bash', cmd)).toEqual(['-c', cmd])
+    expect(cliShellArgs('linux', '/usr/bin/zsh', cmd)).toEqual(['-c', cmd])
+  })
+
+  it('linux fish: plain -c', () => {
+    expect(cliShellArgs('linux', '/usr/bin/fish', cmd)).toEqual(['-c', cmd])
+  })
+
+  it('linux, a shell it does not know: the plain -c it always had', () => {
+    for (const shell of ['/bin/sh', '/bin/dash', '/usr/bin/ksh', '/usr/bin/nu', '']) {
+      expect(cliShellArgs('linux', shell, cmd)).toEqual(['-c', cmd])
+    }
+  })
+
+  it('macOS: the login shell it always had, whatever the shell', () => {
+    for (const shell of ['/bin/zsh', '/bin/bash', '/opt/homebrew/bin/fish', '/bin/sh']) {
+      expect(cliShellArgs('darwin', shell, cmd)).toEqual(['-l', '-c', cmd])
+    }
+  })
+
+  it('Windows and anything else: unchanged plain -c', () => {
+    expect(cliShellArgs('win32', 'bash', cmd)).toEqual(['-c', cmd])
+    expect(cliShellArgs('freebsd', '/usr/local/bin/bash', cmd)).toEqual(['-c', cmd])
+  })
+
+  it('keeps the command as the single argument after -c, untouched', () => {
+    const nasty = `'it''s' "$(id)"; echo ;`
+    const args = cliShellArgs('linux', '/bin/bash', nasty)
+    expect(args[args.length - 1]).toBe(nasty)
+    expect(args.indexOf('-c')).toBe(args.length - 2)
+  })
+})
+
+describe('unixShell (empty SHELL)', () => {
+  it('falls back to bash on Linux and zsh on macOS', () => {
+    expect(unixShell('linux', '')).toBe('bash')
+    expect(unixShell('linux', undefined)).toBe('bash')
+    expect(unixShell('darwin', '')).toBe('/bin/zsh')
+    expect(unixShell('linux', '/usr/bin/fish')).toBe('/usr/bin/fish')
+  })
+
+  it('an empty SHELL on Linux: bash, plain -c, and no env read', () => {
+    const shell = unixShell('linux', '')
+    expect(cliShellArgs('linux', shell, 'x')).toEqual(['-c', 'x'])
+    expect(shellEnvInvocation('linux', '')).toBeNull()
+  })
+})
+
+describe('shellFamily', () => {
+  it('reads the basename', () => {
+    expect(shellFamily('/bin/bash')).toBe('bash')
+    expect(shellFamily('zsh')).toBe('zsh')
+    expect(shellFamily('/usr/local/bin/fish')).toBe('fish')
+    expect(shellFamily('/bin/sh')).toBe('other')
+    expect(shellFamily(undefined)).toBe('other')
+  })
+})
+
+describe('shellEnvInvocation', () => {
+  it('macOS: $SHELL or zsh, with -ilc, as before', () => {
+    expect(shellEnvInvocation('darwin', '/bin/bash')).toEqual({ shell: '/bin/bash', args: ['-ilc', shellEnvCommand()] })
+    expect(shellEnvInvocation('darwin', '')).toEqual({ shell: '/bin/zsh', args: ['-ilc', shellEnvCommand()] })
+    expect(shellEnvInvocation('darwin', 'zsh')).toEqual({ shell: '/bin/zsh', args: ['-ilc', shellEnvCommand()] })
+  })
+
+  it('linux bash, zsh and fish: login and interactive, flags apart', () => {
+    for (const shell of ['/bin/bash', '/usr/bin/zsh', '/usr/bin/fish']) {
+      expect(shellEnvInvocation('linux', shell)).toEqual({ shell, args: ['-l', '-i', '-c', shellEnvCommand()] })
+    }
+  })
+
+  it('linux: no read for an unknown, relative or empty SHELL', () => {
+    expect(shellEnvInvocation('linux', '/bin/sh')).toBeNull()
+    expect(shellEnvInvocation('linux', 'bash')).toBeNull()
+    expect(shellEnvInvocation('linux', '')).toBeNull()
+    expect(shellEnvInvocation('linux', undefined)).toBeNull()
+  })
+
+  it('Windows: never', () => {
+    expect(shellEnvInvocation('win32', '/bin/bash')).toBeNull()
+  })
+})
 
 describe('shellEnvCommand', () => {
   it('prints the marker around env -0 with absolute paths only', () => {

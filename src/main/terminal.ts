@@ -5,6 +5,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { buildSubprocessEnv } from './auth'
+import { cliShellArgs, unixShell } from './shell-env-pure'
 import { t } from './i18n'
 import { isLabsOn } from './labs'
 import { chatLoginAnswered } from './labs-pure'
@@ -627,8 +628,7 @@ function pickShell(): { shell: string; kind: ShellKind } {
     if (hasPwsh()) return { shell: 'pwsh.exe', kind: 'pwsh' }
     return { shell: 'powershell.exe', kind: 'powershell' }
   }
-  // macOS has shipped zsh as the default shell since Catalina; bash stays the Linux default.
-  return { shell: process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : 'bash'), kind: 'unix' }
+  return { shell: unixShell(process.platform, process.env.SHELL), kind: 'unix' }
 }
 
 // parseWslUnc (terminal-ops-pure.ts) recognises a WSL share path, so a local chat pointed
@@ -871,12 +871,10 @@ export async function createTerminal(
         } else if (kind === 'cmd') {
           shell = 'cmd.exe'
           shellArgs = ['/d', '/q', '/c', cliCmd]
-        } else if (process.platform === 'darwin') {
-          // A login shell, as Terminal.app starts one: .zprofile is where Homebrew's
-          // shellenv (and often node's PATH) lives, and a plain `-c` would skip it.
-          shellArgs = ['-l', '-c', cliCmd]
         } else {
-          shellArgs = ['-c', cliCmd]
+          // macOS: a login shell, as Terminal.app starts one; Linux: plain `-c`, with the
+          // rc files' PATH already merged into env (see cliShellArgs).
+          shellArgs = cliShellArgs(process.platform, shell, cliCmd)
         }
         // The CLI is launched as part of this very spawn — a subsequent startCliInTerminal
         // call for this id (e.g. a stray renderer call, or a StrictMode remount) is a no-op.
