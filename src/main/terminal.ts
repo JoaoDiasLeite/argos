@@ -1,5 +1,6 @@
 import * as pty from 'node-pty'
-import { spawnSync } from 'child_process'
+import { isOnPath } from './local-exe'
+import { resolveExe } from './local-exe-pure'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -522,28 +523,15 @@ export interface CreateTerminalOptions {
 let pwshAvailable: boolean | null = null
 
 function hasPwsh(): boolean {
-  if (pwshAvailable !== null) return pwshAvailable
-  try {
-    const result = spawnSync('where', ['pwsh.exe'], { stdio: 'ignore', windowsHide: true })
-    pwshAvailable = result.status === 0
-  } catch {
-    pwshAvailable = false
-  }
+  // Looked up on PATH by Argos itself: `where` searches the current directory first.
+  if (pwshAvailable === null) pwshAvailable = isOnPath('pwsh.exe')
   return pwshAvailable
 }
 
 // Best-effort PATH lookup for a bare command, used only for a diagnostic message —
 // never for deciding whether to launch (that check would race the pty's own PATH).
 function hasCommand(cmd: string): boolean {
-  try {
-    const result = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
-      stdio: 'ignore',
-      windowsHide: true
-    })
-    return result.status === 0
-  } catch {
-    return false
-  }
+  return isOnPath(cmd)
 }
 
 /**
@@ -552,29 +540,33 @@ function hasCommand(cmd: string): boolean {
  * node-pty resolves a relative name itself, and gets it wrong in one specific case: if the
  * name also exists relative to *our own* process's current directory, it returns an empty
  * path and the spawn dies with a bare "File not found:". Argos auto-starts at login, and the
- * Run key hands the process C:\Windows\System32 as its cwd — so every shell that lives in
+ * Run key hands the process C:/Windows/System32 as its cwd — so every shell that lives in
  * System32 (wsl.exe, cmd.exe) hit exactly that case while pwsh.exe, which does not, worked.
  * Resolving here leaves node-pty nothing to guess at.
+ *
+ * System32 first, then the absolute PATH entries (a relative one means "the current
+ * directory" and is skipped; see local-exe-pure.ts). Not found keeps the bare name, which
+ * is node-pty's own lookup: this is a shell the user asked for, not a helper Argos runs.
  */
 export function resolveWindowsExe(name: string): string {
   if (process.platform !== 'win32' || path.isAbsolute(name)) return name
-  const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+  const system32 = path.join(process.env.SystemRoot || 'C:/Windows', 'System32')
   // A bare name (`ssh`, as the remote chat terminal asks for) is looked up as `ssh.exe` too:
   // left to node-pty, it failed with "File not found" when the cwd was a home folder whose
   // name has a non-ASCII letter.
-  const names = path.extname(name) ? [name] : [name, `${name}.exe`]
-  for (const dir of [system32, ...(process.env.PATH || '').split(';')]) {
-    if (!dir) continue
-    for (const n of names) {
+  const found = resolveExe(name, {
+    path: [system32, process.env.PATH ?? process.env.Path ?? ''].join(';'),
+    pathExt: '.exe;.com',
+    platform: 'win32',
+    exists: (file) => {
       try {
-        const full = path.join(dir, n)
-        if (fs.statSync(full).isFile()) return full
+        return fs.statSync(file).isFile()
       } catch {
-        // missing or unreadable PATH entry — keep looking
+        return false // missing or unreadable PATH entry — keep looking
       }
     }
-  }
-  return name
+  })
+  return found.ok ? found.path : name
 }
 
 /**

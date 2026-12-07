@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { exeForSpawn } from './local-exe'
 import {
   CONTAINER_FORMAT,
   CONTAINER_FORMAT_BASIC,
@@ -36,7 +37,8 @@ type Run = { kind: 'ok'; stdout: string } | { kind: 'missing' } | { kind: 'faile
 function run(cmd: string, args: string[]): Promise<Run> {
   return new Promise((resolve) => {
     try {
-      execFile(cmd, args, { timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
+      // By absolute path: the runtime is never looked up in the current directory.
+      execFile(exeForSpawn(cmd), args, { timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
         if (!err) return resolve({ kind: 'ok', stdout: String(stdout) })
         const code = (err as NodeJS.ErrnoException).code
         if (code === 'ENOENT') return resolve({ kind: 'missing' })

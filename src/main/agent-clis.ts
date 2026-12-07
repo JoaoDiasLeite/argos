@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'child_process'
-import { resolveAgy, resolveCodex } from './providers/cli-resolve'
+import { forSpawn, resolveAgy, resolveCodex } from './providers/cli-resolve'
 import { JsonRpcConnection } from './providers/jsonrpc'
 
 /**
@@ -33,7 +33,7 @@ function execCli(
   timeoutMs: number,
   envOverride?: Record<string, string>
 ): Promise<{ code: number; output: string }> {
-  const { command, prefixArgs } = id === 'codex' ? resolveCodex() : resolveAgy()
+  const { command, prefixArgs } = forSpawn(id === 'codex' ? resolveCodex() : resolveAgy())
   return new Promise((resolve) => {
     execFile(
       command,
@@ -61,7 +61,7 @@ function execCli(
  */
 async function readCodexAccount(codexHome?: string): Promise<{ email?: string; plan?: string } | null> {
   return new Promise((resolve) => {
-    const { command, prefixArgs } = resolveCodex()
+    const { command, prefixArgs } = forSpawn(resolveCodex())
     const child = spawn(command, [...prefixArgs, 'app-server'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
