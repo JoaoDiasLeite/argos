@@ -400,7 +400,8 @@ export default function UsageView() {
     let cancelled = false
     const init = async () => {
       window.electronAPI.ccPlanUsage(false).then((r) => { if (!cancelled) setPlanReport(r) }).catch(() => {})
-      // Paint instantly from cache…
+      // Paint the cached report (main decides when it is too old to reuse); the refresh
+      // button is the only thing that forces a new sweep of the transcripts.
       const [rep, srcs, cfg] = await Promise.all([
         window.electronAPI.ccUsage(false),
         window.electronAPI.ccSources(),
@@ -409,8 +410,6 @@ export default function UsageView() {
       if (cancelled) return
       apply(rep, srcs, cfg.limits)
       setLoading(false)
-      // …then, if the cache is stale, silently refresh in the background.
-      if (Date.now() - rep.generatedAt > 60_000) refresh()
     }
     init()
     return () => {

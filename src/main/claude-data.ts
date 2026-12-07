@@ -42,6 +42,7 @@ import { StatCache } from './transcript-cache-pure'
 import { getAccounts } from './accounts'
 import { getProviderAccounts } from './provider-accounts'
 import { encodeProjectPath } from './codex-data-pure'
+import { InFlight, isUsageCacheFresh } from './usage-pure'
 import {
   CodexSource,
   codexProjects,
@@ -1369,12 +1370,20 @@ const USAGE_CACHE_TTL = 12 * HOUR
 //     2× input, not the flat 1.25× every write was charged at.
 const USAGE_CACHE_VERSION = 3
 
+// One transcript sweep at a time: a request that arrives mid-sweep (the view re-opened,
+// a second click on refresh) joins it, forced or not, rather than re-reading everything.
+const usageSweep = new InFlight<UsageReport>()
+
 export async function getUsage(force = false): Promise<UsageReport> {
-  const now = Date.now()
   if (!force) {
     const cached = storeGet<{ report: UsageReport; at: number; v?: number } | null>('usageCache', null)
-    if (cached && cached.v === USAGE_CACHE_VERSION && now - cached.at < USAGE_CACHE_TTL) return cached.report
+    if (cached && isUsageCacheFresh(cached, Date.now(), USAGE_CACHE_TTL, USAGE_CACHE_VERSION)) return cached.report
   }
+  return usageSweep.run(computeUsage)
+}
+
+async function computeUsage(): Promise<UsageReport> {
+  const now = Date.now()
   const agg = new Map<string, UsageEntry>()
   const win: UsageWindows = {
     hour: { costUsd: 0, tokens: 0 },
