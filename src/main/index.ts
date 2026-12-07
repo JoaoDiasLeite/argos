@@ -75,6 +75,17 @@ import {
   buildProjectProbePrompt,
   filterBackfillRows
 } from './sprint-backfill-pure'
+import {
+  BACKFILL_TIMEOUT_MS,
+  PLANNER_ASSIST_TIMEOUT_MS,
+  STANDUP_TIMEOUT_MS,
+  backfillRunRequest,
+  forgeReadToolNames,
+  forgeServerConfig,
+  remoteForPrompt,
+  withTimeout,
+  wslBackfillCwd
+} from './sprint-backfill-run-pure'
 import { Forge, forgeFromRemote, pickForgeServer } from './forge-pure'
 import {
   getStatus,
@@ -4321,7 +4332,9 @@ ipcMain.handle(
         permissionMode: 'bypassPermissions'
       })
 
-      const { text, costUsd, isError, errorText } = await collectText(stream)
+      const out = await withTimeout(collectText(stream), abort, PLANNER_ASSIST_TIMEOUT_MS)
+      if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: PLANNER_ASSIST_TIMEOUT_MS / 1000 }), costUsd: 0 }
+      const { text, costUsd, isError, errorText } = out
 
       if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd }
       try {
@@ -4417,7 +4430,9 @@ ipcMain.handle(
         abortController: abort,
         permissionMode: 'bypassPermissions'
       })
-      const { text, costUsd, isError, errorText } = await collectText(stream)
+      const out = await withTimeout(collectText(stream), abort, STANDUP_TIMEOUT_MS)
+      if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: STANDUP_TIMEOUT_MS / 1000 }), costUsd: 0, commitCount: commits.length }
+      const { text, costUsd, isError, errorText } = out
       if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd, commitCount: commits.length }
       try {
         const data = extractJson(text)
@@ -4452,7 +4467,7 @@ ipcMain.handle(
     const model = payload.model || getConfig().defaultModel
 
     // Find the forge MCP wherever it lives — local ~/.claude.json OR a WSL distro's.
-    let servers: { name: string; source: string; url?: string; config?: Record<string, unknown> }[] = []
+    let servers: { name: string; source: string; scope?: string; url?: string; config?: Record<string, unknown> }[] = []
     try {
       servers = await listMcpServers()
     } catch {
@@ -4460,7 +4475,8 @@ ipcMain.handle(
     }
     // Which forge this project actually uses decides which MCP to run against, and
     // every noun in the prompt. The caller can say; otherwise the git remote does.
-    const fromRemote = payload.projectPath ? forgeFromRemote(await getRemoteUrl(payload.projectPath)) : null
+    const remoteUrl = payload.projectPath ? await getRemoteUrl(payload.projectPath) : ''
+    const fromRemote = payload.projectPath ? forgeFromRemote(remoteUrl) : null
     const picked = pickForgeServer(servers, payload.forge ?? fromRemote)
     if (!picked) {
       return {
@@ -4471,23 +4487,26 @@ ipcMain.handle(
     }
     const { server: forgeServer, forge } = picked
 
+    // The run cannot read .git/config itself (no file tool, not in the project folder), so
+    // the remote goes in the prompt, without any credential it holds.
+    const remote = remoteForPrompt(remoteUrl)
     const promptText = payload.probe
-      ? buildProjectProbePrompt(payload.instructions, forge)
-      : buildBacklogBackfillPrompt(payload.instructions, payload.kind ?? 'issues', forge)
+      ? buildProjectProbePrompt(payload.instructions, forge, remote)
+      : buildBacklogBackfillPrompt(payload.instructions, payload.kind ?? 'issues', forge, remote)
+    const readTools = forgeReadToolNames(forgeServer.name, forge)
 
     // ── WSL-hosted MCP: run that distro's own `claude -p` so its stdio server loads.
     // `source` is the distro name for WSL servers, 'local' otherwise.
     if (forgeServer.source && forgeServer.source !== 'local') {
-      const cwd = uncToWslPath(payload.projectPath) ?? undefined
       const res = await runWslOneShot(forgeServer.source, promptText, {
         model,
-        // MCP server + read-only file tools (to read a repo's .git/config); no Bash/Write.
-        // `tools` is what removes the other built-ins; `allowedTools` only auto-approves.
-        tools: ['Read', 'Grep', 'Glob'],
-        allowedTools: [`mcp__${forgeServer.name}`, 'Read', 'Grep', 'Glob'],
+        // No built-in tool at all (`tools` is what removes them; `allowedTools` only
+        // auto-approves), and the distro's $HOME unless the forge server is the project's.
+        tools: [],
+        allowedTools: readTools,
         noAccountConnectors: true,
-        cwd,
-        timeoutMs: 180000
+        cwd: wslBackfillCwd(forgeServer.scope, uncToWslPath(payload.projectPath) ?? undefined),
+        timeoutMs: BACKFILL_TIMEOUT_MS
       })
       if (!res.ok) return { ok: false as const, error: res.error || t('main.ipc.ai.wslBackfillFailed'), costUsd: 0 }
       try {
@@ -4500,11 +4519,9 @@ ipcMain.handle(
       }
     }
 
-    // ── Local MCP: SDK path with the project's (+ global) mcpServers.
-    const mcpServers = mcpServersForProject(payload.projectPath)
-    // The policy is strict, so the picked forge server must be in the set passed in, even
-    // when ~/.claude.json keeps it under another project's key.
-    if (!(forgeServer.name in mcpServers) && forgeServer.config) mcpServers[forgeServer.name] = forgeServer.config
+    // ── Local MCP: SDK path with the forge server alone (sprint-backfill-run-pure.ts).
+    const serverConfig = forgeServerConfig(forgeServer.name, forgeServer.config, mcpServersForProject(payload.projectPath))
+    if (!serverConfig) return { ok: false as const, error: t('main.ipc.ai.noForgeMcp'), costUsd: 0 }
     const abort = new AbortController()
     const env = buildSubprocessEnv()
     // No claude.ai connectors: the forge server comes from ~/.claude.json, never the account.
@@ -4512,7 +4529,7 @@ ipcMain.handle(
     const policy = resolvePolicy({
       profile: 'mcp-ask',
       requestedModel: payload.model,
-      mcpServerNames: Object.keys(mcpServers)
+      mcpToolNames: readTools
     })
     // Account env depends on which provider the resolved model belongs to — `accountId` is
     // interpreted as an account of THAT provider, not always Claude.
@@ -4529,14 +4546,13 @@ ipcMain.handle(
     try {
       const stream = getEngine(providerFor(policy.model)).run({
         prompt: buildPrompt(promptText, undefined, undefined, '') as string,
-        ...policy,
-        cwd: payload.projectPath || os.homedir(),
+        ...backfillRunRequest({ policy, serverName: forgeServer.name, serverConfig, home: os.homedir() }),
         env,
-        abortController: abort,
-        permissionMode: 'bypassPermissions',
-        mcpServers: mcpServers as Record<string, unknown>
+        abortController: abort
       })
-      const { text, costUsd, isError, errorText } = await collectText(stream)
+      const out = await withTimeout(collectText(stream), abort, BACKFILL_TIMEOUT_MS)
+      if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: BACKFILL_TIMEOUT_MS / 1000 }), costUsd: 0 }
+      const { text, costUsd, isError, errorText } = out
       if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd }
       try {
         const data = extractJson(text)

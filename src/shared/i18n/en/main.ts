@@ -103,6 +103,7 @@ export default {
   'ipc.prompts.textInvalid': 'Prompt text is missing or too long.',
   'ipc.ai.modelError': 'The model returned an error.',
   'ipc.ai.unparsableJson': 'Could not parse the model’s response as JSON.',
+  'ipc.ai.timedOut': 'The model did not answer within {s} s and was stopped. Try again.',
   'ipc.ai.noForgeMcp':
     'No GitLab or GitHub MCP server was found (checked local and WSL). Configure one in the CLI, then try again.',
   'ipc.ai.wslBackfillFailed': 'The WSL backfill run failed.',
