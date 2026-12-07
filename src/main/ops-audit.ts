@@ -10,10 +10,13 @@
  */
 import { promises as fsp } from 'fs'
 import * as path from 'path'
+import { SECRET_DIR_MODE, SECRET_FILE_MODE } from './secret-files-pure'
 import {
   buildLine,
   IMPORT_MANIFEST,
   IMPORTED_DIR,
+  INTERRUPTED_RUN_ERROR,
+  interruptedRunIds,
   parseImportManifest,
   parseLedger,
   serializeImportManifest,
@@ -74,6 +77,14 @@ export interface OpsLedger {
    */
   verify(date: string, runId?: string): Promise<OpsVerifyResult>
   info(): Promise<{ dir: string; files: number; bytes: number }>
+  /**
+   * Close the runs the app left open (ARCH-01): every run that starts in this machine's
+   * newest SESSION_SCAN_FILES day files, has no run.end and is not live gets a run.end
+   * (aborted, INTERRUPTED_RUN_ERROR), appended like any other line: chained, in the file of
+   * the day it is written, as a run crossing midnight logs its own run.end. Imported days
+   * are someone else's record and are left alone. Returns the run ids it closed.
+   */
+  closeInterruptedRuns(isLive: (runId: string) => boolean, at?: Date): Promise<{ ok: true; closed: string[] } | { ok: false; error: string }>
 }
 
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
@@ -117,9 +128,9 @@ export async function importLedgerDay(
   const local = await readIfExists(path.join(dir, `${date}.jsonl`))
   if (local !== null) return local === text ? 'same' : 'conflict'
   const importedDir = path.join(dir, IMPORTED_DIR)
-  await fsp.mkdir(importedDir, { recursive: true })
+  await fsp.mkdir(importedDir, { recursive: true, mode: SECRET_DIR_MODE })
   try {
-    await fsp.writeFile(path.join(importedDir, `${date}.jsonl`), text, { flag: 'wx' })
+    await fsp.writeFile(path.join(importedDir, `${date}.jsonl`), text, { flag: 'wx', mode: SECRET_FILE_MODE })
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code !== 'EEXIST') throw e
     return (await readIfExists(path.join(importedDir, `${date}.jsonl`))) === text ? 'same' : 'conflict'
@@ -128,7 +139,7 @@ export async function importLedgerDay(
   const manifest = parseImportManifest(await readIfExists(manifestFile))
   manifest[date] = { importedAt: at.toISOString(), archive, sha256: sha256Hex(text) }
   const tmp = `${manifestFile}.tmp`
-  await fsp.writeFile(tmp, serializeImportManifest(manifest), 'utf-8')
+  await fsp.writeFile(tmp, serializeImportManifest(manifest), { encoding: 'utf-8', mode: SECRET_FILE_MODE })
   await fsp.rename(tmp, manifestFile)
   return 'imported'
 }
@@ -196,14 +207,14 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
     try {
       const date = dayOf(at)
       if (!state || state.date !== date) {
-        await fsp.mkdir(dir, { recursive: true })
+        await fsp.mkdir(dir, { recursive: true, mode: SECRET_DIR_MODE })
         const tail = await readTail(fileFor(date))
         state = { date, prevRaw: tail.last, needsNewline: tail.partial }
       }
       const { raw } = buildLine(state.prevRaw, event, at)
       // A cut-off last line stays in the file as evidence (verify reports it); we only make
       // sure our line does not fuse with it.
-      await fsp.appendFile(fileFor(date), (state.needsNewline ? '\n' : '') + raw + '\n', { flag: 'a' })
+      await fsp.appendFile(fileFor(date), (state.needsNewline ? '\n' : '') + raw + '\n', { flag: 'a', mode: SECRET_FILE_MODE })
       state.prevRaw = raw
       state.needsNewline = false
       return { ok: true, raw }
@@ -249,12 +260,12 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
         const near = [dayBefore(today), today]
         let lines: OpsAuditLine[] = []
         for (const d of near) lines.push(...runEvents(await readDay(d), runId))
-        if (lines.length === 0) {
-          lines = []
-          for (const f of await dayFiles()) {
-            const d = f.slice(0, 10)
-            if (!near.includes(d)) lines.push(...runEvents(await readDay(d), runId))
-          }
+        // Without its start the near days hold only a tail of the run (a run.end or a
+        // handover written days after it began): read every day, in order, for all of it.
+        if (!lines.some((l) => l.event.kind === 'run.start')) {
+          const all: OpsAuditLine[] = []
+          for (const f of await dayFiles()) all.push(...runEvents(await readDay(f.slice(0, 10)), runId))
+          if (all.length > 0) lines = all
         }
         return { ok: true as const, lines }
       } catch (e) {
@@ -397,6 +408,29 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
         // An unreadable folder reports as empty; Settings shows the path either way.
       }
       return { dir, files, bytes }
+    },
+
+    closeInterruptedRuns(isLive, at = new Date()) {
+      // One queued task for the scan and the appends, so no line lands between them.
+      return enqueue(async () => {
+        try {
+          const files = (await dayNames(dir)).sort().reverse().slice(0, SESSION_SCAN_FILES).reverse()
+          const lines: OpsAuditLine[] = []
+          for (const f of files) {
+            const text = await readIfExists(fileFor(f.slice(0, 10)))
+            if (text !== null) lines.push(...parseLedger(text).lines)
+          }
+          const closed: string[] = []
+          for (const runId of interruptedRunIds(lines, isLive)) {
+            const r = await doAppend({ kind: 'run.end', runId, ok: false, costUsd: 0, aborted: true, error: INTERRUPTED_RUN_ERROR }, at)
+            if (!r.ok) return { ok: false as const, error: r.error }
+            closed.push(runId)
+          }
+          return { ok: true as const, closed }
+        } catch (e) {
+          return { ok: false as const, error: t('runbook.audit.readFailed', { error: message(e) }) }
+        }
+      })
     }
   }
 }

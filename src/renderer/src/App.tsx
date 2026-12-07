@@ -2239,16 +2239,34 @@ export default function App() {
       { branch?: string; fileCount: number; files?: GitFile[]; loading?: boolean; error?: string; noGit?: boolean }
     >
   >({})
+  // Which folders, not the array: homeRepoEntries is rebuilt on every change to `sessions`
+  // (the 12 s sync of running chats, an unread flag, a rename), and keying the effect on it
+  // asked git for all five folders each time, some forty processes a round.
+  const homeRepoSig = homeRepoEntries
+    .map((e) => `${e.key}\n${e.path}`)
+    .sort()
+    .join('\n\n')
+  const homeRepoEntriesRef = useRef(homeRepoEntries)
+  homeRepoEntriesRef.current = homeRepoEntries
+  // What chats do to their folders still has to show while Home stays open: a slow tick.
+  const [homeRepoTick, setHomeRepoTick] = useState(0)
+  useEffect(() => {
+    if (view !== 'home') return
+    const timer = setInterval(() => setHomeRepoTick((n) => n + 1), 60_000)
+    return () => clearInterval(timer)
+  }, [view])
   useEffect(() => {
     if (view !== 'home') return
     let cancelled = false
-    setHomeRepoStatus(
-      Object.fromEntries(homeRepoEntries.map((e) => [e.key, { fileCount: 0, loading: true }]))
+    const entries = homeRepoEntriesRef.current
+    // A row already answered keeps what it shows until the new answer lands.
+    setHomeRepoStatus((prev) =>
+      Object.fromEntries(entries.map((e) => [e.key, prev[e.key] ?? { fileCount: 0, loading: true }]))
     )
     // Each row settles on its own. One Promise.all resolved them all or none, so a single
     // slow gitStatus — a WSL path, a drive that has gone away — held every row in its
     // spinner, and the list looked broken rather than partly late.
-    for (const entry of homeRepoEntries) {
+    for (const entry of entries) {
       window.electronAPI
         .gitStatus(entry.path)
         .then((status) => {
@@ -2274,7 +2292,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [view, homeRepoEntries])
+  }, [view, homeRepoSig, homeRepoTick])
 
   // Row names come from the same resolver as the rest of Home/Sidebar (rename > repo
   // name > basename), disambiguated by parent folder on collisions — replacing the local

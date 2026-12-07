@@ -1,9 +1,9 @@
 import { app, dialog } from 'electron'
-import { createHash, randomUUID } from 'crypto'
+import { randomUUID } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { t } from './i18n'
-import { keyTypeOf, knownHostsFile, parseTrustEntry, trustKey, type TrustEntry } from './ssh-trust-pure'
+import { fingerprintOf, keyTypeOf, knownHostsFile, parseTrustEntry, trustKey, type TrustEntry } from './ssh-trust-pure'
 import {
   changedKeyDialogText,
   createRefusalMemory,
@@ -55,7 +55,7 @@ async function recordChange(change: HostKeyChangeRecord): Promise<boolean> {
 }
 
 export function hostFingerprint(key: Buffer): string {
-  return `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`
+  return fingerprintOf(key)
 }
 
 const storePath = (): string => path.join(app.getPath('userData'), 'ssh-trust.json')
@@ -118,7 +118,7 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
           const latest = readStore()
           if (parseTrustEntry(latest[endpoint])?.fp === fingerprint) {
             latest[endpoint] = fresh
-            writeAtomic(storePath(), JSON.stringify(latest, null, 2))
+            writeAtomic(storePath(), JSON.stringify(latest, null, 2), 0o600)
           }
         } catch (error) {
           console.error(`[ssh-trust] could not record the key for ${endpoint}: ${error instanceof Error ? error.message : String(error)}`)
@@ -146,7 +146,7 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
               return false
             },
             read: readStore,
-            write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2)),
+            write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2), 0o600),
             record: async (change) => {
               if (await recordChange(change)) return true
               await dialog.showMessageBox({ type: 'error', title: t('main.sshTrust.changed.title'), message: t('main.sshTrust.changed.notRecorded'), buttons: [t('common.close')] })
@@ -176,7 +176,7 @@ export async function verifyHostKey(host: string, port: number, key: Buffer, via
       const current = parseTrustEntry(latest[endpoint])
       if (current && current.fp !== fingerprint) return false
       latest[endpoint] = entryFor(key, fingerprint)
-      writeAtomic(storePath(), JSON.stringify(latest, null, 2))
+      writeAtomic(storePath(), JSON.stringify(latest, null, 2), 0o600)
       return true
     },
     () => verifyHostKey(host, port, key, via, serverName)
@@ -210,7 +210,7 @@ export async function forgetTrustedKey(storeKey: string, hosts: TrustListHost[])
     const outcome = await forgetRecordedKey(
       {
         read: readStore,
-        write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2)),
+        write: (store) => writeAtomic(storePath(), JSON.stringify(store, null, 2), 0o600),
         record: recordChange,
         undo: recordChange,
         notSaved: async (u) => void (undone = u),

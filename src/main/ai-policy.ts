@@ -12,7 +12,7 @@ import { getConfig, isProviderEnabled, MODELS, providerFor, ProviderId } from '.
  *      from context, so a bypassPermissions run cannot invoke Bash/Write/Edit.
  *      `allowedTools` only auto-approves — it does NOT restrict, which is why
  *      `tools` must always be set alongside it. MCP tools are not built-ins:
- *      `tools` leaves them alone and `allowedTools` approves them by server.
+ *      `tools` leaves them alone and `allowedTools` approves them by server or by name.
  *      Codex/Gemini have no per-tool gate; they map this intent to their own
  *      sandbox/approval modes (see providers/codex.ts and providers/gemini.ts), and
  *   3. the model ceiling + turn cap (pure-reasoning utility calls must never
@@ -25,7 +25,8 @@ import { getConfig, isProviderEnabled, MODELS, providerFor, ProviderId } from '.
 export type AiProfile =
   /** One-shot utility reasoning (standup, planner assist, sprint backfill). */
   | 'headless-reasoning'
-  /** Ask a question over configured MCP servers + read-only file tools. */
+  /** Read from one MCP server (sprint backfill's forge) with the tools named in
+   *  `mcpToolNames` and nothing else: no built-in tool, no settings file. */
   | 'mcp-ask'
   /** A question to Argos, the assistant: no built-in tool at all, and (when the caller
    *  attaches its in-process lookup server) that server's tools and nothing else. */
@@ -39,8 +40,11 @@ export interface ResolvePolicyInput {
    * a guarantee — see clampToSonnet below.
    */
   requestedModel?: string
-  /** `mcp-ask` and `assistant`: MCP server names to expose as `mcp__<name>` tools. */
+  /** `assistant`: MCP server names to expose as `mcp__<name>` tools. */
   mcpServerNames?: string[]
+  /** `mcp-ask`: the full `mcp__<server>__<tool>` names approved, one by one. A whole
+   *  server is never approved, so a write tool it also offers stays denied. */
+  mcpToolNames?: string[]
   /**
    * `assistant` only: the tier the user chose for Argos (assistantPrefs.model). Argos
    * answers on Claude: on a Claude default the tier is resolved against that model, and on
@@ -73,8 +77,6 @@ export interface ResolvedPolicy {
    * Claude engine only. */
   persistSession?: false
 }
-
-const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob']
 
 /** Per-provider ceiling for utility reasoning — capable, but well below the
  * provider's flagship-tier cost. */
@@ -150,17 +152,17 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
       }
 
     case 'mcp-ask':
+      // Sprint backfill reads text written by third parties (issues, merge requests), so
+      // the run holds nothing an injected instruction could use: no settings file (a
+      // project's `.claude` could carry hooks or env), no built-in tool (Read would reach
+      // ~/.ssh), and only the forge's read tools approved by their exact names.
       return {
         model: clampToCheapTier(providerId, requestedModel, fallback),
-        settingSources: ['project', 'local'],
-        tools: [...READ_ONLY_TOOLS],
-        allowedTools: [
-          ...(input.mcpServerNames ?? []).map((n) => `mcp__${n}`),
-          ...READ_ONLY_TOOLS
-        ],
+        settingSources: [],
+        tools: [],
+        allowedTools: [...(input.mcpToolNames ?? [])],
         maxTurns: MCP_ASK_MAX_TURNS,
-        // The caller passes every server the run may use (sprint backfill: the project's
-        // servers from ~/.claude.json, the forge's among them).
+        // The caller passes the one server the run may use: the forge's.
         strictMcpConfig: true,
         persistSession: false
       }

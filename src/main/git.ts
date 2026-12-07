@@ -1,28 +1,35 @@
 import { execFile } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
-import { parseNumstat, parsePorcelainZ, type NumstatEntry } from './git-pure'
+import { gitArgv, parseNumstat, parsePorcelainZ, type NumstatEntry } from './git-pure'
+import { lockedExeEnv, startExe } from './local-exe'
 
 /** Ceiling for one git call; a stuck process is killed rather than hanging the IPC. */
 const GIT_TIMEOUT_MS = 20_000
 /** Status, diffs and blob reads can legitimately take a while on a big repo. */
 const GIT_SLOW_TIMEOUT_MS = 60_000
 
-// No prompt: a git waiting for credentials must fail, not sit there. quotePath=false
-// keeps accented names readable in the text we do not parse (patches).
-const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-const GIT_PREFIX = ['-c', 'core.quotePath=false']
+// No prompt: a git waiting for credentials must fail, not sit there. The lock on the
+// current-directory lookup is a second one behind the absolute path git is started by
+// (a git.exe planted in a project folder must never run); see local-exe.ts.
+const GIT_ENV = lockedExeEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0' })
+
+// windowsHide on every call: Argos has no console of its own, so without it Windows gives
+// each git a console window, and a slow one (a WSL folder, a busy machine) shows it.
 
 function git(
   cwd: string,
   args: string[],
   timeout = GIT_TIMEOUT_MS
 ): Promise<{ stdout: string; stderr: string; code: number; timedOut: boolean }> {
+  // Never the bare name: with `cwd` set to a project folder, Windows would try that folder first.
+  const exe = startExe('git')
+  if (!exe.ok) return Promise.resolve({ stdout: '', stderr: exe.error, code: 1, timedOut: false })
   return new Promise((resolve) => {
     execFile(
-      'git',
-      [...GIT_PREFIX, ...args],
-      { cwd, maxBuffer: 20 * 1024 * 1024, timeout, env: GIT_ENV },
+      exe.path,
+      gitArgv(args),
+      { cwd, maxBuffer: 20 * 1024 * 1024, timeout, env: GIT_ENV, windowsHide: true },
       (err, stdout, stderr) => {
         const e = err as { code?: unknown; killed?: boolean; signal?: string } | null
         resolve({
@@ -65,7 +72,23 @@ export interface GitStatus {
   behind: number
 }
 
-export async function getStatus(cwd: string): Promise<GitStatus> {
+/** The status reads under way, by folder. */
+const statusInFlight = new Map<string, Promise<GitStatus>>()
+
+/**
+ * One read per folder at a time: a second ask while the first is still running gets the
+ * same answer. A status is some eight git processes, and Home used to ask again on every
+ * change to the list of chats, so a slow folder piled them up by the dozen.
+ */
+export function getStatus(cwd: string): Promise<GitStatus> {
+  const running = statusInFlight.get(cwd)
+  if (running) return running
+  const read = readStatus(cwd).finally(() => statusInFlight.delete(cwd))
+  statusInFlight.set(cwd, read)
+  return read
+}
+
+async function readStatus(cwd: string): Promise<GitStatus> {
   if (!cwd || !fs.existsSync(cwd)) return { isRepo: false, branch: '', files: [], ahead: 0, behind: 0 }
 
   const inside = await git(cwd, ['rev-parse', '--is-inside-work-tree'])
@@ -244,11 +267,13 @@ export async function getFileDiff(cwd: string, filePath: string, origPath?: stri
 /** `git show <rev>:<path>` as raw bytes; empty on any failure (new file, no HEAD). The
  *  buffer is generous so an oversized blob still arrives and is caught as tooLarge. */
 function gitShowBuffer(cwd: string, spec: string): Promise<Buffer> {
+  const exe = startExe('git')
+  if (!exe.ok) return Promise.resolve(Buffer.alloc(0))
   return new Promise((resolve, reject) => {
     execFile(
-      'git',
-      [...GIT_PREFIX, 'show', spec],
-      { cwd, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: GIT_SLOW_TIMEOUT_MS, env: GIT_ENV },
+      exe.path,
+      gitArgv(['show', spec]),
+      { cwd, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: GIT_SLOW_TIMEOUT_MS, env: GIT_ENV, windowsHide: true },
       (err, stdout) => {
         // A timeout must not read as "file is new": that would show the whole file as added.
         if (err && (err as { killed?: boolean }).killed) reject(new Error('git show timed out'))

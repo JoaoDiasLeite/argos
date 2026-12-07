@@ -1,5 +1,20 @@
 import { describe, it, expect } from 'vitest'
-import { keyTypeOf, knownHostsFile, knownHostsLine, parseTrustEntry, splitEndpoint, splitTrustKey, sshOptionPath, trustAlias, trustKey } from './ssh-trust-pure'
+import { generateKeyPairSync } from 'crypto'
+import {
+  canonicalTrustKey,
+  fingerprintOf,
+  keyTypeOf,
+  knownHostsFile,
+  knownHostsLine,
+  parseTrustEntry,
+  splitEndpoint,
+  splitTrustKey,
+  sshOptionPath,
+  trustAlias,
+  trustedKnownHostsOptions,
+  trustKey,
+  verifiedTrustEntry
+} from './ssh-trust-pure'
 
 function sshString(s: string | Buffer): Buffer {
   const body = typeof s === 'string' ? Buffer.from(s, 'latin1') : s
@@ -9,6 +24,32 @@ function sshString(s: string | Buffer): Buffer {
 }
 
 const ed25519 = Buffer.concat([sshString('ssh-ed25519'), sshString(Buffer.alloc(32, 7))])
+
+/** An SSH mpint from unsigned big-endian bytes: a leading zero when the top bit is set. */
+function mpint(b: Buffer): Buffer {
+  return sshString(b[0] & 0x80 ? Buffer.concat([Buffer.from([0]), b]) : b)
+}
+
+const b64u = (s: string | undefined): Buffer => Buffer.from(s ?? '', 'base64url')
+
+/** Wire blobs of freshly generated keys, one per type a server can hand ssh2; ssh-dss, which
+ *  Node cannot generate, is a well-formed fake (only its type string is checked). */
+function generatedBlobs(): Record<string, Buffer> {
+  const ed = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' })
+  const blobs: Record<string, Buffer> = { 'ssh-ed25519': Buffer.concat([sshString('ssh-ed25519'), sshString(b64u(ed.x))]) }
+  for (const [curve, name] of [['P-256', 'nistp256'], ['P-384', 'nistp384'], ['P-521', 'nistp521']] as const) {
+    const jwk = generateKeyPairSync('ec', { namedCurve: curve }).publicKey.export({ format: 'jwk' })
+    const point = Buffer.concat([Buffer.from([4]), b64u(jwk.x), b64u(jwk.y)])
+    blobs[`ecdsa-sha2-${name}`] = Buffer.concat([sshString(`ecdsa-sha2-${name}`), sshString(name), sshString(point)])
+  }
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' })
+  blobs['ssh-rsa'] = Buffer.concat([sshString('ssh-rsa'), mpint(b64u(rsa.e)), mpint(b64u(rsa.n))])
+  blobs['ssh-dss'] = Buffer.concat([sshString('ssh-dss'), ...[1, 2, 3, 4].map((n) => mpint(Buffer.alloc(20, n)))])
+  return blobs
+}
+
+/** The entry verifyHostKey stores for a blob. */
+const entryOf = (blob: Buffer): { fp: string; type: string; key: string } => ({ fp: fingerprintOf(blob), type: keyTypeOf(blob)!, key: blob.toString('base64') })
 
 describe('keyTypeOf', () => {
   it('reads the key type of an ed25519 wire blob', () => {
@@ -87,6 +128,121 @@ describe('sshOptionPath', () => {
 
   it('quotes a path with spaces and doubles a literal %', () => {
     expect(sshOptionPath(String.raw`C:\Users\Jo Leite\100%\kh`)).toBe(String.raw`"C:\Users\Jo Leite\100%%\kh"`)
+  })
+})
+
+describe('trustedKnownHostsOptions', () => {
+  it('makes the generated file the user and the global known_hosts, with strict checking', () => {
+    expect(trustedKnownHostsOptions(String.raw`C:\Users\Jo Leite\argos\ssh-known-hosts`)).toEqual([
+      '-o',
+      String.raw`UserKnownHostsFile="C:\Users\Jo Leite\argos\ssh-known-hosts"`,
+      '-o',
+      String.raw`GlobalKnownHostsFile="C:\Users\Jo Leite\argos\ssh-known-hosts"`,
+      '-o',
+      'StrictHostKeyChecking=yes'
+    ])
+  })
+})
+
+describe('canonicalTrustKey', () => {
+  it('accepts exactly what trustKey writes for a literal host', () => {
+    for (const k of ['srv.example:22', 'web-01.int_zone.example:2222', '10.0.0.5:22', 'fe80::1:2222', '::1:22', 'fe80::1%eth0:22', 'ssh_aaa/10.0.0.5:22', 'constructor:22']) {
+      expect(canonicalTrustKey(k), k).toBe(k)
+    }
+  })
+
+  it('refuses known_hosts patterns, markers, lists, hashed names and brackets', () => {
+    for (const k of ['*:22', '*.example:22', 'srv?.example:22', '!srv.example:22', '@cert-authority:22', '@revoked:22', 'a.example,b.example:22', '|1|abc=|def=:22', '[srv.example]:2222', '[::1]:22', 'srv example:22', 'srv\texample:22', 'srv#x:22', 'ssh_aaa/*:22', 'bad id/srv:22']) {
+      expect(canonicalTrustKey(k), k).toBeNull()
+    }
+  })
+
+  it('refuses a port out of range or not spelt as trustKey spells it', () => {
+    for (const k of ['srv:0', 'srv:65536', 'srv:-1', 'srv:x', 'srv', 'srv:022', 'srv:0x16', 'srv:2e1', 'srv:22.0', 'srv: 22']) {
+      expect(canonicalTrustKey(k), k).toBeNull()
+    }
+  })
+
+  it('refuses a host not lowercased, so one endpoint has one spelling', () => {
+    expect(canonicalTrustKey('Host.example:22')).toBeNull()
+    expect(canonicalTrustKey('host.example:22')).toBe('host.example:22')
+  })
+})
+
+describe('verifiedTrustEntry', () => {
+  const blobs = generatedBlobs()
+
+  it('accepts a generated key of each type ssh2 can store', () => {
+    for (const [type, blob] of Object.entries(blobs)) {
+      const entry = entryOf(blob)
+      expect(entry.type, type).toBe(type)
+      expect(verifiedTrustEntry(entry), type).toEqual(entry)
+    }
+  })
+
+  it('accepts a legacy fingerprint-only entry of the right shape', () => {
+    const fp = fingerprintOf(blobs['ssh-ed25519'])
+    expect(verifiedTrustEntry(fp)).toEqual({ fp })
+    expect(verifiedTrustEntry({ fp })).toEqual({ fp })
+    expect(verifiedTrustEntry('x')).toBeNull()
+    expect(verifiedTrustEntry('MD5:aa:bb')).toBeNull()
+  })
+
+  it('refuses a fingerprint that is not the key', () => {
+    const entry = entryOf(blobs['ssh-ed25519'])
+    expect(verifiedTrustEntry({ ...entry, fp: fingerprintOf(blobs['ssh-rsa']) })).toBeNull()
+  })
+
+  it('refuses a declared type the blob does not carry', () => {
+    const entry = entryOf(blobs['ssh-ed25519'])
+    expect(verifiedTrustEntry({ ...entry, type: 'ssh-rsa' })).toBeNull()
+  })
+
+  it('refuses a type no server key has', () => {
+    const cert = Buffer.concat([sshString('ssh-ed25519-cert-v01@openssh.com'), sshString(Buffer.alloc(32, 1))])
+    expect(verifiedTrustEntry(entryOf(cert))).toBeNull()
+  })
+
+  it('refuses a key that is not strict base64, or half an entry', () => {
+    const entry = entryOf(blobs['ssh-ed25519'])
+    expect(verifiedTrustEntry({ ...entry, key: `${entry.key.slice(0, 10)}!*${entry.key.slice(10)}` })).toBeNull()
+    expect(verifiedTrustEntry({ ...entry, key: `${entry.key}\n` })).toBeNull()
+    expect(verifiedTrustEntry({ ...entry, key: 'not base64 at all' })).toBeNull()
+    expect(verifiedTrustEntry({ fp: entry.fp, type: entry.type })).toBeNull()
+    expect(verifiedTrustEntry({ fp: entry.fp, key: entry.key })).toBeNull()
+  })
+})
+
+describe('knownHostsFile never writes a pattern', () => {
+  it('drops wildcard, negated, marked, listed, hashed and mixed-case hosts whatever put them in the store', () => {
+    const entry = entryOf(ed25519)
+    const text = knownHostsFile({
+      '*:22': entry,
+      '*.example:2222': entry,
+      'srv?:22': entry,
+      '!srv:22': entry,
+      '@cert-authority:22': entry,
+      '@revoked:22': entry,
+      'a.example,b.example:22': entry,
+      '|1|abc=|def=:22': entry,
+      'Host.example:22': entry,
+      'host.example:022': entry,
+      'ok.example:22': entry
+    })
+    expect(text).toBe(`ok.example ssh-ed25519 ${entry.key}\n`)
+  })
+
+  it('still writes IPv4, IPv6, dashes, underscores and non-default ports', () => {
+    const entry = entryOf(ed25519)
+    const text = knownHostsFile({
+      '10.0.0.5:22': entry,
+      'fe80::1:2222': entry,
+      '::1:22': entry,
+      'web-01.int_zone.example:2200': entry
+    })
+    expect(text).toBe(
+      [`10.0.0.5 ssh-ed25519 ${entry.key}`, `[fe80::1]:2222 ssh-ed25519 ${entry.key}`, `::1 ssh-ed25519 ${entry.key}`, `[web-01.int_zone.example]:2200 ssh-ed25519 ${entry.key}`].join('\n') + '\n'
+    )
   })
 })
 

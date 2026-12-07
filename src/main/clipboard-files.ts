@@ -1,5 +1,6 @@
 import { clipboard } from 'electron'
 import { execFile } from 'child_process'
+import { powershellExe } from './local-exe'
 
 const TIMEOUT_MS = 5000
 
@@ -26,7 +27,7 @@ export async function readClipboardFiles(): Promise<string[]> {
     '[System.Windows.Forms.Clipboard]::GetFileDropList()'
   return new Promise((resolve) => {
     execFile(
-      'powershell.exe',
+      powershellExe(),
       ['-NoProfile', '-NonInteractive', '-STA', '-Command', script],
       { timeout: TIMEOUT_MS, windowsHide: true, encoding: 'utf8' },
       (err, stdout) => {

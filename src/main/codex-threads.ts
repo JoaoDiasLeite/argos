@@ -1,5 +1,5 @@
 import { spawn } from 'child_process'
-import { resolveCodex } from './providers/cli-resolve'
+import { forSpawn, resolveCodex } from './providers/cli-resolve'
 
 /**
  * Reading Codex's own list of conversations, through the app-server's `thread/list`.
@@ -90,7 +90,7 @@ export async function listCodexThreads(
   if (!wanted.length) return []
 
   try {
-    const { command, prefixArgs } = resolveCodex()
+    const { command, prefixArgs } = forSpawn(resolveCodex())
     const child = spawn(command, [...prefixArgs, 'app-server'], {
       env: { ...process.env, ...(configDir ? { CODEX_HOME: configDir } : {}) },
       stdio: ['pipe', 'pipe', 'ignore'],

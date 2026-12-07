@@ -11,8 +11,22 @@
  */
 import { randomBytes } from 'crypto'
 import * as path from 'path'
-import type { ClientChannel, SFTPWrapper, Stats } from 'ssh2'
-import { getRemoteClient, sftpList, sftpRead } from './sftp'
+import type { ClientChannel, FileEntryWithStats, SFTPWrapper, Stats } from 'ssh2'
+import { getRemoteClient, holdConnection, releaseConnectionOwner } from './sftp'
+import {
+  boundSftp,
+  recoverOnFreshChannel,
+  SFTP_RECOVER_TIMEOUT_MS,
+  StalledError,
+  writeFsOver,
+  type BoundedSftp
+} from './sftp-bounded'
+import {
+  atomicWrite,
+  describeWriteFailure,
+  SFTP_STEP_TIMEOUT_MS,
+  sftpTransferTimeoutMs
+} from './remote-write-pure'
 import { isSafeRemotePath } from './sftp-pure'
 import { testConnection } from './ssh'
 import { shellJoin } from './ops-gate-pure'
@@ -187,35 +201,6 @@ async function exec(hostId: string, argv: string[], opts: ExecOpts): Promise<Exe
 
 type Fail = { ok: false; error: string }
 
-/**
- * A private SFTP channel on the shared connection, ended after `fn`. Our own rather than
- * sftp.ts's session channel because writes need raw bytes and stat codes that its
- * string-returning helpers do not expose, and sftp.ts is not ours to change.
- */
-async function withSftp<T>(hostId: string, fn: (sftp: SFTPWrapper) => Promise<T>): Promise<T | Fail> {
-  const client = await getRemoteClient(hostId)
-  if (!client.ok) return { ok: false, error: client.error }
-  const sftp = await new Promise<SFTPWrapper | Fail>((resolve) => {
-    try {
-      client.conn.sftp((e, s) => resolve(e ? { ok: false, error: e.message } : s))
-    } catch (e) {
-      resolve({ ok: false, error: message(e) })
-    }
-  })
-  if ('ok' in sftp) return sftp
-  try {
-    return await fn(sftp)
-  } catch (e) {
-    return { ok: false, error: message(e) }
-  } finally {
-    try {
-      sftp.end()
-    } catch {
-      // Channel already gone.
-    }
-  }
-}
-
 const p = {
   stat: (s: SFTPWrapper, f: string) =>
     new Promise<{ st: Stats } | { code: number | string | undefined; error: string }>((resolve) =>
@@ -223,8 +208,6 @@ const p = {
         resolve(e ? { code: (e as Error & { code?: number | string }).code, error: e.message } : { st })
       )
     ),
-  readFile: (s: SFTPWrapper, f: string) =>
-    new Promise<Buffer>((resolve, reject) => s.readFile(f, (e, b) => (e ? reject(e) : resolve(b)))),
   writeFile: (s: SFTPWrapper, f: string, data: Buffer, mode?: number) =>
     new Promise<void>((resolve, reject) =>
       s.writeFile(f, data, mode === undefined ? {} : { mode }, (e) => (e ? reject(e) : resolve()))
@@ -237,68 +220,128 @@ const p = {
     new Promise<string>((resolve, reject) => s.realpath(f, (e, r) => (e ? reject(e) : resolve(r))))
 }
 
-// ─── read / list / write ──────────────────────────────────────────────────────────
-
-async function read(hostId: string, filePath: string, maxBytes: number): Promise<OpsReadResult> {
+/**
+ * `fn` on a private SFTP channel of the shared connection, every request bounded and ended by
+ * `signal` (sftp-bounded.ts), the channel ended after. Private rather than sftp.ts's session
+ * channel because a stalled request ends its channel, and ending the session's would take the
+ * user's Remote Session tab with it.
+ */
+async function onPrivateChannel<T>(hostId: string, signal: AbortSignal | undefined, fn: (b: BoundedSftp) => Promise<T>): Promise<T | Fail> {
+  const opened = await openSftpBounded(hostId, SFTP_STEP_TIMEOUT_MS, signal)
+  if (!opened.ok) return { ok: false, error: new StalledError(opened.reason, SFTP_STEP_TIMEOUT_MS).message }
+  if ('ok' in opened.value) return opened.value
+  const b = boundSftp(opened.value, signal)
   try {
-    const r = await sftpRead(hostId, filePath, maxBytes)
-    if (!r.ok) return { ok: false, error: r.error ?? 'read failed' }
-    if (r.tooLarge) return { ok: true, tooLarge: true }
-    if (r.binary) return { ok: true, binary: true }
-    return { ok: true, content: r.content ?? '' }
+    return await fn(b)
   } catch (e) {
     return { ok: false, error: message(e) }
+  } finally {
+    b.end()
   }
 }
 
-async function list(hostId: string, dir: string): Promise<OpsListResult> {
-  try {
-    const r = await sftpList(hostId, dir)
-    if (!r.ok) return { ok: false, error: r.error ?? 'list failed' }
-    return {
-      ok: true,
-      entries: (r.entries ?? []).map((e) => ({ name: e.name, type: e.type, size: e.size, mtime: e.mtime }))
+// ─── read / list / write ──────────────────────────────────────────────────────────
+
+async function read(hostId: string, filePath: string, maxBytes: number, signal?: AbortSignal): Promise<OpsReadResult> {
+  if (!isSafeRemotePath(filePath)) return { ok: false, error: 'Invalid remote path' }
+  return onPrivateChannel<OpsReadResult>(hostId, signal, async (b) => {
+    let size: number
+    try {
+      size = (await b.call<Stats>(SFTP_STEP_TIMEOUT_MS, (done) => b.sftp.stat(filePath, done))).size
+    } catch (e) {
+      if (e instanceof StalledError) throw e
+      return { ok: false, error: 'Could not stat file' }
     }
-  } catch (e) {
-    return { ok: false, error: message(e) }
-  }
+    if (size > maxBytes) return { ok: true, tooLarge: true }
+    // Sized to the file, so a big read on a slow link is not cut short.
+    const buf = await b.call<Buffer>(sftpTransferTimeoutMs(size), (done) => b.sftp.readFile(filePath, done))
+    if (buf.includes(0)) return { ok: true, binary: true }
+    return { ok: true, content: buf.toString('utf-8') }
+  })
+}
+
+async function list(hostId: string, dir: string, signal?: AbortSignal): Promise<OpsListResult> {
+  if (!isSafeRemotePath(dir)) return { ok: false, error: 'Invalid remote path' }
+  return onPrivateChannel<OpsListResult>(hostId, signal, async (b) => {
+    const items = await b.call<FileEntryWithStats[]>(SFTP_STEP_TIMEOUT_MS, (done) => b.sftp.readdir(dir, done))
+    const entries = items.map((e) => ({ name: e.filename, type: entryType(e.attrs), size: e.attrs.size, mtime: e.attrs.mtime * 1000 }))
+    // Folders first, then by name, as the Remote Session browser lists them.
+    entries.sort((x, y) => {
+      if (x.type === 'directory' && y.type !== 'directory') return -1
+      if (x.type !== 'directory' && y.type === 'directory') return 1
+      return x.name.localeCompare(y.name)
+    })
+    return { ok: true, entries }
+  })
+}
+
+function entryType(st: Stats): string {
+  if (st.isDirectory()) return 'directory'
+  if (st.isSymbolicLink()) return 'symlink'
+  if (st.isFile()) return 'file'
+  return 'other'
 }
 
 /**
- * Backup, then write. The backup keeps the original's permission bits, since it may be a
- * file only root should read. No backup is made for a file that does not exist yet; any
- * other stat failure refuses the write, because "could not back up" must not quietly
- * become "wrote without a backup".
+ * Backup, then write (remote-write-pure.ts): an existing file in place, keeping its owner,
+ * group, mode, label and ACLs; a new one created atomically. A write in place that fails
+ * midway can leave the file empty or incomplete, so the backup comes first: it keeps the
+ * original's permission bits, since it may be a file only root should read, and is checked for
+ * size before the write goes on, and a failure names it. No backup is made for a file that does
+ * not exist yet; any other stat failure refuses the write, because "could not back up" must not
+ * quietly become "wrote without a backup".
  */
-async function write(hostId: string, filePath: string, content: string, backup: boolean): Promise<OpsWriteResult> {
+async function write(hostId: string, filePath: string, content: string, backup: boolean, signal?: AbortSignal): Promise<OpsWriteResult> {
   if (!isSafeRemotePath(filePath)) return { ok: false, error: 'Invalid remote path' }
   const bytes = Buffer.from(content, 'utf-8')
-  return withSftp<OpsWriteResult>(hostId, async (sftp) => {
-    let backupPath: string | undefined
-    let beforeSha256: string | undefined
-    if (backup) {
-      const st = await p.stat(sftp, filePath)
-      if ('st' in st) {
-        if (!st.st.isFile()) return { ok: false, error: `${filePath} is not a regular file` }
-        if (st.st.size > MAX_BACKUP_BYTES) {
-          return { ok: false, error: `${filePath} is ${st.st.size} bytes, too large to back up` }
-        }
-        const before = await p.readFile(sftp, filePath)
-        beforeSha256 = sha256Hex(before)
-        backupPath = backupPathFor(filePath, new Date())
-        await p.writeFile(sftp, backupPath, before, st.st.mode & 0o777)
-      } else if (st.code !== SFTP_NO_SUCH_FILE) {
-        return { ok: false, error: `Could not stat ${filePath} for a backup: ${st.error}` }
-      }
-    }
-    await p.writeFile(sftp, filePath, bytes)
-    return {
-      ok: true,
-      ...(backupPath ? { backupPath } : {}),
-      ...(beforeSha256 ? { beforeSha256 } : {}),
-      afterSha256: sha256Hex(bytes)
-    }
+  let backupPath: string | undefined
+  let beforeSha256: string | undefined
+  const done = await onPrivateChannel(hostId, signal, async (b) => {
+    const fs = writeFsOver(b)
+    return atomicWrite(fs, filePath, bytes, {
+      random: () => randomBytes(8).toString('hex'),
+      beforeReplace: backup
+        ? async (existing) => {
+            if (!existing) return null
+            if (existing.stat.size > MAX_BACKUP_BYTES) return `${filePath} is ${existing.stat.size} bytes, too large to back up`
+            const before = await b.call<Buffer>(sftpTransferTimeoutMs(existing.stat.size), (cb) => b.sftp.readFile(existing.path, cb))
+            const bp = backupPathFor(filePath, new Date())
+            try {
+              await fs.createFile(bp, before, existing.stat.mode & 0o777)
+              const st = await fs.stat(bp)
+              if (st.size !== before.length) return `the backup ${bp} has ${st.size} bytes instead of ${before.length}`
+            } catch (e) {
+              throw new Error(`could not back up ${filePath} to ${bp} (${message(e)}); an incomplete backup may remain there`)
+            }
+            backupPath = bp
+            beforeSha256 = sha256Hex(before)
+            return null
+          }
+        : undefined
+    })
   })
+  if ('reason' in done) {
+    // What the write's own channel could not remove (it stalled, or the link dropped) is
+    // tried once more on a fresh one.
+    const left = done.leftover ? await recoverOnFreshChannel(async () => freshChannel(hostId), done.leftover) : null
+    // A backup taken before the failure is on the server: say where (and, for a file left
+    // partly written, to restore it), since the ledger only records write.backup for a write
+    // that worked.
+    return { ok: false, error: describeWriteFailure(filePath, { ...done, left, ...(backupPath ? { backup: backupPath } : {}) }) }
+  }
+  if (!done.ok) return done
+  return {
+    ok: true,
+    ...(done.created ? { created: true as const } : {}),
+    ...(backupPath ? { backupPath } : {}),
+    ...(beforeSha256 ? { beforeSha256 } : {}),
+    afterSha256: sha256Hex(bytes)
+  }
+}
+
+async function freshChannel(hostId: string): Promise<SFTPWrapper | null> {
+  const o = await openSftpBounded(hostId, SFTP_RECOVER_TIMEOUT_MS)
+  return o.ok && !('ok' in o.value) ? o.value : null
 }
 
 // ─── runScript ────────────────────────────────────────────────────────────────────
@@ -491,5 +534,5 @@ async function reachable(hostId: string, timeoutMs: number): Promise<{ ok: boole
 }
 
 export function createSshBackend(): OpsBackend {
-  return { exec, read, list, write, runScript, reachable, removeUploads }
+  return { exec, read, list, write, runScript, reachable, removeUploads, hold: holdConnection, release: releaseConnectionOwner }
 }

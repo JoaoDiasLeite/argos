@@ -43,20 +43,19 @@ describe('resolvePolicy', () => {
     expect(p.settingSources).toEqual([])
   })
 
-  it('mcp-ask loads only the read-only built-ins and approves the MCP servers', () => {
-    const p = resolvePolicy({ profile: 'mcp-ask', mcpServerNames: ['gitlab'] })
-    expect(p.tools).toEqual(['Read', 'Grep', 'Glob'])
-    for (const t of MUTATING) expect(p.tools).not.toContain(t)
-    expect(p.allowedTools).toContain('mcp__gitlab')
+  it('mcp-ask loads no built-in tool and no settings, and approves only the tools named', () => {
+    const p = resolvePolicy({ profile: 'mcp-ask', mcpToolNames: ['mcp__gitlab__list_issues'] })
+    expect(p.tools).toEqual([])
+    for (const t of MUTATING) expect(p.allowedTools).not.toContain(t)
+    expect(p.settingSources).toEqual([])
+    expect(p.allowedTools).toEqual(['mcp__gitlab__list_issues'])
+    // A whole server is never approved, even when the caller passes server names.
+    expect(resolvePolicy({ profile: 'mcp-ask', mcpServerNames: ['gitlab'] }).allowedTools).toEqual([])
   })
 
   it('the tools restriction reaches the SDK options for both profiles', () => {
     expect(buildClaudeSdkOptions(engineReq(resolvePolicy({ profile: 'headless-reasoning' }))).tools).toEqual([])
-    expect(buildClaudeSdkOptions(engineReq(resolvePolicy({ profile: 'mcp-ask' }))).tools).toEqual([
-      'Read',
-      'Grep',
-      'Glob'
-    ])
+    expect(buildClaudeSdkOptions(engineReq(resolvePolicy({ profile: 'mcp-ask' }))).tools).toEqual([])
   })
 
   it('assistant loads no built-in tool, approves only its own server and caps the turns', () => {
@@ -82,11 +81,11 @@ describe('resolvePolicy', () => {
       strictMcpConfig: true,
       persistSession: false
     })
-    expect(resolvePolicy({ profile: 'mcp-ask', mcpServerNames: ['gitlab'] })).toEqual({
+    expect(resolvePolicy({ profile: 'mcp-ask', mcpToolNames: ['mcp__gitlab__get_issue'] })).toEqual({
       model: 'claude-sonnet-5-5',
-      settingSources: ['project', 'local'],
-      tools: ['Read', 'Grep', 'Glob'],
-      allowedTools: ['mcp__gitlab', 'Read', 'Grep', 'Glob'],
+      settingSources: [],
+      tools: [],
+      allowedTools: ['mcp__gitlab__get_issue'],
       maxTurns: 15,
       strictMcpConfig: true,
       persistSession: false

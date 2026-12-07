@@ -1,6 +1,6 @@
 import type { Client } from 'ssh2'
 import { t } from './i18n'
-import { getRemoteClient, hasPooledSession, releaseUnusedSession } from './sftp'
+import { getRemoteClient, hasPooledSession, holdConnectionFor, releaseUnusedSession } from './sftp'
 import { getStoredHost } from './ssh'
 import { noteVpn, runAndNote, type VpnRunResult } from './vpn-exec'
 import { usableVpns, type VpnAction, type VpnProfile } from './vpn-pure'
@@ -31,11 +31,15 @@ async function withGateway<T>(
   if (entry.count === 0) entry.opened = !hasPooledSession(gatewayId)
   entry.count++
   inUse.set(gatewayId, entry)
+  // Held while the command runs, so the gateway's last tab closing (or an ops run on it
+  // ending) does not cut a VPN going up or down; the release ends it then if nothing else uses it.
+  const release = holdConnectionFor(gatewayId, 'vpn')
   try {
     const res = await getRemoteClient(gatewayId, { interactive })
     if (!res.ok) return failed(t('main.vpn.gatewayFailed', { gateway: host.name, error: res.error }))
     return await work(res.conn, { id: gatewayId, name: host.name }, vpns)
   } finally {
+    release()
     entry.count--
     if (entry.count === 0) {
       inUse.delete(gatewayId)

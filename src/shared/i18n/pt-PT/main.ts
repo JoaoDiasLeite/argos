@@ -39,6 +39,17 @@ const main: Record<keyof typeof en, string> = {
   'notify.trayHint.body':
     'A aplicação continua em execução na área de notificação. Utiliza o ícone para a reabrir ou para sair.',
 
+  'quitGuard.title': 'Sair do Argos?',
+  'quitGuard.runs.one': '{n} intervenção está a decorrer em {servers}.',
+  'quitGuard.runs.other': '{n} intervenções estão a decorrer em {servers}.',
+  'quitGuard.chats.one': '{n} chat ainda está a trabalhar.',
+  'quitGuard.chats.other': '{n} chats ainda estão a trabalhar.',
+  'quitGuard.detailRuns':
+    'Se saíres, param e ficam registadas como interrompidas. Uma alteração em curso num servidor pode ficar a meio.',
+  'quitGuard.detailChats': 'Se saíres, terminam onde estão.',
+  'quitGuard.stay': 'Não sair',
+  'quitGuard.quit': 'Sair mesmo assim',
+
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
   'sshTrust.changed.title': 'A chave SSH do servidor foi alterada',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',
@@ -110,6 +121,7 @@ const main: Record<keyof typeof en, string> = {
   'ipc.prompts.textInvalid': 'O texto do prompt está em falta ou é demasiado longo.',
   'ipc.ai.modelError': 'O modelo devolveu um erro.',
   'ipc.ai.unparsableJson': 'Não foi possível interpretar a resposta do modelo como JSON.',
+  'ipc.ai.timedOut': 'O modelo não respondeu em {s} s e foi parado. Tenta outra vez.',
   'ipc.ai.noForgeMcp':
     'Não foi encontrado nenhum servidor MCP do GitLab ou do GitHub (verificados local e WSL). Configura um na CLI e tenta novamente.',
   'ipc.ai.wslBackfillFailed': 'A execução de preenchimento no WSL falhou.',
@@ -147,6 +159,15 @@ const main: Record<keyof typeof en, string> = {
   'sftp.dialog.save': 'Guardar ficheiro',
   'sftp.dialog.upload': 'Carregar ficheiros',
   'sftp.uploadFailed': 'O carregamento falhou: {names}',
+  'sftp.write.notAFile': '{file} não é um ficheiro normal. Nada foi alterado.',
+  'sftp.write.danglingLink': '{file} é uma ligação para um ficheiro que não existe. Nada foi alterado.',
+  'sftp.write.noAnswer': 'o servidor deixou de responder',
+  'sftp.write.unchanged': 'Não foi possível guardar: {error}. O ficheiro no servidor não foi alterado.',
+  'sftp.write.oldOrNew':
+    'Não foi possível confirmar a gravação: {error}. O ficheiro novo ou não foi criado no servidor ou foi criado com todo o conteúdo. Atualiza a pasta para confirmar.',
+  'sftp.write.partial':
+    'Não foi possível guardar: {error}. O ficheiro no servidor pode ter ficado vazio ou incompleto. Guarda outra vez antes de fechar o editor, que ainda tem o teu texto completo.',
+  'sftp.write.tempLeft': '{message} Pode ter ficado um ficheiro temporário em {temp}.',
 
   'containers.timedOut': 'O servidor não respondeu em 20 s',
   'containers.failed': 'O {runtime} está instalado mas não deu para listar os containers (nem com sudo sem palavra-passe): {detail}',
@@ -278,6 +299,7 @@ const main: Record<keyof typeof en, string> = {
   'terminal.invalidOpsLaunch': 'Arranque de ops inválido para este terminal.',
   'terminal.opsLocalOnly': 'Nesta versão, os terminais de ops correm numa shell local.',
   'terminal.opsNoAntigravity': 'Os terminais de ops não correm no Antigravity: não há como lhe dar as ferramentas de ops só para uma sessão.',
+  'terminal.opsCliTooOld': 'Este Claude Code não consegue limitar as próprias ferramentas, o que um terminal de ops exige: atualiza o Claude Code e tenta de novo.',
   'terminal.noSshHost': 'Não há nenhum anfitrião SSH guardado com o id {id}; pode ter sido eliminado em Servidores.',
   'terminal.opsConfigUnreadable': 'Não é possível ler a configuração de ops em {path}.',
   'terminal.codexHomeFailed': 'Não foi possível preparar a pasta do Codex para este terminal de ops.',
@@ -322,7 +344,7 @@ const main: Record<keyof typeof en, string> = {
   'sessions.title.tooLong': 'Mantém o título abaixo de {max} caracteres.',
   'projects.move.alreadyExists': 'já existe: {path}',
   'updater.readyTitle': 'Atualização pronta',
-  'updater.readyBody': 'O Argos {version} será instalado no próximo reinício.',
+  'updater.readyBody': 'O Argos {version} será instalado no próximo reinício. Clica para abrir as Definições.',
   'updater.availableTitle': 'Atualização disponível',
   'updater.availableBody': 'Saiu o Argos {version}. Clica para abrir a página de transferência.',
   'jumplist.newTerminal': 'Novo terminal',
@@ -334,6 +356,14 @@ const main: Record<keyof typeof en, string> = {
   'profile.error.notArgos': 'Este ficheiro não é um perfil do Argos.',
   'profile.ledgerDayExists': 'Este computador já tem um registo de ops de {date}, por isso o importado não foi adicionado.',
   'profile.assistantFactsFull': 'O Argos guarda no máximo 50 factos, por isso {n} dos importados ficaram de fora.',
+  'profile.hostKeysRefused.one': '{n} chave de servidor do ficheiro não foi importada, porque nenhuma ligação a um servidor a poderia ter guardado assim. Este computador não confia nela.',
+  'profile.hostKeysRefused.other': '{n} chaves de servidor do ficheiro não foram importadas, porque nenhuma ligação a um servidor as poderia ter guardado assim. Este computador não confia nelas.',
+  'profile.folderRefused': 'Esta definição de pasta aponta para uma partilha de rede ou um caminho de dispositivo, por isso não foi importada. Este computador mantém a sua pasta; escolhe outra nas Definições se precisares.',
+  'profile.hostSecretsDropped': 'O ficheiro dá a este servidor outro endereço ou utilizador, por isso a palavra-passe e a frase-passe guardadas aqui não foram mantidas. Volta a introduzi-las quando te ligares.',
+  'profile.hostAddressKept': 'O ficheiro dá a este servidor outro endereço, mas o início de sessão vem de uma credencial partilhada ou do grupo, por isso fica com o endereço que tem aqui. Altera-o em Servidores se mudou mesmo.',
+  'profile.chatIdRefused': 'Esta conversa indica uma sessão com um identificador que o Argos nunca escreve, por isso não foi importada.',
+  'profile.overLimit.one': '{n} servidor, credencial, grupo ou chave de servidor do ficheiro ficou de fora, porque é maior do que o Argos aceita ou a lista é demasiado longa.',
+  'profile.overLimit.other': '{n} servidores, credenciais, grupos ou chaves de servidor do ficheiro ficaram de fora, porque são maiores do que o Argos aceita ou as listas são demasiado longas.',
   'profile.assistantLocalUnreadable': 'Não foi possível ler a cópia deste computador, por isso ficou como estava.',
   'profile.assistantImportBad': 'A cópia no ficheiro está danificada, por isso não foi importada.',
   'profile.error.corrupt': 'O ficheiro do perfil está danificado e não pôde ser lido.',
@@ -350,7 +380,13 @@ const main: Record<keyof typeof en, string> = {
   'cliUpdates.failed.single': 'Não foi possível atualizar o {cli} em {env}. Os detalhes estão em Definições, Geral.',
   'cliUpdates.failed.singleLocal': 'Não foi possível atualizar o {cli} neste computador. Os detalhes estão em Definições, Geral.',
   'cliUpdates.failed.many': 'Não foi possível atualizar {count} CLIs de agente. Os detalhes estão em Definições, Geral.',
-  'labs.off': 'Esta é uma funcionalidade experimental, e está desligada (Definições: o menu Alpha, a partir da versão).'
+  'labs.off': 'Esta é uma funcionalidade experimental, e está desligada (Definições: o menu Alpha, a partir da versão).',
+  'agyInstall.title': 'Instalar o Antigravity?',
+  'agyInstall.message': 'O Antigravity (agy) não está instalado neste computador.',
+  'agyInstall.detail':
+    'O Argos vai executar o instalador da Google para o Antigravity:\n\n{command}\n\nDescarrega de {url}. Isto só te é perguntado uma vez: depois de aceitares, o Argos instala-o sozinho quando faltar.',
+  'agyInstall.dontInstall': 'Não instalar',
+  'agyInstall.install': 'Instalar',
 }
 
 export default main

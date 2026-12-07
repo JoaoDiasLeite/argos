@@ -41,6 +41,17 @@ export default {
   'notify.trayHint.title': 'Argos is still running',
   'notify.trayHint.body': 'The app keeps running in the system tray. Use the tray icon to reopen or quit.',
 
+  'quitGuard.title': 'Quit Argos?',
+  'quitGuard.runs.one': '{n} intervention is running on {servers}.',
+  'quitGuard.runs.other': '{n} interventions are running on {servers}.',
+  'quitGuard.chats.one': '{n} chat is still working.',
+  'quitGuard.chats.other': '{n} chats are still working.',
+  'quitGuard.detailRuns':
+    'Quitting stops them and records them as stopped. A change under way on a server may be left half done.',
+  'quitGuard.detailChats': 'Quitting ends them where they are.',
+  'quitGuard.stay': "Don't quit",
+  'quitGuard.quit': 'Quit anyway',
+
   'sshTrust.storeUnreadable': 'SSH trust store could not be read. Connection refused.',
   'sshTrust.changed.title': 'SSH host key changed',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) presented a different host key. The connection is refused for now.',
@@ -112,6 +123,7 @@ export default {
   'ipc.prompts.textInvalid': 'Prompt text is missing or too long.',
   'ipc.ai.modelError': 'The model returned an error.',
   'ipc.ai.unparsableJson': 'Could not parse the model’s response as JSON.',
+  'ipc.ai.timedOut': 'The model did not answer within {s} s and was stopped. Try again.',
   'ipc.ai.noForgeMcp':
     'No GitLab or GitHub MCP server was found (checked local and WSL). Configure one in the CLI, then try again.',
   'ipc.ai.wslBackfillFailed': 'The WSL backfill run failed.',
@@ -148,6 +160,15 @@ export default {
   'sftp.dialog.save': 'Save file',
   'sftp.dialog.upload': 'Upload files',
   'sftp.uploadFailed': 'Upload failed: {names}',
+  'sftp.write.notAFile': '{file} is not a regular file. Nothing was changed.',
+  'sftp.write.danglingLink': "{file} is a link to a file that doesn't exist. Nothing was changed.",
+  'sftp.write.noAnswer': 'the server stopped answering',
+  'sftp.write.unchanged': "Couldn't save: {error}. The file on the server was not changed.",
+  'sftp.write.oldOrNew':
+    "Couldn't confirm the save: {error}. The new file either wasn't created on the server or was created with all its content. Reload the folder to check.",
+  'sftp.write.partial':
+    "Couldn't save: {error}. The file on the server may now be empty or incomplete. Save again before closing the editor, which still has your full text.",
+  'sftp.write.tempLeft': '{message} A temporary file may remain at {temp}.',
 
   'containers.timedOut': 'No answer from the server within 20 s',
   'containers.failed': '{runtime} is installed but could not list containers (no sudo without a password either): {detail}',
@@ -277,6 +298,7 @@ export default {
   'terminal.invalidOpsLaunch': 'Invalid ops launch for this terminal.',
   'terminal.opsLocalOnly': 'Ops terminals run in a local shell in this version.',
   'terminal.opsNoAntigravity': 'Ops terminals cannot run on Antigravity: it cannot be given the ops tools for one session.',
+  'terminal.opsCliTooOld': 'This Claude Code cannot limit its own tools, which an ops terminal requires: update Claude Code and try again.',
   'terminal.noSshHost': 'No stored SSH host for id {id} — it may have been deleted in Servers.',
   'terminal.opsConfigUnreadable': 'Cannot read the ops config at {path}.',
   'terminal.codexHomeFailed': 'Could not prepare the Codex home for this ops terminal.',
@@ -321,7 +343,7 @@ export default {
   'sessions.title.tooLong': 'Keep the title under {max} characters.',
   'projects.move.alreadyExists': 'already exists: {path}',
   'updater.readyTitle': 'Update ready',
-  'updater.readyBody': 'Argos {version} will install on next restart.',
+  'updater.readyBody': 'Argos {version} will install on next restart. Click to open Settings.',
   'updater.availableTitle': 'Update available',
   'updater.availableBody': 'Argos {version} is out. Click to open the download page.',
   'jumplist.newTerminal': 'New terminal',
@@ -333,6 +355,14 @@ export default {
   'profile.error.notArgos': 'This file is not an Argos profile.',
   'profile.ledgerDayExists': 'This machine already has an ops ledger for {date}, so the imported one was not added.',
   'profile.assistantFactsFull': 'Argos keeps at most 50 facts, so {n} of the imported ones were left out.',
+  'profile.hostKeysRefused.one': '{n} server key in the file was not imported, because no connection to a server could have saved it that way. This machine does not trust it.',
+  'profile.hostKeysRefused.other': '{n} server keys in the file were not imported, because no connection to a server could have saved them that way. This machine does not trust them.',
+  'profile.folderRefused': 'This folder setting points at a network share or a device path, so it was not imported. This machine keeps its own folder; pick another in Settings if you need to.',
+  'profile.hostSecretsDropped': 'The file gives this server another address or user, so the password and passphrase saved for it here were not kept. Enter them again when you connect.',
+  'profile.hostAddressKept': 'The file gives this server another address, but its login comes from a shared credential or its group, so it keeps the address it has here. Change it in Servers if it really moved.',
+  'profile.chatIdRefused': 'This chat names a conversation with an id Argos never writes, so it was not imported.',
+  'profile.overLimit.one': '{n} server, credential, group or server key in the file was left out, because it is larger than Argos accepts or the list is too long.',
+  'profile.overLimit.other': '{n} servers, credentials, groups or server keys in the file were left out, because they are larger than Argos accepts or their lists are too long.',
   'profile.assistantLocalUnreadable': 'The copy on this machine could not be read, so it was left as it was.',
   'profile.assistantImportBad': 'The copy in the file is damaged, so it was not imported.',
   'profile.error.corrupt': 'The profile file is damaged and could not be read.',
@@ -350,4 +380,11 @@ export default {
   'cliUpdates.failed.singleLocal': 'Could not update {cli} on this machine. Details are in Settings, General.',
   'cliUpdates.failed.many': 'Could not update {count} agent CLIs. Details are in Settings, General.',
   'labs.off': 'This is an experimental feature, and it is off (Settings: the Alpha menu, from the version).',
+
+  'agyInstall.title': 'Install Antigravity?',
+  'agyInstall.message': 'Antigravity (agy) is not installed on this computer.',
+  'agyInstall.detail':
+    "Argos will run Google's installer for Antigravity:\n\n{command}\n\nIt downloads from {url}. You are asked this once: after you agree, Argos installs it by itself when it is missing.",
+  'agyInstall.dontInstall': "Don't install",
+  'agyInstall.install': 'Install',
 } satisfies Record<string, string>

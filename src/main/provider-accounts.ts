@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { spawn } from 'child_process'
+import { systemExe } from './local-exe'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -13,6 +14,7 @@ import { openLinuxTerminal } from './linux-desktop'
 import { openMacTerminal } from './mac-terminal'
 import { shownCommand } from './mac-terminal-pure'
 import { agyEnsured, agyLoginBat } from './terminal-ops-pure'
+import { agyLineModeForLaunch } from './agy-install'
 
 /**
  * Multi-account support for Codex and Gemini logins — the Codex/Gemini analog of
@@ -247,7 +249,9 @@ export async function loginProviderAccount(
   if (provider === 'gemini') {
     // Antigravity may not be on this machine at all: the window installs it first when
     // `agy` is missing (agyEnsured), where a bare `agy` only answered "not recognized".
-    return launchLoginTerminal('gemini-default', bareCommand, {}, { bat: agyLoginBat(), sh: agyEnsured('unix', bareCommand) })
+    // The installer runs only if the user agrees to it (agy-install.ts).
+    const mode = await agyLineModeForLaunch()
+    return launchLoginTerminal('gemini-default', bareCommand, {}, { bat: agyLoginBat(mode), sh: agyEnsured('unix', bareCommand, mode) })
   }
   if (!account || !dir) {
     return launchLoginTerminal(`${provider}-default`, bareCommand, {})
@@ -287,7 +291,7 @@ async function launchLoginTerminal(
       // accounts.ts's loginAccount() documents for non-ASCII paths.
       const bat = path.join(os.tmpdir(), `${idForTempFile}-login-${Date.now()}.bat`)
       fs.writeFileSync(bat, script?.bat ?? `@echo off\r\ncall ${command}\r\n`)
-      child = spawn('cmd.exe', ['/c', 'start', '', 'cmd', '/k', bat], {
+      child = spawn(systemExe('cmd.exe'), ['/c', 'start', '', systemExe('cmd.exe'), '/k', bat], {
         detached: true,
         stdio: 'ignore',
         env: { ...process.env, ...envOverride }

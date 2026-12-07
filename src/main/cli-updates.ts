@@ -8,6 +8,7 @@
  * a runbook, not a background task.
  */
 import { spawn } from 'child_process'
+import { systemExe } from './local-exe'
 import { getConfig, isProviderEnabled } from './config'
 import { getWslClaudeRoots, getWslCodexHomes } from './wsl'
 import { PROVIDER_IDS } from '../shared/providers'
@@ -47,7 +48,7 @@ function capture(command: string, args: string[], timeoutMs: number): ReturnType
       // On Windows the child is cmd.exe or wsl.exe and killing it leaves the npm under it
       // running, into the next CLI's install. taskkill takes the whole tree.
       if (process.platform === 'win32' && child.pid) {
-        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
+        spawn(systemExe('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
       } else {
         child.kill()
       }
@@ -68,7 +69,7 @@ function capture(command: string, args: string[], timeoutMs: number): ReturnType
 // only cmd.exe can launch. The lines are constants (see cli-updates-pure.ts).
 const localRunner: Runner = (line, timeoutMs) =>
   process.platform === 'win32'
-    ? capture('cmd.exe', ['/d', '/s', '/c', line], timeoutMs)
+    ? capture(systemExe('cmd.exe'), ['/d', '/s', '/c', line], timeoutMs)
     : capture('/bin/sh', ['-c', line], timeoutMs)
 
 // A login, interactive bash, the same as every other command Argos runs in a distro: nvm
@@ -76,7 +77,7 @@ const localRunner: Runner = (line, timeoutMs) =>
 const wslRunner =
   (distro: string): Runner =>
   (line, timeoutMs) =>
-    capture('wsl.exe', ['-d', distro, '--', 'bash', '-lic', line], timeoutMs)
+    capture(systemExe('wsl.exe'), ['-d', distro, '--', 'bash', '-lic', line], timeoutMs)
 
 /** The distros Argos reads Claude Code or Codex chats from; hidden ones are not among them. */
 async function wslDistros(): Promise<string[]> {

@@ -370,6 +370,8 @@ describe('file result texts', () => {
       'Wrote /x (sha256 abc). Backup of the previous file: /x.bak.'
     )
     expect(writeResultText({ ok: false, error: 'denied' }, '/x')).toEqual({ text: 'write failed: denied', isError: true })
+    // The ledger tells a new file from one written in place.
+    expect(writeResultText({ ok: true, created: true, afterSha256: 'abc' }, '/x').text).toBe('Created /x (sha256 abc).')
   })
 })
 

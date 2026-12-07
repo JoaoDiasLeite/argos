@@ -3,7 +3,7 @@ import { isDevInstance, syncDevFromProd } from './dev-instance'
 import { listExportCandidates, exportProfile, previewImport, applyImport } from './profile-transfer'
 import type { ExportRequest, ImportRequest } from '../shared/profile-transfer'
 import { isProviderId } from '../shared/providers'
-import { app, BrowserWindow, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, nativeImage, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, nativeImage, powerMonitor, session, shell, systemPreferences } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { appIconPath } from './app-icon'
@@ -75,6 +75,17 @@ import {
   buildProjectProbePrompt,
   filterBackfillRows
 } from './sprint-backfill-pure'
+import {
+  BACKFILL_TIMEOUT_MS,
+  PLANNER_ASSIST_TIMEOUT_MS,
+  STANDUP_TIMEOUT_MS,
+  backfillRunRequest,
+  forgeReadToolNames,
+  forgeServerConfig,
+  remoteForPrompt,
+  withTimeout,
+  wslBackfillCwd
+} from './sprint-backfill-run-pure'
 import { Forge, forgeFromRemote, pickForgeServer } from './forge-pure'
 import {
   getStatus,
@@ -243,6 +254,7 @@ import {
   killTerminal,
   listTerminals,
   startCliInTerminal,
+  agyModeForTerminal,
   killAllTerminals,
   setTerminalSecretHintSink,
   terminalSendSecret
@@ -328,7 +340,8 @@ import { MAX_CLIP_BYTES } from './companion-voice-pure'
 import { micAllowedFor, type MicSurface } from './assistant-speech-pure'
 import { cancelVoiceInstall, disposeVoice, installVoiceModels, prepareVoice, setVoiceProgressListener, transcribe, voiceStatus } from './companion-voice'
 import { currentLanguage, t } from './i18n'
-import { initUpdater, getUpdaterState, checkNow, quitAndInstall } from './updater'
+import { initUpdater, getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
+import { liveRunServers, quitConfirmText, quitDecision } from './quit-guard-pure'
 import { getPlanUsageForIpc, startPlanUsageWatcher } from './plan-usage'
 import { getCodexAccountsUsage } from './codex-usage'
 import { getAgyAccountsUsage } from './agy-usage'
@@ -341,6 +354,7 @@ import {
 import { refreshJumpList } from './jumplist'
 import { extendLinuxPath, setOpenAtLogin } from './linux-desktop'
 import { extendDarwinEnv } from './shell-env'
+import { tightenSecretFiles } from './secret-files'
 import {
   mainWindowCloseAction,
   microphoneAccessFromStatus,
@@ -757,6 +771,12 @@ function createWindow(): void {
     })
     if (action === 'proceed') return
     if (action === 'quit') {
+      // Asked here, not in before-quit: by then this window would already be gone.
+      if (quitNeedsGuard()) {
+        e.preventDefault()
+        void guardedQuit(() => app.quit())
+        return
+      }
       isQuitting = true
       return
     }
@@ -781,6 +801,12 @@ function createWindow(): void {
         body: t('main.notify.trayHint.body')
       }).show()
     }
+  })
+  // Windows ends the session without a before-quit: start ending the live runs (best effort,
+  // the process may not outlive it) and never ask from here on.
+  mainWindow.on('session-end', () => {
+    noteSystemShutdown()
+    void drainTerminalOps('app quit')
   })
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -848,6 +874,8 @@ app.whenReady().then(async () => {
   // notification clicks to this checkout's electron.exe.
   if (!is.dev) app.setAsDefaultProtocolClient(PROTOCOL)
   ensureDirs()
+  // Files an older version wrote with the default mode stop being readable by other local users.
+  tightenSecretFiles(app.getPath('userData'))
   startSessionMigration()
   loadAuthState()
   // A Claude Code self-update that renamed the CLI but never wrote the replacement leaves every
@@ -898,6 +926,17 @@ app.whenReady().then(async () => {
   // Before any window exists, so the default menu's clipboard accelerators never get a chance
   // to bind (see installApplicationMenu for why that matters to the terminals).
   installApplicationMenu()
+  // Before the window, so no run of this session has started when it looks. Only the
+  // instance that holds the lock writes the ledger.
+  if (app.hasSingleInstanceLock()) closeInterruptedOpsRuns()
+  // macOS and Linux announce a shutdown: end the live runs and quit without asking, before
+  // a dialog could hold the shutdown up. (Windows sends no before-quit then: see session-end.)
+  powerMonitor.on('shutdown', (e?: { preventDefault?: () => void }) => {
+    noteSystemShutdown()
+    if (terminalOps.size === 0) return
+    e?.preventDefault?.()
+    void guardedQuit(() => app.quit())
+  })
   createWindow()
   // A click that started the app (rather than focusing a running one) arrives here,
   // on this launch's own argv. sendToMainWindow tolerates a renderer that is still
@@ -907,7 +946,11 @@ app.whenReady().then(async () => {
   createOverlayWindow()
   createToastWindow()
   // No-op in dev (see updater.ts) — schedules its own delayed first check + interval.
-  initUpdater(sendToMainWindow)
+  // The "update ready" click opens Settings, where the install button is; it never quits.
+  initUpdater(sendToMainWindow, () => {
+    showMainWindow()
+    sendToMainWindow('app:open-view', 'settings/about')
+  })
   const shortcut = registerOverlayShortcut(getConfig().system.overlayShortcut)
   hasTray = !!createTray(
     {
@@ -922,10 +965,11 @@ app.whenReady().then(async () => {
       onCompanionToday: showCompanionToday,
       onCompanionQuiet: setCompanionQuiet,
       companionQuietUntil,
-      onQuit: () => {
-        isQuitting = true
-        app.quit()
-      }
+      onQuit: () =>
+        void guardedQuit(() => {
+          isQuitting = true
+          app.quit()
+        })
     },
     shortcut
   )
@@ -1018,7 +1062,15 @@ app.on('window-all-closed', () => {
   if (!hasTray && process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
+  // Cmd+Q, the app menu, a second instance's quit: anything that did not come through
+  // guardedQuit is stopped here and asked the same way, then quits again.
+  if (quitNeedsGuard()) {
+    e.preventDefault()
+    void guardedQuit(() => app.quit())
+    return
+  }
+  quitCleared = false
   isQuitting = true
   killAllTerminals()
   remoteShellKillAll()
@@ -1036,6 +1088,139 @@ app.on('will-quit', () => {
   companionScheduler?.stop()
   disposeVoice()
 })
+
+// ─── Quit guard (PROD-13, ARCH-01) ──────────────────────────────────────────────
+//
+// A quit with an intervention live (or a chat working) asks first, and a confirmed one ends
+// the runs properly (abort, run.end, the upload sweep) before the terminals and SSH sessions
+// go, instead of leaving that to race the exit. Every quit path calls guardedQuit;
+// before-quit catches the ones that do not (Cmd+Q, the app menu).
+
+// The operator said quit (or nothing needed asking) and the runs were ended: the before-quit
+// that follows goes ahead and takes it. Dropped after a while in case that quit never came
+// (an update that could not install), so a later quit asks again.
+let quitCleared = false
+// A confirm or a drain in progress: a second Quit meanwhile is not a second dialog.
+let quitGuardBusy = false
+// The OS is shutting down or logging off: never ask then, only end the runs.
+let systemShuttingDown = false
+/** How long a quit waits for live runs to log run.end and sweep their uploads. */
+const QUIT_DRAIN_MS = 5000
+
+/** The OS said it is shutting down. Forgotten after a minute: another app may cancel it. */
+function noteSystemShutdown(): void {
+  systemShuttingDown = true
+  setTimeout(() => (systemShuttingDown = false), 60_000)
+}
+
+/** Each live ops run's servers, as the confirm names them. */
+function quitLiveRuns(): string[][] {
+  return [...terminalOps.values()]
+    .filter((s) => !s.ctx.ended)
+    .map((s) =>
+      liveRunServers({
+        runbook: s.ctx.runbook.ref.name,
+        hosts: [...s.ctx.hosts.byId.values()].map((h) => h.host),
+        ...(s.ctx.scope?.kind === 'host' ? { scopeHostId: s.ctx.scope.hostId } : {}),
+        approvedHostIds: [...s.ctx.approvedHosts]
+      })
+    )
+}
+
+/** Chat terminals whose CLI is working; an intervention's terminal is counted as its run. */
+function quitBusyChats(): number {
+  return busyTerminals().filter((id) => !terminalOps.has(id)).length
+}
+
+function quitNeedsGuard(): boolean {
+  return (
+    quitDecision({
+      liveRuns: quitLiveRuns().length,
+      busyChats: quitBusyChats(),
+      confirmed: quitCleared,
+      systemShutdown: systemShuttingDown
+    }) !== 'proceed'
+  )
+}
+
+/**
+ * End every live ops run as aborted and wait, at most QUIT_DRAIN_MS, for each to log run.end
+ * and sweep its uploads. Before the SSH sessions go: the sweep needs them, and an exec ended
+ * by a disconnect would read as a dropped connection rather than an abort.
+ */
+async function drainTerminalOps(reason: string): Promise<void> {
+  opsExecutor?.abortAll(reason)
+  const ends = [...terminalOps.keys()].map((id) => endTerminalOps(id, { ok: false, aborted: true, error: reason }))
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([Promise.allSettled(ends), new Promise((resolve) => (timer = setTimeout(resolve, QUIT_DRAIN_MS)))])
+  clearTimeout(timer)
+}
+
+/**
+ * Quit through `doQuit`, asking first when an intervention or a working chat would be cut
+ * off (a native confirm, "stay" the default) and ending the live runs before. False when
+ * the operator chose to stay, or a confirm was already open. `confirmed`: the operator
+ * already chose this quit elsewhere, so only the runs are ended.
+ */
+async function guardedQuit(doQuit: () => void, opts: { confirmed?: boolean } = {}): Promise<boolean> {
+  if (quitGuardBusy) return false
+  quitGuardBusy = true
+  try {
+    const runs = quitLiveRuns()
+    const chats = quitBusyChats()
+    const decision = quitDecision({
+      liveRuns: runs.length,
+      busyChats: chats,
+      confirmed: quitCleared || opts.confirmed === true,
+      systemShutdown: systemShuttingDown
+    })
+    if (decision === 'ask') {
+      const text = quitConfirmText(t, runs, chats)
+      const box = {
+        type: 'warning' as const,
+        title: text.title,
+        message: text.message,
+        detail: text.detail,
+        buttons: text.buttons,
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      }
+      // Not parented to a window in the tray or minimized: a sheet on it would not be seen.
+      const win = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() ? mainWindow : null
+      const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box)
+      if (response !== 1) {
+        // Whatever set it on the way here (a closing window, the tray), this is no quit.
+        isQuitting = false
+        return false
+      }
+    }
+    if (decision !== 'proceed') await drainTerminalOps('app quit')
+  } finally {
+    quitGuardBusy = false
+  }
+  // Outside the busy window: app.quit() emits before-quit at once, which must see it clear.
+  quitCleared = true
+  setTimeout(() => (quitCleared = false), 10_000)
+  doQuit()
+  return true
+}
+
+/**
+ * At startup, close the runs the app left open when it last quit, crashed or was killed:
+ * each gets a run.end as interrupted, so history and resume see it ended rather than
+ * running forever (ARCH-01). Before the window exists, so no run of this process has
+ * started yet; the live check stays as a guard all the same.
+ */
+function closeInterruptedOpsRuns(): void {
+  const isLive = (runId: string): boolean => [...terminalOps.values()].some((s) => s.runId === runId)
+  void getOpsLedger()
+    .closeInterruptedRuns(isLive)
+    .then((r) => {
+      if (!r.ok) console.warn(`[ops] could not close interrupted runs: ${r.error}`)
+      else if (r.closed.length) console.log(`[ops] closed ${r.closed.length} run(s) left open by the last session`)
+    })
+}
 
 // ─── Quick-launcher overlay IPC ────────────────────────────────────────────────
 
@@ -2034,7 +2219,12 @@ function notifyCompanion(title: string, body: string): void {
 
 ipcMain.handle('updater:state', () => getUpdaterState())
 ipcMain.handle('updater:check', () => checkNow())
-ipcMain.handle('updater:install', () => quitAndInstall())
+// Asked before quitAndInstall: electron-updater starts the installer first and quits after,
+// so a "stay" in before-quit could no longer take the install back.
+ipcMain.handle('updater:install', async () => {
+  if (installQuits()) await guardedQuit(() => quitAndInstall())
+  else quitAndInstall()
+})
 
 // ─── Dev instance ───────────────────────────────────────────────────────────
 
@@ -2071,9 +2261,16 @@ ipcMain.handle('profile:import-preview', () => previewImport(mainWindow))
 // IPC reply reach the renderer first.
 function relaunchAfterImport(): void {
   setTimeout(() => {
-    app.relaunch()
-    isQuitting = true
-    app.quit()
+    // Not asked: the import is already on disk, and staying would leave the old state in
+    // memory to be saved over it. The live runs are still ended properly first.
+    void guardedQuit(
+      () => {
+        app.relaunch()
+        isQuitting = true
+        app.quit()
+      },
+      { confirmed: true }
+    )
   }, 300)
 }
 ipcMain.handle('profile:import', async (_, req: ImportRequest) => {
@@ -3960,18 +4157,20 @@ ipcMain.handle('terminal:kill', (_, id: string) => {
 ipcMain.handle('terminal:list', () => listTerminals())
 ipcMain.handle(
   'terminal:start-cli',
-  (
+  async (
     _,
     id: string,
     provider: 'claude' | 'codex' | 'gemini',
     resumeSessionId?: string,
     pinSessionId?: string
   ) => {
+    // Antigravity may need its installer: the user is asked first (agy-install.ts).
+    const agyMode = provider === 'gemini' ? await agyModeForTerminal(id) : undefined
     const sid = resumeSessionId || pinSessionId
     if (provider === 'claude' && typeof sid === 'string' && sid) terminalClaudeSessions.set(id, sid)
     // Another CLI in a pty that ran Claude: a hook about that old session is not about it.
     else if (provider !== 'claude') terminalClaudeSessions.delete(id)
-    return startCliInTerminal(id, provider, resumeSessionId, pinSessionId)
+    return startCliInTerminal(id, provider, resumeSessionId, pinSessionId, agyMode)
   }
 )
 
@@ -4342,7 +4541,9 @@ ipcMain.handle(
         permissionMode: 'bypassPermissions'
       })
 
-      const { text, costUsd, isError, errorText } = await collectText(stream)
+      const out = await withTimeout(collectText(stream), abort, PLANNER_ASSIST_TIMEOUT_MS)
+      if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: PLANNER_ASSIST_TIMEOUT_MS / 1000 }), costUsd: 0 }
+      const { text, costUsd, isError, errorText } = out
 
       if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd }
       try {
@@ -4438,7 +4639,9 @@ ipcMain.handle(
         abortController: abort,
         permissionMode: 'bypassPermissions'
       })
-      const { text, costUsd, isError, errorText } = await collectText(stream)
+      const out = await withTimeout(collectText(stream), abort, STANDUP_TIMEOUT_MS)
+      if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: STANDUP_TIMEOUT_MS / 1000 }), costUsd: 0, commitCount: commits.length }
+      const { text, costUsd, isError, errorText } = out
       if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd, commitCount: commits.length }
       try {
         const data = extractJson(text)
@@ -4473,7 +4676,7 @@ ipcMain.handle(
     const model = payload.model || getConfig().defaultModel
 
     // Find the forge MCP wherever it lives — local ~/.claude.json OR a WSL distro's.
-    let servers: { name: string; source: string; url?: string; config?: Record<string, unknown> }[] = []
+    let servers: { name: string; source: string; scope?: string; url?: string; config?: Record<string, unknown> }[] = []
     try {
       servers = await listMcpServers()
     } catch {
@@ -4481,7 +4684,8 @@ ipcMain.handle(
     }
     // Which forge this project actually uses decides which MCP to run against, and
     // every noun in the prompt. The caller can say; otherwise the git remote does.
-    const fromRemote = payload.projectPath ? forgeFromRemote(await getRemoteUrl(payload.projectPath)) : null
+    const remoteUrl = payload.projectPath ? await getRemoteUrl(payload.projectPath) : ''
+    const fromRemote = payload.projectPath ? forgeFromRemote(remoteUrl) : null
     const picked = pickForgeServer(servers, payload.forge ?? fromRemote)
     if (!picked) {
       return {
@@ -4492,23 +4696,26 @@ ipcMain.handle(
     }
     const { server: forgeServer, forge } = picked
 
+    // The run cannot read .git/config itself (no file tool, not in the project folder), so
+    // the remote goes in the prompt, without any credential it holds.
+    const remote = remoteForPrompt(remoteUrl)
     const promptText = payload.probe
-      ? buildProjectProbePrompt(payload.instructions, forge)
-      : buildBacklogBackfillPrompt(payload.instructions, payload.kind ?? 'issues', forge)
+      ? buildProjectProbePrompt(payload.instructions, forge, remote)
+      : buildBacklogBackfillPrompt(payload.instructions, payload.kind ?? 'issues', forge, remote)
+    const readTools = forgeReadToolNames(forgeServer.name, forge)
 
     // ── WSL-hosted MCP: run that distro's own `claude -p` so its stdio server loads.
     // `source` is the distro name for WSL servers, 'local' otherwise.
     if (forgeServer.source && forgeServer.source !== 'local') {
-      const cwd = uncToWslPath(payload.projectPath) ?? undefined
       const res = await runWslOneShot(forgeServer.source, promptText, {
         model,
-        // MCP server + read-only file tools (to read a repo's .git/config); no Bash/Write.
-        // `tools` is what removes the other built-ins; `allowedTools` only auto-approves.
-        tools: ['Read', 'Grep', 'Glob'],
-        allowedTools: [`mcp__${forgeServer.name}`, 'Read', 'Grep', 'Glob'],
+        // No built-in tool at all (`tools` is what removes them; `allowedTools` only
+        // auto-approves), and the distro's $HOME unless the forge server is the project's.
+        tools: [],
+        allowedTools: readTools,
         noAccountConnectors: true,
-        cwd,
-        timeoutMs: 180000
+        cwd: wslBackfillCwd(forgeServer.scope, uncToWslPath(payload.projectPath) ?? undefined),
+        timeoutMs: BACKFILL_TIMEOUT_MS
       })
       if (!res.ok) return { ok: false as const, error: res.error || t('main.ipc.ai.wslBackfillFailed'), costUsd: 0 }
       try {
@@ -4521,11 +4728,9 @@ ipcMain.handle(
       }
     }
 
-    // ── Local MCP: SDK path with the project's (+ global) mcpServers.
-    const mcpServers = mcpServersForProject(payload.projectPath)
-    // The policy is strict, so the picked forge server must be in the set passed in, even
-    // when ~/.claude.json keeps it under another project's key.
-    if (!(forgeServer.name in mcpServers) && forgeServer.config) mcpServers[forgeServer.name] = forgeServer.config
+    // ── Local MCP: SDK path with the forge server alone (sprint-backfill-run-pure.ts).
+    const serverConfig = forgeServerConfig(forgeServer.name, forgeServer.config, mcpServersForProject(payload.projectPath))
+    if (!serverConfig) return { ok: false as const, error: t('main.ipc.ai.noForgeMcp'), costUsd: 0 }
     const abort = new AbortController()
     const env = buildSubprocessEnv()
     // No claude.ai connectors: the forge server comes from ~/.claude.json, never the account.
@@ -4533,7 +4738,7 @@ ipcMain.handle(
     const policy = resolvePolicy({
       profile: 'mcp-ask',
       requestedModel: payload.model,
-      mcpServerNames: Object.keys(mcpServers)
+      mcpToolNames: readTools
     })
     // Account env depends on which provider the resolved model belongs to — `accountId` is
     // interpreted as an account of THAT provider, not always Claude.
@@ -4550,14 +4755,13 @@ ipcMain.handle(
     try {
       const stream = getEngine(providerFor(policy.model)).run({
         prompt: buildPrompt(promptText, undefined, undefined, '') as string,
-        ...policy,
-        cwd: payload.projectPath || os.homedir(),
+        ...backfillRunRequest({ policy, serverName: forgeServer.name, serverConfig, home: os.homedir() }),
         env,
-        abortController: abort,
-        permissionMode: 'bypassPermissions',
-        mcpServers: mcpServers as Record<string, unknown>
+        abortController: abort
       })
-      const { text, costUsd, isError, errorText } = await collectText(stream)
+      const out = await withTimeout(collectText(stream), abort, BACKFILL_TIMEOUT_MS)
+      if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: BACKFILL_TIMEOUT_MS / 1000 }), costUsd: 0 }
+      const { text, costUsd, isError, errorText } = out
       if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd }
       try {
         const data = extractJson(text)

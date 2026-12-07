@@ -105,7 +105,7 @@ describe('buildProxyCommand on Windows', () => {
     expect(res).toEqual({
       ok: true,
       command:
-        '"C:\\Windows\\System32\\OpenSSH\\ssh.exe" -p 2222 -o "UserKnownHostsFile=\\"C:\\Users\\JoãoLeite\\AppData\\Roaming\\argos\\ssh-known-hosts\\"" -o StrictHostKeyChecking=yes -W "[%h]:%p" -- "demo@127.0.0.1"'
+        '"C:\\Windows\\System32\\OpenSSH\\ssh.exe" -p 2222 -o "UserKnownHostsFile=\\"C:\\Users\\JoãoLeite\\AppData\\Roaming\\argos\\ssh-known-hosts\\"" -o "GlobalKnownHostsFile=\\"C:\\Users\\JoãoLeite\\AppData\\Roaming\\argos\\ssh-known-hosts\\"" -o StrictHostKeyChecking=yes -W "[%h]:%p" -- "demo@127.0.0.1"'
     })
   })
 
@@ -183,7 +183,7 @@ describe('buildProxyCommand on sh', () => {
     expect(res).toEqual({
       ok: true,
       command:
-        "'ssh' -p 22 -i '/home/o'\\''brien/.ssh/id key' -o IdentitiesOnly=yes -o 'UserKnownHostsFile=\"/home/me/.config/argos/ssh-known-hosts\"' -o StrictHostKeyChecking=yes -W '[%h]:%p' -- 'ops@gw.example'"
+        "'ssh' -p 22 -i '/home/o'\\''brien/.ssh/id key' -o IdentitiesOnly=yes -o 'UserKnownHostsFile=\"/home/me/.config/argos/ssh-known-hosts\"' -o 'GlobalKnownHostsFile=\"/home/me/.config/argos/ssh-known-hosts\"' -o StrictHostKeyChecking=yes -W '[%h]:%p' -- 'ops@gw.example'"
     })
   })
 

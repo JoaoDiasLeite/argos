@@ -60,3 +60,26 @@ export function parseNumstat(stdout: string): Map<string, NumstatEntry> {
   }
   return out
 }
+
+/**
+ * Options on every git call. quotePath=false keeps accented names readable in the text we
+ * do not parse (patches). fsmonitor=false because a repository's own `core.fsmonitor`
+ * names a command that `status` and `diff` would run, and the folder is not ours.
+ *
+ * Not reachable from the subcommands Argos runs (rev-parse, status, rev-list, diff, show,
+ * ls-files, config --get, log), so not overridden: hooks (only commit, checkout, merge and
+ * friends fire them), core.sshCommand and credential helpers (nothing contacts a remote;
+ * `@{u}` is a local ref), core.pager (stdout is a pipe, never paged), core.editor, and
+ * aliases (git does not let an alias shadow a built-in, and no user text is a subcommand).
+ */
+export const GIT_PREFIX = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false']
+
+/**
+ * The argv for one git call. `diff` and `show` get `--no-ext-diff --no-textconv`: the
+ * repository's `diff.external` and textconv drivers are commands it chooses.
+ */
+export function gitArgv(args: string[]): string[] {
+  const [sub, ...rest] = args
+  const flags = sub === 'diff' || sub === 'show' ? ['--no-ext-diff', '--no-textconv'] : []
+  return [...GIT_PREFIX, ...(sub === undefined ? [] : [sub]), ...flags, ...rest]
+}

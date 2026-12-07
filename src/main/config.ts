@@ -125,7 +125,7 @@ export type { CompanionPrefs } from './companion-types'
 /** A hand-edited config cannot grow the loose runbook list without bound. */
 export const OPS_MAX_RUNBOOK_FOLDERS = 100
 
-interface AppConfig {
+export interface AppConfig {
   defaultModel: string
   limits: UsageLimits
   ui: UiPrefs
@@ -141,6 +141,10 @@ interface AppConfig {
   /** The failures the last launch-time update told the user about (failureSignature), so
    *  one that keeps failing is announced once, not at every launch. */
   cliUpdateFailures?: string
+  /** The user agreed, on this machine, to Argos running Google's installer for Antigravity
+   *  when `agy` is missing (agy-install.ts). Only an explicit true counts; a refusal is
+   *  never stored. */
+  agyInstallConsent?: boolean
   /** Developer mode: seven taps on the version in Settings unlock it, and the version then
    *  opens the Alpha menu. The experiments below are in effect only while it is on; locking
    *  it again keeps their switches as they were. See labs-pure.ts's devModeFromConfig for
@@ -242,6 +246,7 @@ export function loadConfig(): void {
         providers: cleanEnabledProviders(loaded.providers),
         updateClis: loaded.updateClis === true,
         cliUpdateFailures: typeof loaded.cliUpdateFailures === 'string' ? loaded.cliUpdateFailures : undefined,
+        agyInstallConsent: loaded.agyInstallConsent === true,
         devMode: devModeFromConfig(loaded.devMode, loaded.labs),
         labs: loaded.labs === true,
         assistant: loaded.assistant === true,
@@ -339,6 +344,13 @@ export function setUpdateClis(on: boolean): boolean {
   config.updateClis = on === true
   saveConfig()
   return config.updateClis
+}
+
+/** Records that the user agreed to the Antigravity installer. There is no way back to
+ *  false from here: a refusal is simply not stored. */
+export function setAgyInstallConsent(): void {
+  config.agyInstallConsent = true
+  saveConfig()
 }
 
 /** Unlocks developer mode, or locks it again. The experiments' own switches are kept. */

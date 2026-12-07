@@ -4,6 +4,8 @@ import {
   DECIDED_MISSING,
   GENESIS,
   importedLedgerDate,
+  INTERRUPTED_RUN_ERROR,
+  interruptedRunIds,
   interventionOutcome,
   outcomeOf,
   parseImportManifest,
@@ -239,6 +241,39 @@ describe('runEvents', () => {
     expect(r1[0].event.kind).toBe('run.start')
     expect(r1[r1.length - 1].event.kind).toBe('run.end')
     expect(r1.every((l) => l.event.runId === 'r1')).toBe(true)
+  })
+})
+
+describe('interruptedRunIds', () => {
+  const lines = (events: OpsAuditEvent[]): OpsAuditLine[] => parseLedger(ledger(events).text).lines
+  const none = (): boolean => false
+
+  it('picks a run that started and never ended, in start order', () => {
+    const l = lines([
+      start('r1'),
+      start('r2'),
+      { kind: 'plan.approved', runId: 'r2', by: 'user' },
+      start('r3'),
+      { kind: 'run.end', runId: 'r1', ok: true, costUsd: 0 }
+    ])
+    expect(interruptedRunIds(l, none)).toEqual(['r2', 'r3'])
+  })
+
+  it('never picks a run that is live in this process', () => {
+    const l = lines([start('r1'), start('r2')])
+    expect(interruptedRunIds(l, (id) => id === 'r2')).toEqual(['r1'])
+  })
+
+  it('ignores lines of a run whose start is not in view, and finds nothing twice', () => {
+    // r9 started in a day file outside the scan: its lines alone are not a run to close.
+    const before = lines([{ kind: 'plan.approved', runId: 'r9', by: 'user' }, start('r1')])
+    expect(interruptedRunIds(before, none)).toEqual(['r1'])
+    const after = lines([
+      { kind: 'plan.approved', runId: 'r9', by: 'user' },
+      start('r1'),
+      { kind: 'run.end', runId: 'r1', ok: false, costUsd: 0, aborted: true, error: INTERRUPTED_RUN_ERROR }
+    ])
+    expect(interruptedRunIds(after, none)).toEqual([])
   })
 })
 

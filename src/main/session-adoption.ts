@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { powershellExe } from './local-exe'
 import { listLiveSessions } from './live-sessions'
 import { localTerminalPids } from './terminal'
 import { parsePidPairs, pickAdopted, type AdoptionCandidate } from './session-adoption-pure'
@@ -29,7 +30,7 @@ function readProcessTable(): Promise<Map<number, number>> {
   const [cmd, args] =
     process.platform === 'win32'
       ? ([
-          'powershell.exe',
+          powershellExe(),
           [
             '-NoProfile',
             '-NonInteractive',

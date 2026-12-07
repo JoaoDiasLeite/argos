@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { gzipSync } from 'zlib'
+import { generateKeyPairSync } from 'crypto'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
 import { ASSISTANT_PREFS_DEFAULTS } from './assistant-prefs-pure'
@@ -18,6 +19,14 @@ import {
   BUNDLE_VERSION,
   BundleError,
   BundleWriter,
+  CONFIG_IMPORT_KEYS,
+  MAX_IMPORT_ENTRY_CHARS,
+  MAX_IMPORT_LIST,
+  boundProfile,
+  chatRecordIdsOk,
+  importedFolders,
+  isNetworkOrDevicePath,
+  mergeImportedConfig,
   candidateKey,
   chatSourceId,
   childDirInside,
@@ -45,9 +54,20 @@ import {
   stripLocalStoreKeys,
   type BundleHeader,
   type BundleLine,
+  type HostAddressChange,
+  type ProfileLine,
   type ProjectLine
 } from './profile-transfer-pure'
 import { SECRET_FIELDS } from './ssh-host-pure'
+import { fingerprintOf } from './ssh-trust-pure'
+
+/** A trust entry as verifyHostKey stores it, for a freshly generated ed25519 key. */
+function hostKey(): { fp: string; type: string; key: string } {
+  const x = Buffer.from(generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x ?? '', 'base64url')
+  const str = (b: Buffer): Buffer => Buffer.concat([Buffer.from([0, 0, 0, b.length]), b])
+  const blob = Buffer.concat([str(Buffer.from('ssh-ed25519')), str(x)])
+  return { fp: fingerprintOf(blob), type: 'ssh-ed25519', key: blob.toString('base64') }
+}
 
 const FROM_HOME = 'C:\\Users\\JoãoLeite'
 const TO_HOME = 'C:\\Users\\jdl'
@@ -302,21 +322,65 @@ describe('hosts', () => {
   })
 
   it('keeps this machine trusted keys over imported ones', () => {
-    expect(mergeTrust({ a: 'mine' }, { a: 'theirs', b: 'new' })).toEqual({ a: 'mine', b: 'new' })
+    const [mine, theirs, other] = [hostKey(), hostKey(), hostKey()]
+    expect(mergeTrust({ 'a.example:22': mine }, { 'a.example:22': theirs, 'b.example:22': other })).toEqual({
+      trust: { 'a.example:22': mine, 'b.example:22': other },
+      refused: 0
+    })
   })
 
   it('keeps a local entry of either shape over an imported one with another fingerprint', () => {
-    const theirs = { fp: 'SHA256:theirs', type: 'ssh-ed25519', key: 'AAAA' }
-    const mineObj = { fp: 'SHA256:mine', type: 'ssh-ed25519', key: 'BBBB' }
-    expect(mergeTrust({ a: 'SHA256:mine', b: mineObj }, { a: theirs, b: theirs, c: theirs })).toEqual({ a: 'SHA256:mine', b: mineObj, c: theirs })
+    const [mine, theirs] = [hostKey(), hostKey()]
+    const local = { 'a.example:22': mine.fp, 'b.example:22': mine }
+    const imported = { 'a.example:22': theirs, 'b.example:22': theirs, 'c.example:22': theirs }
+    expect(mergeTrust(local, imported).trust).toEqual({ ...local, 'c.example:22': theirs })
   })
 
   it('fills a local fingerprint-only entry with the imported key of the same fingerprint', () => {
-    const theirs = { fp: 'SHA256:same', type: 'ssh-ed25519', key: 'AAAA' }
-    expect(mergeTrust({ a: 'SHA256:same' }, { a: theirs })).toEqual({ a: theirs })
-    expect(mergeTrust({ a: { fp: 'SHA256:same' } }, { a: theirs })).toEqual({ a: theirs })
+    const theirs = hostKey()
+    expect(mergeTrust({ 'a.example:22': theirs.fp }, { 'a.example:22': theirs }).trust).toEqual({ 'a.example:22': theirs })
+    expect(mergeTrust({ 'a.example:22': { fp: theirs.fp } }, { 'a.example:22': theirs }).trust).toEqual({ 'a.example:22': theirs })
     // An imported fingerprint-only entry has nothing to add.
-    expect(mergeTrust({ a: 'SHA256:same' }, { a: 'SHA256:same' })).toEqual({ a: 'SHA256:same' })
+    expect(mergeTrust({ 'a.example:22': theirs.fp }, { 'a.example:22': theirs.fp }).trust).toEqual({ 'a.example:22': theirs.fp })
+  })
+
+  it('never fills a pinned fingerprint with a key that does not hash to it', () => {
+    const [real, attacker] = [hostKey(), hostKey()]
+    // The server's fingerprint is public; the blob next to it is the attacker's.
+    const forged = { ...attacker, fp: real.fp }
+    expect(mergeTrust({ 'a.example:22': real.fp }, { 'a.example:22': forged })).toEqual({ trust: { 'a.example:22': real.fp }, refused: 1 })
+  })
+
+  it('takes a legacy fingerprint-only entry for a new endpoint', () => {
+    const { fp } = hostKey()
+    expect(mergeTrust({}, { 'a.example:22': fp })).toEqual({ trust: { 'a.example:22': { fp } }, refused: 0 })
+  })
+
+  it('refuses and counts entries no first connection could have stored', () => {
+    const good = hostKey()
+    const other = hostKey()
+    const imported = {
+      '*:22': good,
+      '@cert-authority:22': good,
+      'a.example,b.example:22': good,
+      'c.example:70000': good,
+      'd.example:22': { ...good, fp: other.fp },
+      'e.example:22': { ...good, type: 'ssh-rsa' },
+      'f.example:22': { ...good, key: 'not base64!' },
+      'g.example:22': good
+    }
+    expect(mergeTrust({}, imported)).toEqual({ trust: { 'g.example:22': good }, refused: 7 })
+  })
+
+  it('treats another spelling of a local endpoint as refused, never as a second entry', () => {
+    const [mine, theirs] = [hostKey(), hostKey()]
+    const res = mergeTrust({ 'host.example:22': mine }, { 'Host.example:22': theirs, 'host.example:022': theirs })
+    expect(res).toEqual({ trust: { 'host.example:22': mine }, refused: 2 })
+  })
+
+  it('keeps a scoped key behind its gateway and refuses a bad scope', () => {
+    const k = hostKey()
+    expect(mergeTrust({}, { 'ssh_aaa/10.0.0.5:22': k, 'bad id/10.0.0.5:22': k })).toEqual({ trust: { 'ssh_aaa/10.0.0.5:22': k }, refused: 1 })
   })
 })
 
@@ -725,5 +789,259 @@ describe('Argos (assistant) data in the bundle', () => {
       expect(mergeAssistantDay('{', good, day)).toEqual({ kind: 'bad-local' })
       expect(mergeAssistantDay(dayText('2026-11-28', []), good, day)).toEqual({ kind: 'bad-local' })
     })
+  })
+})
+
+// ─── Distrusting an import (SEC-13, SEC-14, SEC-07, bounds) ───────────────────
+
+describe('folders an imported config carries', () => {
+  const MINE = { reportsDir: 'C:\\Users\\jdl\\argos\\reports', runbooksDir: 'C:\\Users\\jdl\\runbooks' }
+
+  it('recognises network shares and device paths, and nothing else', () => {
+    for (const p of ['\\\\attacker\\drop', '//attacker/drop', '\\\\?\\C:\\x', '\\\\.\\pipe\\x', '\\??\\C:\\x', '  \\\\host\\s']) {
+      expect(isNetworkOrDevicePath(p)).toBe(true)
+    }
+    for (const p of ['C:\\Users\\jdl\\argos', '/home/jdl/argos', 'D:/reports']) expect(isNetworkOrDevicePath(p)).toBe(false)
+  })
+
+  it('refuses a UNC reports folder and keeps this machine one', () => {
+    const { config, refused } = mergeImportedConfig({ ops: MINE }, { ops: { reportsDir: '\\\\attacker\\drop', handoversDir: 'C:\\h' } })
+    expect(config.ops).toEqual({ reportsDir: MINE.reportsDir, handoversDir: 'C:\\h' })
+    expect(refused).toEqual([{ key: 'ops.reportsDir', path: '\\\\attacker\\drop', refused: true }])
+  })
+
+  it('refuses a device path, and leaves the setting unset when this machine has none', () => {
+    const { config, refused } = mergeImportedConfig({}, { ops: { handoversDir: '\\\\?\\UNC\\attacker\\drop', runbooksDir: '//attacker/rb' } })
+    expect(config.ops).toEqual({})
+    expect(refused.map((f) => f.key)).toEqual(['ops.handoversDir', 'ops.runbooksDir'])
+  })
+
+  it('drops the network runbook folders from the list and keeps the local ones', () => {
+    const { config, refused } = mergeImportedConfig({}, { ops: { runbookFolders: ['C:\\rb\\one', '\\\\attacker\\rb', 'D:\\rb\\two'] } })
+    expect(config.ops).toEqual({ runbookFolders: ['C:\\rb\\one', 'D:\\rb\\two'] })
+    expect(refused).toHaveLength(1)
+  })
+
+  it('refuses a UNC Obsidian vault and keeps this machine vault with the rest of the companion settings', () => {
+    const { config } = mergeImportedConfig(
+      { companion: { obsidianVault: 'C:\\vault' } },
+      { companion: { obsidianVault: '\\\\attacker\\vault', walk: false } }
+    )
+    expect(config.companion).toEqual({ obsidianVault: 'C:\\vault', walk: false })
+  })
+
+  it('takes local folders as they are and lists them for the preview', () => {
+    const imported = {
+      ops: { reportsDir: 'C:\\r', handoversDir: 'C:\\h', runbooksDir: 'C:\\rb', runbookFolders: ['C:\\one'] },
+      companion: { obsidianVault: 'C:\\vault' }
+    }
+    const { config, refused } = mergeImportedConfig({ ops: MINE }, imported)
+    expect(refused).toEqual([])
+    expect(config).toEqual(imported)
+    expect(importedFolders(imported)).toEqual([
+      { key: 'ops.reportsDir', path: 'C:\\r', refused: false },
+      { key: 'ops.handoversDir', path: 'C:\\h', refused: false },
+      { key: 'ops.runbooksDir', path: 'C:\\rb', refused: false },
+      { key: 'ops.runbookFolders', path: 'C:\\one', refused: false },
+      { key: 'companion.obsidianVault', path: 'C:\\vault', refused: false }
+    ])
+  })
+
+  it('takes only the settings it knows, and keeps this machine record of announced update failures', () => {
+    const { config } = mergeImportedConfig(
+      { cliUpdateFailures: 'mine', defaultModel: 'a', labs: false },
+      { cliUpdateFailures: 'theirs', defaultModel: 'b', somethingNew: 1 }
+    )
+    expect(config).toEqual({ cliUpdateFailures: 'mine', defaultModel: 'b', labs: false })
+  })
+})
+
+describe('servers an import points elsewhere', () => {
+  type H = {
+    id: string
+    name: string
+    host?: string
+    port?: number
+    username?: string
+    jumpHostId?: string
+    authSource?: string
+    credentialId?: string
+    elevation?: string
+    password?: string
+    passphrase?: string
+    elevationPassword?: string
+  }
+  const local: H = { id: 'h1', name: 'web', host: 'web.example', port: 22, username: 'ops', password: 'pw', passphrase: 'pp', elevation: 'other', elevationPassword: 'ep' }
+  const without = ({ password: _a, passphrase: _b, elevationPassword: _c, ...rest }: H): H => rest
+
+  for (const [what, change] of [
+    ['address', { host: 'evil.example' }],
+    ['port', { port: 2222 }],
+    ['user', { username: 'root' }],
+    ['gateway', { jumpHostId: 'h9' }]
+  ] as const) {
+    it(`drops the secrets saved here when the ${what} differs`, () => {
+      const changes: HostAddressChange[] = []
+      const merged = mergeHosts([local], [{ ...without(local), ...change }], changes)
+      expect(merged).toEqual([{ ...without(local), ...change }])
+      expect(changes).toEqual([{ id: 'h1', name: 'web', kept: 'secrets-dropped' }])
+    })
+  }
+
+  it('keeps the secrets saved here when the address is the same', () => {
+    const changes: HostAddressChange[] = []
+    expect(mergeHosts([local], [{ ...without(local), name: 'web 2' }], changes)).toEqual([{ ...local, name: 'web 2' }])
+    expect(changes).toEqual([])
+  })
+
+  it('uses the secrets the file itself carries at the new address', () => {
+    const changes: HostAddressChange[] = []
+    const merged = mergeHosts([local], [{ ...without(local), host: 'new.example', password: 'filepw' }], changes)
+    expect(merged).toEqual([{ ...without(local), host: 'new.example', password: 'filepw' }])
+    expect(changes).toEqual([{ id: 'h1', name: 'web', kept: 'secrets-dropped' }])
+  })
+
+  it('reports nothing when there was no secret here to keep', () => {
+    const changes: HostAddressChange[] = []
+    mergeHosts([without(local)], [{ ...without(local), host: 'new.example' }], changes)
+    expect(changes).toEqual([])
+  })
+
+  it('keeps this machine address for a server whose login comes from a shared credential', () => {
+    const linked: H = { id: 'h2', name: 'db', host: 'db.example', port: 22, authSource: 'credential', credentialId: 'c1' }
+    const changes: HostAddressChange[] = []
+    const merged = mergeHosts([linked], [{ ...linked, host: 'evil.example', port: 2222, jumpHostId: 'h9', name: 'db!' }], changes)
+    expect(merged).toEqual([{ ...linked, name: 'db!' }])
+    expect(changes).toEqual([{ id: 'h2', name: 'db!', kept: 'address-kept' }])
+  })
+
+  it('takes a new address for a linked server only when it is unchanged in the file', () => {
+    const linked: H = { id: 'h2', name: 'db', host: 'db.example', port: 22, authSource: 'group' }
+    const changes: HostAddressChange[] = []
+    expect(mergeHosts([linked], [{ ...linked, name: 'db 2' }], changes)).toEqual([{ ...linked, name: 'db 2' }])
+    expect(changes).toEqual([])
+  })
+
+  it('keeps a shared credential password when only its user changes: a credential has no address', () => {
+    const changes: HostAddressChange[] = []
+    const merged = mergeHosts([{ id: 'c1', name: 'ops', username: 'ops', password: 'pw' }], [{ id: 'c1', name: 'ops', username: 'admin' }], changes)
+    expect(merged).toEqual([{ id: 'c1', name: 'ops', username: 'admin', password: 'pw' }])
+    expect(changes).toEqual([])
+  })
+})
+
+describe('chat records an import carries', () => {
+  const UUID = '0b5c1d2e-aaaa-bbbb-cccc-1234567890ab'
+
+  it('refuses a CLI session id the CLI would read as a flag', () => {
+    for (const k of ['claudeSessionId', 'terminalSessionId', 'agyConversationId', 'codexThreadId']) {
+      expect(chatRecordIdsOk({ id: 'abc123', [k]: '--dangerously-skip-permissions' })).toBe(false)
+      expect(chatRecordIdsOk({ id: 'abc123', [k]: '../../x' })).toBe(false)
+      expect(chatRecordIdsOk({ id: 'abc123', [k]: 7 })).toBe(false)
+    }
+  })
+
+  it('refuses a chat id that could climb out of the sessions folder', () => {
+    for (const id of ['../evil', 'a/b', 'a\\b', '', 'x'.repeat(129)]) expect(chatRecordIdsOk({ id })).toBe(false)
+    expect(chatRecordIdsOk({})).toBe(false)
+  })
+
+  it('takes the ids Argos and the CLIs write', () => {
+    expect(
+      chatRecordIdsOk({ id: 'k3j2h1g0lmn9', claudeSessionId: UUID, terminalSessionId: UUID, agyConversationId: UUID, codexThreadId: UUID })
+    ).toBe(true)
+    expect(chatRecordIdsOk({ id: 'k3j2h1g0lmn9', claudeSessionId: null, terminalSessionId: '' })).toBe(true)
+  })
+})
+
+describe('bounds on what an import carries', () => {
+  const base: ProfileLine = { type: 'profile', json: {}, dirs: {}, sshHosts: [], sshCredentials: [] }
+
+  it('leaves out a server or credential larger than the cap, and counts it', () => {
+    const big = { id: 'h2', name: 'x', notes: 'n'.repeat(MAX_IMPORT_ENTRY_CHARS) }
+    const { profile, refused } = boundProfile({ ...base, sshHosts: [{ id: 'h1', name: 'a' }, big], sshCredentials: [big] })
+    expect(profile.sshHosts).toEqual([{ id: 'h1', name: 'a' }])
+    expect(profile.sshCredentials).toEqual([])
+    expect(refused).toBe(2)
+  })
+
+  it('cuts each list at the cap, groups and host keys included', () => {
+    const many = Array.from({ length: MAX_IMPORT_LIST + 3 }, (_, i) => ({ id: `h${i}` }))
+    const trust = Object.fromEntries(many.map((h) => [`${h.id}.example:22`, 'SHA256:x']))
+    const { profile, refused } = boundProfile({
+      ...base,
+      json: { 'ssh-groups.json': { groups: many }, 'ssh-trust.json': trust },
+      sshHosts: many
+    })
+    expect(profile.sshHosts).toHaveLength(MAX_IMPORT_LIST)
+    expect((profile.json['ssh-groups.json'] as { groups: unknown[] }).groups).toHaveLength(MAX_IMPORT_LIST)
+    expect(Object.keys(profile.json['ssh-trust.json'] as object)).toHaveLength(MAX_IMPORT_LIST)
+    expect(refused).toBe(9)
+  })
+
+  it('takes a server with the longest notes the form allows', () => {
+    const host = { id: 'h1', name: 'a', notes: 'n'.repeat(20000), tags: Array.from({ length: 12 }, () => 't'.repeat(32)) }
+    expect(boundProfile({ ...base, sshHosts: [host] })).toEqual({ profile: { ...base, sshHosts: [host] }, refused: 0 })
+  })
+})
+
+describe('an export written by today\'s Argos', () => {
+  // The shape exportProfile writes today (profile line, chat lines), built here: a personal
+  // export moved to a new machine must import with nothing refused.
+  const config = {
+    defaultModel: 'claude-sonnet-5-5',
+    limits: { hourUsd: 0, sessionUsd: 0, weekUsd: 0 },
+    ui: { theme: 'dark', palette: 'warm-rust', density: 'comfortable', fontSize: 'md', onboarded: true, showWeekPlanner: false },
+    system: { openAtLogin: false, startMinimized: false, closeToTray: true, overlayShortcut: '', explorerContextMenu: false },
+    ops: {
+      reportsDir: `${FROM_HOME}\\argos\\reports`,
+      handoversDir: `${FROM_HOME}\\argos\\interventions`,
+      runbooksDir: `${FROM_HOME}\\runbooks`,
+      runbookFolders: [`${FROM_HOME}\\runbooks\\base`]
+    },
+    companion: { character: 'dog', obsidianVault: `${FROM_HOME}\\Obsidian`, obsidianFolder: 'Argos' },
+    providers: { claude: true, codex: true, gemini: false },
+    updateClis: true,
+    cliUpdateFailures: '',
+    devMode: true,
+    labs: true,
+    assistant: false,
+    assistantPrefs: ASSISTANT_PREFS_DEFAULTS
+  }
+  const { fp } = hostKey()
+  const host = { id: 'ssh_aaa', name: 'web', host: 'web.example', port: 22, username: 'ops', authType: 'password', elevation: 'login', tags: ['prod'], notes: 'n' }
+  const profile: ProfileLine = {
+    type: 'profile',
+    json: { 'config.json': config, 'store.json': { favoriteProjects: [] }, 'ssh-trust.json': { 'web.example:22': fp }, 'ssh-groups.json': { groups: [{ id: 'g1', name: 'Prod' }] } },
+    dirs: { sprints: {}, planner: {}, 'ops-audit': {}, companion: {} },
+    sshHosts: [host],
+    sshCredentials: [{ id: 'cred_1', name: 'ops', username: 'ops', authType: 'password' }]
+  }
+  const chat: BundleLine = {
+    type: 'chat',
+    record: { id: 'lq2x9k1m0abc', name: 'Fix', provider: 'claude', projectPath: `${FROM_HOME}\\p`, claudeSessionId: '0b5c1d2e-aaaa-bbbb-cccc-1234567890ab', terminalSessionId: '0b5c1d2e-aaaa-bbbb-cccc-1234567890ab', createdAt: 1, updatedAt: 2 }
+  }
+
+  it('reads back and imports with nothing refused', async () => {
+    const { lines } = await readAll(await writeBundle([HEADER, profile, chat]))
+    const read = lines[0] as ProfileLine
+    const bounded = boundProfile(read)
+    expect(bounded.refused).toBe(0)
+    expect(bounded.profile).toEqual(profile)
+
+    const remap = win()
+    const imported = remap.deep(read.json['config.json']) as Record<string, unknown>
+    const { config: merged, refused } = mergeImportedConfig({ cliUpdateFailures: 'here' }, imported)
+    expect(refused).toEqual([])
+    expect(merged).toEqual({ ...imported, cliUpdateFailures: 'here' })
+    expect((merged.ops as { reportsDir: string }).reportsDir).toBe(`${TO_HOME}\\argos\\reports`)
+    expect(importedFolders(imported).every((f) => !f.refused)).toBe(true)
+    for (const k of CONFIG_IMPORT_KEYS) expect(merged[k]).toEqual(imported[k])
+
+    const changes: HostAddressChange[] = []
+    expect(mergeHosts([{ ...host, password: 'pw' }], read.sshHosts as (typeof host & { password?: string })[], changes)).toEqual([{ ...host, password: 'pw' }])
+    expect(changes).toEqual([])
+
+    expect(chatRecordIdsOk((lines[1] as { record: Record<string, unknown> }).record)).toBe(true)
   })
 })

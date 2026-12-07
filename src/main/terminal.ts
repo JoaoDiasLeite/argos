@@ -1,5 +1,6 @@
 import * as pty from 'node-pty'
-import { spawnSync } from 'child_process'
+import { isOnPath } from './local-exe'
+import { resolveExe } from './local-exe-pure'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -45,19 +46,24 @@ import {
   OPS_NO_ANTIGRAVITY_ERROR,
   OPS_SETTINGS_FILE,
   opsPluginSettings,
+  opsCliRefusal,
   opsLaunchRefusal,
   parseWslUnc,
   quoteArgs,
   quoteCmd,
   quotePwsh,
   quoteUnix,
+  safeResumeId,
   typedLaunchLine,
   withOpsEnvPrefix,
+  type AgyLineMode,
   type OpsTerminalLaunch,
   type ShellKind
 } from './terminal-ops-pure'
+import { agyLineModeForLaunch } from './agy-install'
 
 import { builtinRunbookDir } from './ops-builtin'
+import { claudeSupportsOpsTools } from './claude-ops-probe'
 
 export type { OpsTerminalLaunch } from './terminal-ops-pure'
 
@@ -518,27 +524,15 @@ export interface CreateTerminalOptions {
 let pwshAvailable: boolean | null = null
 
 function hasPwsh(): boolean {
-  if (pwshAvailable !== null) return pwshAvailable
-  try {
-    const result = spawnSync('where', ['pwsh.exe'], { stdio: 'ignore' })
-    pwshAvailable = result.status === 0
-  } catch {
-    pwshAvailable = false
-  }
+  // Looked up on PATH by Argos itself: `where` searches the current directory first.
+  if (pwshAvailable === null) pwshAvailable = isOnPath('pwsh.exe')
   return pwshAvailable
 }
 
 // Best-effort PATH lookup for a bare command, used only for a diagnostic message —
 // never for deciding whether to launch (that check would race the pty's own PATH).
 function hasCommand(cmd: string): boolean {
-  try {
-    const result = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
-      stdio: 'ignore'
-    })
-    return result.status === 0
-  } catch {
-    return false
-  }
+  return isOnPath(cmd)
 }
 
 /**
@@ -547,29 +541,33 @@ function hasCommand(cmd: string): boolean {
  * node-pty resolves a relative name itself, and gets it wrong in one specific case: if the
  * name also exists relative to *our own* process's current directory, it returns an empty
  * path and the spawn dies with a bare "File not found:". Argos auto-starts at login, and the
- * Run key hands the process C:\Windows\System32 as its cwd — so every shell that lives in
+ * Run key hands the process C:/Windows/System32 as its cwd — so every shell that lives in
  * System32 (wsl.exe, cmd.exe) hit exactly that case while pwsh.exe, which does not, worked.
  * Resolving here leaves node-pty nothing to guess at.
+ *
+ * System32 first, then the absolute PATH entries (a relative one means "the current
+ * directory" and is skipped; see local-exe-pure.ts). Not found keeps the bare name, which
+ * is node-pty's own lookup: this is a shell the user asked for, not a helper Argos runs.
  */
 export function resolveWindowsExe(name: string): string {
   if (process.platform !== 'win32' || path.isAbsolute(name)) return name
-  const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+  const system32 = path.join(process.env.SystemRoot || 'C:/Windows', 'System32')
   // A bare name (`ssh`, as the remote chat terminal asks for) is looked up as `ssh.exe` too:
   // left to node-pty, it failed with "File not found" when the cwd was a home folder whose
   // name has a non-ASCII letter.
-  const names = path.extname(name) ? [name] : [name, `${name}.exe`]
-  for (const dir of [system32, ...(process.env.PATH || '').split(';')]) {
-    if (!dir) continue
-    for (const n of names) {
+  const found = resolveExe(name, {
+    path: [system32, process.env.PATH ?? process.env.Path ?? ''].join(';'),
+    pathExt: '.exe;.com',
+    platform: 'win32',
+    exists: (file) => {
       try {
-        const full = path.join(dir, n)
-        if (fs.statSync(full).isFile()) return full
+        return fs.statSync(file).isFile()
       } catch {
-        // missing or unreadable PATH entry — keep looking
+        return false // missing or unreadable PATH entry — keep looking
       }
     }
-  }
-  return name
+  })
+  return found.ok ? found.path : name
 }
 
 /**
@@ -609,7 +607,8 @@ function opsFlags(ops: OpsTerminalLaunch): string[] {
   return claudeOpsFlags(
     ops.mcpConfigPath,
     fs.existsSync(settings) ? settings : undefined,
-    ops.onBase ? [builtinRunbookDir('intervention')] : []
+    ops.onBase ? [builtinRunbookDir('intervention')] : [],
+    process.platform
   )
 }
 
@@ -668,6 +667,12 @@ export async function createTerminal(
           ? t('main.terminal.opsNoAntigravity')
           : opsRefusal
     return { ok: false, error }
+  }
+  // Claude Code is launched behind a tool allowlist (claudeOpsFlags): one that cannot take
+  // it is turned away, never started with the denylist alone. Only local shells get here.
+  if (opts.ops && (opts.provider ?? 'claude') === 'claude') {
+    const hasTools = await claudeSupportsOpsTools(resolveClaudeBin(), buildSubprocessEnv())
+    if (opsCliRefusal(opts.provider, hasTools)) return { ok: false, error: t('main.terminal.opsCliTooOld') }
   }
   const ops = opts.ops
 
@@ -786,6 +791,20 @@ export async function createTerminal(
       kind = picked.kind
       spawnCwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : defaultChatDir()
       const provider = opts.provider ?? 'claude'
+      // Antigravity missing from this machine: the installer is run only once the user has
+      // agreed (agy-install.ts), so the question comes before anything is spawned.
+      let agyMode: AgyLineMode = 'launch'
+      if (provider === 'gemini') {
+        agyMode = await agyLineModeForLaunch()
+        // Another create for this id may have spawned while the question was open.
+        const raced = terminals.get(id)
+        if (raced) {
+          if (configs.get(id) === sig) {
+            return { ok: true, shell: shellKinds.get(id), cliLaunched: launched.has(id), reused: true, buffer: outputBuffers.get(id) ?? '' }
+          }
+          killTerminal(id)
+        }
+      }
       if (provider === 'claude') {
         const configDir = accountConfigDir(opts.accountId)
         if (configDir) {
@@ -842,7 +861,7 @@ export async function createTerminal(
       const resumePrompt = opsResume ? initialPromptValue(kind, opts.initialPrompt) : null
       const fallbackPrompt = resumePrompt ? initialPromptValue(kind, opts.resumeFallbackPrompt) : null
       const createPrompt = prompt ?? fallbackPrompt
-      const cliCmd = buildCliInvocation(kind, provider, resumeId || pinId, id, !resumeId && !!pinId, ops, !!createPrompt, !!resumePrompt)
+      const cliCmd = buildCliInvocation(kind, provider, resumeId || pinId, id, !resumeId && !!pinId, ops, !!createPrompt, !!resumePrompt, agyMode)
       if (cliCmd && createPrompt) env[INITIAL_PROMPT_ENV] = createPrompt
       if (cliCmd && resumePrompt) env[RESUME_PROMPT_ENV] = resumePrompt
       if (cliCmd && (prompt || resumePrompt)) promptOnCommandLine = true
@@ -1049,12 +1068,6 @@ export function killTerminal(id: string): { ok: boolean } {
   return { ok: true }
 }
 
-// Only characters found in Claude Code session ids (UUID-like) — guards against injecting
-// anything into the shell command line.
-function safeResumeId(v: unknown): string | null {
-  return typeof v === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(v) ? v : null
-}
-
 // quotePwsh / quoteCmd / quoteUnix live in terminal-ops-pure.ts, beside their tests.
 
 // Build the command line to run the provider CLI directly as the pty's own process (local
@@ -1071,7 +1084,8 @@ function buildCliInvocation(
   createFirst = false,
   ops?: OpsTerminalLaunch,
   withPrompt = false,
-  withResumePrompt = false
+  withResumePrompt = false,
+  agyMode: AgyLineMode = 'launch'
 ): string | null {
   if (kind !== 'pwsh' && kind !== 'powershell' && kind !== 'cmd' && kind !== 'unix') return null
 
@@ -1107,8 +1121,9 @@ function buildCliInvocation(
     // `sessionId` is a conversation to resume only when it is not a pinned id to create
     // under (createFirst): agy takes no id for a new conversation, so a pin means nothing
     // to it.
-    // Behind a check that installs it first when this machine does not have it (agyEnsured).
-    return agyEnsured(kind, agyLaunch(createFirst ? '' : sessionId))
+    // Behind a check that installs it first when this machine does not have it (agyEnsured),
+    // as far as the user agreed to that (agyMode: agy-install.ts).
+    return agyEnsured(kind, agyLaunch(createFirst ? '' : sessionId), agyMode)
   }
 
   // codex
@@ -1180,11 +1195,23 @@ function claudeLaunchCommand(
   return `clear; ${claudeChain(kind, sessionId, createFirst, extra)}\n`
 }
 
+/**
+ * What startCliInTerminal's Antigravity line is to do about a missing `agy`, asked of the
+ * user first when it matters: only a local shell whose CLI has not been launched yet. A
+ * WSL distro or an SSH host never gets the installer, so nothing is asked for them.
+ */
+export async function agyModeForTerminal(id: string): Promise<AgyLineMode> {
+  const kind = shellKinds.get(id)
+  if (!kind || kind === 'wsl' || kind === 'ssh' || launched.has(id)) return 'launch'
+  return agyLineModeForLaunch()
+}
+
 export function startCliInTerminal(
   id: string,
   provider: 'claude' | 'codex' | 'gemini',
   resumeSessionId?: string,
-  pinSessionId?: string
+  pinSessionId?: string,
+  agyMode: AgyLineMode = 'launch'
 ): { ok: boolean } {
   if (!isSafeId(id)) return { ok: false }
   const p = terminals.get(id)
@@ -1229,7 +1256,7 @@ export function startCliInTerminal(
     if (provider === 'gemini') {
       // Over a wsl/ssh hop the shell ends with the CLI, as for claude (typedLaunchLine).
       if (kind === 'wsl' || kind === 'ssh') writeLaunch(id, p, typedLaunchLine('agy'))
-      else p.write(`${clear}${agyEnsured(kind, 'agy')}${kind === 'unix' ? '\n' : '\r'}`)
+      else p.write(`${clear}${agyEnsured(kind, 'agy', agyMode)}${kind === 'unix' ? '\n' : '\r'}`)
       return { ok: true }
     }
 

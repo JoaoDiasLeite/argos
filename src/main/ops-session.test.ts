@@ -427,6 +427,18 @@ describe('ops session through callOpsTool', () => {
     expect((await lines()).at(-1)?.event).toMatchObject({ kind: 'run.end', ok: false, aborted: true })
   })
 
+  it('Stop during a stalled read ends the call, and the run can still finish', async () => {
+    const { fake, session, call, abort } = await start({ stallFiles: true })
+    const reading = call('read', { hostId: 'h1', path: '/etc/nginx/nginx.conf' })
+    await new Promise((r) => setTimeout(r, 10))
+    abort.abort()
+    expect(await reading).toEqual({ text: 'read failed: stopped before the server answered', isError: true })
+    // The end of the run sweeps uploads on the same host's queue: it must not wait behind the read.
+    await finishOpsRun(session.ctx, { ok: false, costUsd: 0, aborted: true })
+    expect((await lines()).at(-1)?.event).toMatchObject({ kind: 'run.end', aborted: true })
+    expect(fake.calls.map((c) => c.kind)).toContain('removeUploads')
+  })
+
   it('a sudo that wants a password tells the model to stop', async () => {
     const { call } = await start({ exec: () => ({ exitCode: 1, stderr: 'sudo: a password is required' }) }, async () => ({ allow: true }))
     const res = await call('run', { hostId: 'h1', cmd: 'sudo systemctl reload nginx' })
@@ -1489,5 +1501,53 @@ describe('a runbook that can change a host', () => {
     expect(session.ctx.planRequired).toBe(true)
     expect((await lines())[0].event).not.toHaveProperty('planRequired')
     expect((await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })).text).toMatch(/propose a plan first/)
+  })
+})
+
+describe('connection holds (ARCH-17)', () => {
+  /** Both hosts in a group, so an open scope reaches both. */
+  beforeEach(() => {
+    const policyFile = path.join(rbDir, 'policy.json')
+    const policy = JSON.parse(fs.readFileSync(policyFile, 'utf-8'))
+    policy.hosts.db = ['db-01']
+    fs.writeFileSync(policyFile, JSON.stringify(policy))
+  })
+
+  it('a run holds every host it may reach from its start, and lets go once, after the upload sweep', async () => {
+    const { fake, session } = await start({}, undefined, { scope: { kind: 'open' } })
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'hold h2 ops:run-1'])
+    // The sweep needs the connection: the release comes after it.
+    const sweep = fake.removeUploads.bind(fake)
+    fake.removeUploads = async (hostId) => {
+      fake.holdLog.push(`sweep ${hostId}`)
+      return sweep(hostId)
+    }
+    await finishOpsRun(session.ctx, { ok: true, costUsd: 0 })
+    await finishOpsRun(session.ctx, { ok: false, costUsd: 0, aborted: true })
+    expect(fake.holdLog.slice(2).sort()).toEqual(['release ops:run-1', 'sweep h1', 'sweep h2'])
+    expect(fake.holdLog[fake.holdLog.length - 1]).toBe('release ops:run-1')
+  })
+
+  it('a locked intervention holds only its host', async () => {
+    const { fake, session } = await start({}, undefined, { scope: { kind: 'host', hostId: 'h1' } })
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1'])
+    await finishOpsRun(session.ctx, { ok: true, costUsd: 0 })
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'release ops:run-1'])
+  })
+
+  it('a run refused at the start holds nothing, so nothing is left to release', async () => {
+    const fake = createFakeBackend({ reachable: { h2: false } })
+    const r = await openOpsSession({ ...baseOptions(fake), scope: { kind: 'open' } })
+    expect(r.ok).toBe(false)
+    expect(fake.holdLog).toEqual([])
+  })
+
+  it('a run whose ledger fails on run.end still lets go', async () => {
+    const { fake, session } = await start({}, undefined, { scope: { kind: 'host', hostId: 'h1' } })
+    session.ctx.log = async () => {
+      throw new Error('disk gone')
+    }
+    await expect(finishOpsRun(session.ctx, { ok: true, costUsd: 0 })).rejects.toThrow('disk gone')
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'release ops:run-1'])
   })
 })

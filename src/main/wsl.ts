@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'child_process'
+import { powershellExe, systemExe } from './local-exe'
 import * as fs from 'fs'
 import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
@@ -20,7 +21,7 @@ export function listDistros(): Promise<WslDistro[]> {
   if (!isWindows) return Promise.resolve([])
   return new Promise((resolve) => {
     execFile(
-      'wsl.exe',
+      systemExe('wsl.exe'),
       ['--list', '--verbose'],
       { encoding: 'buffer', windowsHide: true },
       (err, stdoutBuf) => {
@@ -90,7 +91,7 @@ const SKIP_DISTROS = new Set(['docker-desktop', 'docker-desktop-data'])
 export function wslHome(distro: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
-      'wsl.exe',
+      systemExe('wsl.exe'),
       ['-d', distro, '--', 'printenv', 'HOME'],
       { encoding: 'utf8', windowsHide: true, timeout: 8000 },
       (err, stdout) => {
@@ -266,7 +267,7 @@ export function testDistro(distro: string): Promise<{ ok: boolean; message: stri
   return new Promise((resolve) => {
     const startedAt = Date.now()
     execFile(
-      'wsl.exe',
+      systemExe('wsl.exe'),
       ['-d', distro, '--', 'sh', '-c', 'printf "%s@%s" "$(whoami)" "$(hostname)"'],
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
       (err, stdout, stderr) => {
@@ -295,7 +296,7 @@ export function testDistroClaude(distro: string): Promise<{ ok: boolean; message
     // won't start, rather than surfacing a raw SyntaxError stack trace.
     const probe = 'node -v 2>/dev/null || echo __NONODE__; echo __CLAUDE__; claude --version 2>&1 | head -5'
     execFile(
-      'wsl.exe',
+      systemExe('wsl.exe'),
       ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, probe],
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
       (err, stdout, stderr) => {
@@ -403,7 +404,7 @@ export function wslClipboardImageCapable(distro: string): Promise<boolean> {
   if (cached) return cached
   const probe = new Promise<boolean>((resolve) => {
     execFile(
-      'wsl.exe',
+      systemExe('wsl.exe'),
       ['-d', distro, '--', 'sh', '-c', CLIPBOARD_IMAGE_PROBE],
       // Same generous timeout as the other probes: a cold distro has to boot first.
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
@@ -434,7 +435,7 @@ export function runWslOneShot(
   if (!isWindows) return Promise.resolve({ ok: false, text: '', error: t('main.wsl.windowsOnly') })
   return new Promise((resolve) => {
     const cmd = oneShotCommand(opts, !opts.cwd || isWindowsHomeMount(opts.cwd))
-    const child = spawn('wsl.exe', ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, cmd], {
+    const child = spawn(systemExe('wsl.exe'), ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, cmd], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
@@ -505,7 +506,7 @@ export async function wslHistory(distro: string): Promise<{ ok: boolean; command
     const filePath = `${home}/${name}`
     const raw = await new Promise<string | null>((resolve) => {
       execFile(
-        'wsl.exe',
+        systemExe('wsl.exe'),
         ['-d', distro, '--', 'cat', filePath],
         { encoding: 'utf8', windowsHide: true, timeout: 8000 },
         (err, stdout) => resolve(err ? null : stdout)
@@ -530,7 +531,7 @@ export function wslToLinuxPaths(distro: string, paths: string[]): Promise<(strin
   if (!isWindows || !paths.length) return Promise.resolve(null)
   return new Promise((resolve) => {
     execFile(
-      'wsl.exe',
+      systemExe('wsl.exe'),
       ['-d', distro, '-e', 'sh', '-c', 'for p; do wslpath -u "$p" 2>/dev/null || echo; done', 'sh', ...paths],
       // Generous, like the other probes: a cold distro has to boot first.
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
@@ -565,7 +566,7 @@ export function listWslDriveMap(): Promise<Record<string, string>> {
   if (!isWindows) return Promise.resolve({})
   return new Promise((resolve) => {
     execFile(
-      'powershell.exe',
+      powershellExe(),
       [
         '-NoProfile',
         '-NonInteractive',

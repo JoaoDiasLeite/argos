@@ -3,6 +3,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { readJsonFile, writeJsonFileAtomic } from './json-file'
+import { currentEncryptionLevel } from './secret-storage'
+import { decodeApiKey, encodeApiKey } from './secret-files-pure'
+import { writePrivateFileAtomic } from './secret-files'
 
 export type AuthMode = 'claude-code' | 'api-key'
 
@@ -39,26 +42,28 @@ export function setMode(mode: AuthMode): void {
 // ─── Secure API key storage ───────────────────────────────────────────────────
 
 export function setApiKey(key: string): void {
-  if (safeStorage.isEncryptionAvailable()) {
-    const encrypted = safeStorage.encryptString(key)
-    fs.writeFileSync(apiKeyPath, encrypted)
-  } else {
-    // Fallback: store plain (encryption unavailable on this OS/session)
-    fs.writeFileSync(apiKeyPath, Buffer.from(`plain:${key}`, 'utf-8'))
-  }
+  // Without a keyring the key is stored plain (`plain:` prefix); the onboarding and Settings
+  // say so. Written 0600 through a temp file, so it is never readable by others.
+  const level = currentEncryptionLevel()
+  writePrivateFileAtomic(apiKeyPath, encodeApiKey(key, level, (s) => safeStorage.encryptString(s)))
 }
 
 export function getApiKey(): string | null {
   try {
     if (!fs.existsSync(apiKeyPath)) return null
-    const buf = fs.readFileSync(apiKeyPath)
-    if (buf.subarray(0, 6).toString('utf-8') === 'plain:') {
-      return buf.subarray(6).toString('utf-8')
+    const decoded = decodeApiKey(fs.readFileSync(apiKeyPath), currentEncryptionLevel(), (b) => safeStorage.decryptString(b))
+    if (!decoded) return null
+    if (decoded.migrate) {
+      // A plain key under a real keyring: an earlier no-keyring session, or a planted file.
+      // Accepted this once and encrypted now.
+      console.warn('[auth] the API key was stored without encryption; re-encrypting it')
+      try {
+        setApiKey(decoded.key)
+      } catch (e) {
+        console.error(`[auth] could not re-encrypt the API key: ${e instanceof Error ? e.message : String(e)}`)
+      }
     }
-    if (safeStorage.isEncryptionAvailable()) {
-      return safeStorage.decryptString(buf)
-    }
-    return null
+    return decoded.key
   } catch {
     return null
   }

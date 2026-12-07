@@ -15,6 +15,7 @@ import type {
 } from '../shared/profile-transfer'
 import { PROFILE_FILE_EXTENSION } from '../shared/profile-transfer'
 import { t } from './i18n'
+import { plural } from '../shared/i18n'
 import { importLedgerDay } from './ops-audit'
 import { importedLedgerDate } from './ops-audit-pure'
 import { getAllProjects, getSources, type ClaudeSource } from './claude-data'
@@ -66,12 +67,15 @@ import {
   assistantDayRel,
   assistantPrefsAfterImport,
   assistantRel,
+  boundProfile,
   candidateKey,
+  chatRecordIdsOk,
   childDirInside,
   decryptSecrets,
   defaultExportName,
   encryptSecrets,
   fileEntry,
+  importedFolders,
   isRemoteChat,
   isTranscriptRel,
   makePathRemapper,
@@ -80,6 +84,7 @@ import {
   mergeAssistantFacts,
   mergeCompanionList,
   mergeHosts,
+  mergeImportedConfig,
   mergeStore,
   mergeTrust,
   openBundle,
@@ -95,6 +100,7 @@ import {
   type BundleLine,
   type ChatLine,
   type FileLine,
+  type HostAddressChange,
   type OpenedBundle,
   type PathRemapper,
   type ProfileLine,
@@ -537,11 +543,12 @@ function bundleErrorText(e: unknown, file: string): string {
   return t('main.profile.error.read', { path: file, error: errMsg(e) })
 }
 
-/** Open a bundle and read through its profile line, which always comes first. */
+/** Open a bundle and read through its profile line, which always comes first. Its lists are
+ *  capped (boundProfile); `overLimit` counts what the caps left out. */
 async function openForImport(
   file: string,
   skipFiles: boolean
-): Promise<{ ok: true; opened: OpenedBundle; profile: ProfileLine } | { ok: false; error: string }> {
+): Promise<{ ok: true; opened: OpenedBundle; profile: ProfileLine; overLimit: number } | { ok: false; error: string }> {
   try {
     await fs.promises.access(file, fs.constants.R_OK)
   } catch (e) {
@@ -552,7 +559,8 @@ async function openForImport(
     opened = await openBundle(fs.createReadStream(file), { skipFiles })
     const first = await opened.lines.next()
     if (first.done || !first.value || first.value.type !== 'profile') throw new BundleError('corrupt')
-    return { ok: true, opened, profile: first.value }
+    const { profile, refused } = boundProfile(first.value)
+    return { ok: true, opened, profile, overLimit: refused }
   } catch (e) {
     await opened?.lines.return(undefined).catch(() => undefined)
     return { ok: false, error: bundleErrorText(e, file) }
@@ -778,7 +786,9 @@ export async function previewImport(win: BrowserWindow | null): Promise<ImportPr
         servers: profile.sshHosts.length,
         accounts: accountNames,
         hasSecrets: !!profile.secrets,
-        ...assistantPreview(profile)
+        ...assistantPreview(profile),
+        // As applyProfile takes them: remapped to this machine's home first.
+        folders: importedFolders(ctx.remap.deep(profile.json['config.json']))
       }
     }
   } catch (e) {
@@ -844,14 +854,20 @@ async function applyProfile(
   ctx: ImportContext,
   secrets: SecretsPayload | null,
   importedHosts: Imported[],
-  importedCredentials: Imported[]
+  importedCredentials: Imported[],
+  skipped: ImportSkip[]
 ): Promise<void> {
   const { remap } = ctx
   const pj = ctx.profile.json
   const ud = userData()
 
-  // config.json: replaced.
-  if (isPlainObject(pj['config.json'])) await writeJsonAtomic(path.join(ud, 'config.json'), remap.deep(pj['config.json']))
+  // config.json: the settings that travel replace this machine's; a network folder does not.
+  if (isPlainObject(pj['config.json'])) {
+    const local = await readJson(path.join(ud, 'config.json'))
+    const { config, refused } = mergeImportedConfig(isPlainObject(local) ? local : {}, remap.deep(pj['config.json']))
+    await writeJsonAtomic(path.join(ud, 'config.json'), config)
+    for (const f of refused) skipped.push({ name: f.path, reason: t('main.profile.folderRefused') })
+  }
 
   // store.json: key-wise merge.
   if (isPlainObject(pj['store.json'])) {
@@ -873,7 +889,9 @@ async function applyProfile(
   if (isPlainObject(pj['auth-state.json'])) await writeJsonAtomic(path.join(ud, 'auth-state.json'), pj['auth-state.json'])
   if (isPlainObject(pj['ssh-trust.json'])) {
     const local = await readJson(path.join(ud, 'ssh-trust.json'))
-    await writeJsonAtomic(path.join(ud, 'ssh-trust.json'), mergeTrust(isPlainObject(local) ? local : {}, pj['ssh-trust.json']))
+    const { trust, refused } = mergeTrust(isPlainObject(local) ? local : {}, pj['ssh-trust.json'])
+    await writeJsonAtomic(path.join(ud, 'ssh-trust.json'), trust)
+    if (refused) skipped.push({ name: 'ssh-trust.json', reason: plural(t, 'main.profile.hostKeysRefused', refused) })
   }
 
   // Shared credentials first, so the servers that link them never point at a missing one;
@@ -898,8 +916,15 @@ async function applyProfile(
       const host = remap.deep(h) as unknown as StoredSshHost
       return withRestoredSecrets(host, secrets?.ssh[host.id])
     })
-    const res = updateHostsWith((local) => mergeHosts(local, incoming))
+    let changes: HostAddressChange[] = []
+    const res = updateHostsWith((local) => {
+      changes = []
+      return mergeHosts(local, incoming, changes)
+    })
     if (!res.ok) throw new Error(res.error)
+    for (const c of changes) {
+      skipped.push({ name: c.name, reason: t(c.kept === 'secrets-dropped' ? 'main.profile.hostSecretsDropped' : 'main.profile.hostAddressKept') })
+    }
   }
   if (secrets?.apiKey) setApiKey(secrets.apiKey)
 }
@@ -1053,10 +1078,11 @@ async function applyAssistant(ctx: ImportContext, skipped: ImportSkip[]): Promis
   }
 }
 
-/** One chat record (and its archived transcript): add-only by id. */
-async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<void> {
+/** One chat record (and its archived transcript): add-only by id. False when it is refused
+ *  for an id of a shape Argos never writes (chatRecordIdsOk). */
+async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<boolean> {
   const record = chat.record
-  if (typeof record.id !== 'string' || !CHAT_ID.test(record.id)) return
+  if (!chatRecordIdsOk(record)) return false
   const next = ctx.remap.deep(record)
   const mdName = chat.archivedMd ? safeMdName(chat.archivedMd.name) : null
   if (mdName && chat.archivedMd && typeof chat.archivedMd.text === 'string') {
@@ -1065,6 +1091,7 @@ async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<void> {
     next.archivedTranscript = mdPath
   }
   await writeIfAbsent(path.join(sessionsDir(), `${record.id}.json`), JSON.stringify(next, null, 2))
+  return true
 }
 
 interface ProjectState {
@@ -1133,9 +1160,10 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
   }
 
   const skipped: ImportSkip[] = []
+  if (open.overLimit) skipped.push({ name: path.basename(req.path), reason: plural(t, 'main.profile.overLimit', open.overLimit) })
   try {
     const ctx = await planProfile(opened.header, profile)
-    await applyProfile(ctx, secrets, importedHosts, importedCredentials)
+    await applyProfile(ctx, secrets, importedHosts, importedCredentials, skipped)
     await applyProfileDirs(ctx, skipped, path.basename(req.path))
     await applyAssistant(ctx, skipped)
 
@@ -1159,10 +1187,10 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
 
 async function applyLine(ctx: ImportContext, line: BundleLine, projects: Map<number, ProjectState>, skipped: ImportSkip[]): Promise<void> {
   if (line.type === 'chat') {
+    const name = typeof line.record.name === 'string' && line.record.name ? line.record.name : String(line.record.id)
     try {
-      await applyChat(ctx, line)
+      if (!(await applyChat(ctx, line))) skipped.push({ name, reason: t('main.profile.chatIdRefused') })
     } catch (e) {
-      const name = typeof line.record.name === 'string' && line.record.name ? line.record.name : String(line.record.id)
       skipped.push({ name, reason: errMsg(e) })
     }
     return
