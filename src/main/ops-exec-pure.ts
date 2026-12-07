@@ -83,6 +83,14 @@ export interface OpsBackend {
    * own housekeeping: it takes no paths, so nothing outside its own uploads can be named.
    */
   removeUploads(hostId: string): Promise<{ removed: string[]; left: string[] }>
+  /**
+   * Keep the host's connection open for `owner` (an ops run) until `release`, so a Remote
+   * Session tab closing on the same host does not end it under the run (ARCH-17). Optional:
+   * a backend with no shared connection has nothing to hold.
+   */
+  hold?(hostId: string, owner: string): void
+  /** Let go of every hold `owner` took; a connection nothing else uses then ends. Idempotent. */
+  release?(owner: string): void
 }
 
 /** An ExecResult for a command that never produced anything. */
@@ -372,7 +380,9 @@ export function createExecutor(backend: OpsBackend): OpsExecutor {
       withApp(opts, (o) => backend.runScript(hostId, name, content, args, o, hooks)),
     reachable: (hostId, timeoutMs) => backend.reachable(hostId, timeoutMs),
     // Not tied to the app-wide abort: cleanup is what runs after a Stop.
-    removeUploads: (hostId) => backend.removeUploads(hostId)
+    removeUploads: (hostId) => backend.removeUploads(hostId),
+    hold: (hostId, owner) => backend.hold?.(hostId, owner),
+    release: (owner) => backend.release?.(owner)
   }
   return {
     backend: wrapped,

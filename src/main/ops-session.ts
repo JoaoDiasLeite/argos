@@ -51,6 +51,7 @@ import type { LoadedRunbook, LoadRunbookResult } from './ops-runbook-pure'
 import type { OpsExecutor } from './ops-exec-pure'
 import type { OpsLedger } from './ops-audit'
 import { hostApprovalContext, hostDeniedReason, outOfScopeReason, scopeVerdict } from './ops-scope-pure'
+import { opsRunHold } from './ssh-holds-pure'
 import type { OpsAuditEvent, OpsAuditLine, OpsHostRef, OpsLoggedPlanStep, OpsScope, OpsToolName } from './ops-types'
 import { makeT, type TFunction } from '../shared/i18n'
 
@@ -367,13 +368,15 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
       ...(opts.syslog ? { syslog: { ...opts.syslog, probes: new Map(), warned: new Set() } } : {})
     }
 
-    return {
-      ok: true,
-      ctx,
-      canUseTool: makeOpsCanUseTool(ctx, opts),
-      operatorCanUseTool: makeOpsCanUseTool(ctx, opts, true),
-      tools: createOpsToolHandlers(ctx)
-    }
+    const canUseTool = makeOpsCanUseTool(ctx, opts)
+    const operatorCanUseTool = makeOpsCanUseTool(ctx, opts, true)
+    const tools = createOpsToolHandlers(ctx)
+    // The run holds the pooled connection of every host it may reach until finishOpsRun, so a
+    // Remote Session tab closing on one of them does not end it under a command (ARCH-17).
+    // Taken last: from here the caller has the ctx, and every end of a run goes through
+    // finishOpsRun, which lets go.
+    for (const h of inReach) opts.executor.backend.hold?.(h.host.id, opsRunHold(runId))
+    return { ok: true, ctx, canUseTool, operatorCanUseTool, tools }
   } catch (e) {
     return { ok: false, error: t('runbook.session.startFailed', { error: message(e) }) }
   }
@@ -842,17 +845,23 @@ export async function finishOpsRun(
   ctx.sudoPasswords.clear()
   if (ctx.ended) return { ok: true }
   ctx.ended = true
-  const logged = await ctx.log({
-    kind: 'run.end',
-    runId: ctx.runId,
-    ok: result.ok,
-    costUsd: result.costUsd,
-    ...(result.usage ? { usage: result.usage } : {}),
-    ...(result.aborted ? { aborted: true } : {}),
-    ...(result.error ? { error: result.error } : {})
-  })
-  await removeRunUploads(ctx)
-  return logged
+  try {
+    const logged = await ctx.log({
+      kind: 'run.end',
+      runId: ctx.runId,
+      ok: result.ok,
+      costUsd: result.costUsd,
+      ...(result.usage ? { usage: result.usage } : {}),
+      ...(result.aborted ? { aborted: true } : {}),
+      ...(result.error ? { error: result.error } : {})
+    })
+    await removeRunUploads(ctx)
+    return logged
+  } finally {
+    // After the sweep, which needs the connection. A host no tab holds is disconnected now:
+    // before, a run with no tab open left its connections open until the app quit.
+    ctx.executor.backend.release?.(opsRunHold(ctx.runId))
+  }
 }
 
 /**
