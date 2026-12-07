@@ -151,6 +151,15 @@ export default {
   'sftp.dialog.save': 'Save file',
   'sftp.dialog.upload': 'Upload files',
   'sftp.uploadFailed': 'Upload failed: {names}',
+  'sftp.write.notAFile': '{file} is not a regular file. Nothing was changed.',
+  'sftp.write.danglingLink': "{file} is a link to a file that doesn't exist. Nothing was changed.",
+  'sftp.write.noAnswer': 'the server stopped answering',
+  'sftp.write.unchanged': "Couldn't save: {error}. The file on the server was not changed.",
+  'sftp.write.oldOrNew':
+    "Couldn't confirm the save: {error}. The new file either wasn't created on the server or was created with all its content. Reload the folder to check.",
+  'sftp.write.partial':
+    "Couldn't save: {error}. The file on the server may now be empty or incomplete. Save again before closing the editor, which still has your full text.",
+  'sftp.write.tempLeft': '{message} A temporary file may remain at {temp}.',
 
   'containers.timedOut': 'No answer from the server within 20 s',
   'containers.failed': '{runtime} is installed but could not list containers (no sudo without a password either): {detail}',

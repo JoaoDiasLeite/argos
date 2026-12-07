@@ -427,6 +427,18 @@ describe('ops session through callOpsTool', () => {
     expect((await lines()).at(-1)?.event).toMatchObject({ kind: 'run.end', ok: false, aborted: true })
   })
 
+  it('Stop during a stalled read ends the call, and the run can still finish', async () => {
+    const { fake, session, call, abort } = await start({ stallFiles: true })
+    const reading = call('read', { hostId: 'h1', path: '/etc/nginx/nginx.conf' })
+    await new Promise((r) => setTimeout(r, 10))
+    abort.abort()
+    expect(await reading).toEqual({ text: 'read failed: stopped before the server answered', isError: true })
+    // The end of the run sweeps uploads on the same host's queue: it must not wait behind the read.
+    await finishOpsRun(session.ctx, { ok: false, costUsd: 0, aborted: true })
+    expect((await lines()).at(-1)?.event).toMatchObject({ kind: 'run.end', aborted: true })
+    expect(fake.calls.map((c) => c.kind)).toContain('removeUploads')
+  })
+
   it('a sudo that wants a password tells the model to stop', async () => {
     const { call } = await start({ exec: () => ({ exitCode: 1, stderr: 'sudo: a password is required' }) }, async () => ({ allow: true }))
     const res = await call('run', { hostId: 'h1', cmd: 'sudo systemctl reload nginx' })

@@ -604,7 +604,7 @@ export function listResultText(r: OpsListResult): { text: string; isError: boole
 export function writeResultText(r: OpsWriteResult, p: string): { text: string; isError: boolean } {
   if (!r.ok) return { text: fileFailureText('write', r.error), isError: true }
   const backup = r.backupPath ? ` Backup of the previous file: ${r.backupPath}.` : ''
-  return { text: `Wrote ${p} (sha256 ${r.afterSha256}).${backup}`, isError: false }
+  return { text: `${r.created ? 'Created' : 'Wrote'} ${p} (sha256 ${r.afterSha256}).${backup}`, isError: false }
 }
 
 /**

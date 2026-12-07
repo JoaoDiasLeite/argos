@@ -150,6 +150,15 @@ const main: Record<keyof typeof en, string> = {
   'sftp.dialog.save': 'Guardar ficheiro',
   'sftp.dialog.upload': 'Carregar ficheiros',
   'sftp.uploadFailed': 'O carregamento falhou: {names}',
+  'sftp.write.notAFile': '{file} não é um ficheiro normal. Nada foi alterado.',
+  'sftp.write.danglingLink': '{file} é uma ligação para um ficheiro que não existe. Nada foi alterado.',
+  'sftp.write.noAnswer': 'o servidor deixou de responder',
+  'sftp.write.unchanged': 'Não foi possível guardar: {error}. O ficheiro no servidor não foi alterado.',
+  'sftp.write.oldOrNew':
+    'Não foi possível confirmar a gravação: {error}. O ficheiro novo ou não foi criado no servidor ou foi criado com todo o conteúdo. Atualiza a pasta para confirmar.',
+  'sftp.write.partial':
+    'Não foi possível guardar: {error}. O ficheiro no servidor pode ter ficado vazio ou incompleto. Guarda outra vez antes de fechar o editor, que ainda tem o teu texto completo.',
+  'sftp.write.tempLeft': '{message} Pode ter ficado um ficheiro temporário em {temp}.',
 
   'containers.timedOut': 'O servidor não respondeu em 20 s',
   'containers.failed': 'O {runtime} está instalado mas não deu para listar os containers (nem com sudo sem palavra-passe): {detail}',

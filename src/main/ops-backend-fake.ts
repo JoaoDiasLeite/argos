@@ -29,6 +29,8 @@ export interface FakeScript {
   reachable?: Record<string, boolean>
   /** Simulated latency of exec/runScript. Past the call's timeoutMs it becomes a timeout. */
   delayMs?: number
+  /** read, list and write never answer until their signal aborts (a hung mount). */
+  stallFiles?: boolean
 }
 
 export interface FakeCall {
@@ -59,6 +61,15 @@ function wait(ms: number, signal: AbortSignal): Promise<'done' | 'aborted'> {
       resolve('aborted')
     }
     signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/** Never settles on its own: only the signal ends it, as only Stop ends a stalled SFTP call. */
+function stalled(signal: AbortSignal | undefined): Promise<{ ok: false; error: string }> {
+  return new Promise((resolve) => {
+    const stop = (): void => resolve({ ok: false, error: 'stopped before the server answered' })
+    if (signal?.aborted) stop()
+    else signal?.addEventListener('abort', stop, { once: true })
   })
 }
 
@@ -128,8 +139,9 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       return respond(argv, opts)
     },
 
-    async read(hostId, p, maxBytes) {
+    async read(hostId, p, maxBytes, signal) {
       calls.push({ kind: 'read', hostId, args: { path: p, maxBytes } })
+      if (script.stallFiles) return stalled(signal)
       const content = files[p]
       if (content === undefined) return { ok: false, error: 'No such file' }
       if (Buffer.byteLength(content, 'utf-8') > maxBytes) return { ok: true, tooLarge: true }
@@ -137,8 +149,9 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       return { ok: true, content }
     },
 
-    async list(hostId, dir) {
+    async list(hostId, dir, signal) {
       calls.push({ kind: 'list', hostId, args: { path: dir } })
+      if (script.stallFiles) return stalled(signal)
       const prefix = dir.endsWith('/') ? dir : `${dir}/`
       const seen = new Map<string, OpsListEntry>()
       for (const [f, content] of Object.entries(files)) {
@@ -157,8 +170,9 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       return { ok: true, entries: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)) }
     },
 
-    async write(hostId, p, content, backup) {
+    async write(hostId, p, content, backup, signal) {
       calls.push({ kind: 'write', hostId, args: { path: p, content, backup } })
+      if (script.stallFiles) return stalled(signal)
       if (!path.posix.isAbsolute(p)) return { ok: false, error: 'Invalid remote path' }
       let backupPath: string | undefined
       let beforeSha256: string | undefined
@@ -171,6 +185,7 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       files[p] = content
       return {
         ok: true,
+        ...(before === undefined ? { created: true as const } : {}),
         ...(backupPath ? { backupPath } : {}),
         ...(beforeSha256 ? { beforeSha256 } : {}),
         afterSha256: sha256Hex(content)
