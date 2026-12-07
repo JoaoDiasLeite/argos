@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { OpsLiveEvent } from '../types'
+import { trimOpsEvents } from '../lib/ops-events-cap-pure'
 
 // The live lines of every ops run seen since this module first loaded, per terminal (the
 // terminal id is the ops session's appSessionId). Held at module level rather than in a
@@ -7,6 +8,8 @@ import type { OpsLiveEvent } from '../types'
 // the subscription outlives any one mount. Lines from before this app start come from the
 // ledger, merged in once per session.
 const buffers = new Map<string, OpsLiveEvent[]>()
+// The keys of what each buffer holds, so a duplicate is spotted without scanning the list.
+const keys = new Map<string, Set<string>>()
 const listeners = new Set<(appSessionId: string) => void>()
 // Sessions whose ledger history was already merged into the buffer (or is being fetched).
 const historyState = new Map<string, Promise<void>>()
@@ -14,6 +17,13 @@ let subscribed = false
 
 const eventKey = (e: OpsLiveEvent): string =>
   `${e.line?.prev}|${e.line?.at}|${e.line?.event?.kind}|${e.line?.event?.callId ?? ''}`
+
+/** Stores a session's buffer, bounded, and rebuilds its duplicate index to match. */
+function setBuffer(appSessionId: string, list: OpsLiveEvent[]): void {
+  const bounded = trimOpsEvents(list)
+  buffers.set(appSessionId, bounded)
+  keys.set(appSessionId, new Set(bounded.map(eventKey)))
+}
 
 /** Fetches the session's past ledger lines once and puts them BEFORE any live ones. */
 function loadHistory(appSessionId: string): Promise<void> {
@@ -25,7 +35,7 @@ function loadHistory(appSessionId: string): Promise<void> {
         if (!res.ok) return
         const seen = new Set(res.events.map(eventKey))
         const live = (buffers.get(appSessionId) ?? []).filter((e) => !seen.has(eventKey(e)))
-        buffers.set(appSessionId, [...res.events, ...live])
+        setBuffer(appSessionId, [...res.events, ...live])
         listeners.forEach((fn) => fn(appSessionId))
       })
       .catch(() => {
@@ -43,8 +53,17 @@ function ensureSubscribed(): void {
     if (!data || typeof data.appSessionId !== 'string') return
     const list = buffers.get(data.appSessionId) ?? []
     const key = eventKey(data)
-    if (list.some((e) => eventKey(e) === key)) return
-    buffers.set(data.appSessionId, [...list, data])
+    let seen = keys.get(data.appSessionId)
+    if (!seen) {
+      seen = new Set(list.map(eventKey))
+      keys.set(data.appSessionId, seen)
+    }
+    if (seen.has(key)) return
+    seen.add(key)
+    const next = [...list, data]
+    const trimmed = trimOpsEvents(next)
+    if (trimmed === next) buffers.set(data.appSessionId, next)
+    else setBuffer(data.appSessionId, trimmed)
     listeners.forEach((fn) => fn(data.appSessionId))
   })
 }
