@@ -1,5 +1,7 @@
 # Open items — the leftovers with margin, closed in 3.5.0
 
+**Status: done, released in 3.5.0.**
+
 _Planned 2026-11-09 by Fable from the owner's brief "planeia tudo o que tens aqui
 [funcionalidades existentes com margem] e mete subagentes opus e sonnet a trabalhar nisso".
 Every file:line below was read on 2026-11-09 at `3.1.0` (unreleased) / `6b76e53`, rebased onto 3.4.0 (`bb4b26d`) on the same day. One

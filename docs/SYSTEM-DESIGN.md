@@ -35,7 +35,8 @@ a 22–45 % border of the same. Routine rows stay untinted.
 
 Sheets, not modals. A document or a decision that needs room opens as a right-hand sheet
 over the content (`--bg-1`, 1 px `--border` on the left, a soft shadow); it has its own
-close control and is never dismissed by clicking the scrim. Modals are for the rare
+close control, and Esc or a click on the scrim closes it too (a sheet holding unsaved
+work guards its own close). Modals are for the rare
 blocking question with no context of its own (a password). Toasts exist only while the
 window is hidden and withdraw when it is focused.
 

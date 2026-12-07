@@ -1,5 +1,7 @@
 # Intervention history — resume an intervention, refer to past ones
 
+**Status: done, released in 3.0.0** (resume an intervention, refer to earlier ones).
+
 _Planned 2026-11-03 after the owner asked for "forma de retomar intervenções ou referir
 intervenções passadas". Decisions closed with the owner the same day (§2). Implemented in
 the batches of §6, one commit each, each compiling on its own._
