@@ -1,5 +1,7 @@
 # Feature audit — what to keep, hide or remove
 
+**Status: done.** The keep, hide and remove calls were carried out in 2.0.0 (the status pill followed in 2.6.0); see section 7. Kept as a record of the inventory.
+
 _Inventory as of 2026-10-02 (after the ops work, 1.16.4 unreleased). Read-only: nothing here
 is a decision yet. Fill the **Call** column with `keep`, `hide` (behind a module profile) or
 `remove`, then the cleanup lands one removal per commit in 1.17.0._

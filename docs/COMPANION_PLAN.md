@@ -8,7 +8,7 @@ the desktop." Every file reference was read on 2026-11-02 at
 `2.9.1` / `1787e6c`. Claims flagged **[unverified]** need a 20-minute spike before the
 batch that depends on them starts._
 
-**Status (2026-11-03): built.** Batches A to L are on `main` for 3.0.0 (unreleased). §8 and
+**Status (2026-11-03): built.** Batches A to L were released in 3.0.0. §8 and
 §9.4 describe what was built; the rest is the design as written before it, with the spike
 results and §10's decisions folded in where they changed it.
 

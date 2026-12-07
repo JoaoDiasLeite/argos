@@ -1,5 +1,7 @@
 # Base intervention: what Argos may change without a runbook (3.6.0)
 
+**Status: done, released in 3.6.0** (the base intervention and its catalog runbook). The wm-devsecops runbook change and a test on a real server were not part of this repository's work.
+
 _Planned 2026-11-10 from an evaluation of the wm-devsecops runbooks (`runbooks/argos/` and
 `runbooks/jarvis/`, origin/main 8231115) and of the Jarvis catalog
 (`https://jarvis.cityfy.pt/api/v3/wmcp/catalog`). Decisions marked **open** still need the

@@ -1,5 +1,7 @@
 # Terminal-only — removing the SDK chat (2.0.0, step 8 of the audit)
 
+**Status: done, released in 2.0.0.** The SDK chat is gone; the embedded terminal is the only way to talk to a CLI.
+
 _Planned with Fable; implemented by Opus subagents in the batches of §8, one commit each,
 each compiling on its own. Prerequisite: steps 1–7 of `docs/FEATURE_AUDIT.md` §7 have
 landed. Line numbers below were taken at `a91bfea` and drift as those steps land; the

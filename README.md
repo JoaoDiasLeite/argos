@@ -1,8 +1,8 @@
 # Argos
 
 A desktop workspace for coding-agent CLIs. Argos runs **Claude Code**, **Codex** and
-**Antigravity** in embedded terminals, on this machine, inside WSL distros or on SSH hosts,
-and keeps the sessions, projects, sprints, usage and server operations around them in one
+**Antigravity** in embedded terminals, on this machine, inside WSL distros or on SSH servers,
+and keeps the sessions, projects, sprints, usage and server interventions around them in one
 window.
 
 Argos does not reimplement the agents: every chat is the real CLI in a terminal, with
@@ -30,30 +30,35 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
   default), the CLIs that are on are updated in the background at each launch, on this
   machine and in each WSL distro Argos reads chats from. Claude Code, Codex and
   Antigravity update themselves (`claude update`, `codex update`, `agy update`); the
-  Gemini CLI is reinstalled with npm, only when npm installed it. SSH hosts are never updated. A row
+  Gemini CLI is reinstalled with npm, only when npm installed it. SSH servers are never updated. A row
   in Settings shows what the last run did and has an "Update now" button.
 - **Projects** lists the real sessions on disk, local and in every WSL distro, grouped by
   project, with full-text search and resume.
 - **Planner** is a sprint board with progress, burndown and a daily standup.
 - **Usage** shows tokens, estimated cost and plan limits per account.
-- **Servers** holds SSH hosts (password, key or agent, encrypted at rest) and WSL
+- **Servers** holds SSH servers (password, key or agent, encrypted at rest) and WSL
   distros, with remote terminals and an SFTP file browser that follows the shell's `cd`.
+  A server whose key changed is refused until you compare the two fingerprints and
+  choose to replace the key; the SSH keys screen lists the trusted keys and can forget one.
   **MCP** lists and edits the configured MCP servers.
 - **Interventions** run an agent against servers over SSH, with nothing installed on
   them, under a runbook: a folder with `RUNBOOK.md`, a `policy.json` that says which
-  commands, scripts (pinned by sha256) and paths each host group allows (and which paths,
+  commands, scripts (pinned by sha256) and paths each group of servers allows (and which paths,
   such as secrets, nothing may reach), and the scripts themselves. Every call is checked
   against the policy, asks for approval where the policy says so, lands in a hash-chained
-  audit ledger and in the server's syslog (`journalctl -t argos`). When an intervention
-  that changed something closes, Argos leaves a sanitised report for the client, with no
-  commands, paths, addresses or host names, as Markdown in the reports folder; turning it
-  into a document is done outside the app. Interventions run the CLI with your plugins
-  switched off.
+  audit ledger and in the server's syslog (`journalctl -t argos`), with the common forms of
+  a secret in a command masked in both. When an intervention that tried to change
+  something closes, Argos writes the sanitised report for the client on its own, with no
+  commands, paths, addresses or server names, as `<date>-<runId>-cliente.md` in the reports
+  folder (a read-only diagnosis gets none, and an existing file is never overwritten);
+  turning it into a document is done outside the app. Interventions run the CLI with only
+  the tools they need and your plugins switched off, and quitting Argos while one is
+  running asks first.
   - **Diagnosis** mode needs no runbook: a read-only runbook built into Argos checks the
     system, processes, services, logs, network, the app and PostgreSQL on any stored
     server, and never restarts, kills or writes. The activity column tracks the
     hypotheses being tested, and a command the agent may not run is handed to you to run
-    in your own session and paste back. It ends in a handover report (summary, timeline,
+    in your own session and paste back. Commands that reach the network ask you first. It ends in a handover report (summary, timeline,
     root cause, what was ruled out, actions, the exact commands run), and once a fix is
     found it hands over to a runbook intervention on the same server and ticket.
   - **Runbook library**: point Argos at a runbooks folder (a git checkout, say) and every
@@ -65,9 +70,13 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
   Whisper model, so audio never leaves the machine. Missed reminders arrive together on the
   next launch, quiet mode holds them, a todo can be promoted to the active sprint, and notes
   can also be written to an Obsidian vault. Hidden from screen shares by default.
-- **Move to another machine**: export the profile and chats to one `.argos` file and
-  import it elsewhere. Logins never travel; server passwords travel only encrypted with a
-  passphrase.
+- **Move to another machine, or share with a team**: export to one `.argos` file and import
+  it elsewhere. A personal file carries the profile, chats and servers; logins never travel,
+  and server passwords and the intervention ledger travel only encrypted with a passphrase.
+  A team file carries the servers (name, address, port, user, gateway) and the chats you
+  tick, and never keys, secrets, credentials, accounts, settings or the ledger. An import
+  refuses what the file could not have earned, such as a network-path folder or a server key
+  that does not match its fingerprint.
 - English and European Portuguese, switched live in Settings → General → Language.
 - Command palette (Ctrl/Cmd+K), desktop notifications when a chat needs you, tray icon,
   light and dark themes, auto-update from GitHub Releases. Launching Argos with
@@ -79,7 +88,8 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
 Download the latest installer from
 [Releases](https://github.com/JoaoDiasLeite/argos/releases): `Argos-Setup-x.y.z.exe` for
 Windows, the `.AppImage` for Linux or `Argos-x.y.z-arm64.dmg` for macOS on Apple Silicon.
-Windows and Linux builds update themselves.
+Windows and Linux builds update themselves. The test suite runs on Windows and Linux in CI; the
+macOS build is for Apple Silicon (arm64) only.
 
 The macOS build is not signed with an Apple Developer ID nor notarized. Drag Argos to
 Applications, open it once, then allow it in System Settings → Privacy & Security →
@@ -93,7 +103,7 @@ checked against the sha512 in `latest.yml`, not against a publisher signature.
 Argos needs the CLIs it drives: install [Claude Code](https://claude.com/claude-code),
 Codex and/or Antigravity (follow Google's instructions for Antigravity) and log in once
 in a terminal. For WSL and SSH chats the CLI must be
-installed and logged in on that target too. Operations needs only SSH access to the
+installed and logged in on that server too. Interventions need only SSH access to the
 servers.
 
 ## Development
