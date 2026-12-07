@@ -38,6 +38,8 @@ import { IS_DARWIN } from '../lib/platform'
 import { GatewayVpnsSection, INHERIT_VPN, NO_VPN, VpnDot, VpnNeededField, VpnProfilesEditor } from '../components/GatewayVpns'
 import { useVpnStates, vpnKey } from '../hooks/useVpnStates'
 import { useLabs } from '../hooks/useLabs'
+import LoadError from '../components/LoadError'
+import { loadErrorCause } from '../lib/load-error-pure'
 
 interface Props {
   onConnect: (host: SshHostPublic) => void
@@ -307,6 +309,9 @@ export default function RemoteView({
   const [probes, setProbes] = useState<Record<string, Probes>>({})
   const [probing, setProbing] = useState<string | null>(null)
   const [keys, setKeys] = useState<SshKeyInfo[]>([])
+  // Why a list could not be read (null: all could). An empty list then means nothing was read,
+  // not that nothing is saved.
+  const [loadError, setLoadError] = useState<string | null>(null)
   // Optimistic until the main process answers, so the warning never flashes on a keyring machine.
   const [secretsEncrypted, setSecretsEncrypted] = useState(true)
   useEffect(() => {
@@ -370,13 +375,24 @@ export default function RemoteView({
   }, [selected, editing, reportFor, credSheet, groupSheet])
 
   const load = async () => {
-    setHosts(await window.electronAPI.sshList())
-    setCredentials(await window.electronAPI.sshCredentialsList())
-    setGroups(await window.electronAPI.sshGroupsList())
-    setDistros(await window.electronAPI.wslList())
-    setHidden(await window.electronAPI.wslHidden())
-    setSources(await window.electronAPI.ccSources())
-    setKeys(await window.electronAPI.sshKeysList())
+    setLoadError(null)
+    // Each list on its own: one that fails must not stop the others loading, nor pass
+    // unnoticed. The first cause is the one shown.
+    const failures: unknown[] = []
+    const keep = <T,>(read: Promise<T>, set: (v: T) => void) =>
+      read.then(set, (e) => {
+        failures.push(e)
+      })
+    await Promise.all([
+      keep(window.electronAPI.sshList(), setHosts),
+      keep(window.electronAPI.sshCredentialsList(), setCredentials),
+      keep(window.electronAPI.sshGroupsList(), setGroups),
+      keep(window.electronAPI.wslList(), setDistros),
+      keep(window.electronAPI.wslHidden(), setHidden),
+      keep(window.electronAPI.ccSources(), setSources),
+      keep(window.electronAPI.sshKeysList(), setKeys)
+    ])
+    if (failures.length > 0) setLoadError(loadErrorCause(failures[0]))
   }
 
   useEffect(() => {
@@ -448,7 +464,7 @@ export default function RemoteView({
   useEffect(() => {
     if (openWslSessions.length > 0) setWasLiveWsl((prev) => [...new Set([...prev, ...openWslSessions])])
     if (openSshSessions.length > 0) setWasLiveSsh((prev) => [...new Set([...prev, ...openSshSessions])])
-    window.electronAPI.wslList().then(setDistros)
+    window.electronAPI.wslList().then(setDistros, (e) => setLoadError(loadErrorCause(e)))
   }, [openKey])
 
   const probe = async (sel: Selection, which: 'conn' | 'claude') => {
@@ -1239,6 +1255,8 @@ export default function RemoteView({
           {t('remote.addHost')}
         </button>
       </div>
+
+      {loadError !== null && <LoadError inline title={t('remote.loadFailed')} cause={loadError} onRetry={() => void load()} />}
 
       <div className="rv-page">
         <div className="rv-list">

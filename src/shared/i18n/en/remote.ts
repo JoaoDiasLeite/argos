@@ -495,5 +495,6 @@ export default {
   'vpn.missingRow': 'VPN not found on the gateway',
   'vpn.downTitle': 'The VPN {name} is down on the gateway {gateway}',
   'vpn.bringUpRetry': 'Connect VPN and try again',
-  'vpn.groupHelp': "A VPN on the group's gateway that its servers need, unless a server sets its own."
+  'vpn.groupHelp': "A VPN on the group's gateway that its servers need, unless a server sets its own.",
+  'loadFailed': 'Could not load some of your servers or keys.'
 } satisfies Record<string, string>

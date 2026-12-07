@@ -3,6 +3,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { getWslClaudeRoots } from './wsl'
 import { readJsonFile, writeJsonFileAtomic } from './json-file'
+import { classifyJsonRead, isPlainObject, resolveStateLoad } from './json-load-pure'
 
 const claudeJsonPath = path.join(os.homedir(), '.claude.json')
 const authCachePath = path.join(os.homedir(), '.claude', 'mcp-needs-auth-cache.json')
@@ -29,8 +30,18 @@ function readJson(p: string): any {
   }
 }
 
+/**
+ * ~/.claude.json as it is, an empty object only when there is none. A file that is damaged or locked
+ * throws: it holds every project, login and setting of Claude Code, and reading it as empty
+ * would list no servers and let an add or a remove write over all of it.
+ */
 function readClaudeJson(): any {
-  return readJson(claudeJsonPath)
+  return resolveStateLoad(
+    classifyJsonRead(() => readJsonFile<unknown>(claudeJsonPath), isPlainObject),
+    () => ({}),
+    (v) => v,
+    '~/.claude.json'
+  )
 }
 
 function authNeeded(cachePath: string): Set<string> {
@@ -156,7 +167,8 @@ export function removeGlobalMcpServer(name: string): Promise<McpServer[]> {
 
 /** Build the mcpServers object to pass to the Agent SDK for a given project. */
 export function mcpServersForProject(projectPath?: string): Record<string, unknown> {
-  const raw = readClaudeJson()
+  // Best effort, as before: an agent run goes ahead without servers rather than not at all.
+  const raw = readJson(claudeJsonPath)
   const out: Record<string, unknown> = {}
   if (raw.mcpServers && typeof raw.mcpServers === 'object') {
     Object.assign(out, raw.mcpServers)

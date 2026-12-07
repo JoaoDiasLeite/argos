@@ -496,7 +496,8 @@ const remote: Record<keyof typeof en, string> = {
   'vpn.missingRow': 'VPN não encontrada no gateway',
   'vpn.downTitle': 'A VPN {name} está desligada no gateway {gateway}',
   'vpn.bringUpRetry': 'Ligar VPN e tentar outra vez',
-  'vpn.groupHelp': 'Uma VPN no gateway do grupo de que os servidores precisam, a não ser que um servidor defina a sua.'
+  'vpn.groupHelp': 'Uma VPN no gateway do grupo de que os servidores precisam, a não ser que um servidor defina a sua.',
+  'loadFailed': 'Não foi possível carregar alguns servidores ou chaves.'
 }
 
 export default remote

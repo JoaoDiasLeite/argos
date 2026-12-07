@@ -1752,6 +1752,12 @@ export interface DailyStandup {
   updatedAt: number
 }
 
+/** What the sprint store returns: the sprints that read fine, and the files that did not. */
+export interface SprintList {
+  sprints: Sprint[]
+  unreadable: string[]
+}
+
 export interface Sprint {
   id: string
   name: string
@@ -2401,7 +2407,7 @@ declare global {
       }) => Promise<PlannerAssistResult>
 
       // Sprints (Scrum board / standups / burndown)
-      sprintList: () => Promise<Sprint[]>
+      sprintList: () => Promise<SprintList>
       sprintSave: (sprint: Sprint) => Promise<Sprint>
       /** Main changed the sprints itself (a sprint move of Argos the user confirmed). Returns
        *  the unsubscribe. */

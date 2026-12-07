@@ -4,11 +4,17 @@ import './views.css'
 import './McpView.css'
 import { useT } from '../i18n'
 import { rich } from '../lib/t-rich'
+import LoadError from '../components/LoadError'
+import { loadErrorCause } from '../lib/load-error-pure'
 
 export default function McpView() {
   const t = useT()
   const [servers, setServers] = useState<McpServer[]>([])
   const [loading, setLoading] = useState(true)
+  // Why the config could not be read (null: it could). Not the same as having no servers.
+  const [loadError, setLoadError] = useState<string | null>(null)
+  // An add or a remove that main refused (it will not write over a config it cannot read).
+  const [changeError, setChangeError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
 
@@ -21,8 +27,12 @@ export default function McpView() {
 
   const load = async () => {
     setLoading(true)
+    setLoadError(null)
+    setChangeError(null)
     try {
       setServers(await window.electronAPI.mcpList())
+    } catch (e) {
+      setLoadError(loadErrorCause(e))
     } finally {
       setLoading(false)
     }
@@ -32,7 +42,7 @@ export default function McpView() {
   }, [])
 
   const resetForm = () => {
-    setName(''); setCommand(''); setArgsText(''); setUrl(''); setType('stdio'); setAdding(false)
+    setName(''); setCommand(''); setArgsText(''); setUrl(''); setType('stdio'); setAdding(false); setChangeError(null)
   }
 
   const add = async () => {
@@ -41,12 +51,22 @@ export default function McpView() {
       type === 'stdio'
         ? { command: command.trim(), args: argsText.split(/\s+/).filter(Boolean) }
         : { type: 'http', url: url.trim() }
-    setServers(await window.electronAPI.mcpUpsert(name.trim(), cfg))
-    resetForm()
+    try {
+      setServers(await window.electronAPI.mcpUpsert(name.trim(), cfg))
+      setChangeError(null)
+      resetForm()
+    } catch (e) {
+      setChangeError(t('mcp.changeFailed', { error: loadErrorCause(e) }))
+    }
   }
 
   const remove = async (s: McpServer) => {
-    setServers(await window.electronAPI.mcpRemove(s.name))
+    try {
+      setServers(await window.electronAPI.mcpRemove(s.name))
+      setChangeError(null)
+    } catch (e) {
+      setChangeError(t('mcp.changeFailed', { error: loadErrorCause(e) }))
+    }
   }
 
   return (
@@ -68,6 +88,8 @@ export default function McpView() {
             <div className="view-spinner" />
             <span className="view-loading-text">{t('mcp.loading')}</span>
           </div>
+        ) : loadError !== null ? (
+          <LoadError title={t('mcp.loadFailed')} cause={loadError} onRetry={load} />
         ) : servers.length === 0 ? (
           <div className="view-empty">
             <svg className="view-empty-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -77,6 +99,7 @@ export default function McpView() {
           </div>
         ) : (
           <div className="mcp-list">
+            {changeError && !adding && <p className="field-hint" role="alert" style={{ color: 'var(--error)' }}>{changeError}</p>}
             {servers.map((s) => {
               const key = `${s.source}-${s.scope}-${s.name}`
               return (
@@ -158,6 +181,7 @@ export default function McpView() {
                 </div>
               )}
               <p className="field-hint">{t('mcp.add.hint')}</p>
+              {changeError && <p className="field-hint" role="alert" style={{ color: 'var(--error)' }}>{changeError}</p>}
             </div>
             <div className="modal-footer">
               <button className="btn-ghost" onClick={resetForm}>{t('common.cancel')}</button>

@@ -217,5 +217,7 @@ export default {
   'backfill.all': 'All',
   'backfill.row.pr': 'PR',
   'backfill.row.mr': 'MR',
-  'saveFailed': 'Could not save your changes. Check disk space and permissions.'
+  'saveFailed': 'Could not save your changes. Check disk space and permissions.',
+  'loadFailed': 'Could not load your sprints.',
+  'unreadable': 'These sprint files could not be read and are not shown: {files}. They are untouched on disk.'
 } satisfies Record<string, string>

@@ -1,7 +1,8 @@
 import { app } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
-import { readJsonFile, writeJsonFileAtomic } from './json-file'
+import { loadJsonFileGuarded, writeJsonFileAtomic } from './json-file'
+import { isPlainObject, resolveStateLoad } from './json-load-pure'
 
 // A weekly plan is keyed by its Monday (ISO date, e.g. "2026-06-15") and stored
 // as one JSON file per week.
@@ -81,16 +82,19 @@ function emptyWeek(weekStart: string): WeekPlan {
   }
 }
 
-/** Load a week's plan, or a fresh empty plan if none exists yet. */
+/**
+ * Load a week's plan, or a fresh empty plan if none exists yet. A file that is there but
+ * damaged or locked throws: the view says so and saves nothing, instead of showing an empty
+ * week whose first edit would replace the one that could not be read.
+ */
 export function getWeek(weekStart: string): WeekPlan {
-  const p = fileFor(weekStart)
-  if (!fs.existsSync(p)) return emptyWeek(weekStart)
-  try {
-    const parsed = readJsonFile<WeekPlan>(p)
-    return { ...emptyWeek(weekStart), ...parsed, weekStart }
-  } catch {
-    return emptyWeek(weekStart)
-  }
+  const load = loadJsonFileGuarded<Partial<WeekPlan>>(fileFor(weekStart), isPlainObject)
+  return resolveStateLoad(
+    load,
+    () => emptyWeek(weekStart),
+    (parsed) => ({ ...emptyWeek(weekStart), ...parsed, weekStart }),
+    `The plan for the week of ${weekStart}`
+  )
 }
 
 export function saveWeek(week: WeekPlan): WeekPlan {

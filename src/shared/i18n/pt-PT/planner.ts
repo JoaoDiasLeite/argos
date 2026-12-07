@@ -142,7 +142,8 @@ const planner: Record<keyof typeof en, string> = {
   'review.approvePartial': 'Aprovar {left} de {n} passos',
   'review.reject': 'Rejeitar',
   'review.hints': 'Enter aprova · Esc rejeita',
-  'saveFailed': 'Não foi possível guardar as alterações. Verifica o espaço em disco e as permissões.'
+  'saveFailed': 'Não foi possível guardar as alterações. Verifica o espaço em disco e as permissões.',
+  'loadFailed': 'Não foi possível carregar esta semana.'
 }
 
 export default planner
