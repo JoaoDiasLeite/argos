@@ -34,7 +34,7 @@ export const PALETTES: readonly Palette[] = [
     id: 'warm-rust',
     name: 'Warm Rust',
     swatch: ['#141312', '#252320', '#df7a52'],
-    lightSwatch: ['#f7f5f1', '#eae6de', '#bd5d44']
+    lightSwatch: ['#f7f5f1', '#eae6de', '#ba5b42']
   },
   {
     id: 'graphite-indigo',
@@ -52,13 +52,13 @@ export const PALETTES: readonly Palette[] = [
     id: 'slate-teal',
     name: 'Slate Teal',
     swatch: ['#0f1414', '#1e2726', '#2dd4bf'],
-    lightSwatch: ['#f5f8f8', '#e3ebea', '#0f9e88']
+    lightSwatch: ['#f5f8f8', '#e3ebea', '#0e9782']
   },
   {
     id: 'charcoal-amber',
     name: 'Charcoal Amber',
     swatch: ['#131211', '#242220', '#e3a857'],
-    lightSwatch: ['#f8f6f2', '#eae5db', '#c2880f']
+    lightSwatch: ['#f8f6f2', '#eae5db', '#ad790d']
   },
   {
     id: 'arctic-sky',
@@ -70,13 +70,13 @@ export const PALETTES: readonly Palette[] = [
     id: 'rose-noir',
     name: 'Rose Noir',
     swatch: ['#151113', '#261f23', '#ec6a93'],
-    lightSwatch: ['#faf6f7', '#ece2e6', '#c84d76']
+    lightSwatch: ['#faf6f7', '#ece2e6', '#c74a74']
   },
   {
     id: 'evergreen',
     name: 'Evergreen',
     swatch: ['#0f1411', '#1d2620', '#34d27f'],
-    lightSwatch: ['#f5f8f5', '#e3ebe4', '#1e9e5e']
+    lightSwatch: ['#f5f8f5', '#e3ebe4', '#1d985b']
   },
   {
     id: 'ruby-ember',
@@ -88,19 +88,19 @@ export const PALETTES: readonly Palette[] = [
     id: 'ocean-cyan',
     name: 'Ocean Cyan',
     swatch: ['#0d1417', '#1a262b', '#25c4dd'],
-    lightSwatch: ['#f4f8f9', '#e0ebed', '#0e9fb8']
+    lightSwatch: ['#f4f8f9', '#e0ebed', '#0d92a9']
   },
   {
     id: 'harbor',
     name: 'Harbor',
     swatch: ['#0e1822', '#1d2c3a', '#f9c24a'],
-    lightSwatch: ['#ffffff', '#e9eef4', '#cf9417']
+    lightSwatch: ['#ffffff', '#e9eef4', '#b27f14']
   },
   {
     id: 'dusk-copper',
     name: 'Dusk Copper',
     swatch: ['#14121a', '#27232f', '#d97c52'],
-    lightSwatch: ['#f8f6fb', '#e9e2f0', '#b85e35']
+    lightSwatch: ['#f8f6fb', '#e9e2f0', '#b75e35']
   },
   {
     id: 'sage-stone',
@@ -112,7 +112,7 @@ export const PALETTES: readonly Palette[] = [
     id: 'solar-dune',
     name: 'Solar Dune',
     swatch: ['#181411', '#2c2520', '#f5a742'],
-    lightSwatch: ['#faf7f3', '#ede5d8', '#c97f14']
+    lightSwatch: ['#faf7f3', '#ede5d8', '#b87412']
   },
   {
     id: 'github',
@@ -142,7 +142,7 @@ export const PALETTES: readonly Palette[] = [
     id: 'gruvbox',
     name: 'Gruvbox',
     swatch: ['#1d2021', '#32302e', '#fabd2f'],
-    lightSwatch: ['#fbf1c7', '#ebdbb2', '#b57614']
+    lightSwatch: ['#fbf1c7', '#ebdbb2', '#a36a12']
   },
   {
     id: 'linear',
@@ -178,12 +178,12 @@ export const PALETTES: readonly Palette[] = [
     id: 'rose-pine',
     name: 'Rose Pine',
     swatch: ['#191724', '#26233a', '#ea9a97'],
-    lightSwatch: ['#faf4ed', '#e9ded2', '#b4637a']
+    lightSwatch: ['#faf4ed', '#e9ded2', '#b5657b']
   },
   {
     id: 'solarized',
     name: 'Solarized',
-    swatch: ['#002b36', '#0e434f', '#268bd2'],
+    swatch: ['#002b36', '#0e434f', '#268dd4'],
     lightSwatch: ['#fdf6e3', '#eee8d5', '#268bd2']
   },
   {
@@ -201,7 +201,7 @@ export const PALETTES: readonly Palette[] = [
   {
     id: 'xcode',
     name: 'Xcode',
-    swatch: ['#1e2128', '#2d323c', '#3574f0'],
+    swatch: ['#1e2128', '#2d323c', '#3a78f0'],
     lightSwatch: ['#ffffff', '#eef0f4', '#1f5bd6']
   },
   {
