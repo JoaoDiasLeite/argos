@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gzipSync } from 'zlib'
+import { gunzipSync, gzipSync } from 'zlib'
 import { generateKeyPairSync } from 'crypto'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
@@ -7,7 +7,15 @@ import { ASSISTANT_PREFS_DEFAULTS } from './assistant-prefs-pure'
 import { FACTS_MAX, dayBefore, dayOf } from './assistant-store-pure'
 import {
   ASSISTANT_DIR,
+  BUNDLE_VERSION_SEALED,
+  CLEAR_DIRS,
   PROFILE_DIRS,
+  SEALED_DIRS,
+  deriveSealKey,
+  isSealedLine,
+  openSealed,
+  sealItem,
+  type SealedLine,
   assistantDayKept,
   assistantDayRel,
   assistantPrefsAfterImport,
@@ -58,6 +66,7 @@ import {
   type ProfileLine,
   type ProjectLine
 } from './profile-transfer-pure'
+import { importedLedgerDate } from './ops-audit-pure'
 import { SECRET_FIELDS } from './ssh-host-pure'
 import { fingerprintOf } from './ssh-trust-pure'
 
@@ -1043,5 +1052,99 @@ describe('an export written by today\'s Argos', () => {
     expect(changes).toEqual([])
 
     expect(chatRecordIdsOk((lines[1] as { record: Record<string, unknown> }).record)).toBe(true)
+  })
+})
+
+describe('the ops ledger in an export', () => {
+  const MARKER = 'CLIENT-HOST-pg01.cliente.example'
+  const day = `{"ts":"2026-12-01T10:00:00Z","host":"${MARKER}","cmd":"cat /etc/app/secrets.yml"}\n`
+  const config = { a: 1 }
+  const sealedProfile = async (passphrase: string) => {
+    const enc = await encryptSecrets({ ssh: {} }, passphrase)
+    return { enc, key: await deriveSealKey(passphrase, enc.salt) }
+  }
+  const profileLine = (secrets?: ProfileLine['secrets']): ProfileLine => ({
+    type: 'profile',
+    json: { 'config.json': config },
+    dirs: Object.fromEntries(CLEAR_DIRS.map((d) => [d, {}])),
+    sshHosts: [],
+    sshCredentials: [],
+    ...(secrets ? { secrets } : {})
+  })
+
+  it('is a folder of client data that the clear part never carries', () => {
+    expect(SEALED_DIRS).toEqual(['ops-audit'])
+    expect(CLEAR_DIRS).not.toContain('ops-audit')
+    expect(PROFILE_DIRS).toContain('ops-audit') // still read from older files
+  })
+
+  it('leaves no trace of the ledger in the bytes of a sealed export', async () => {
+    const { enc, key } = await sealedProfile('correct horse')
+    const header = { ...HEADER, version: BUNDLE_VERSION_SEALED }
+    const sealed = sealItem(key, { dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+    const raw = gunzipSync(await writeBundle([header, profileLine(enc), sealed])).toString('utf8')
+    expect(raw).not.toContain(MARKER)
+    expect(raw).not.toContain('2026-12-01.jsonl')
+    expect(raw).not.toContain('secrets.yml')
+    expect(raw.split('\n').some((l) => isSealedLine(l))).toBe(true)
+  })
+
+  it('round-trips under the passphrase, with the same key the secrets use, and a fresh nonce per line', async () => {
+    const { enc, key } = await sealedProfile('correct horse')
+    const a = sealItem(key, { dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+    const b = sealItem(key, { dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+    expect(a.iv).not.toBe(b.iv)
+    expect(a.data).not.toBe(b.data)
+    const { header, lines } = await readAll(await writeBundle([{ ...HEADER, version: BUNDLE_VERSION_SEALED }, profileLine(enc), a]))
+    expect(header.version).toBe(BUNDLE_VERSION_SEALED)
+    // The importer derives the key from the envelope's salt, as the secrets are opened.
+    expect((await decryptSecrets(enc, 'correct horse'))).not.toBeNull()
+    const importKey = await deriveSealKey('correct horse', (lines[0] as ProfileLine).secrets!.salt)
+    expect(openSealed(importKey, lines[1] as SealedLine)).toEqual({ dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+  })
+
+  it('does not open with another passphrase', async () => {
+    const { enc, key } = await sealedProfile('correct horse')
+    const line = sealItem(key, { dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+    expect(openSealed(await deriveSealKey('wrong', enc.salt), line)).toBeNull()
+  })
+
+  it('refuses a line whose ciphertext, tag or nonce was changed', async () => {
+    const { key } = await sealedProfile('correct horse')
+    const line = sealItem(key, { dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+    const flip = (b64: string): string => {
+      const buf = Buffer.from(b64, 'base64')
+      buf[0] ^= 1
+      return buf.toString('base64')
+    }
+    expect(openSealed(key, { ...line, data: flip(line.data) })).toBeNull()
+    expect(openSealed(key, { ...line, tag: flip(line.tag) })).toBeNull()
+    expect(openSealed(key, { ...line, iv: flip(line.iv) })).toBeNull()
+    expect(openSealed(key, line)).not.toBeNull()
+  })
+
+  it('refuses a malformed sealed line when parsing', () => {
+    expect(() => parseLine('{"type":"sealed","iv":"x"}')).toThrow(BundleError)
+  })
+
+  it('counts sealed lines in the preview without opening them', async () => {
+    const { enc, key } = await sealedProfile('p')
+    const line = sealItem(key, { dir: 'ops-audit', rel: '2026-12-01.jsonl', text: day })
+    const { lines } = await readAll(await writeBundle([{ ...HEADER, version: BUNDLE_VERSION_SEALED }, profileLine(enc), line]), true)
+    expect(lines[1]).toMatchObject({ type: 'sealed' })
+  })
+
+  it('still reads a version 2 export that carries the ledger in the clear', async () => {
+    // Today's shape: the ledger inside the profile line's dirs, header version 2.
+    const old: ProfileLine = { ...profileLine(), dirs: { sprints: {}, planner: {}, companion: {}, 'ops-audit': { '2026-12-01.jsonl': day, 'imported/2026-11-30.jsonl': day, 'manifest.json': '{}' } } }
+    const { header, lines } = await readAll(await writeBundle([HEADER, old]))
+    expect(header.version).toBe(BUNDLE_VERSION)
+    const files = (lines[0] as ProfileLine).dirs['ops-audit']
+    expect(Object.keys(files).filter((rel) => importedLedgerDate(rel))).toEqual(['2026-12-01.jsonl', 'imported/2026-11-30.jsonl'])
+  })
+
+  it('stays version 2 when nothing is sealed, which older builds read', async () => {
+    const { header } = await readAll(await writeBundle([HEADER, profileLine()]))
+    expect(header.version).toBe(2)
   })
 })

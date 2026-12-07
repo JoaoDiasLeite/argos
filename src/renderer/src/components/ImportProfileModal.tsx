@@ -169,6 +169,16 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
             </section>
           )}
 
+          {preview.ledger && (
+            <section className="import-section">
+              <p className="help">
+                {t(preview.ledger.sealed ? 'settings.import.ledger.sealed' : 'settings.import.ledger.clear', {
+                  days: plural(t, 'settings.transfer.days', preview.ledger.days)
+                })}
+              </p>
+            </section>
+          )}
+
           {preview.assistant && (
             <section className="import-section">
               <p className="help">{t('settings.import.assistant')}</p>
