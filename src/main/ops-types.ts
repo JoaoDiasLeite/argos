@@ -239,6 +239,10 @@ export type OpsAuditEvent =
       title?: string
       scriptSha256?: string
       denylist?: string
+      /** Present when a secret in argv, rawInput or reason was masked before the line was
+       *  written (ops-secrets-pure.ts): the run-keyed hash of the original command, the same
+       *  value as the host syslog line's `cmd_hash` or `args_hash`. */
+      argvHash?: string
     }
   | { kind: 'call.asked'; runId: string; callId: string }
   | {

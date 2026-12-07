@@ -12,7 +12,7 @@
  * list (ssh.ts → electron), so index.ts injects them. The tests drive whole runs against
  * the fake backend and a ledger in a temp folder.
  */
-import { randomUUID } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 import { classify } from './ops-gate-pure'
 import {
   callKey,
@@ -52,6 +52,7 @@ import type { OpsExecutor } from './ops-exec-pure'
 import type { OpsLedger } from './ops-audit'
 import { hostApprovalContext, hostDeniedReason, outOfScopeReason, scopeVerdict } from './ops-scope-pure'
 import { opsRunHold } from './ssh-holds-pure'
+import { maskAuditEvent } from './ops-secrets-pure'
 import type { OpsAuditEvent, OpsAuditLine, OpsHostRef, OpsLoggedPlanStep, OpsScope, OpsToolName } from './ops-types'
 import { makeT, type TFunction } from '../shared/i18n'
 
@@ -161,8 +162,15 @@ export interface OpsRunContext {
   /** canUseTool parks each decided call's id here; the tool handler takes it. */
   calls: CallBook
   readScript: ReadScriptFn
-  /** Append to the ledger and tell the live timeline. Never throws. */
+  /** Append to the ledger and tell the live timeline. Never throws. The common secret
+   *  forms in commands, tool inputs and plans are masked first (ops-secrets-pure.ts). */
   log: (event: OpsAuditEvent) => Promise<{ ok: true } | { ok: false; error: string }>
+  /**
+   * The key of the hash that stands in for a masked command, in the ledger and in the
+   * host's syslog line. Made fresh for each run and never written, so the hash cannot be
+   * reversed by trying passwords against the masked line.
+   */
+  secretKey: Uint8Array
   /** Set once run.end is written, so a result and a later catch do not both log it. */
   ended: boolean
   /** The intervention's scope (INTERVENTIONS_PLAN §2). Absent: every runbook host, no host prompt. */
@@ -325,9 +333,10 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
       }
       return { ok: false, error }
     }
+    const secretKey = randomBytes(32)
     const log: OpsRunContext['log'] = async (event) => {
       try {
-        const r = await opts.ledger.append(event)
+        const r = await opts.ledger.append(maskAuditEvent(event, secretKey))
         if (!r.ok) return failed(r.error)
         if (opts.onEvent) {
           try {
@@ -380,6 +389,7 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
       calls: makeCallBook(runId),
       readScript: opts.readScript,
       log,
+      secretKey,
       ended: false,
       ...(scope ? { scope } : {}),
       approvedHosts: new Set(),

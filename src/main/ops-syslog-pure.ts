@@ -10,8 +10,11 @@
  *
  * The message is `key=value` pairs (logfmt) so `journalctl -t argos` can be filtered with
  * grep. It never carries the sudo password (nothing here is given it) or a written file's
- * content (only its path and sha256).
+ * content (only its path and sha256). The command and script arguments are written with the
+ * common secret forms masked (ops-secrets-pure.ts), and then with `cmd_hash` / `args_hash`,
+ * the run-keyed hash of the original that the ledger's call.decided also carries.
  */
+import { maskSecretArgv, secretHash } from './ops-secrets-pure'
 import { canonicalCommand } from './ops-gate-pure'
 import type { ExecResult } from './ops-exec-pure'
 import type { OpsClass, OpsToolName } from './ops-types'
@@ -33,6 +36,8 @@ export interface SyslogRunInfo {
   host: string
   /** The SSH user the command runs as. */
   user: string
+  /** The run's key for the hash of a command whose secrets were masked; never written. */
+  hashKey: Uint8Array
 }
 
 export type SyslogTarget =
@@ -125,16 +130,28 @@ function eventFields(ev: SyslogEvent): [string, string][] {
   }
 }
 
-function targetFields(t: SyslogTarget): [string, string][] {
+/**
+ * The command or arguments as written, masked, and the hash of the original when a secret
+ * was masked. The hash is over the same line the ledger hashes (the gate's argv: the
+ * command, or the script name and its arguments), so both records match. It comes before
+ * the line, so a cut to SYSLOG_MAX_BYTES never loses it.
+ */
+function maskedFields(name: 'cmd' | 'args', hashed: string[], shown: number, key: Uint8Array): [string, string][] {
+  const m = maskSecretArgv(hashed)
+  const line = canonicalCommand(m.value.slice(hashed.length - shown))
+  if (m.count === 0) return [[name, line]]
+  return [
+    [`${name}_hash`, secretHash(key, canonicalCommand(hashed))],
+    [name, line]
+  ]
+}
+
+function targetFields(t: SyslogTarget, key: Uint8Array): [string, string][] {
   switch (t.kind) {
     case 'cmd':
-      return [['cmd', canonicalCommand(t.argv)]]
+      return maskedFields('cmd', t.argv, t.argv.length, key)
     case 'script':
-      return [
-        ['script', t.name],
-        ['sha256', t.sha256],
-        ['args', canonicalCommand(t.args)]
-      ]
+      return [['script', t.name], ['sha256', t.sha256], ...maskedFields('args', [t.name, ...t.args], t.args.length, key)]
     case 'write':
       return [
         ['path', t.path],
@@ -162,7 +179,7 @@ export function syslogMessage(run: SyslogRunInfo, call: SyslogCall, ev: SyslogEv
     ['approval', call.approval],
     ...(call.approval === 'ask' && call.approvedBy ? ([['approved_by', call.approvedBy]] as [string, string][]) : []),
     ...(call.title ? ([['rule', call.title]] as [string, string][]) : []),
-    ...targetFields(call.target)
+    ...targetFields(call.target, run.hashKey)
   ]
   const pairs = fields.map(([k, v]) => `${k}=${syslogValue(v)}`)
   const full = pairs.join(' ')

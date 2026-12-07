@@ -1237,6 +1237,28 @@ describe("the host's syslog", () => {
     for (const m of msgs) expect(m).toContain('cmd="sudo systemctl reload nginx"')
     expect(JSON.stringify(execs(fake).filter((a) => a[0] === 'logger'))).not.toContain('hunter2')
   })
+
+  it('runs the real command but writes it masked, with one hash in both syslog and ledger', async () => {
+    const policy = JSON.parse(fs.readFileSync(path.join(rbDir, 'policy.json'), 'utf-8'))
+    policy.allow.push({ hosts: ['web'], cmd: "^mysql -uroot -p\\S+ -e 'show processlist'$", class: 'read' })
+    fs.writeFileSync(path.join(rbDir, 'policy.json'), JSON.stringify(policy))
+    const { fake, call } = await start(hosted(), undefined, { syslog: SYSLOG })
+    const cmd = "mysql -uroot -pS3cretPw -e 'show processlist'"
+    expect((await call('run', { hostId: 'h1', cmd })).isError).toBe(false)
+
+    // The host runs the real password; only the records are masked.
+    expect(execs(fake).find((a) => a[0] === 'mysql')).toEqual(['mysql', '-uroot', '-pS3cretPw', '-e', 'show processlist'])
+    const msgs = loggerLines(fake).map((l) => l.msg)
+    expect(msgs.join('\n')).not.toContain('S3cretPw')
+    expect(msgs[0]).toContain(`cmd="mysql -uroot '-p***' -e 'show processlist'"`)
+    const hash = /cmd_hash=([0-9a-f]+)/.exec(msgs[0])?.[1]
+    expect(hash).toMatch(/^[0-9a-f]{16}$/)
+
+    const all = await lines()
+    expect(JSON.stringify(all)).not.toContain('S3cretPw')
+    const decided = all.find((l) => l.event.kind === 'call.decided')?.event
+    expect(decided).toMatchObject({ argv: ['mysql', '-uroot', '-p***', '-e', 'show processlist'], argvHash: hash })
+  })
 })
 
 describe('a read-only runbook', () => {

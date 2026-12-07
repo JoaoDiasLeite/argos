@@ -13,8 +13,10 @@ import {
   type SyslogCall,
   type SyslogRunInfo
 } from './ops-syslog-pure'
+import { maskAuditEvent, secretHash } from './ops-secrets-pure'
 
-const RUN: SyslogRunInfo = { intervention: 'run-1', runbook: 'update-app', operator: 'JoãoLeite', host: 'rocky-test', user: 'deploy' }
+const KEY = new Uint8Array(32).fill(7)
+const RUN: SyslogRunInfo = { intervention: 'run-1', runbook: 'update-app', operator: 'JoãoLeite', host: 'rocky-test', user: 'deploy', hashKey: KEY }
 
 const cmd = (argv: string[], extra: Partial<SyslogCall> = {}): SyslogCall => ({
   callId: 'run-1-3',
@@ -116,6 +118,52 @@ describe('syslog value quoting', () => {
     // The canonical form quotes a non-ASCII word; the characters themselves stay.
     expect(field(msg, 'cmd')).toBe("grep 'Atualização' /var/log/app.log")
     expect(field(msg, 'operator')).toBe('JoãoLeite')
+  })
+})
+
+describe('syslog secrets', () => {
+  it('masks a password in the command and puts the hash of the original before it', () => {
+    const argv = ['mysql', '-uroot', '-pS3cret!', '-e', 'show processlist']
+    const msg = syslogMessage(RUN, cmd(argv), { event: 'start' })
+    expect(msg).not.toContain('S3cret')
+    expect(field(msg, 'cmd')).toBe("mysql -uroot '-p***' -e 'show processlist'")
+    expect(field(msg, 'cmd_hash')).toBe(secretHash(KEY, "mysql -uroot '-pS3cret!' -e 'show processlist'"))
+    expect(msg.indexOf('cmd_hash=')).toBeLessThan(msg.indexOf(' cmd='))
+  })
+
+  it('masks Bearer tokens, PGPASSWORD and credentials in URLs', () => {
+    const msg = syslogMessage(
+      RUN,
+      cmd(['env', 'PGPASSWORD=hunter2', 'curl', '-H', 'Authorization: Bearer abcdefgh12345', 'https://deploy:pw123@git.example.org/x']),
+      { event: 'start' }
+    )
+    for (const secret of ['hunter2', 'abcdefgh12345', 'pw123']) expect(msg).not.toContain(secret)
+    expect(field(msg, 'cmd')).toBe("env 'PGPASSWORD=***' curl -H 'Authorization: Bearer ***' 'https://deploy:***@git.example.org/x'")
+  })
+
+  it('masks script arguments, hashing the same line the ledger hashes', () => {
+    const call: SyslogCall = { ...cmd([]), tool: 'script', target: { kind: 'script', name: 'db.sh', sha256: 'a'.repeat(64), args: ['--password', 'xyz'] } }
+    const msg = syslogMessage(RUN, call, { event: 'start' })
+    expect(field(msg, 'args')).toBe("--password '***'")
+    const ledger = maskAuditEvent(
+      { kind: 'call.decided', runId: 'run-1', callId: 'c1', tool: 'script', hostId: 'h', host: 'h', rawInput: {}, argv: ['db.sh', '--password', 'xyz'], class: 'read', decision: 'allow', reason: 'r' },
+      KEY
+    )
+    expect(ledger.kind === 'call.decided' && ledger.argvHash).toBe(field(msg, 'args_hash'))
+  })
+
+  it('writes no hash when nothing was masked', () => {
+    const msg = syslogMessage(RUN, cmd(['psql', '-p', '5432', '-d', 'app']), { event: 'start' })
+    expect(field(msg, 'cmd')).toBe('psql -p 5432 -d app')
+    expect(msg).not.toContain('_hash')
+  })
+
+  it('keeps the hash when a long masked command is cut', () => {
+    const long = Array.from({ length: 400 }, (_, i) => `arg${i}`)
+    const msg = syslogMessage(RUN, cmd(['tool', '--token=abcdef', ...long]), done(0))
+    expect(msg.endsWith(' truncated=true')).toBe(true)
+    expect(field(msg, 'cmd_hash')).toMatch(/^[0-9a-f]{16}$/)
+    expect(msg).not.toContain('abcdef')
   })
 })
 
