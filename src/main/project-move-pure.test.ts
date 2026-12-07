@@ -9,6 +9,10 @@ import {
   volumeOf
 } from './project-move-pure'
 
+// These compare Windows paths (drive letters, UNC, case folding) through path.normalize,
+// which only has those semantics on Windows. The move feature itself is Windows-only.
+const describeWin = describe.skipIf(process.platform !== 'win32')
+
 describe('volumeOf', () => {
   it('reads a drive root from a local path', () => {
     expect(volumeOf('C:\\dev\\foo')).toBe('C:\\')
@@ -55,7 +59,7 @@ describe('sameVolume', () => {
   })
 })
 
-describe('isInside', () => {
+describeWin('isInside', () => {
   it('counts the folder itself as inside', () => {
     expect(isInside('C:\\dev\\foo', 'C:\\dev\\foo')).toBe(true)
   })
@@ -78,7 +82,7 @@ describe('isInside', () => {
   })
 })
 
-describe('verifyTarget', () => {
+describeWin('verifyTarget', () => {
   const from = 'C:\\dev\\foo'
 
   it('accepts a sibling folder on the same drive, normalised', () => {
@@ -173,7 +177,7 @@ describe('rekeyProjectKeys', () => {
   })
 })
 
-describe('rekeyProjectPath', () => {
+describeWin('rekeyProjectPath', () => {
   it('rewrites an exact match', () => {
     expect(rekeyProjectPath('C:\\dev\\foo', 'C:\\dev\\foo', 'C:\\dev\\bar')).toBe('C:\\dev\\bar')
   })
