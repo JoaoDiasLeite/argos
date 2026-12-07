@@ -30,17 +30,12 @@ import './InterventionStart.css'
  * default and is not remembered; an intervention with a runbook is chosen on purpose.
  */
 
-const LAST_CLIENT_KEY = 'ops.lastClient'
 /** Every run is fetched once; the rail groups them by server, the history shows the newest. */
 const RUNS_FETCHED = 200
 const HISTORY_LIMIT = 15
 /** Rows of the Recent table on the start screen when no server is picked. */
 /** Recent shows this many chains until "Show more" is pressed. */
 const RECENT_LIMIT = 6
-
-/** Task, ticket and client are hidden for now (2026-11-03): the operator says what is wrong
- *  in the terminal. Flip to bring the three fields back; everything behind them still works. */
-const SHOW_DETAILS = false
 
 // The history row's actions, as 14 px line icons (their names are in the tooltips).
 const ICON_RESUME = ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5']
@@ -82,21 +77,6 @@ const OLD_BUILTIN_PATH_RE = /[\\/]resources[\\/]runbooks[\\/]despiste[\\/]?$/i
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const hostAddress = (h: SshHostPublic) => `${h.username}@${h.host}${h.port === 22 ? '' : `:${h.port}`}`
-
-function readLastClient(): string {
-  try {
-    return localStorage.getItem(LAST_CLIENT_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-function writeLastClient(client: string) {
-  try {
-    if (client) localStorage.setItem(LAST_CLIENT_KEY, client)
-  } catch {
-    /* storage unavailable: the client just isn't remembered */
-  }
-}
 
 /** "a", "a and b", "a, b and c". */
 function joinAnd(items: ReactNode[], t: TFunction): ReactNode[] {
@@ -264,10 +244,6 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
     // ownInfo: the picker re-read the runbook, so the merge is read again too.
   }, [onBase, runbookPath, ownInfo])
 
-  const [task, setTask] = useState('')
-  const [ticket, setTicket] = useState('')
-  const [client, setClient] = useState(readLastClient)
-
   const [runs, setRuns] = useState<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string } | 'loading'>('loading')
   /** Earlier runs toggled with Refer: they go into onStart as relatedRunIds. */
   const [related, setRelated] = useState<OpsRunListItem[]>([])
@@ -275,9 +251,6 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
 
   const runbookLabelId = useId()
   const allowsId = useId()
-  const taskId = useId()
-  const ticketId = useId()
-  const clientId = useId()
 
   // The saved servers. No connection is tried here.
   useEffect(() => {
@@ -397,18 +370,12 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
     if (!canStart || !scope || !activePath) {
       return
     }
-    // Hidden fields send nothing, not even the client remembered from the last start.
-    const c = SHOW_DETAILS ? client.trim() : ''
-    const tk = SHOW_DETAILS ? ticket.trim() : ''
-    if (SHOW_DETAILS) writeLastClient(c)
     // The built-in runbooks are always one click away as the mode, so they are not remembered.
     if (mode === 'runbook' && !samePath(activePath, builtin) && !samePath(activePath, baseDir)) writeLastRunbook(activePath)
     onStart({
       runbookPath: activePath,
       scope,
-      task: SHOW_DETAILS ? task.trim() : '',
-      ...(tk ? { ticket: tk } : {}),
-      ...(c ? { client: c } : {}),
+      task: '',
       ...(related.length ? { relatedRunIds: related.map((r) => r.runId) } : {}),
       ...(onBase ? { onBase: true } : {})
     })
@@ -837,44 +804,6 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
                 </label>
               )}
             </div>
-          )}
-
-          {SHOW_DETAILS && (
-            <>
-              <div className="ivs-field">
-                <label className="ivs-label" htmlFor={taskId}>
-                  {t('ops.start.task')} <span className="ivs-optional">{t('ops.start.optional')}</span>
-                </label>
-                <textarea
-                  id={taskId}
-                  className="ivs-control ivs-textarea"
-                  value={task}
-                  placeholder={t('ops.start.taskPlaceholder')}
-                  onChange={(e) => setTask(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                      e.preventDefault()
-                      start()
-                    }
-                  }}
-                />
-              </div>
-
-              <div className="ivs-pair">
-                <div className="ivs-field">
-                  <label className="ivs-label" htmlFor={ticketId}>
-                    {t('ops.start.ticket')} <span className="ivs-optional">{t('ops.start.optional')}</span>
-                  </label>
-                  <input id={ticketId} className="ivs-control ivs-input" value={ticket} onChange={(e) => setTicket(e.target.value)} spellCheck={false} />
-                </div>
-                <div className="ivs-field">
-                  <label className="ivs-label" htmlFor={clientId}>
-                    {t('ops.start.client')} <span className="ivs-optional">{t('ops.start.optional')}</span>
-                  </label>
-                  <input id={clientId} className="ivs-control ivs-input" value={client} onChange={(e) => setClient(e.target.value)} />
-                </div>
-              </div>
-            </>
           )}
 
           <section className="ivs-allows" aria-label={allowsTitle}>
