@@ -51,8 +51,9 @@ export interface OpsListEntry {
 
 export type OpsListResult = { ok: true; entries: OpsListEntry[] } | { ok: false; error: string }
 
+/** `note`: something the model should know about a write that worked (a leftover copy). */
 export type OpsWriteResult =
-  | { ok: true; backupPath?: string; beforeSha256?: string; afterSha256: string }
+  | { ok: true; backupPath?: string; beforeSha256?: string; afterSha256: string; note?: string }
   | { ok: false; error: string }
 
 /**
@@ -71,9 +72,14 @@ export interface ScriptHooks {
 export interface OpsBackend {
   /** Run argv (already gated) on the host. The implementation quotes with shellJoin. stdin, if given, is written then closed (used for sudo -S passwords). */
   exec(hostId: string, argv: string[], opts: ExecOpts): Promise<ExecResult>
-  read(hostId: string, path: string, maxBytes: number): Promise<OpsReadResult>
-  list(hostId: string, path: string): Promise<OpsListResult>
-  write(hostId: string, path: string, content: string, backup: boolean): Promise<OpsWriteResult>
+  /**
+   * The file calls. Each SFTP request is bounded by a deadline sized to what it moves, and
+   * `signal` (the run's Stop, the call's withdrawal) ends the call like it ends an exec.
+   */
+  read(hostId: string, path: string, maxBytes: number, signal?: AbortSignal): Promise<OpsReadResult>
+  list(hostId: string, path: string, signal?: AbortSignal): Promise<OpsListResult>
+  /** Replaces the file atomically: never left empty or half-written (remote-write-pure.ts). */
+  write(hostId: string, path: string, content: string, backup: boolean, signal?: AbortSignal): Promise<OpsWriteResult>
   /** Upload a script to a private temp dir on the host, run it with args, delete it. */
   runScript(hostId: string, name: string, content: Buffer, args: string[], opts: ExecOpts, hooks?: ScriptHooks): Promise<ExecResult>
   reachable(hostId: string, timeoutMs: number): Promise<{ ok: boolean; message: string }>
@@ -347,7 +353,8 @@ export function anySignal(signals: AbortSignal[]): { signal: AbortSignal; dispos
 
 export interface OpsExecutor {
   /**
-   * The backend with the app-wide abort folded into every exec/runScript signal. It is NOT
+   * The backend with the app-wide abort folded into every exec/runScript/read/list/write
+   * signal. It is NOT
    * serialised itself: wrap each call (or a group of calls that must stay together, like
    * a read then a write) in `run`. Calling `run` from inside `run` on the same host
    * deadlocks, so never nest.
@@ -355,7 +362,7 @@ export interface OpsExecutor {
   backend: OpsBackend
   run<T>(hostId: string, fn: () => Promise<T>): Promise<T>
   queuedBehind(hostId: string): number
-  /** End every in-flight exec/runScript on every host (app quit, "stop all"). */
+  /** End every in-flight exec/runScript/read/list/write on every host (app quit, "stop all"). */
   abortAll(reason?: string): void
 }
 
@@ -363,19 +370,22 @@ export interface OpsExecutor {
 export function createExecutor(backend: OpsBackend): OpsExecutor {
   const queue = makeHostQueue()
   let app = new AbortController()
-  const withApp = async (opts: ExecOpts, call: (o: ExecOpts) => Promise<ExecResult>): Promise<ExecResult> => {
-    const linked = anySignal([opts.signal, app.signal])
+  /** The call's signal (if any) and the app-wide one, as one. */
+  const withAppSignal = async <T>(signal: AbortSignal | undefined, call: (s: AbortSignal) => Promise<T>): Promise<T> => {
+    const linked = anySignal(signal ? [signal, app.signal] : [app.signal])
     try {
-      return await call({ ...opts, signal: linked.signal })
+      return await call(linked.signal)
     } finally {
       linked.dispose()
     }
   }
+  const withApp = (opts: ExecOpts, call: (o: ExecOpts) => Promise<ExecResult>): Promise<ExecResult> =>
+    withAppSignal(opts.signal, (signal) => call({ ...opts, signal }))
   const wrapped: OpsBackend = {
     exec: (hostId, argv, opts) => withApp(opts, (o) => backend.exec(hostId, argv, o)),
-    read: (hostId, path, maxBytes) => backend.read(hostId, path, maxBytes),
-    list: (hostId, path) => backend.list(hostId, path),
-    write: (hostId, path, content, backup) => backend.write(hostId, path, content, backup),
+    read: (hostId, path, maxBytes, signal) => withAppSignal(signal, (s) => backend.read(hostId, path, maxBytes, s)),
+    list: (hostId, path, signal) => withAppSignal(signal, (s) => backend.list(hostId, path, s)),
+    write: (hostId, path, content, backup, signal) => withAppSignal(signal, (s) => backend.write(hostId, path, content, backup, s)),
     runScript: (hostId, name, content, args, opts, hooks) =>
       withApp(opts, (o) => backend.runScript(hostId, name, content, args, o, hooks)),
     reachable: (hostId, timeoutMs) => backend.reachable(hostId, timeoutMs),

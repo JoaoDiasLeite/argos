@@ -370,6 +370,9 @@ describe('file result texts', () => {
       'Wrote /x (sha256 abc). Backup of the previous file: /x.bak.'
     )
     expect(writeResultText({ ok: false, error: 'denied' }, '/x')).toEqual({ text: 'write failed: denied', isError: true })
+    expect(writeResultText({ ok: true, afterSha256: 'abc', note: 'The previous version is still at /.x.argos-1.old.' }, '/x').text).toBe(
+      'Wrote /x (sha256 abc). The previous version is still at /.x.argos-1.old.'
+    )
   })
 })
 

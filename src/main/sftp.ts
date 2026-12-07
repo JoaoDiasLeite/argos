@@ -1,4 +1,5 @@
 import { dialog } from 'electron'
+import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import { promises as fsp } from 'fs'
 import * as path from 'path'
@@ -22,6 +23,16 @@ import {
 } from './connect-auth-pure'
 import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
 import { ConnectionHolds, REMOTE_SESSION_HOLD } from './ssh-holds-pure'
+import {
+  atomicWrite,
+  dirOf,
+  SFTP_STEP_TIMEOUT_MS,
+  type AtomicWriteOutcome,
+  type TargetState,
+  type WriteFailure,
+  type WriteLeftover
+} from './remote-write-pure'
+import { boundSftp, openChannel, recoverOnFreshChannel, SFTP_RECOVER_TIMEOUT_MS, StalledError, writeFsOver } from './sftp-bounded'
 import { t } from './i18n'
 import { isLabsOn } from './labs'
 import { mayAskOnConnect } from './labs-pure'
@@ -569,19 +580,70 @@ export async function sftpRead(
   })
 }
 
+/**
+ * The editor's save. The file is replaced atomically (remote-write-pure.ts), so a link that
+ * drops mid-save leaves the previous version, never an empty or half-written file. On a
+ * private channel with every request bounded: a stalled save ends that channel, not the
+ * session's, so the tab's browser and terminal carry on.
+ */
 export async function sftpWrite(
   hostId: string,
   filePath: string,
   content: string
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSafeRemotePath(filePath)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
-  const res = await getSession(hostId, true)
-  if (!res.ok) return { ok: false, error: res.error }
-  return new Promise((resolve) => {
-    res.session.sftp.writeFile(filePath, content, 'utf-8', (err) =>
-      resolve(err ? { ok: false, error: err.message } : { ok: true })
-    )
-  })
+  // The tab holds the connection too; this keeps it for the save even if the tab closes meanwhile.
+  const release = holdConnectionFor(hostId, 'write')
+  try {
+    const res = await getSession(hostId, true)
+    if (!res.ok) return { ok: false, error: res.error }
+    const conn = res.session.conn
+    const opened = await openChannel(conn, SFTP_STEP_TIMEOUT_MS)
+    if (opened instanceof Error) return { ok: false, error: t('main.sftp.write.unchanged', { error: editorErrorText(opened instanceof StalledError, opened.message) }) }
+    const b = boundSftp(opened)
+    let out: AtomicWriteOutcome
+    try {
+      out = await atomicWrite(writeFsOver(b), filePath, Buffer.from(content, 'utf-8'), {
+        random: () => randomBytes(8).toString('hex')
+      })
+    } finally {
+      b.end()
+    }
+    if (out.ok) return { ok: true }
+    const after =
+      out.leftover
+        ? await recoverOnFreshChannel(
+            async () => {
+              // Through the pool again: a link that dropped has been evicted, and this redials
+              // (without asking for anything) so the temp file still goes.
+              const again = await getSession(hostId, false)
+              if (!again.ok) return null
+              const fresh = await openChannel(again.session.conn, SFTP_RECOVER_TIMEOUT_MS)
+              return fresh instanceof Error ? null : fresh
+            },
+            out.leftover,
+            out.state
+          )
+        : { left: out.leftover, state: out.state }
+    return { ok: false, error: editorWriteError(filePath, out.reason, editorErrorText(!!out.stalled, out.detail), after.state, after.left) }
+  } finally {
+    release()
+  }
+}
+
+/** A stall in the user's language (the editor has no Stop, so it is always a timeout); anything else is the server's own words. */
+const editorErrorText = (stalled: boolean, detail: string): string => (stalled ? t('main.sftp.write.noAnswer') : detail)
+
+function editorWriteError(file: string, reason: WriteFailure, error: string, state: TargetState, left: WriteLeftover | null): string {
+  let msg: string
+  if (reason === 'dir-not-writable') msg = t('main.sftp.write.dirNotWritable', { dir: dirOf(file), file })
+  else if (reason === 'ownership') msg = t('main.sftp.write.ownership', { file })
+  else if (reason === 'not-a-file') msg = t('main.sftp.write.notAFile', { file })
+  else if (reason === 'dangling-link') msg = t('main.sftp.write.danglingLink', { file })
+  else if (state === 'old-or-new') msg = t('main.sftp.write.oldOrNew', { error })
+  else if (state === 'aside') msg = t('main.sftp.write.aside', { error, aside: left?.aside ?? '', file })
+  else msg = t('main.sftp.write.unchanged', { error })
+  return left?.temp ? t('main.sftp.write.tempLeft', { message: msg, temp: left.temp }) : msg
 }
 
 export async function sftpMkdir(hostId: string, dir: string): Promise<{ ok: boolean; error?: string }> {

@@ -452,7 +452,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
         }
 
         case 'read': {
-          const r = await backend.read(input.hostId, gate.path ?? input.path, limits.readMaxBytes)
+          const r = await backend.read(input.hostId, gate.path ?? input.path, limits.readMaxBytes, opts.signal)
           const shown = readResultText(r)
           await ctx.log(
             finishedEventFrom(
@@ -465,7 +465,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
         }
 
         case 'list': {
-          const r = await backend.list(input.hostId, gate.path ?? input.path)
+          const r = await backend.list(input.hostId, gate.path ?? input.path, opts.signal)
           const shown = listResultText(r)
           await ctx.log(
             finishedEventFrom(
@@ -482,7 +482,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
           const backup = ctx.runbook.policy.write?.backup === true
           const call = syslogCall(input, gate, callId)
           await hostLog(input.hostId, hostName, call, { event: 'start' })
-          const r = await backend.write(input.hostId, p, input.content, backup)
+          const r = await backend.write(input.hostId, p, input.content, backup, opts.signal)
           await hostLog(input.hostId, hostName, call, {
             event: 'end',
             result: { ok: r.ok, exitCode: r.ok ? 0 : 1, timedOut: false, durationMs: Date.now() - t0, ...(r.ok ? {} : { error: r.error }) }
