@@ -43,6 +43,7 @@ export default {
   'policy.script.changed': '{where} "{name}" has changed: policy pins {pinned}, file hashes to {actual}.',
   'policy.script.argsMax': '{where}.args.max must be an integer from 0 to {max}, got {value}.',
   'policy.script.argsPatternRequired': '{where}.args.pattern is required when args.max is above 0.',
+  'policy.script.reveal': '{where}.reveal must be true or false when present.',
   'policy.write.backup': 'write.backup must be true or false when present.',
   'policy.limit.notPositive': '{where} must be a positive integer, got {value}.',
   'policy.limit.aboveCeiling': '{where} is {value}, above the app ceiling of {max}; {max} will be used.',

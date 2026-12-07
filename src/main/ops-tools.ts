@@ -395,7 +395,8 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
       ...(gate.rule !== undefined ? { rule: gate.rule } : {}),
       ...(gate.title !== undefined ? { title: gate.title } : {}),
       ...(gate.scriptSha256 !== undefined ? { scriptSha256: gate.scriptSha256 } : {}),
-      ...(gate.denylist !== undefined ? { denylist: gate.denylist } : {})
+      ...(gate.denylist !== undefined ? { denylist: gate.denylist } : {}),
+      ...(gate.reveal ? { reveal: true as const } : {})
     }
   }
 
@@ -458,7 +459,10 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
             // start, upload, end, remove: the end line is written before the file goes.
             let ended = false
             await hostLog(input.hostId, hostName, call, { event: 'start' })
-            result = await backend.runScript(input.hostId, input.name, script.content, input.args, opts, {
+            // Reveal comes from the gate's result for this exact input, which canUseTool
+            // already sent to the operator: a reveal call is never decided 'allow'.
+            const runOpts = gate.reveal ? { ...opts, reveal: true } : opts
+            result = await backend.runScript(input.hostId, input.name, script.content, input.args, runOpts, {
               uploaded: (file) => hostLog(input.hostId, hostName, call, { event: 'upload', file }),
               finished: async (r) => {
                 ended = true

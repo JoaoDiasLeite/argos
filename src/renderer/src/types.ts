@@ -1418,6 +1418,8 @@ export interface ApprovalOpsContext {
   argv?: string[]
   path?: string
   scriptSha256?: string
+  /** For script: allowing it shows the model the real client data the script masks by default. */
+  reveal?: true
   /** The model's one-line intent for this call (the tool's `why`). Its own claim, so the
    *  UI labels it as the model's words and always shows the exact command beside it. */
   why?: string

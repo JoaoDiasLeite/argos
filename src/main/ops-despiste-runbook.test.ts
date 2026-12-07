@@ -64,6 +64,9 @@ const script = (name: string, ...args: string[]): string => decide({ tool: 'scri
 const NETWORK_RULES = ['^getent (hosts|ahosts|ahostsv4|ahostsv6) [A-Za-z0-9.-]+$']
 const NETWORK_SCRIPTS = ['tls-check.sh']
 
+/** The scripts that mask client data by default and show it only with reveal (and the operator's yes). */
+const REVEAL_SCRIPTS = ['env-get.sh', 'pg-health.sh', 'pg-query.sh']
+
 describe('despiste runbook: loading', () => {
   it('loads with no warnings, strict, every rule and script a read', () => {
     expect(runbook.warnings).toEqual([])
@@ -81,6 +84,15 @@ describe('despiste runbook: loading', () => {
     expect(rules.map((r) => r.cmd)).toEqual(NETWORK_RULES)
     expect(scripts.map((s) => s.name)).toEqual(NETWORK_SCRIPTS)
     expect([...rules, ...scripts].every((x) => x.approval === 'ask')).toBe(true)
+  })
+
+  it('declares reveal on exactly the scripts that mask client data, and each reads only ARGOS_REVEAL=1', () => {
+    expect(runbook.policy.scripts.filter((s) => s.reveal === true).map((s) => s.name).sort()).toEqual(REVEAL_SCRIPTS)
+    for (const name of readdirSync(SCRIPTS)) {
+      const text = readFileSync(path.join(SCRIPTS, name), 'utf8')
+      const reads = text.split('\n').filter((l) => l.includes('ARGOS_REVEAL') && !l.startsWith('#'))
+      expect(reads, name).toEqual(REVEAL_SCRIPTS.includes(name) ? ['[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1'] : [])
+    }
   })
 
   it('still needs no plan: an ask on a read does not make the runbook one that changes things', () => {
@@ -339,6 +351,37 @@ describe('despiste runbook: asks the operator', () => {
     const d = script('tls-check.sh', ...args)
     expect(d).toBe('ask')
     expect(d).not.toBe('allow')
+  })
+})
+
+describe('despiste runbook: reveal', () => {
+  const reveal = (name: string, ...args: string[]): string => decide({ tool: 'script', name, args, reveal: true })
+
+  it.each<[string, string[]]>([
+    ['pg-query.sh', ['smile_production', 'SELECT id, email FROM users LIMIT 5']],
+    ['pg-query.sh', ['smile_production', 'select count(*) from pg_stat_activity']],
+    ['env-get.sh', ['wiremaze', 'WMCP_DATABASE_URL']],
+    ['pg-health.sh', ['smile_production']],
+    ['pg-health.sh', []]
+  ])('runs %s %j on its own masked, and asks the operator to reveal it', (name, args) => {
+    expect(script(name, ...args)).toBe('allow')
+    expect(reveal(name, ...args)).toBe('ask')
+  })
+
+  it.each<[string, string[]]>([
+    ['snapshot.sh', []],
+    ['proc-inspect.sh', ['puma']],
+    ['app-status.sh', []],
+    ['log-window.sh', ['/var/log/messages', '2026-10-19 17:00', '2026-10-19 17:30']],
+    ['log-rate.sh', ['/var/log/nginx/access.log', '2026-10-19 17:00', '2026-10-19 18:00']],
+    ['tls-check.sh', ['recrutamento.cm-tvedras.pt']]
+  ])('refuses reveal on %s, which masks nothing', (name, args) => {
+    expect(reveal(name, ...args)).toBe('deny')
+  })
+
+  it('refuses a reveal whose call would be refused anyway', () => {
+    expect(reveal('pg-query.sh', 'smile', 'DELETE FROM users')).toBe('deny')
+    expect(reveal('env-get.sh', 'wiremaze', 'PATH')).toBe('deny')
   })
 })
 

@@ -47,6 +47,8 @@ export interface ApprovalOpsContext {
   argv?: string[]
   path?: string
   scriptSha256?: string
+  /** For script: the call shows the model the real client data the script masks by default. */
+  reveal?: true
   /** The model's one-line intent for this call (the tool's `why`): its claim, not the gate's. */
   why?: string
   queuedBehind: number
@@ -107,6 +109,7 @@ export function toApprovalContext(
     ...(gate.argv ? { argv: [...gate.argv] } : {}),
     ...(gate.path !== undefined ? { path: gate.path } : {}),
     ...(gate.scriptSha256 !== undefined ? { scriptSha256: gate.scriptSha256 } : {}),
+    ...(gate.reveal ? { reveal: true as const } : {}),
     ...(why ? { why } : {}),
     queuedBehind,
     runbook: runbookName
@@ -384,7 +387,9 @@ export function mcpInputToOpsInput(toolName: OpsToolName, args: Record<string, u
       if (typeof args.name !== 'string' || args.name === '') return { error: 'name must be a non-empty string' }
       const a = args.args === undefined ? [] : args.args
       if (!isStringArray(a)) return { error: 'args must be an array of strings' }
-      return { tool: 'script', hostId, name: args.name, args: [...a] }
+      // Absent and false are the same call; only a real true asks to reveal.
+      if (args.reveal !== undefined && typeof args.reveal !== 'boolean') return { error: 'reveal must be true or false' }
+      return { tool: 'script', hostId, name: args.name, args: [...a], ...(args.reveal === true ? { reveal: true } : {}) }
     }
     case 'read':
     case 'list':
@@ -409,7 +414,10 @@ export function callKey(input: OpsToolInput): string {
     case 'run':
       return JSON.stringify(['run', input.hostId, input.cmd])
     case 'script':
-      return JSON.stringify(['script', input.hostId, input.name, input.args])
+      // reveal is part of the key: a revealing call and a masked one with the same args are
+      // different calls, and the masked one's callId (decided allow) must never be taken
+      // by the revealing one, which needs the operator's yes.
+      return JSON.stringify(['script', input.hostId, input.name, input.args, ...(input.reveal === true ? ['reveal'] : [])])
     case 'read':
     case 'list':
       return JSON.stringify([input.tool, input.hostId, input.path])

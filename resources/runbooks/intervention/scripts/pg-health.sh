@@ -5,12 +5,17 @@
 # tabelas (seq_scan face a idx_scan, autovacuum, tamanhos).
 # Liga como o utilizador SSH; se não conseguir e o sudo não pedir password, como postgres.
 # A sessão corre com default_transaction_read_only e statement_timeout de 15s.
+# Por omissão, o texto das queries em curso sai com os literais ('...' e números) trocados
+# por ?: podem ser dados do cliente. Com ARGOS_REVEAL=1, que o Argos põe depois de o
+# operador aprovar, sai como o PostgreSQL o tem.
 
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PGCONNECT_TIMEOUT=5
 MAX_LINES=1500
 shopt -s nullglob
+REVEAL=0
+[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1
 
 PSQL=""
 AS_POSTGRES=0
@@ -92,6 +97,17 @@ main() {
   } | run_psql -X -w -q -P pager=off -d "$db" 2>&1
 }
 
+# A expressão SQL do texto de uma query (a coluna $1) numa só linha. Sem reveal, os
+# literais saem como ?: os '...' (com '' lá dentro, ou abertos até ao fim quando o
+# PostgreSQL cortou o texto), depois os números soltos.
+qtext() {
+  if [ "$REVEAL" = 1 ]; then
+    printf '%s' "regexp_replace($1, '\\s+', ' ', 'g')"
+  else
+    printf '%s' "regexp_replace(regexp_replace(regexp_replace($1, '\\s+', ' ', 'g'), '''(''''|[^''])*(''|\$)', '''?''', 'g'), '\\m[0-9]+(\\.[0-9]+)?\\M', '?', 'g')"
+  fi
+}
+
 # As queries vão para o psql por um pipe. Sem heredocs, porque o bash pode guardá-los
 # num ficheiro temporário, e este script não escreve em lado nenhum.
 SQL_CLUSTER="SET default_transaction_read_only = on;
@@ -104,20 +120,20 @@ SELECT count(*) AS ligacoes, current_setting('max_connections') AS max_connectio
 SELECT datname, state, count(*) AS n FROM pg_stat_activity GROUP BY 1, 2 ORDER BY 3 DESC;
 \echo == Queries ativas há mais de 1s ==
 SELECT pid, usename, datname, date_trunc('second', now() - query_start) AS duracao, state,
-       left(regexp_replace(query, '\s+', ' ', 'g'), 200) AS query
+       left($(qtext query), 200) AS query
   FROM pg_stat_activity
  WHERE state <> 'idle' AND pid <> pg_backend_pid() AND now() - query_start > interval '1 second'
  ORDER BY query_start LIMIT 30;
 \echo == Sessões idle in transaction ==
 SELECT pid, usename, datname, date_trunc('second', now() - state_change) AS ha,
-       left(regexp_replace(query, '\s+', ' ', 'g'), 150) AS ultima_query
+       left($(qtext query), 150) AS ultima_query
   FROM pg_stat_activity
  WHERE state LIKE 'idle in transaction%'
  ORDER BY state_change LIMIT 20;
 \echo == Locks em espera ==
 SELECT l.pid, a.usename, l.locktype, l.mode, l.relation::regclass AS relacao,
        date_trunc('second', now() - a.query_start) AS espera,
-       left(regexp_replace(a.query, '\s+', ' ', 'g'), 150) AS query
+       left($(qtext a.query), 150) AS query
   FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
  WHERE NOT l.granted LIMIT 30;
 \echo == Bases de dados ==

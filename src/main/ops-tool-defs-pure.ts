@@ -38,6 +38,16 @@ const WHY_TEXT =
   "Give why: one sentence, in the operator's language, saying what this call is for and what you expect to " +
   'learn or change; the operator reads it next to the exact command when deciding.'
 
+/**
+ * What `reveal` does. Some scripts mask the client's data (database rows, configuration
+ * values) by default; the real values reach the model only on a call with reveal, and the
+ * operator approves every such call.
+ */
+const REVEAL_TEXT =
+  "Scripts that read client data (database rows, configuration values) mask it by default. If the masked output is not " +
+  'enough, call again with reveal: true to see the real values: that call always waits for the operator\'s approval, so ' +
+  'ask for it only when the diagnosis needs the values themselves and say why.'
+
 /** The hosts the model may name, in every tool description: the id is what it must send. */
 export function opsHostListText(hosts: OpsToolHost[]): string {
   const rows = hosts.map((h) => `- ${h.name} (hostId: ${h.id}; groups: ${h.groups.join(', ')})`)
@@ -112,8 +122,10 @@ export function opsToolDefs(z: typeof ZodNs, hosts: OpsToolHost[], opts: { planR
     },
     {
       name: 'script',
-      description: `Run one of the runbook's scripts (by file name, from its scripts/ folder) on a host, with arguments as separate strings. ${WHY_TEXT} ${OPS_TOOL_RULES}\n${h}`,
-      shape: { hostId: z.string(), name: z.string(), args: z.array(z.string()).default([]), why }
+      description:
+        `Run one of the runbook's scripts (by file name, from its scripts/ folder) on a host, with arguments as separate strings. ${REVEAL_TEXT} ` +
+        `${WHY_TEXT} ${OPS_TOOL_RULES}\n${h}`,
+      shape: { hostId: z.string(), name: z.string(), args: z.array(z.string()).default([]), reveal: z.boolean().optional(), why }
     },
     {
       name: 'read',

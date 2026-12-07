@@ -130,6 +130,12 @@ describe('toApprovalContext', () => {
     )
     expect(ctx.why).toBe('Ver o espaço livre.')
   })
+
+  it('says when the call reveals client data, and only then', () => {
+    const host = { id: 'h1', name: 'web-01', host: 'x' }
+    expect(toApprovalContext({ decision: 'ask', class: 'read', reason: 'r', reveal: true }, host, 'x', 'script', 'rb', 0).reveal).toBe(true)
+    expect('reveal' in toApprovalContext({ decision: 'ask', class: 'read', reason: 'r' }, host, 'x', 'script', 'rb', 0)).toBe(false)
+  })
 })
 
 describe('callWhy', () => {
@@ -200,6 +206,21 @@ describe('mcpInputToOpsInput', () => {
   it('drops fields the tool does not take', () => {
     expect(mcpInputToOpsInput('run', { hostId: 'h1', cmd: 'df', sudo: true })).toEqual({ tool: 'run', hostId: 'h1', cmd: 'df' })
   })
+
+  it('takes reveal on a script only as a boolean, with false the same as absent', () => {
+    expect(mcpInputToOpsInput('script', { hostId: 'h1', name: 'a.sh', args: [], reveal: true })).toEqual({
+      tool: 'script',
+      hostId: 'h1',
+      name: 'a.sh',
+      args: [],
+      reveal: true
+    })
+    expect(mcpInputToOpsInput('script', { hostId: 'h1', name: 'a.sh', reveal: false })).toEqual({ tool: 'script', hostId: 'h1', name: 'a.sh', args: [] })
+    for (const reveal of ['true', 1, null]) {
+      expect(mcpInputToOpsInput('script', { hostId: 'h1', name: 'a.sh', reveal })).toHaveProperty('error')
+    }
+    expect(mcpInputToOpsInput('run', { hostId: 'h1', cmd: 'df', reveal: true })).toEqual({ tool: 'run', hostId: 'h1', cmd: 'df' })
+  })
 })
 
 describe('callKey and makeCallBook', () => {
@@ -213,6 +234,12 @@ describe('callKey and makeCallBook', () => {
     const a = callKey({ tool: 'run', hostId: 'h1', cmd: 'df' })
     expect(callKey({ tool: 'run', hostId: 'h2', cmd: 'df' })).not.toBe(a)
     expect(callKey({ tool: 'read', hostId: 'h1', path: 'df' })).not.toBe(a)
+  })
+
+  it("keeps a revealing script call apart from the same call masked, so neither takes the other's decision", () => {
+    const masked = callKey({ tool: 'script', hostId: 'h1', name: 'q.sh', args: ['db'] })
+    expect(callKey({ tool: 'script', hostId: 'h1', name: 'q.sh', args: ['db'], reveal: true })).not.toBe(masked)
+    expect(callKey({ tool: 'script', hostId: 'h1', name: 'q.sh', args: ['db'], reveal: false })).toBe(masked)
   })
 
   it('numbers ids per run and hands out the same key FIFO', () => {

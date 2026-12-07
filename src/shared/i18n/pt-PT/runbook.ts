@@ -40,6 +40,7 @@ const runbook: Record<keyof typeof en, string> = {
   'policy.script.changed': '{where} "{name}" foi alterado: a política fixa {pinned}, o ficheiro dá {actual}.',
   'policy.script.argsMax': '{where}.args.max tem de ser um inteiro de 0 a {max}, mas é {value}.',
   'policy.script.argsPatternRequired': '{where}.args.pattern é obrigatório quando args.max é maior do que 0.',
+  'policy.script.reveal': '{where}.reveal tem de ser true ou false quando existe.',
   'policy.write.backup': 'write.backup tem de ser true ou false quando existe.',
   'policy.limit.notPositive': '{where} tem de ser um inteiro positivo, mas é {value}.',
   'policy.limit.aboveCeiling': '{where} é {value}, acima do limite da aplicação de {max}; vai ser usado {max}.',

@@ -59,7 +59,7 @@ export const OPS_MAX_PLATFORM_LENGTH = 120
 
 const TOP_KEYS = ['version', 'strict', 'platform', 'hosts', 'allow', 'scripts', 'read', 'write', 'limits']
 const ALLOW_KEYS = ['hosts', 'cmd', 'class', 'approval', 'title']
-const SCRIPT_KEYS = ['name', 'sha256', 'hosts', 'class', 'approval', 'title', 'args']
+const SCRIPT_KEYS = ['name', 'sha256', 'hosts', 'class', 'approval', 'title', 'reveal', 'args']
 const ARGS_KEYS = ['max', 'pattern']
 const READ_KEYS = ['paths', 'deny', 'maxBytes']
 const WRITE_KEYS = ['paths', 'approval', 'backup']
@@ -417,6 +417,9 @@ export function parsePolicy(
       if (rule.title === undefined || rule.title === '') {
         warnings.push(t('runbook.policy.rule.titleMissing', { where }))
       }
+      if (rule.reveal !== undefined && typeof rule.reveal !== 'boolean') {
+        errors.push(t('runbook.policy.script.reveal', { where }))
+      }
       if (rule.args !== undefined) {
         if (!isObject(rule.args)) {
           errors.push(t('runbook.policy.notAnObject', { where: `${where}.args` }))
@@ -497,6 +500,7 @@ export function parsePolicy(
       class: r.class as OpsClass,
       ...(r.approval !== undefined ? { approval: r.approval as OpsApproval } : {}),
       ...(r.title !== undefined ? { title: r.title as string } : {}),
+      ...(r.reveal === true ? { reveal: true } : {}),
       ...(args !== undefined
         ? {
             args: {
