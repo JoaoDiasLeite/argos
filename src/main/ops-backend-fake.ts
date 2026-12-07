@@ -39,6 +39,9 @@ export interface FakeCall {
 
 export type FakeBackend = OpsBackend & {
   calls: FakeCall[]
+  /** Connection holds in order, `hold <hostId> <owner>` and `release <owner>`: kept apart
+   *  from `calls`, which are what reached a host. */
+  holdLog: string[]
   /** The live file map, after writes and backups. */
   files: Record<string, string>
 }
@@ -61,6 +64,7 @@ function wait(ms: number, signal: AbortSignal): Promise<'done' | 'aborted'> {
 
 export function createFakeBackend(script: FakeScript = {}): FakeBackend {
   const calls: FakeCall[] = []
+  const holdLog: string[] = []
   const files: Record<string, string> = { ...(script.files ?? {}) }
   const delayMs = script.delayMs ?? 0
 
@@ -108,7 +112,16 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
 
   return {
     calls,
+    holdLog,
     files,
+
+    hold(hostId, owner) {
+      holdLog.push(`hold ${hostId} ${owner}`)
+    },
+
+    release(owner) {
+      holdLog.push(`release ${owner}`)
+    },
 
     exec(hostId, argv, opts) {
       calls.push({ kind: 'exec', hostId, args: { argv: [...argv], stdin: opts.stdin, timeoutMs: opts.timeoutMs } })

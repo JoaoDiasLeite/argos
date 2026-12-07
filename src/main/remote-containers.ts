@@ -1,4 +1,4 @@
-import { getRemoteClient } from './sftp'
+import { getRemoteClient, holdConnectionFor } from './sftp'
 import {
   listContainersCommand,
   parseContainerListing,
@@ -42,6 +42,9 @@ export type ExecStatus =
  * the channel; whatever the command started on the host may still be going on.
  */
 export function runExecStatus(hostId: string, command: string, timeoutMs: number): Promise<ExecStatus> {
+  // Held until the command is done, so the last tab on the host closing meanwhile ends the
+  // connection after it rather than under it. `finish` always runs (the timer), so it is let go.
+  const release = holdConnectionFor(hostId, 'exec')
   return getRemoteClient(hostId, { interactive: true }).then((res) => {
     if (!res.ok) return { ok: false as const, error: res.error }
     return new Promise<ExecStatus>((resolve) => {
@@ -93,7 +96,7 @@ export function runExecStatus(hostId: string, command: string, timeoutMs: number
         finish({ ok: false, error: e instanceof Error ? e.message : String(e) })
       }
     })
-  })
+  }).finally(release)
 }
 
 /** The listing's exec: only stdout matters, the script itself reports how it went. */

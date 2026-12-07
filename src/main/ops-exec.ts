@@ -12,7 +12,7 @@
 import { randomBytes } from 'crypto'
 import * as path from 'path'
 import type { ClientChannel, SFTPWrapper, Stats } from 'ssh2'
-import { getRemoteClient, sftpList, sftpRead } from './sftp'
+import { getRemoteClient, holdConnection, releaseConnectionOwner, sftpList, sftpRead } from './sftp'
 import { isSafeRemotePath } from './sftp-pure'
 import { testConnection } from './ssh'
 import { shellJoin } from './ops-gate-pure'
@@ -491,5 +491,5 @@ async function reachable(hostId: string, timeoutMs: number): Promise<{ ok: boole
 }
 
 export function createSshBackend(): OpsBackend {
-  return { exec, read, list, write, runScript, reachable, removeUploads }
+  return { exec, read, list, write, runScript, reachable, removeUploads, hold: holdConnection, release: releaseConnectionOwner }
 }

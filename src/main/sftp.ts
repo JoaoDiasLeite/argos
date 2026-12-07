@@ -21,6 +21,7 @@ import {
   type SessionSecrets
 } from './connect-auth-pure'
 import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
+import { ConnectionHolds, REMOTE_SESSION_HOLD } from './ssh-holds-pure'
 import { t } from './i18n'
 import { isLabsOn } from './labs'
 import { mayAskOnConnect } from './labs-pure'
@@ -417,10 +418,40 @@ function ridersOf(gatewayId: string): string[] {
   return [...ridesOn].filter(([rider, gw]) => gw === gatewayId && sessions.has(rider)).map(([rider]) => rider)
 }
 
-/** Closes a gateway's pooled connection when no tab holds it and no pooled session rides it. */
+/**
+ * Who uses each host's pooled connection (ssh-holds-pure): the user's tabs, an ops run, one
+ * command. A connection ends only when nothing holds it and no pooled session rides it, so a
+ * tab closing no longer cuts an ops command running on the same host (ARCH-17).
+ */
+const holds = new ConnectionHolds({ end: (hostId) => endSession(hostId), riders: (hostId) => ridersOf(hostId).length })
+
+/** Keeps the host's pooled connection open for `owner` until `releaseConnectionOwner`. */
+export function holdConnection(hostId: string, owner: string): void {
+  holds.acquire(hostId, owner)
+}
+
+/** Lets go of `owner`'s holds on every host; a connection nothing else uses then ends. */
+export function releaseConnectionOwner(owner: string): void {
+  holds.releaseOwner(owner)
+}
+
+let holdSeq = 0
+/**
+ * A hold for one piece of work on the host (`kind` names it, e.g. `exec`), taken before the
+ * connection is asked for. Returns its release, which is safe to call more than once and
+ * ends the connection if nothing else uses it by then.
+ */
+export function holdConnectionFor(hostId: string, kind: string): () => void {
+  const owner = `${kind}:${++holdSeq}`
+  holds.acquire(hostId, owner)
+  return () => {
+    holds.release(hostId, owner)
+  }
+}
+
+/** Closes a gateway's pooled connection when nothing holds it and no pooled session rides it. */
 function releaseGateway(gatewayId: string): void {
-  if (heldByUser.has(gatewayId) || ridersOf(gatewayId).length > 0) return
-  endSession(gatewayId)
+  holds.endIfUnused(gatewayId)
 }
 
 /** Whether a host has a pooled connection, live or still opening. For vpn-gateway.ts, which
@@ -429,7 +460,7 @@ export function hasPooledSession(hostId: string): boolean {
   return sessions.has(hostId)
 }
 
-/** Closes a host's pooled connection unless a session tab holds it or a server rides it. */
+/** Closes a host's pooled connection unless something holds it or a server rides it. */
 export function releaseUnusedSession(hostId: string): void {
   releaseGateway(hostId)
 }
@@ -449,7 +480,7 @@ export async function sftpConnect(
   hostId: string,
   opts: { vpnUp?: boolean } = {}
 ): Promise<{ ok: boolean; home?: string; cwd?: string; error?: string; vpnDown?: VpnDownInfo }> {
-  heldByUser.add(hostId)
+  holds.acquire(hostId, REMOTE_SESSION_HOLD)
   if (opts.vpnUp === true) vpnUpWanted.add(hostId)
   const res = await getSession(hostId, true)
   // Not left for a later attempt when this call joined one already past its VPN check.
@@ -711,13 +742,6 @@ function endWhenSettled(entry: Promise<SessionResult>): void {
   )
 }
 
-/**
- * The hosts the user has a Remote Session open on (sftpConnect, until the renderer's
- * disconnect for the last one). Only for gateways: a gateway's connection outlives its own
- * tab while a host rides it, and is closed with the last rider when no tab holds it.
- */
-const heldByUser = new Set<string>()
-
 function endSession(hostId: string): void {
   // Also dismisses a prompt still waiting on this host's attempt.
   dropAttempt(hostId)
@@ -726,29 +750,29 @@ function endSession(hostId: string): void {
 }
 
 /**
- * The user closed the last session on a host. Its connection ends, unless it is a gateway
- * other pooled hosts ride (closing it would cut them off); and a gateway it rode is closed too
- * once nothing else holds it.
+ * The user closed the last session on a host. Its connection ends, unless something else
+ * holds it (an ops run, a command still running: the last of them to let go ends it) or it is
+ * a gateway other pooled hosts ride (closing it would cut them off); and a gateway it rode is
+ * closed too once nothing else holds it.
  */
 export function sftpDisconnect(hostId: string): { ok: boolean } {
-  heldByUser.delete(hostId)
-  // A gateway others ride stays up for them. The gateway this host rode is released when its
-  // connection closes (endRide).
-  if (ridersOf(hostId).length === 0) endSession(hostId)
+  // The gateway this host rode is released when its connection closes (endRide).
+  holds.closeTabs(hostId)
   return { ok: true }
 }
 
 /**
  * Closes a host's pooled connection whatever uses it: its address, login or gateway changed,
  * or it was deleted. The hosts riding it are the caller's to close too (their channels die
- * with it, and their tunnels are stopped explicitly).
+ * with it, and their tunnels are stopped explicitly). Holds stay with their owners: their next
+ * call reconnects with the new settings.
  */
 export function sftpForceDisconnect(hostId: string): void {
-  endSession(hostId)
+  holds.forceEnd(hostId)
 }
 
 export function sftpDisconnectAll(): void {
-  heldByUser.clear()
+  holds.clear()
   ridesOn.clear()
   for (const hostId of [...attempts.keys()]) dropAttempt(hostId)
   for (const entry of sessions.takeAll()) endWhenSettled(entry)
