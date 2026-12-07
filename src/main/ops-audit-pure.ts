@@ -253,6 +253,25 @@ export function runEvents(lines: OpsAuditLine[], runId: string): OpsAuditLine[] 
   return lines.filter((l) => l.event.runId === runId)
 }
 
+/** The run.end error of a run closed at startup because the app went away under it (ARCH-01). */
+export const INTERRUPTED_RUN_ERROR = 'interrupted: the app closed while the run was live'
+
+/**
+ * The runs in these lines that started and never logged run.end, and are not live in this
+ * process: the app quit, crashed or was killed under them. In start order. A run whose
+ * run.end is already there (including one this pass wrote before) is never picked again.
+ */
+export function interruptedRunIds(lines: OpsAuditLine[], isLive: (runId: string) => boolean): string[] {
+  const ended = new Set(lines.filter((l) => l.event.kind === 'run.end').map((l) => l.event.runId))
+  const out: string[] = []
+  for (const l of lines) {
+    const id = l.event.runId
+    if (l.event.kind !== 'run.start' || ended.has(id) || out.includes(id) || isLive(id)) continue
+    out.push(id)
+  }
+  return out
+}
+
 export interface OpsCallSummary {
   callId: string
   tool: OpsToolName

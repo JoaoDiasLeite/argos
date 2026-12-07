@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createLedger, importLedgerDay } from './ops-audit'
-import { buildLine, GENESIS } from './ops-audit-pure'
+import { buildLine, GENESIS, INTERRUPTED_RUN_ERROR } from './ops-audit-pure'
 import type { OpsAuditEvent } from './ops-types'
 
 let dir: string
@@ -421,5 +421,58 @@ describe('imported ledger days', () => {
 
   it('refuses a name that is not a day', async () => {
     await expect(importLedgerDay(dir, '../x', 'x', 'a.argos')).rejects.toThrow()
+  })
+})
+
+describe('a run that the app left open (ARCH-01)', () => {
+  const STARTED_AT = new Date('2026-03-02T10:00:00.000Z')
+  const NOW = new Date('2026-03-05T09:00:00.000Z')
+
+  it('readRun still finds the start of a run whose end was written days later', async () => {
+    const ledger = createLedger(dir)
+    await ledger.append(START, STARTED_AT)
+    await ledger.append(DECIDED, STARTED_AT)
+    await ledger.append(END, NOW)
+    const r = await ledger.readRun('run-1', NOW)
+    expect(r.ok && r.lines.map((l) => l.event.kind)).toEqual(['run.start', 'call.decided', 'run.end'])
+    expect((await ledger.report('run-1', 'internal')).ok).toBe(true)
+  })
+
+  it('closes it as interrupted, chained into the day it is written, once, and never a live run', async () => {
+    const ledger = createLedger(dir)
+    await ledger.append(START, STARTED_AT)
+    await ledger.append(DECIDED, STARTED_AT)
+    await ledger.append({ ...START, runId: 'run-2' }, STARTED_AT)
+    await ledger.append({ ...END, runId: 'run-2' }, STARTED_AT)
+    await ledger.append({ ...START, runId: 'run-3' }, NOW)
+
+    const r = await ledger.closeInterruptedRuns((id) => id === 'run-3', NOW)
+    expect(r).toEqual({ ok: true, closed: ['run-1'] })
+
+    // Today's file, after today's own line, on the same chain.
+    const today = lines(path.join(dir, '2026-03-05.jsonl'))
+    expect(today).toHaveLength(2)
+    const end = JSON.parse(today[1])
+    expect(end.at).toBe(NOW.toISOString())
+    expect(end.event).toEqual({ kind: 'run.end', runId: 'run-1', ok: false, costUsd: 0, aborted: true, error: INTERRUPTED_RUN_ERROR })
+    expect(await ledger.verify('2026-03-05')).toEqual({ ok: true, lines: 2 })
+    expect(lines(path.join(dir, '2026-03-02.jsonl'))).toHaveLength(4)
+
+    // The history now reads it as stopped, not as running forever.
+    const listed = await ledger.listRuns()
+    const item = listed.ok ? listed.runs.find((x) => x.runId === 'run-1') : undefined
+    expect(item).toMatchObject({ aborted: true, ok: false })
+
+    // A second startup appends nothing.
+    expect(await ledger.closeInterruptedRuns(() => false, new Date('2026-03-06T09:00:00.000Z'))).toEqual({ ok: true, closed: ['run-3'] })
+    expect(await ledger.closeInterruptedRuns(() => false, new Date('2026-03-06T10:00:00.000Z'))).toEqual({ ok: true, closed: [] })
+    expect(lines(path.join(dir, '2026-03-06.jsonl'))).toHaveLength(1)
+  })
+
+  it('leaves an imported run alone', async () => {
+    await importLedgerDay(dir, '2026-03-02', fabricatedDay([START], STARTED_AT), 'other-pc.argos')
+    const ledger = createLedger(dir)
+    expect(await ledger.closeInterruptedRuns(() => false, NOW)).toEqual({ ok: true, closed: [] })
+    expect(fs.existsSync(path.join(dir, '2026-03-05.jsonl'))).toBe(false)
   })
 })

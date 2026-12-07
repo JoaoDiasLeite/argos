@@ -41,6 +41,17 @@ export default {
   'notify.trayHint.title': 'Argos is still running',
   'notify.trayHint.body': 'The app keeps running in the system tray. Use the tray icon to reopen or quit.',
 
+  'quitGuard.title': 'Quit Argos?',
+  'quitGuard.runs.one': '{n} intervention is running on {servers}.',
+  'quitGuard.runs.other': '{n} interventions are running on {servers}.',
+  'quitGuard.chats.one': '{n} chat is still working.',
+  'quitGuard.chats.other': '{n} chats are still working.',
+  'quitGuard.detailRuns':
+    'Quitting stops them and records them as stopped. A change under way on a server may be left half done.',
+  'quitGuard.detailChats': 'Quitting ends them where they are.',
+  'quitGuard.stay': "Don't quit",
+  'quitGuard.quit': 'Quit anyway',
+
   'sshTrust.storeUnreadable': 'SSH trust store could not be read. Connection refused.',
   'sshTrust.changed.title': 'SSH host key changed',
   'sshTrust.changed.message': 'Connection to {endpoint} was refused.',
@@ -311,7 +322,7 @@ export default {
   'sessions.title.tooLong': 'Keep the title under {max} characters.',
   'projects.move.alreadyExists': 'already exists: {path}',
   'updater.readyTitle': 'Update ready',
-  'updater.readyBody': 'Argos {version} will install on next restart.',
+  'updater.readyBody': 'Argos {version} will install on next restart. Click to open Settings.',
   'updater.availableTitle': 'Update available',
   'updater.availableBody': 'Argos {version} is out. Click to open the download page.',
   'jumplist.newTerminal': 'New terminal',
