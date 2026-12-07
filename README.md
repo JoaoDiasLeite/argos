@@ -83,6 +83,10 @@ Applications, open it once, then allow it in System Settings → Privacy & Secur
 **Open Anyway** (or run `xattr -cr /Applications/Argos.app`). It does not install its
 own updates: when a new version is out it says so and opens the download page.
 
+The Windows installer is not code-signed either, so SmartScreen may warn on first run
+(More info → Run anyway). Updates are downloaded over HTTPS from GitHub Releases and
+checked against the sha512 in `latest.yml`, not against a publisher signature.
+
 Argos needs the CLIs it drives: install [Claude Code](https://claude.com/claude-code),
 Codex and/or Antigravity (follow Google's instructions for Antigravity) and log in once
 in a terminal. For WSL and SSH chats the CLI must be
