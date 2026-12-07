@@ -10,7 +10,7 @@
  * fixed sentences are ours and are written to need no sanitising.
  */
 
-import { unansweredText, type OpsCallSummary, type OpsLinkedRun, type OpsRunSummary } from './ops-audit-pure'
+import { INTERRUPTED_RUN_ERROR, unansweredText, type OpsCallSummary, type OpsLinkedRun, type OpsRunSummary } from './ops-audit-pure'
 import type { OpsHostRef } from './ops-types'
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────────
@@ -31,6 +31,46 @@ function concluded(c: OpsCallSummary): boolean {
 /** Went to the host (or was meant to): what decides whether the run changed anything. */
 function attempted(c: OpsCallSummary): boolean {
   return c.decision !== 'deny' && c.answer !== 'deny' && c.answer !== 'stop' && c.answer !== 'cancelled'
+}
+
+/** Some call that went to a host was meant to change it: the run is an intervention to the client, not a read-only diagnosis. */
+export function changedSomething(summary: OpsRunSummary): boolean {
+  return summary.calls.some((c) => attempted(c) && c.class === 'mutate')
+}
+
+// ─── Report files ─────────────────────────────────────────────────────────────────
+
+const FILE_RUN_ID = /^[A-Za-z0-9_-]+$/
+
+/**
+ * A report's file name in the reports folder: `<YYYY-MM-DD>-<runId>[-cliente].md`, the
+ * name the client file has always had and the skill that converts it looks for. Dated by
+ * the run's start, so a file written days later still sorts by the run; `now` only when
+ * the start has no date. Null for a run id that is not a safe file name.
+ */
+export function reportFileName(runId: string, kind: 'internal' | 'client', startedAt: string | undefined, now: Date): string | null {
+  if (!FILE_RUN_ID.test(runId)) return null
+  const date = (startedAt && /^\d{4}-\d{2}-\d{2}/.test(startedAt) ? startedAt : now.toISOString()).slice(0, 10)
+  return `${date}-${runId}${kind === 'client' ? '-cliente' : ''}.md`
+}
+
+export type ClientFileDecision =
+  | { write: true; name: string }
+  | { write: false; reason: 'no-run' | 'still-open' | 'interrupted' | 'read-only' | 'bad-run-id' }
+
+/**
+ * Whether Argos leaves the sanitised client file when a run closes, and under which name.
+ * Only an ended intervention that tried to change something gets one: a read-only
+ * diagnosis has nothing to tell the client, and a run closed as interrupted at startup
+ * ended with nobody there to see what it did.
+ */
+export function clientFileAtRunEnd(summary: OpsRunSummary | null, now: Date): ClientFileDecision {
+  if (!summary) return { write: false, reason: 'no-run' }
+  if (!summary.endedAt) return { write: false, reason: 'still-open' }
+  if (summary.error === INTERRUPTED_RUN_ERROR) return { write: false, reason: 'interrupted' }
+  if (!changedSomething(summary)) return { write: false, reason: 'read-only' }
+  const name = reportFileName(summary.runId, 'client', summary.startedAt, now)
+  return name ? { write: true, name } : { write: false, reason: 'bad-run-id' }
 }
 
 /** A fence longer than any backtick run inside, so stdout cannot close it early. */
@@ -408,9 +448,9 @@ export function renderClientReport(summary: OpsRunSummary, opts: ClientReportOpt
   const notConcluded = s.calls.some((c) => !concluded(c))
   if (s.calls.length === 0) lines.push('Não foi executada nenhuma operação nesta janela.')
 
-  const mutated = s.calls.some((c) => attempted(c) && c.class === 'mutate')
-  const motive = mutated
-    ? 'Intervenção planeada, executada na janela acordada com a entidade.'
+  // Argos records no maintenance window, so the motive claims none.
+  const motive = changedSomething(s)
+    ? 'Intervenção planeada e executada.'
     : 'Diagnóstico e verificação do estado do serviço, sem alterações à configuração.'
 
   const out: string[] = []

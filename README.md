@@ -44,8 +44,11 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
   commands, scripts (pinned by sha256) and paths each host group allows (and which paths,
   such as secrets, nothing may reach), and the scripts themselves. Every call is checked
   against the policy, asks for approval where the policy says so, lands in a hash-chained
-  audit ledger and in the server's syslog (`journalctl -t argos`), and the run ends in a
-  report written for the client. Interventions run the CLI with your plugins switched off.
+  audit ledger and in the server's syslog (`journalctl -t argos`). When an intervention
+  that changed something closes, Argos leaves a sanitised report for the client, with no
+  commands, paths, addresses or host names, as Markdown in the reports folder; turning it
+  into a document is done outside the app. Interventions run the CLI with your plugins
+  switched off.
   - **Diagnosis** mode needs no runbook: a read-only runbook built into Argos checks the
     system, processes, services, logs, network, the app and PostgreSQL on any stored
     server, and never restarts, kills or writes. The activity column tracks the

@@ -2551,12 +2551,13 @@ declare global {
         kind: OpsReportKind,
         runbookPath?: string
       ) => Promise<{ ok: true; markdown: string; warnings: string[] } | { ok: false; error: string }>
-      /** Writes the report as a new file: internal and client in the reports folder, the handover
-       *  in the interventions folder as `INC-<date>-<cliente>-<tema>[-N].md`; never overwrites.
+      /** Writes the report as a new file: internal in the reports folder, the handover in the
+       *  interventions folder as `INC-<date>-<cliente>-<tema>[-N].md`; never overwrites. The
+       *  client report is not saved from here: main leaves it when an intervention closes.
        *  `runbookPath` only supplies the host roles: nothing is written under it. */
       opsSaveReport: (
         runId: string,
-        kind: OpsReportKind,
+        kind: Exclude<OpsReportKind, 'client'>,
         runbookPath?: string
       ) => Promise<{ ok: true; path: string } | { ok: false; error: string }>
       /** Open one of the ops folders in the file manager: reports and handovers are created when

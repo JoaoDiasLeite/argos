@@ -177,6 +177,8 @@ import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind } from '
 import { HISTORY_RUN_ID_RE } from './ops-briefing-pure'
 import { earlierRunsInScope } from './ops-tools'
 import { handoverFileName } from './ops-handover-pure'
+import { reportFileName } from './ops-report-pure'
+import { writeClientFileAtRunEnd, writeNewReportFile } from './ops-report-file'
 import { foldNotes } from './ops-notes-pure'
 import { createExecutor, createSshBackend, type OpsExecutor } from './ops-exec'
 import { createFakeBackend } from './ops-backend-fake'
@@ -2511,17 +2513,18 @@ ipcMain.handle('ops:report', async (_, runId: string, kind: OpsReportKind, runbo
 })
 
 // Saves a rendered report as a new file in the configured folders (Settings, `config.ops`):
-// the internal and client reports in the reports folder (default `~/argos/reports`) as
-// `<YYYY-MM-DD>-<runId>[-cliente].md`, the handover in the interventions folder (default
+// the internal report in the reports folder (default `~/argos/reports`) as
+// `<YYYY-MM-DD>-<runId>.md`, the handover in the interventions folder (default
 // `~/argos/interventions`) as `INC-<YYYY-MM-DD>-<cliente>-<tema>.md`, like the operator's
-// own files. Argos never writes under a runbook folder, the built-in one or any other.
-// It only ever creates a file: `wx` refuses an existing one rather than editing it, and a
-// taken handover name gets `-2`, `-3`… instead.
+// own files. The client report is not saved from here: Argos leaves it on its own when an
+// intervention closes (leaveClientFile). Argos never writes under a runbook folder, the
+// built-in one or any other. It only ever creates a file: `wx` refuses an existing one
+// rather than editing it, and a taken handover name gets `-2`, `-3`… instead.
 ipcMain.handle('ops:save-report', async (_, runId: string, kind: OpsReportKind, runbookPath?: string) => {
   if (typeof runId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(runId)) return { ok: false, error: t('main.ipc.ops.invalidRunId') }
-  if (!isReportKind(kind)) return { ok: false, error: t('main.ipc.ops.unknownReportKind', { kind: String(kind) }) }
+  if (!isReportKind(kind) || kind === 'client') return { ok: false, error: t('main.ipc.ops.unknownReportKind', { kind: String(kind) }) }
   // The runbook only supplies the host roles; nothing is written under it. Without one the
-  // report is saved as rendered (the client report then shows hosts as [servidor]).
+  // report is saved as rendered.
   let opts: { hostGroups: Record<string, string[]>; hosts: { id: string; name: string; host: string }[] } | undefined
   if (typeof runbookPath === 'string' && runbookPath !== '') {
     const rb = await loadRunbook(runbookPath)
@@ -2535,7 +2538,6 @@ ipcMain.handle('ops:save-report', async (_, runId: string, kind: OpsReportKind, 
   const lines = await ledger.readRun(runId)
   const start = lines.ok ? lines.lines.find((l) => l.event.kind === 'run.start') : undefined
   const startAt = start?.at
-  const date = (startAt && /^\d{4}-\d{2}-\d{2}/.test(startAt) ? startAt : new Date().toISOString()).slice(0, 10)
   const dir = opsDir(kind === 'handover' ? 'handoversDir' : 'reportsDir')
   let names: string[]
   if (kind === 'handover') {
@@ -2554,25 +2556,13 @@ ipcMain.handle('ops:save-report', async (_, runId: string, kind: OpsReportKind, 
     }).replace(/\.md$/, '')
     names = [`${base}.md`, ...Array.from({ length: 98 }, (_, i) => `${base}-${i + 2}.md`)]
   } else {
-    names = [`${date}-${runId}${kind === 'client' ? '-cliente' : ''}.md`]
+    names = [reportFileName(runId, 'internal', startAt, new Date()) ?? '']
   }
-  try {
-    await fs.promises.mkdir(dir, { recursive: true })
-  } catch (e) {
-    return { ok: false, error: t('main.ipc.ops.reportSaveFailed', { error: e instanceof Error ? e.message : String(e) }) }
-  }
-  let file = ''
-  for (const name of names) {
-    file = path.join(dir, name)
-    try {
-      await fs.promises.writeFile(file, r.markdown, { encoding: 'utf-8', flag: 'wx' })
-      return { ok: true, path: file }
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException)?.code === 'EEXIST') continue
-      return { ok: false, error: t('main.ipc.ops.reportSaveFailed', { error: e instanceof Error ? e.message : String(e) }) }
-    }
-  }
-  return { ok: false, error: t('main.ipc.ops.reportExists', { file }) }
+  const saved = await writeNewReportFile(dir, names, r.markdown)
+  if (saved.ok) return saved
+  return saved.code === 'exists'
+    ? { ok: false, error: t('main.ipc.ops.reportExists', { file: saved.path }) }
+    : { ok: false, error: t('main.ipc.ops.reportSaveFailed', { error: saved.error }) }
 })
 
 // "Abrir pasta" for the ops folders of Settings: only those, by name, so this cannot
@@ -2839,6 +2829,26 @@ async function endTerminalOps(terminalId: string, r: { ok: boolean; error?: stri
   s.abort.abort()
   removeOpsMcpConfig(s.dir)
   await finishOpsRun(s.ctx, { ok: r.ok, costUsd: 0, ...(r.aborted ? { aborted: true } : {}), ...(r.error ? { error: r.error } : {}) })
+  leaveClientFile(s.ctx)
+}
+
+/**
+ * Once run.end is in the ledger, leave the sanitised client report in the reports folder
+ * for the report skill to convert (see clientFileAtRunEnd for which runs get one). Not
+ * awaited, and a failure is only logged: the run has already closed.
+ */
+function leaveClientFile(ctx: OpsRunContext): void {
+  void (async () => {
+    try {
+      const r = await writeClientFileAtRunEnd(getOpsLedger(), ctx.runId, opsDir('reportsDir'), {
+        hostGroups: ctx.runbook.policy.hosts,
+        hosts: opsHostRefs()
+      })
+      if (!r.ok) console.error(`[ops] could not leave the client file for run ${ctx.runId}: ${r.error}`)
+    } catch (e) {
+      console.error(`[ops] could not leave the client file for run ${ctx.runId}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  })()
 }
 
 function endAllTerminalOps(reason: string): void {
