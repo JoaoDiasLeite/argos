@@ -6,12 +6,18 @@
 # sem comandos do psql e sem funções com efeitos que uma transação de leitura ainda
 # permite (pg_terminate_backend, pg_sleep, lo_*, dblink*, set_config, ...).
 # Liga como o utilizador SSH; se não conseguir e o sudo não pedir password, como postgres.
+# Por omissão, um SELECT ou WITH mostra só os nomes das colunas e o número de linhas: os
+# valores são dados do cliente. Só com ARGOS_REVEAL=1, que o Argos põe depois de o operador
+# aprovar, mostra as linhas. SHOW e EXPLAIN (sem ANALYZE) não leem linhas e saem inteiros.
 
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PGCONNECT_TIMEOUT=5
 MAX_LINES=1000
 shopt -s nullglob
+
+REVEAL=0
+[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1
 
 PSQL=""
 AS_POSTGRES=0
@@ -69,7 +75,7 @@ connect() {
 }
 
 # Põe em REASON o motivo para recusar o SQL; se o aceitar, põe em S_CLEAN a instrução sem
-# o ; final nem os espaços e comentários do início.
+# o ; final nem os espaços e comentários do início, e em S_KIND a primeira palavra.
 check_sql() {
   local sql=$1 s lower first
   [ "${#sql}" -gt 4000 ] && { REASON="a query tem mais de 4000 caracteres"; return; }
@@ -109,6 +115,7 @@ check_sql() {
       return
       ;;
   esac
+  S_KIND=$first
   # U&"..." e U&'...' escrevem um nome ou um texto em escapes Unicode, que nenhuma regra
   # de nomes lê (U&"pg!0074erminate_backend" UESCAPE '!'). Recusados de todo.
   if [[ $lower =~ $UNICODE_ESC ]]; then
@@ -135,6 +142,7 @@ main() {
   fi
   REASON=""
   S_CLEAN=""
+  S_KIND=""
   check_sql "$sql"
   if [ -n "$REASON" ] || [ -z "$S_CLEAN" ]; then
     echo "query recusada: ${REASON:-vazia}" >&2
@@ -150,13 +158,85 @@ main() {
 
   echo "== Query em $db =="
   echo "$S_CLEAN;"
-  echo "== Resultado =="
+  if [ "$REVEAL" = 1 ] || [ "$S_KIND" = show ] || [ "$S_KIND" = explain ]; then
+    echo "== Resultado =="
+    query_input | run_psql -X -w -q -v ON_ERROR_STOP=1 -P pager=off -P footer=on -d "$db" 2>&1
+    return
+  fi
+  echo "== Resultado (valores mascarados) =="
+  # Sem alinhamento e com um NUL entre registos: o tr faz de cada registo uma linha (e das
+  # mudanças de linha dentro de um valor, espaços), e o awk só guarda a primeira linha, os
+  # nomes das colunas, e a última, o rodapé "(N rows)". Nenhum valor sai daqui. Os erros
+  # vão pelo outro descritor para mask_errors, porque a mensagem pode citar um valor. O
+  # código de saída é o do psql.
+  {
+    {
+      query_input | run_psql -X -w -q -v ON_ERROR_STOP=1 -A -0 -P pager=off -P footer=on -d "$db" |
+        tr '\n\0' ' \n' | awk '
+          NR == 1 { head = $0 }
+          $0 !~ /^ *$/ { last = $0 }
+          END {
+            if (NR == 0) exit
+            print "colunas: " head
+            if (last ~ /^\([0-9]+ rows?\) *$/) {
+              n = last
+              gsub(/[^0-9]/, "", n)
+              print "linhas: " n
+            } else print "linhas: não consegui contar"
+            print "Os valores das linhas estão mascarados. Para os ver, chama de novo com reveal: o operador tem de aprovar."
+          }'
+      exit "${PIPESTATUS[1]}"
+    } 2>&1 1>&4 | mask_errors
+    return "${PIPESTATUS[0]}"
+  } 4>&1
+}
+
+query_input() {
   printf '%s\n' \
     'BEGIN READ ONLY;' \
     "SET LOCAL statement_timeout = '15s';" \
     "$S_CLEAN;" \
-    'ROLLBACK;' |
-    run_psql -X -w -q -v ON_ERROR_STOP=1 -P pager=off -P footer=on -d "$db" 2>&1
+    'ROLLBACK;'
+}
+
+# Com os valores mascarados, a mensagem de um erro pode citar um valor das linhas: um cast
+# para regclass, regtype ou regnamespace faz de um valor o nome que "não existe". Por isso
+# um erro conhecido sai inteiro só quando cada "..." que cita está na própria query (é teu,
+# não das linhas); senão sai só o tipo de erro. Um erro desconhecido diz só que houve erro.
+# LINE e o ^ repetem a query; HINT, DETAIL e CONTEXT ficam escondidos.
+mask_errors() {
+  Q="$S_CLEAN" awk '
+    function from_query(msg,   rest, tok, q) {
+      if (msg !~ /"/) return 0
+      q = tolower(ENVIRON["Q"])
+      rest = msg
+      while (match(rest, /"[^"]*"/)) {
+        tok = tolower(substr(rest, RSTART + 1, RLENGTH - 2))
+        if (tok == "" || index(q, tok) == 0) return 0
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      return 1
+    }
+    /ERROR: / {
+      msg = $0
+      sub(/.*ERROR: +/, "", msg)
+      kind = ""
+      if (msg ~ /^syntax error at /) kind = "erro de sintaxe na query"
+      else if (msg ~ /^relation "[^"]*" does not exist$/) kind = "uma tabela ou vista da query não existe"
+      else if (msg ~ /^(column .* does not exist|column reference "[^"]*" is ambiguous|missing FROM-clause entry for table "[^"]*")$/) kind = "uma coluna ou tabela da query não existe ou é ambígua"
+      else if (msg ~ /^schema "[^"]*" does not exist$/) kind = "um esquema da query não existe"
+      else if (msg ~ /^(function .* does not exist|operator does not exist: )/) kind = "uma função ou operador da query não existe para estes tipos"
+      else if (msg ~ /^permission denied for /) kind = "sem permissão para ler o que a query pede"
+      else if (msg ~ /^canceling statement due to statement timeout$/) kind = "a query passou dos 15s e foi cancelada"
+      else if (msg ~ /^cannot execute [A-Z ]+ in a read-only transaction$/) kind = "a query tenta escrever, e a transação é só de leitura"
+      if (kind != "" && msg !~ /^(function|operator) / && from_query(msg)) print "ERROR: " msg
+      else if (kind != "") print "ERROR: " kind " (o texto do erro fica escondido; com reveal vês o erro inteiro)."
+      else print "ERROR: a query falhou; a mensagem fica escondida porque pode trazer valores das linhas (com reveal vês o erro inteiro)."
+      next
+    }
+    /^LINE [0-9]+: / || /^ *\^ *$/ { print; next }
+    /^[ \t]*$/ { next }
+    { if (!hidden) print "[detalhe do erro escondido]"; hidden = 1 }'
 }
 
 main "$@" 2>&1 | awk -v max="$MAX_LINES" '

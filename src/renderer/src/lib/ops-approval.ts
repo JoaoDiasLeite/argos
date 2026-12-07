@@ -15,8 +15,11 @@ export function displayArgv(argv: string[]): string {
   return argv.map((w) => (SAFE_WORD.test(w) ? w : "'" + w.replace(/'/g, `'\\''`) + "'")).join(' ')
 }
 
-/** Header verb and the "what exactly will run" lines for an ops approval. */
-export function describeOpsRequest(ops: ApprovalOpsContext, t: TFunction): { verb: string; lines: string[] } {
+/**
+ * Header verb and the "what exactly will run" lines for an ops approval. `warning`: a
+ * sentence every surface that offers Allow must show beside it (a reveal of client data).
+ */
+export function describeOpsRequest(ops: ApprovalOpsContext, t: TFunction): { verb: string; lines: string[]; warning?: string } {
   const host = ops.hostName
   const path = ops.path ?? ''
   const argvLine = ops.argv && ops.argv.length ? displayArgv(ops.argv) : ''
@@ -26,10 +29,19 @@ export function describeOpsRequest(ops: ApprovalOpsContext, t: TFunction): { ver
       return { verb: t('ops.approval.verb.plan', { host }), lines: (ops.planSteps ?? []).map((s) => s.title) }
     case 'host':
       return { verb: t('ops.approval.verb.host', { host }), lines: [ops.hostAddress] }
-    case 'script':
+    case 'script': {
       if (argvLine) lines.push(argvLine)
       if (ops.scriptSha256) lines.push(`sha256 ${ops.scriptSha256.slice(0, 12)}…`)
-      return { verb: t('ops.approval.verb.script', { script: ops.argv?.[0] ?? '', host }).replace('  ', ' '), lines }
+      const script = ops.argv?.[0] ?? ''
+      if (ops.reveal) {
+        return {
+          verb: t('ops.approval.verb.scriptReveal', { script, host }).replace('  ', ' '),
+          lines,
+          warning: t('ops.approval.revealWarning')
+        }
+      }
+      return { verb: t('ops.approval.verb.script', { script, host }).replace('  ', ' '), lines }
+    }
     case 'read':
       return { verb: t('ops.approval.verb.read', { path, host }), lines: [path] }
     case 'list':
@@ -66,6 +78,8 @@ const TOAST_CODE_MAX = 70
  */
 export function opsToastNeedsMainWindow(ops: ApprovalOpsContext): boolean {
   if (ops.tool === 'plan') return true
+  // A reveal of client data is answered where its warning is shown in full, never from a toast.
+  if (ops.reveal) return true
   if (ops.argv?.length && displayArgv(ops.argv).length > TOAST_CODE_MAX) return true
   if (ops.path && ops.path.length > TOAST_CODE_MAX) return true
   return false
@@ -93,6 +107,9 @@ export function opsToastText(ops: ApprovalOpsContext, t: TFunction): { title: st
     case 'host':
       return { title: cap(t('ops.approval.toast.host', { host }), 90), detail: ops.reason }
     case 'script':
+      if (ops.reveal) {
+        return { title: cap(t('ops.approval.toast.scriptReveal', { script: ops.argv?.[0] ?? '', host }), 90), detail: t('ops.approval.revealWarning') }
+      }
       return { title: cap(t('ops.approval.toast.script', { script: ops.argv?.[0] ?? '', host }), 90), detail }
     case 'read':
       return { title: cap(t('ops.approval.toast.read', { path, host }), 90), detail }
@@ -138,6 +155,7 @@ export function opsToastQuestion(ops: ApprovalOpsContext, t: TFunction): { text:
     case 'host':
       return { text: t('ops.approval.question.host', { host }) }
     case 'script':
+      if (ops.reveal) return argv ? { text: t('ops.approval.question.scriptReveal'), code: argv } : { text: t('ops.approval.question.anyScriptReveal') }
       return argv
         ? { text: t('ops.approval.question.script'), code: argv }
         : { text: t('ops.approval.question.anyScript') }

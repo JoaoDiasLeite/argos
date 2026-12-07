@@ -2,15 +2,29 @@
 # env-get.sh: o valor de uma variável WMCP_* da configuração de um utilizador, só de leitura.
 # Uso: env-get.sh <utilizador> <VARIAVEL>
 # Lê /home/<utilizador>/wmcp.env e depois /home/<utilizador>/.bash_wmcp, só para nomes
-# WMCP_*. Mascara o valor quando o nome tem PASS, SECRET, TOKEN ou KEY. Se o ficheiro
-# não se deixar ler, tenta uma vez sudo -n grep; se o sudo pedir password, diz o que
-# deves correr tu.
+# WMCP_*. Por omissão diz só se está definida e quantos caracteres tem: o valor é
+# configuração do cliente. Com ARGOS_REVEAL=1, que o Argos põe depois de o operador
+# aprovar, mostra o valor, com o utilizador e a password de um URL (esquema://u:p@) tapados.
+# Um nome com PASS, PWD, SECRET, TOKEN, KEY ou CRED é um segredo e fica sempre mascarado.
+# Se o ficheiro não se deixar ler, tenta uma vez sudo -n grep; se o sudo pedir password,
+# diz o que deves correr tu.
 
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MAX_LINES=200
+REVEAL=0
+[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1
 
-masked_name() { [[ $1 =~ (PASS|SECRET|TOKEN|KEY) ]]; }
+masked_name() { [[ $1 =~ (PASS|PWD|SECRET|TOKEN|KEY|CRED) ]]; }
+
+# O valor com o que vem entre :// e o último @ trocado por ***, para um URL com credenciais.
+hide_userinfo() {
+  local v=$1
+  if [[ $v =~ ^([A-Za-z][A-Za-z0-9+.-]*://)(.*)@([^@]*)$ ]]; then
+    v="${BASH_REMATCH[1]}***@${BASH_REMATCH[3]}"
+  fi
+  printf '%s' "$v"
+}
 
 # Valor da última definição de $2 nas linhas recebidas em stdin, sem export nem aspas.
 last_value() {
@@ -31,8 +45,10 @@ show() {
     echo "$file: $var está definida (valor mascarado, ${#value} caracteres)"
   elif [ -z "$value" ]; then
     echo "$file: $var está definida e vazia"
+  elif [ "$REVEAL" = 1 ]; then
+    echo "$file: $var=$(hide_userinfo "$value")"
   else
-    echo "$file: $var=$value"
+    echo "$file: $var está definida (valor mascarado, ${#value} caracteres; com reveal, e a aprovação do operador, vês o valor)"
   fi
 }
 
@@ -71,7 +87,8 @@ main() {
     elif [ "$rc" = 1 ] && [ -z "$out" ]; then
       echo "$file: $var não está definida (lido com sudo)"
     elif ! echo "$out" | grep -qi 'password'; then
-      echo "$file: o sudo recusou a leitura: $(echo "$out" | head -n 1)"
+      # Só a mensagem do sudo ou do grep, nunca uma linha com o valor.
+      echo "$file: o sudo recusou a leitura: $(echo "$out" | grep -vF -- "$var=" | head -n 1)"
     else
       echo "$file: sem permissão de leitura e o sudo pede password."
       if masked_name "$var"; then

@@ -674,7 +674,8 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
         ...(gate.rule !== undefined ? { rule: gate.rule } : {}),
         ...(title !== undefined ? { title } : {}),
         ...(gate.scriptSha256 !== undefined ? { scriptSha256: gate.scriptSha256 } : {}),
-        ...(gate.denylist !== undefined ? { denylist: gate.denylist } : {})
+        ...(gate.denylist !== undefined ? { denylist: gate.denylist } : {}),
+        ...(gate.reveal ? { reveal: true as const } : {})
       })
       if (!decided.ok) {
         ctx.calls.take(key)

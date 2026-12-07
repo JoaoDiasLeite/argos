@@ -8,6 +8,7 @@ import {
   makeUploadLeftovers,
   raceDeadline,
   removeUpload,
+  scriptExecArgv,
   sweepUploads,
   type ExecOpts,
   type UploadRemover,
@@ -20,6 +21,13 @@ const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
 function opts(over: Partial<ExecOpts> = {}): ExecOpts {
   return { timeoutMs: 1000, maxOutputBytes: 1000, signal: new AbortController().signal, ...over }
 }
+
+describe('scriptExecArgv', () => {
+  it('runs the script with its arguments, and through env with ARGOS_REVEAL=1 only when revealing', () => {
+    expect(scriptExecArgv('/home/o/.argos-ops/a/q.sh', ['db', 'select 1'], false)).toEqual(['/home/o/.argos-ops/a/q.sh', 'db', 'select 1'])
+    expect(scriptExecArgv('/home/o/.argos-ops/a/q.sh', ['db'], true)).toEqual(['env', 'ARGOS_REVEAL=1', '/home/o/.argos-ops/a/q.sh', 'db'])
+  })
+})
 
 describe('makeCapture', () => {
   it('keeps everything under the cap', () => {

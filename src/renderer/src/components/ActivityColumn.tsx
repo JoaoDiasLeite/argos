@@ -741,7 +741,7 @@ function WaitingCall({
       </>
     )
   }
-  const { verb, lines } = describeOpsRequest(ops, t)
+  const { verb, lines, warning } = describeOpsRequest(ops, t)
   const sudo = ops.argv?.[0] === 'sudo'
   const title = ops.title || verb.charAt(0).toUpperCase() + verb.slice(1)
   return (
@@ -757,6 +757,7 @@ function WaitingCall({
         </span>
       </div>
       <div className="ac-wait-title">{title}</div>
+      {warning && <div className="ac-wait-reason">{warning}</div>}
       {ops.why && (
         <div className="ac-wait-reason">
           <span className="ac-wait-why-label">{t('sessions.activity.wait.why')}</span> {ops.why}

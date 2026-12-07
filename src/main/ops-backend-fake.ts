@@ -196,7 +196,15 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       calls.push({
         kind: 'runScript',
         hostId,
-        args: { name, args: [...args], sha256: sha256Hex(content), stdin: opts.stdin, timeoutMs: opts.timeoutMs }
+        args: {
+          name,
+          args: [...args],
+          sha256: sha256Hex(content),
+          stdin: opts.stdin,
+          timeoutMs: opts.timeoutMs,
+          // Only when set, so the records of every other script call stay as they were.
+          ...(opts.reveal ? { reveal: true } : {})
+        }
       })
       // The same order of hooks as the ssh backend, around a made-up upload path.
       const remote = `/home/ops/.argos-ops/fake/${name}`

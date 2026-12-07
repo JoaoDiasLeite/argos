@@ -14,6 +14,21 @@ export interface ExecOpts {
   /** Written to the command's stdin, which is then closed (sudo -S passwords). */
   stdin?: string
   signal: AbortSignal
+  /** runScript only: run the script with OPS_REVEAL_ENV set, so it shows the client data
+   *  it masks by default. Set by the tool handler from the gate's result, never from input. */
+  reveal?: boolean
+}
+
+/**
+ * The variable a runbook script reads to stop masking client data. Argos sets it on the
+ * exec itself (scriptExecArgv); the model has no way to: a script's arguments are
+ * positional words, and the gate refuses `env` and `VAR=…` words in a `run`.
+ */
+export const OPS_REVEAL_ENV = 'ARGOS_REVEAL'
+
+/** The argv that runs an uploaded script: through `env` with OPS_REVEAL_ENV=1 when revealing. */
+export function scriptExecArgv(remotePath: string, args: string[], reveal: boolean): string[] {
+  return reveal ? ['env', `${OPS_REVEAL_ENV}=1`, remotePath, ...args] : [remotePath, ...args]
 }
 
 /**

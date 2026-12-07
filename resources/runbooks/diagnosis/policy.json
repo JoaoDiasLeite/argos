@@ -713,12 +713,13 @@
     },
     {
       "name": "pg-health.sh",
-      "sha256": "e7d9cda1f51e6674e40d34f067dc682bdb746f1ecd80b2eb24e5eec8d92a6f71",
+      "sha256": "bb3ba03cc9cc685e1da571d23d872c322b9f4cc74b7400db2bb35d57dbd426af",
       "hosts": [
         "todos"
       ],
       "class": "read",
       "title": "Verificação do estado da base de dados",
+      "reveal": true,
       "args": {
         "max": 1,
         "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
@@ -726,12 +727,13 @@
     },
     {
       "name": "pg-query.sh",
-      "sha256": "79f48203fe6b9f2bdc26e233e3f20512b667993ac8ffdd6385b43d7995db5a4c",
+      "sha256": "f699096565e908524cd54248ade3c573332a939e099f90df384ad4033ce683b2",
       "hosts": [
         "todos"
       ],
       "class": "read",
       "title": "Consulta de leitura à base de dados",
+      "reveal": true,
       "args": {
         "max": 2,
         "pattern": "^([A-Za-z_][A-Za-z0-9_-]{0,62}|(?![^;]*(pg_terminate|pg_cancel|pg_sleep|pg_reload|set_config|dblink|lo_import|lo_export|pg_advisory|[Uu]&|[Tt][Ss]_([Ss][Tt][Aa][Tt]|[Rr][Ee][Ww][Rr])|[Qq][Uu][Ee][Rr][Yy]_[Tt][Oo]_|_[Tt][Oo]_[Xx][Mm][Ll]|[Cc][Rr][Oo][Ss][Ss][Tt][Aa][Bb]|[Cc][Oo][Nn][Nn][Ee][Cc][Tt][Bb][Yy]|[Xx][Pp][Aa][Tt][Hh]_[Tt][Aa][Bb]))[ ]*([Ss][Ee][Ll][Ee][Cc][Tt]|[Ww][Ii][Tt][Hh]|[Ss][Hh][Oo][Ww]|[Ee][Xx][Pp][Ll][Aa][Ii][Nn](?![^;]*[Aa][Nn][Aa][Ll][Yy][SsZz][Ee]))[ (][^;\\\\]{0,3990};?[ ]*)$"
@@ -739,12 +741,13 @@
     },
     {
       "name": "env-get.sh",
-      "sha256": "a4d37bf2c5d107098b63c36c157fa54ff8a5a1ec706c34614542cd8fe1bca633",
+      "sha256": "ae54228d2ef6ca3c4ba95f15fa3582c33e671fd2d92275b398b9256e220e8a9b",
       "hosts": [
         "todos"
       ],
       "class": "read",
       "title": "Consulta de uma variável de configuração da plataforma",
+      "reveal": true,
       "args": {
         "max": 2,
         "pattern": "^((?!.*\\.\\.)[a-z_][a-z0-9_.-]{0,31}|WMCP_[A-Za-z0-9_]{1,64})$"

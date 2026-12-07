@@ -39,6 +39,7 @@ import {
   makeUploadLeftovers,
   raceDeadline,
   removeUpload,
+  scriptExecArgv,
   sweepUploads,
   type ExecOpts,
   type ExecResult,
@@ -476,7 +477,7 @@ async function runScript(
     const remote = (site as UploadSite | null)?.file ?? ''
     uploaded = true
     await hooks.uploaded?.(remote)
-    const r = await exec(hostId, [remote, ...args], opts)
+    const r = await exec(hostId, scriptExecArgv(remote, args, opts.reveal === true), opts)
     await hooks.finished?.(r)
     return r
   } catch (e) {

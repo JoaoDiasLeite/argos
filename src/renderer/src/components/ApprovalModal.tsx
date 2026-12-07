@@ -23,7 +23,7 @@ function str(v: unknown): string {
 
 function OpsBody({ ops }: { ops: ApprovalOpsContext }) {
   const t = useT()
-  const { lines } = describeOpsRequest(ops, t)
+  const { lines, warning } = describeOpsRequest(ops, t)
   return (
     <div className="approval-ops">
       <div className="approval-ops-meta">
@@ -31,6 +31,7 @@ function OpsBody({ ops }: { ops: ApprovalOpsContext }) {
         <span className={`approval-ops-class ${ops.class}`}>{ops.class}</span>
       </div>
       {ops.title && <div className="approval-ops-title">{ops.title}</div>}
+      {warning && <div className="approval-desc">{warning}</div>}
       {/* The model's own words, labelled as such: the command below is what decides. */}
       {ops.why && (
         <div className="approval-ops-why">

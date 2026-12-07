@@ -1668,3 +1668,82 @@ describe('a ledger that fails mid-run (ARCH-16)', () => {
     expect(hostCalls(fake)).toHaveLength(1)
   })
 })
+
+describe('ops session: reveal of client data', () => {
+  const Q_SH = '#!/bin/bash\necho masked\n'
+
+  /** A read-only script that masks client data and may run on its own (approval auto). */
+  function withMaskingScript(): void {
+    fs.writeFileSync(path.join(rbDir, 'scripts', 'q.sh'), Q_SH)
+    const policy = JSON.parse(fs.readFileSync(path.join(rbDir, 'policy.json'), 'utf8'))
+    policy.scripts.push({
+      name: 'q.sh',
+      sha256: sha256Hex(Q_SH),
+      hosts: ['web'],
+      class: 'read',
+      approval: 'auto',
+      reveal: true,
+      title: 'Consulta',
+      args: { max: 1, pattern: '^[a-z_]+$' }
+    })
+    fs.writeFileSync(path.join(rbDir, 'policy.json'), JSON.stringify(policy))
+  }
+
+  it('runs the masked call on its own and never with the reveal variable', async () => {
+    withMaskingScript()
+    let asks = 0
+    const { fake, call } = await start({}, async () => {
+      asks++
+      return { allow: true }
+    })
+    expect((await call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'] })).isError).toBe(false)
+    expect(asks).toBe(0)
+    expect(hostCalls(fake)).toEqual([
+      { kind: 'runScript', hostId: 'h1', args: { name: 'q.sh', args: ['smile'], sha256: sha256Hex(Q_SH), stdin: undefined, timeoutMs: 60_000 } }
+    ])
+  })
+
+  it('asks the operator for a reveal although the policy says auto, says so, and logs it', async () => {
+    withMaskingScript()
+    const seen: { reveal?: boolean; reason: string }[] = []
+    const { fake, call } = await start({}, async (req) => {
+      seen.push(req.ops as { reveal?: boolean; reason: string })
+      return { allow: true }
+    })
+    expect((await call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })).isError).toBe(false)
+    expect(seen).toHaveLength(1)
+    expect(seen[0].reveal).toBe(true)
+    expect(seen[0].reason).toContain('real client data')
+    expect(hostCalls(fake)).toEqual([
+      {
+        kind: 'runScript',
+        hostId: 'h1',
+        args: { name: 'q.sh', args: ['smile'], sha256: sha256Hex(Q_SH), stdin: undefined, timeoutMs: 60_000, reveal: true }
+      }
+    ])
+    const l = await lines()
+    expect(l.map((x) => x.event.kind)).toEqual(['run.start', 'call.decided', 'call.asked', 'call.answered', 'call.started', 'call.finished'])
+    expect(l[1].event).toMatchObject({ kind: 'call.decided', decision: 'ask', reveal: true, rawInput: { reveal: true } })
+  })
+
+  it('runs nothing when no operator can answer, or the operator says no', async () => {
+    withMaskingScript()
+    const none = await start()
+    const r = await none.call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })
+    expect(r.isError).toBe(true)
+    expect(hostCalls(none.fake)).toEqual([])
+
+    const no = await start({}, async () => ({ allow: false }))
+    expect((await no.call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })).isError).toBe(true)
+    expect(hostCalls(no.fake)).toEqual([])
+  })
+
+  it('a reveal that reaches the handler without the operator never runs revealed', async () => {
+    withMaskingScript()
+    const { fake, session } = await start()
+    // Past canUseTool: the handler has no decision for this call and refuses it.
+    const direct = await session.tools.script({ hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })
+    expect(direct.isError).toBe(true)
+    expect(hostCalls(fake)).toEqual([])
+  })
+})

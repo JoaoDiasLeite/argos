@@ -30,6 +30,12 @@ export interface OpsScriptRule {
   class: OpsClass
   approval?: OpsApproval
   title?: string
+  /**
+   * The script masks client data in its output unless Argos runs it with ARGOS_REVEAL=1,
+   * so a call may ask for `reveal`. It only says the script understands the request: a
+   * call with reveal always asks the operator, whatever `approval` says (ops-gate-pure.ts).
+   */
+  reveal?: boolean
   args?: {
     /** Maximum number of arguments; 0 or absent means none. */
     max?: number
@@ -78,7 +84,8 @@ export type OpsToolName = 'run' | 'script' | 'read' | 'list' | 'write'
 
 export type OpsToolInput =
   | { tool: 'run'; hostId: string; cmd: string }
-  | { tool: 'script'; hostId: string; name: string; args: string[] }
+  /** `reveal`: show the client data the script masks by default; always asks the operator. */
+  | { tool: 'script'; hostId: string; name: string; args: string[]; reveal?: boolean }
   | { tool: 'read'; hostId: string; path: string }
   | { tool: 'list'; hostId: string; path: string }
   | { tool: 'write'; hostId: string; path: string; content: string }
@@ -104,6 +111,9 @@ export interface OpsGateResult {
   path?: string
   /** Which hard-denylist shape fired, when decision is deny for that reason. */
   denylist?: string
+  /** For script: the call shows the client data the script masks by default. Never set on
+   *  a deny; when set, the decision is always 'ask'. */
+  reveal?: true
 }
 
 // ─── Intervention scope (docs/INTERVENTIONS_PLAN.md §2) ──────────────────────────
@@ -239,6 +249,8 @@ export type OpsAuditEvent =
       title?: string
       scriptSha256?: string
       denylist?: string
+      /** The script call asked to show the client data it masks by default (`reveal`). */
+      reveal?: true
       /** Present when a secret in argv, rawInput or reason was masked before the line was
        *  written (ops-secrets-pure.ts): the run-keyed hash of the original command, the same
        *  value as the host syslog line's `cmd_hash` or `args_hash`. */
