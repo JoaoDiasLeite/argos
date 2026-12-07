@@ -185,7 +185,6 @@
   min-width: 0;
   height: 100%;
   border: none;
-  outline: none;
   background: transparent;
   color: var(--text-0);
   font-size: 13.5px;
@@ -376,7 +375,6 @@
   font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
-  outline: none;
 }
 .cmp-title-input:hover { border-color: var(--border); }
 .cmp-title-input:focus { border-color: var(--border-light); background: var(--bg-0); }
