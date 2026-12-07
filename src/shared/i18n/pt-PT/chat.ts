@@ -14,6 +14,8 @@ const chat: Record<keyof typeof en, string> = {
   'terminal.connecting': 'A ligar…',
   'terminal.exited': 'A shell terminou.',
   'terminal.cliExited': 'O {provider} terminou.',
+  'terminal.cliMissing': 'O {provider} não está instalado aqui ({bin} não foi encontrado). Instala-o com: {command} e carrega em Retomar.',
+  'terminal.cliMissingAgy': 'O {provider} não está instalado aqui ({bin} não foi encontrado). Inicia sessão nele em Contas e o Argos instala-o primeiro.',
   'terminal.processExited': 'processo terminado',
   'terminal.processExitedCode': 'processo terminado · código {code}',
   'terminal.reconnect': 'Voltar a ligar',

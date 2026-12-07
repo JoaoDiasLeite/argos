@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto'
 import { askAgainAboutHostKey, isEndpointKeyStored, trustedKnownHostsPath, verifyHostKey, type TrustVia } from './ssh-trust'
 import { preflightTerminalKey, trustAlias, trustedKnownHostsOptions, trustKey, type HostKeyProbe } from './ssh-trust-pure'
 import { t } from './i18n'
+import { explainSshError } from './ssh-error-pure'
 import { isLabsOn } from './labs'
 import { tryKeyboardFor } from './labs-pure'
 import { plural } from '../shared/i18n'
@@ -846,7 +847,7 @@ function explainCheckFailure(h: SshHost, message: string): string {
   // Only an authentication failure: an unreachable server must still say so.
   if (h.authType === 'password' && !h.password && /authentication/i.test(message)) return t('main.ssh.noSavedPassword')
   if (h.authType === 'key' && !h.passphrase && keyNeedsPassphrase(message)) return t('main.ssh.noSavedPassphrase')
-  return message
+  return explainSshError(message, t)
 }
 
 /** Every saved host as stored (a linked one without a login of its own), with its secrets,
@@ -1097,7 +1098,7 @@ export function probeHostKey(id: string): Promise<HostKeyProbe> {
       if (!verifying) done({ reached: false, error })
     }
     const timer = setTimeout(() => unreached(t('main.ssh.timedOut')), CHECK_TIMEOUT_MS)
-    conn.on('error', (e) => unreached(e.message))
+    conn.on('error', (e) => unreached(explainSshError(e.message, t)))
     conn.on('close', () => unreached(t('main.ssh.closedEarly')))
     dialForCheck(conn, host, () => settled, unreached, (c, h, via, sock) => {
       c.connect({

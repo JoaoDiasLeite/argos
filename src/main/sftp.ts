@@ -33,6 +33,7 @@ import {
 } from './remote-write-pure'
 import { boundSftp, openChannel, recoverOnFreshChannel, SFTP_RECOVER_TIMEOUT_MS, StalledError, writeFsOver } from './sftp-bounded'
 import { t } from './i18n'
+import { explainSshError } from './ssh-error-pure'
 import { isLabsOn } from './labs'
 import { mayAskOnConnect } from './labs-pure'
 import { elevationSecret } from './secret-prompt-pure'
@@ -338,7 +339,7 @@ async function openSession(hostId: string, evict: () => void, interactive: boole
     })
     conn.on('error', (e) => {
       evict()
-      finish(outcome(e.message))
+      finish(outcome(explainSshError(e.message, t)))
     })
     // A socket the far end closes cleanly before the handshake (a VirtualBox NAT forward
     // whose guest is off, a firewall that accepts then drops) emits close with no error;

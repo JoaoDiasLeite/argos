@@ -12,6 +12,8 @@ export default {
   'terminal.connecting': 'Connecting…',
   'terminal.exited': 'The shell exited.',
   'terminal.cliExited': '{provider} exited.',
+  'terminal.cliMissing': '{provider} is not installed here ({bin} was not found). Install it with: {command}, then press Resume.',
+  'terminal.cliMissingAgy': '{provider} is not installed here ({bin} was not found). Sign in to it under Accounts and Argos installs it first.',
   'terminal.processExited': 'process exited',
   'terminal.processExitedCode': 'process exited · code {code}',
   'terminal.reconnect': 'Reconnect',
