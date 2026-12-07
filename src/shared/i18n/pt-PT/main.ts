@@ -50,6 +50,10 @@ const main: Record<keyof typeof en, string> = {
   'quitGuard.stay': 'Não sair',
   'quitGuard.quit': 'Sair mesmo assim',
 
+  'opsLedger.failed.title': 'Não foi possível escrever no registo de auditoria',
+  'opsLedger.failed.body':
+    '{error}. Enquanto não for possível escrever, a intervenção não corre nenhum comando novo; um comando que já correu fica assinalado no resultado como ausente do registo.',
+
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
   'sshTrust.changed.title': 'A chave SSH do servidor foi alterada',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',

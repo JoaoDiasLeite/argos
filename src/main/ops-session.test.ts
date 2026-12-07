@@ -24,6 +24,7 @@ import {
   type OpsSessionOptions
 } from './ops-session'
 import { PLAN_REJECTED_MESSAGE, UNANSWERED_MESSAGES } from './ops-run-pure'
+import { outcomeNotLoggedNote } from './ops-tools'
 import type { OpsAuditLine, OpsHostRef } from './ops-types'
 
 /**
@@ -120,7 +121,7 @@ async function start(
   ask?: OpsAskFn,
   extra: { plan?: boolean; askSecret?: OpsAskSecretFn } & Pick<
     OpsSessionOptions,
-    'scope' | 'task' | 'ticket' | 'client' | 'parentRunId' | 'syslog' | 'askOperator'
+    'scope' | 'task' | 'ticket' | 'client' | 'parentRunId' | 'syslog' | 'askOperator' | 'onLedgerError'
   > = {}
 ): Promise<{
   fake: FakeBackend
@@ -145,7 +146,8 @@ async function start(
     ...(extra.client !== undefined ? { client: extra.client } : {}),
     ...(extra.parentRunId !== undefined ? { parentRunId: extra.parentRunId } : {}),
     ...(extra.syslog ? { syslog: extra.syslog } : {}),
-    ...(extra.askOperator ? { askOperator: extra.askOperator } : {})
+    ...(extra.askOperator ? { askOperator: extra.askOperator } : {}),
+    ...(extra.onLedgerError ? { onLedgerError: extra.onLedgerError } : {})
   })
   if (!r.ok) throw new Error(r.error)
   if (extra.plan !== false) r.ctx.planApproved = true
@@ -1549,5 +1551,97 @@ describe('connection holds (ARCH-17)', () => {
     }
     await expect(finishOpsRun(session.ctx, { ok: true, costUsd: 0 })).rejects.toThrow('disk gone')
     expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'release ops:run-1'])
+  })
+})
+
+describe('a ledger that fails mid-run (ARCH-16)', () => {
+  const RELOAD = { hostId: 'h1', cmd: 'sudo systemctl reload nginx' }
+  const REFUSED = { text: 'Refused: the ops ledger is unavailable, so no call can run.', isError: true }
+  const DISK_FULL = 'ENOSPC: no space left on device'
+
+  /** The temp ledger, with appends of these kinds failing as on a full disk. Reads still work. */
+  function failOn(kinds: string[]): Set<string> {
+    const real = ledger
+    const failing = new Set(kinds)
+    ledger = {
+      ...real,
+      append: (event, at) => (failing.has(event.kind) ? Promise.resolve({ ok: false as const, error: DISK_FULL }) : real.append(event, at))
+    }
+    return failing
+  }
+
+  it("an operator's allow that cannot be recorded does not run, and the call cannot be picked up later", async () => {
+    failOn(['call.answered'])
+    const errors: string[] = []
+    const { fake, session, call } = await start({}, async () => ({ allow: true }), { onLedgerError: (e) => errors.push(e) })
+    expect(await call('run', RELOAD)).toEqual(REFUSED)
+    expect(hostCalls(fake)).toEqual([])
+    expect((await session.tools.run(RELOAD)).isError).toBe(true)
+    expect(hostCalls(fake)).toEqual([])
+    expect(await kinds()).toEqual(['run.start', 'call.decided', 'call.asked', 'call.decided'])
+    expect(errors[0]).toBe(DISK_FULL)
+  })
+
+  it('an ask that cannot be recorded is refused before the operator is asked', async () => {
+    failOn(['call.asked'])
+    let asks = 0
+    const { fake, call } = await start({}, async () => (asks++, { allow: true }))
+    expect(await call('run', RELOAD)).toEqual(REFUSED)
+    expect(asks).toBe(0)
+    expect(hostCalls(fake)).toEqual([])
+  })
+
+  it('an outcome that cannot be recorded after the command ran is flagged to the model and the operator', async () => {
+    failOn(['call.finished'])
+    const errors: string[] = []
+    const { fake, call } = await start({ exec: () => ({ stdout: 'active' }) }, undefined, { onLedgerError: (e) => errors.push(e) })
+    const res = await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(hostCalls(fake)).toHaveLength(1)
+    expect(res.isError).toBe(false)
+    expect(res.text).toContain('stdout:\nactive')
+    expect(res.text).toContain(outcomeNotLoggedNote(DISK_FULL))
+    expect(errors).toEqual([DISK_FULL])
+  })
+
+  it('a write whose backup and outcome cannot be recorded is flagged once', async () => {
+    const policy = JSON.parse(fs.readFileSync(path.join(rbDir, 'policy.json'), 'utf-8'))
+    fs.writeFileSync(path.join(rbDir, 'policy.json'), JSON.stringify({ ...policy, write: { paths: ['^/etc/nginx/.*$'], approval: 'ask', backup: true } }))
+    failOn(['write.backup', 'call.finished'])
+    const { fake, call } = await start({ files: { '/etc/nginx/x.conf': 'old' } }, async () => ({ allow: true }))
+    const res = await call('write', { hostId: 'h1', path: '/etc/nginx/x.conf', content: 'new' })
+    expect(fake.files['/etc/nginx/x.conf']).toBe('new')
+    expect(res.text.split(outcomeNotLoggedNote(DISK_FULL))).toHaveLength(2)
+  })
+
+  it('a sudo retry whose outcome cannot be recorded is flagged, after it ran with the password', async () => {
+    const sudo: FakeScript = { exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' }) }
+    // Only the retry's call.finished (the second one) fails.
+    let finished = 0
+    const real = ledger
+    ledger = { ...real, append: (event, at) => (event.kind === 'call.finished' && ++finished === 2 ? Promise.resolve({ ok: false as const, error: DISK_FULL }) : real.append(event, at)) }
+    const { fake, call } = await start(sudo, async () => ({ allow: true }), { askSecret: async () => 'hunter2' })
+    const res = await call('run', RELOAD)
+    expect(hostCalls(fake)).toHaveLength(2)
+    expect(res.text).toContain('reloaded')
+    expect(res.text).toContain(outcomeNotLoggedNote(DISK_FULL))
+  })
+
+  it('a host approval that cannot be recorded leaves the host unapproved, and the next call asks again', async () => {
+    const policyFile = path.join(rbDir, 'policy.json')
+    const policy = JSON.parse(fs.readFileSync(policyFile, 'utf-8'))
+    policy.hosts.db = ['db-01']
+    policy.allow.push({ hosts: ['db'], cmd: '^systemctl status postgresql$', class: 'read' })
+    fs.writeFileSync(policyFile, JSON.stringify(policy))
+    const failing = failOn(['host.approved'])
+    let asks = 0
+    const { fake, session, call } = await start({}, async () => (asks++, { allow: true }), { scope: { kind: 'open' } })
+    const DB_STATUS = { hostId: 'h2', cmd: 'systemctl status postgresql' }
+    expect(await call('run', DB_STATUS)).toEqual(REFUSED)
+    expect(session.ctx.approvedHosts.has('h2')).toBe(false)
+    expect(hostCalls(fake)).toEqual([])
+    failing.clear()
+    expect((await call('run', DB_STATUS)).isError).toBe(false)
+    expect(asks).toBe(2)
+    expect(hostCalls(fake)).toHaveLength(1)
   })
 })

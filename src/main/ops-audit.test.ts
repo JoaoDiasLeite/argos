@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createLedger, importLedgerDay } from './ops-audit'
-import { buildLine, GENESIS, INTERRUPTED_RUN_ERROR } from './ops-audit-pure'
+import { buildLine, GENESIS, INTERRUPTED_RUN_ERROR, LEDGER_MANIFEST, sha256Hex } from './ops-audit-pure'
 import type { OpsAuditEvent } from './ops-types'
 
 let dir: string
@@ -144,10 +144,15 @@ describe('ops ledger on disk', () => {
     const ledger = createLedger(dir)
     expect((await ledger.append(DECIDED, at)).ok).toBe(true)
     const raws = lines(file)
-    expect(raws).toHaveLength(3)
-    expect(JSON.parse(raws[2]).event.kind).toBe('call.decided')
-    // The cut line is still there and the chain says so.
-    expect(await ledger.verify('2026-03-05')).toMatchObject({ ok: false, brokenAt: 2 })
+    expect(raws).toHaveLength(4)
+    // The cut line stays as it was; a marker naming it chains to the line before it, and
+    // the new line chains to the marker (ARCH-12).
+    expect(raws[1]).toBe('{"at":"cut off')
+    const marker = JSON.parse(raws[2])
+    expect(marker.prev).toBe(sha256Hex(raws[0]))
+    expect(marker.event).toEqual({ kind: 'ledger.torn', runId: 'argos-ledger', lines: 1, sha256: sha256Hex('{"at":"cut off') })
+    expect(JSON.parse(raws[3])).toMatchObject({ prev: sha256Hex(raws[2]), event: { kind: 'call.decided' } })
+    expect(await ledger.verify('2026-03-05')).toEqual({ ok: true, lines: 3, interrupted: [2] })
   })
 
   it('verify refuses a bad date and reads a missing day as empty', async () => {
@@ -421,6 +426,164 @@ describe('imported ledger days', () => {
 
   it('refuses a name that is not a day', async () => {
     await expect(importLedgerDay(dir, '../x', 'x', 'a.argos')).rejects.toThrow()
+  })
+})
+
+describe('the manifest on disk (SEC-25, TEST-01)', () => {
+  const DAY = '2026-03-05'
+  const AT = new Date(`${DAY}T10:00:00.000Z`)
+  const dayFile = (): string => path.join(dir, `${DAY}.jsonl`)
+  const manifestFile = (): string => path.join(dir, LEDGER_MANIFEST)
+  const manifestDays = (): Record<string, { lines: number; head: string }> => JSON.parse(fs.readFileSync(manifestFile(), 'utf-8')).days
+
+  async function threeLines(): Promise<string[]> {
+    const ledger = createLedger(dir)
+    for (const e of [START, DECIDED, STARTED]) expect((await ledger.append(e, AT)).ok).toBe(true)
+    return lines(dayFile())
+  }
+
+  it('is rewritten after every append with the count and last hash, and leaves no temp file', async () => {
+    const raws = await threeLines()
+    expect(manifestDays()).toEqual({ [DAY]: { lines: 3, head: sha256Hex(raws[2]) } })
+    expect(fs.existsSync(`${manifestFile()}.tmp`)).toBe(false)
+    expect(await createLedger(dir).verify(DAY)).toEqual({ ok: true, lines: 3 })
+  })
+
+  it('catches lines cut off the end', async () => {
+    const raws = await threeLines()
+    fs.writeFileSync(dayFile(), raws.slice(0, 2).map((r) => r + '\n').join(''))
+    expect(await createLedger(dir).verify(DAY)).toMatchObject({ ok: false, manifest: { kind: 'shorter', recorded: 3, lines: 2 } })
+  })
+
+  it('catches a last line edited along with its hash', async () => {
+    const raws = await threeLines()
+    const forged = buildLine(raws[1], { ...STARTED, callId: 'c9' }, AT).raw
+    fs.writeFileSync(dayFile(), [raws[0], raws[1], forged].map((r) => r + '\n').join(''))
+    expect(await createLedger(dir).verify(DAY)).toMatchObject({ ok: false, manifest: { kind: 'head-differs' } })
+  })
+
+  it('catches a whole day re-hashed, and a later append does not paper over it', async () => {
+    await threeLines()
+    fs.writeFileSync(dayFile(), fabricatedDay([START, OTHER, STARTED], AT))
+    const ledger = createLedger(dir)
+    expect(await ledger.verify(DAY)).toMatchObject({ ok: false, manifest: { kind: 'head-differs', recorded: 3, lines: 3 } })
+    await ledger.append(END, AT)
+    expect(await ledger.verify(DAY)).toMatchObject({ ok: false, manifest: { kind: 'head-differs', recorded: 3, lines: 4 } })
+  })
+
+  it('a day file that is gone is reported missing', async () => {
+    await threeLines()
+    fs.rmSync(dayFile())
+    expect(await createLedger(dir).verify(DAY)).toMatchObject({ ok: false, manifest: { kind: 'missing', recorded: 3 } })
+  })
+
+  it('one behind after a crash between the line and the manifest is a note, and the next append catches up', async () => {
+    const ledger = createLedger(dir)
+    await ledger.append(START, AT)
+    await ledger.append(DECIDED, AT)
+    const afterTwo = fs.readFileSync(manifestFile(), 'utf-8')
+    await ledger.append(STARTED, AT)
+    // The crash: the third line reached the file, its manifest write did not.
+    fs.writeFileSync(manifestFile(), afterTwo)
+    const restarted = createLedger(dir)
+    expect(await restarted.verify(DAY)).toEqual({ ok: true, lines: 3, manifest: { kind: 'behind', recorded: 2, lines: 3 } })
+    await restarted.append(FINISHED, AT)
+    expect(await restarted.verify(DAY)).toEqual({ ok: true, lines: 4 })
+  })
+
+  it('a torn last line is tolerated, and the next append chains past it and keeps the manifest true', async () => {
+    const raws = await threeLines()
+    fs.appendFileSync(dayFile(), raws[2].slice(0, 25))
+    const ledger = createLedger(dir)
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 3, interrupted: [4] })
+    expect((await ledger.append(FINISHED, AT)).ok).toBe(true)
+    const after = lines(dayFile())
+    expect(JSON.parse(after[4]).event.kind).toBe('ledger.torn')
+    expect(JSON.parse(after[4]).prev).toBe(sha256Hex(raws[2]))
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 5, interrupted: [4] })
+    expect(manifestDays()[DAY]).toEqual({ lines: 5, head: sha256Hex(after[5]) })
+  })
+
+  it('a failed manifest write does not fail the append, and a later one repairs it', async () => {
+    fs.mkdirSync(`${manifestFile()}.tmp`, { recursive: true })
+    const ledger = createLedger(dir)
+    expect((await ledger.append(START, AT)).ok).toBe(true)
+    expect(fs.existsSync(manifestFile())).toBe(false)
+    fs.rmSync(`${manifestFile()}.tmp`, { recursive: true })
+    expect((await ledger.append(DECIDED, AT)).ok).toBe(true)
+    expect(manifestDays()[DAY].lines).toBe(2)
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 2 })
+  })
+
+  it('a ledger from before the manifest verifies as before with a note, and the first append records every local day', async () => {
+    const OLD = '2026-03-01'
+    fs.mkdirSync(dir, { recursive: true })
+    const oldText = fabricatedDay([START, END], new Date(`${OLD}T09:00:00.000Z`))
+    fs.writeFileSync(path.join(dir, `${OLD}.jsonl`), oldText)
+    await importLedgerDay(dir, '2026-02-01', fabricatedDay([OTHER], new Date('2026-02-01T09:00:00.000Z')), 'other.argos')
+    const ledger = createLedger(dir)
+    expect(await ledger.verify(OLD)).toEqual({ ok: true, lines: 2, manifest: { kind: 'none' } })
+    await ledger.append(START, AT)
+    // Built from the files as they stood (trust on first use); imported days are not in it.
+    expect(Object.keys(manifestDays()).sort()).toEqual([OLD, DAY])
+    expect(await ledger.verify(OLD)).toEqual({ ok: true, lines: 2 })
+    expect(await ledger.verify('2026-02-01')).toEqual({ ok: true, lines: 0, imported: { lines: 1, importedAt: expect.any(String), archive: 'other.argos' } })
+    // From then on the old day's end is checked too.
+    fs.writeFileSync(path.join(dir, `${OLD}.jsonl`), oldText.split('\n')[0] + '\n')
+    expect(await ledger.verify(OLD)).toMatchObject({ ok: false, manifest: { kind: 'shorter' } })
+  })
+
+  it('an unreadable manifest is kept aside and built again at the next append', async () => {
+    await threeLines()
+    fs.writeFileSync(manifestFile(), '{"version":1,"da')
+    const ledger = createLedger(dir)
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 3, manifest: { kind: 'none' } })
+    await ledger.append(FINISHED, AT)
+    expect(manifestDays()[DAY].lines).toBe(4)
+    expect(fs.readdirSync(dir).some((f) => f.startsWith(`${LEDGER_MANIFEST}.corrupt-`))).toBe(true)
+  })
+
+  it('a last line that lost only its newline is chained onto by the next append', async () => {
+    const raws = await threeLines()
+    fs.writeFileSync(dayFile(), fs.readFileSync(dayFile(), 'utf-8').slice(0, -1))
+    const ledger = createLedger(dir)
+    await ledger.append(FINISHED, AT)
+    const after = lines(dayFile())
+    expect(after.slice(0, 3)).toEqual(raws)
+    expect(JSON.parse(after[3]).prev).toBe(sha256Hex(raws[2]))
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 4 })
+  })
+
+  it('two fragments (a crash while recovering from a crash) get one marker', async () => {
+    await threeLines()
+    fs.appendFileSync(dayFile(), '{"at":"first cut\n{"at":"second cut')
+    const ledger = createLedger(dir)
+    await ledger.append(FINISHED, AT)
+    const after = lines(dayFile())
+    expect(JSON.parse(after[5]).event).toMatchObject({ kind: 'ledger.torn', lines: 2 })
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 5, interrupted: [4, 5] })
+  })
+
+  it('a cut tail keeps being reported after later appends', async () => {
+    const raws = await threeLines()
+    fs.writeFileSync(dayFile(), raws.slice(0, 1).map((r) => r + '\n').join(''))
+    const ledger = createLedger(dir)
+    for (const e of [FINISHED, END, OTHER]) await ledger.append(e, AT)
+    expect(await ledger.verify(DAY)).toMatchObject({ ok: false, manifest: { kind: 'head-differs', recorded: 3, lines: 4 } })
+  })
+
+  it('a manifest that cannot be read never stops an append, and verify still checks the chain', async () => {
+    fs.mkdirSync(manifestFile(), { recursive: true })
+    const ledger = createLedger(dir)
+    expect((await ledger.append(START, AT)).ok).toBe(true)
+    expect((await ledger.append(DECIDED, AT)).ok).toBe(true)
+    expect(await ledger.verify(DAY)).toEqual({ ok: true, lines: 2, manifest: { kind: 'none' } })
+  })
+
+  it('a day file copied in that the manifest never recorded is reported', async () => {
+    await threeLines()
+    fs.writeFileSync(path.join(dir, '2026-03-04.jsonl'), fabricatedDay([START, OTHER], new Date('2026-03-04T09:00:00.000Z')))
+    expect(await createLedger(dir).verify('2026-03-04')).toMatchObject({ ok: false, manifest: { kind: 'unrecorded', lines: 2 } })
   })
 })
 

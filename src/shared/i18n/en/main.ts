@@ -52,6 +52,10 @@ export default {
   'quitGuard.stay': "Don't quit",
   'quitGuard.quit': 'Quit anyway',
 
+  'opsLedger.failed.title': 'The audit log could not be written',
+  'opsLedger.failed.body':
+    '{error}. Until it can be written, the intervention runs no new command; a command that already ran is flagged in its result as missing from the log.',
+
   'sshTrust.storeUnreadable': 'SSH trust store could not be read. Connection refused.',
   'sshTrust.changed.title': 'SSH host key changed',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) presented a different host key. The connection is refused for now.',

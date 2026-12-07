@@ -389,6 +389,21 @@ export type OpsAuditEvent =
       aborted?: boolean
       error?: string
     }
+  | {
+      /**
+       * The ledger's own note that the `lines` lines right before this one are what an
+       * interrupted append left behind (ops-audit-pure.ts, "torn tail"): not JSON, kept in
+       * the file as they were and left out of the chain. This line chains to the last good
+       * line before them, and `sha256` is over their text joined with "\n", so verify can
+       * tell them from a bad line that no marker names. Like the assistant's lines it carries
+       * one constant runId (LEDGER_RUN_ID) and never a run.start, so no run list, timeline or
+       * report shows it.
+       */
+      kind: 'ledger.torn'
+      runId: 'argos-ledger'
+      lines: number
+      sha256: string
+    }
 
 /** One ledger line: the event plus its position in the hash chain. */
 export interface OpsAuditLine {

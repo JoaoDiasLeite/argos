@@ -338,8 +338,13 @@ Rules:
   `ops:event` for the live timeline and may request `ops:report(runId)`.
 - `rawInput` is stored verbatim, including denied ones. Secrets the model might echo are
   the user's own stdout; the ledger does not try to redact, and the docs say so.
-- Each line carries `prev` = sha256 of the previous line, so a trimmed or edited file is
-  detectable (`ops-audit-pure.ts` `verifyChain`). Not tamper-*proof* — tamper-*evident*.
+- Each line carries `prev` = sha256 of the previous line, so a line edited, deleted or
+  inserted before the last one breaks the chain (`ops-audit-pure.ts` `verifyChain`); a
+  manifest beside the day files (`ledger-manifest.json`, each day's entry count and last
+  hash) catches lines lost off the end, a rewritten end or day, and a lost or copied day
+  file. A write cut off by a crash is reported as interrupted, not as damage. This is
+  evidence of accidents only: whoever can write the folder can rewrite a day and the
+  manifest together, and nothing detects that.
 - `ops:report(runId, 'internal')` renders a markdown report: plan, every call in order with
   decision, argv, exit code and output head, totals. The same text can be copied or saved
   as a new file in the reports folder of Settings (`config.ops.reportsDir`, default

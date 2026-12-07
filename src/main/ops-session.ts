@@ -171,7 +171,7 @@ export interface OpsRunContext {
   approvedHosts: Set<string>
   deniedHosts: Set<string>
   /** Open scope: the host prompt in flight per host, so two calls on a new host ask once. */
-  hostAsks: Map<string, Promise<'allow' | 'deny' | 'stop' | 'none'>>
+  hostAsks: Map<string, Promise<HostVerdict>>
   /** Present: every execution also leaves start/end lines in the host's syslog. */
   syslog?: OpsSyslogState
 }
@@ -211,6 +211,12 @@ export interface OpsSessionOptions {
   hostAddress?: (hostId: string) => string
   /** Every ledger line written for this run, for the live `ops:event` timeline. */
   onEvent?: (line: OpsAuditLine) => void
+  /**
+   * A ledger line of this run could not be written (ARCH-16): for the operator, since a
+   * call that already ran cannot be taken back and its record is now missing. Calls whose
+   * record must come first are refused either way.
+   */
+  onLedgerError?: (error: string) => void
   runId?: string
   /** Leave a syslog line on the host for every execution. Absent: the ledger is the only record. */
   syslog?: OpsSyslogOptions
@@ -241,6 +247,12 @@ export const DEFAULT_FILE_TITLES: Partial<Record<OpsToolName, string>> = {
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** Why a call is refused when a line that must come before it could not be written. */
+const LEDGER_UNAVAILABLE_REASON = 'the ops ledger is unavailable, so no call can run'
+
+/** The open-scope host prompt's outcome for a call (hostVerdict). */
+type HostVerdict = 'allow' | 'deny' | 'stop' | 'none' | 'unlogged'
 
 /** `p`, or `onAbort` as soon as `signal` aborts (p keeps running; its result is dropped). */
 function untilAborted<T, U>(p: Promise<T>, signal: AbortSignal | undefined, onAbort: U): Promise<T | U> {
@@ -305,10 +317,18 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
 
     const runId = opts.runId ?? randomUUID()
     const needsPlan = planRequired(runbook.policy)
+    const failed = (error: string): { ok: false; error: string } => {
+      try {
+        opts.onLedgerError?.(error)
+      } catch {
+        // Telling the operator must never stop the gate from refusing.
+      }
+      return { ok: false, error }
+    }
     const log: OpsRunContext['log'] = async (event) => {
       try {
         const r = await opts.ledger.append(event)
-        if (!r.ok) return r
+        if (!r.ok) return failed(r.error)
         if (opts.onEvent) {
           try {
             opts.onEvent(JSON.parse(r.raw) as OpsAuditLine)
@@ -318,7 +338,7 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
         }
         return { ok: true }
       } catch (e) {
-        return { ok: false, error: message(e) }
+        return failed(message(e))
       }
     }
 
@@ -595,7 +615,9 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
               ? 'no operator is available to allow this host'
               : verdict === 'cancelled'
                 ? 'the call was withdrawn while the host prompt was open'
-                : hostDeniedReason(entry.host.name)
+                : verdict === 'unlogged'
+                  ? LEDGER_UNAVAILABLE_REASON
+                  : hostDeniedReason(entry.host.name)
           await ctx.log({
             kind: 'call.decided',
             runId,
@@ -646,7 +668,7 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
       })
       if (!decided.ok) {
         ctx.calls.take(key)
-        return deny('Refused: the ops ledger is unavailable, so no call can run.')
+        return deny(`Refused: ${LEDGER_UNAVAILABLE_REASON}.`)
       }
 
       if (gate.decision === 'deny' || !entry) {
@@ -655,8 +677,12 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
       }
       if (gate.decision === 'allow') return { behavior: 'allow' as const, updatedInput: input }
 
-      // ask
-      await ctx.log({ kind: 'call.asked', runId, callId })
+      // ask. Every line up to the operator's allow is written before the call may run: one
+      // that cannot be refuses the call, as call.decided does (ARCH-16).
+      if (!(await ctx.log({ kind: 'call.asked', runId, callId })).ok) {
+        ctx.calls.take(key)
+        return deny(`Refused: ${LEDGER_UNAVAILABLE_REASON}.`)
+      }
       let answer: { allow: boolean; stop?: boolean; unanswered?: boolean } = { allow: false }
       let shown = false
       if (opts.ask && !ctx.abort.signal.aborted && !signal?.aborted) {
@@ -682,7 +708,11 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
       // The modal may not edit an ops call: the gate decided on this exact input, so
       // whatever runs is this input, and updatedInput is never taken.
       if (answer.allow && !ctx.abort.signal.aborted && !signal?.aborted) {
-        await ctx.log({ kind: 'call.answered', runId, callId, answer: 'allow' })
+        // The operator's yes is the call's authority: unrecorded, the call does not run.
+        if (!(await ctx.log({ kind: 'call.answered', runId, callId, answer: 'allow' })).ok) {
+          ctx.calls.take(key)
+          return deny(`Refused: ${LEDGER_UNAVAILABLE_REASON}.`)
+        }
         return { behavior: 'allow' as const, updatedInput: input }
       }
       ctx.calls.take(key)
@@ -716,6 +746,8 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
  * logging the answer (`host.approved` / `host.denied`). A refusal holds for the rest of
  * the run; a stop is a refusal that also ends the run. 'none': nobody to ask (no ask hook,
  * or the run is already stopping), which refuses this call without recording an answer.
+ * 'unlogged': the operator allowed the host but host.approved could not be written, so
+ * the host stays unapproved and this call is refused (ARCH-16); the next call asks again.
  * Calls that arrive while the prompt is open wait for the same answer.
  */
 async function hostVerdict(
@@ -723,7 +755,7 @@ async function hostVerdict(
   opts: OpsSessionOptions,
   host: OpsHostRef,
   hostId: string
-): Promise<'allow' | 'deny' | 'stop' | 'none'> {
+): Promise<HostVerdict> {
   if (!ctx.scope) return 'allow'
   const v = scopeVerdict(ctx.scope, hostId, ctx.approvedHosts, ctx.deniedHosts)
   if (v !== 'ask') return v
@@ -741,8 +773,10 @@ async function hostVerdict(
       // An answer that lands after a stop is not an approval, and a prompt a stop ended is no answer.
       if ((ctx.abort.signal.aborted || answer.unanswered) && !answer.stop) return 'none' as const
       const allowed = answer.allow
+      const logged = await ctx.log({ kind: allowed ? 'host.approved' : 'host.denied', runId: ctx.runId, hostId, host: host.name, by: 'user' })
+      // A refusal holds whether or not it reached the ledger; an approval only once it did.
+      if (allowed && !logged.ok) return 'unlogged' as const
       ;(allowed ? ctx.approvedHosts : ctx.deniedHosts).add(hostId)
-      await ctx.log({ kind: allowed ? 'host.approved' : 'host.denied', runId: ctx.runId, hostId, host: host.name, by: 'user' })
       return allowed ? ('allow' as const) : answer.stop ? ('stop' as const) : ('deny' as const)
     })().finally(() => ctx.hostAsks.delete(hostId))
     ctx.hostAsks.set(hostId, pending)

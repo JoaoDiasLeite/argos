@@ -20,8 +20,15 @@ interface Props {
 }
 
 type Kind = OpsReportKind
-/** `imported`: the run's day came from a profile archive, so its chain cannot prove its origin. */
-type Verified = { ok: true; imported: boolean } | { ok: false; brokenAt?: number; reason: string } | null
+/**
+ * `imported`: the run's day came from a profile archive, so its chain cannot prove its origin.
+ * `interrupted`: lines a torn write left, the chain still verified. `manifest`: the chain held
+ * but the day is not what the manifest recorded (entries lost or changed).
+ */
+type Verified =
+  | { ok: true; imported: boolean; interrupted?: number[] }
+  | { ok: false; brokenAt?: number; reason: string; manifest?: unknown }
+  | null
 
 const clock = (iso?: string, seconds = false, locale?: string): string => {
   if (!iso) return ''
@@ -125,7 +132,7 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
     let cancelled = false
     window.electronAPI
       .opsVerify(ledgerDay, runId)
-      .then((v) => !cancelled && setVerified(v.ok ? { ok: true, imported: v.imported !== undefined } : v))
+      .then((v) => !cancelled && setVerified(v.ok ? { ok: true, imported: v.imported !== undefined, ...(v.interrupted ? { interrupted: v.interrupted } : {}) } : v))
       .catch(() => !cancelled && setVerified(null))
     return () => {
       cancelled = true
@@ -245,11 +252,23 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
                 · {t('ops.report.policy')} <code>{run.policySha256.slice(0, 8)}</code>
               </>
             )}
-            {verified?.ok && ` · ${t(verified.imported ? 'ops.report.chainImported' : 'ops.report.chainVerified')}`}
+            {verified?.ok &&
+              ` · ${
+                verified.imported
+                  ? t('ops.report.chainImported')
+                  : verified.interrupted?.length
+                    ? t('ops.report.chainInterrupted', { lines: verified.interrupted.join(', ') })
+                    : t('ops.report.chainVerified')
+              }`}
             {verified && !verified.ok && (
               <span className="ops-rs-broken" title={verified.reason}>
                 {' '}
-                · {verified.brokenAt != null ? t('ops.report.chainBrokenAt', { line: verified.brokenAt }) : t('ops.report.chainBroken')}
+                ·{' '}
+                {verified.manifest
+                  ? t('ops.report.manifestBroken')
+                  : verified.brokenAt != null
+                    ? t('ops.report.chainBrokenAt', { line: verified.brokenAt })
+                    : t('ops.report.chainBroken')}
               </span>
             )}
           </div>
