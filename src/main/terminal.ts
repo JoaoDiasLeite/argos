@@ -45,6 +45,7 @@ import {
   OPS_NO_ANTIGRAVITY_ERROR,
   OPS_SETTINGS_FILE,
   opsPluginSettings,
+  opsCliRefusal,
   opsLaunchRefusal,
   parseWslUnc,
   quoteArgs,
@@ -58,6 +59,7 @@ import {
 } from './terminal-ops-pure'
 
 import { builtinRunbookDir } from './ops-builtin'
+import { claudeSupportsOpsTools } from './claude-ops-probe'
 
 export type { OpsTerminalLaunch } from './terminal-ops-pure'
 
@@ -610,7 +612,8 @@ function opsFlags(ops: OpsTerminalLaunch): string[] {
   return claudeOpsFlags(
     ops.mcpConfigPath,
     fs.existsSync(settings) ? settings : undefined,
-    ops.onBase ? [builtinRunbookDir('intervention')] : []
+    ops.onBase ? [builtinRunbookDir('intervention')] : [],
+    process.platform
   )
 }
 
@@ -669,6 +672,12 @@ export async function createTerminal(
           ? t('main.terminal.opsNoAntigravity')
           : opsRefusal
     return { ok: false, error }
+  }
+  // Claude Code is launched behind a tool allowlist (claudeOpsFlags): one that cannot take
+  // it is turned away, never started with the denylist alone. Only local shells get here.
+  if (opts.ops && (opts.provider ?? 'claude') === 'claude') {
+    const hasTools = await claudeSupportsOpsTools(resolveClaudeBin(), buildSubprocessEnv())
+    if (opsCliRefusal(opts.provider, hasTools)) return { ok: false, error: t('main.terminal.opsCliTooOld') }
   }
   const ops = opts.ops
 

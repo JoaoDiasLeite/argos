@@ -268,6 +268,7 @@ const main: Record<keyof typeof en, string> = {
   'terminal.invalidOpsLaunch': 'Arranque de ops inválido para este terminal.',
   'terminal.opsLocalOnly': 'Nesta versão, os terminais de ops correm numa shell local.',
   'terminal.opsNoAntigravity': 'Os terminais de ops não correm no Antigravity: não há como lhe dar as ferramentas de ops só para uma sessão.',
+  'terminal.opsCliTooOld': 'Este Claude Code não consegue limitar as próprias ferramentas, o que um terminal de ops exige: atualiza o Claude Code e tenta de novo.',
   'terminal.noSshHost': 'Não há nenhum anfitrião SSH guardado com o id {id}; pode ter sido eliminado em Servidores.',
   'terminal.opsConfigUnreadable': 'Não é possível ler a configuração de ops em {path}.',
   'terminal.codexHomeFailed': 'Não foi possível preparar a pasta do Codex para este terminal de ops.',

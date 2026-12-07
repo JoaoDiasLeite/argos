@@ -22,9 +22,30 @@ export interface OpsTerminalLaunch {
 }
 
 /**
- * Claude Code's own tools that act on this machine or the network. With these removed
- * the only way the model can touch a server is through mcp__ops__*, which main gates.
- * Read/Glob/Grep stay: reading the local runbook folder is harmless and useful.
+ * The only built-in tool an ops Claude has (`--tools`, an allowlist): Read. Everything
+ * else, a shell of any kind included and any tool a newer CLI adds, is simply not there,
+ * so the only way the model can touch a server is through mcp__ops__*, which main gates.
+ * MCP tools are not built-in, so `--tools` leaves the ops server's alone.
+ *
+ * Read is what the first message asks for (RUNBOOK.md, and policy.json to check how a
+ * command must be spelled, which also names every script). It runs no code and reaches
+ * no network. Not Glob or Grep: nothing in the flow needs them, and a name a CLI build
+ * does not have is one more way for the launch to break.
+ */
+export const OPS_BUILTIN_TOOLS = ['Read']
+
+/**
+ * The permission mode an ops Claude starts in, named on the command line so a user's own
+ * `defaultMode` (auto-accept, bypass) cannot carry over into it. `default` rather than
+ * `manual`, the name newer CLIs list: they still take `default` (measured on 2.1.336),
+ * and older ones know no other name.
+ */
+export const OPS_PERMISSION_MODE = 'default'
+
+/**
+ * A second lock behind OPS_BUILTIN_TOOLS: Claude Code's own tools that act on this
+ * machine or the network, denied by name. The allowlist already leaves them out; this
+ * list only matters should a CLI ever widen `--tools`.
  */
 export const OPS_DISALLOWED_TOOLS = [
   'Bash',
@@ -40,27 +61,62 @@ export const OPS_DISALLOWED_TOOLS = [
   'Task'
 ]
 
+/** The Windows-only shell tool, denied there. Not named elsewhere: a deny rule for a tool
+ *  the CLI does not have warns on every launch ("matches no known tool"). */
+const OPS_DISALLOWED_WINDOWS_TOOLS = ['PowerShell']
+
 /**
  * The argv Claude Code needs to run as an ops client: only the ops server's MCP config
- * (`--strict-mcp-config` ignores the user's and the project's own servers), the ops
- * tools allowed without a CLI prompt (main asks instead), and the local tools gone.
- * Unquoted — quote with quoteArgs for the shell it goes through.
+ * (`--strict-mcp-config` ignores the user's and the project's own servers), an explicit
+ * permission mode, only the read tools of OPS_BUILTIN_TOOLS, the ops tools allowed
+ * without a CLI prompt (main asks instead), and the local tools denied as well.
+ * `platform` is where the CLI runs (process.platform). Unquoted — quote with quoteArgs
+ * for the shell it goes through.
  */
-export function claudeOpsFlags(mcpConfigPath: string, settingsPath?: string, addDirs: string[] = []): string[] {
+export function claudeOpsFlags(mcpConfigPath: string, settingsPath?: string, addDirs: string[] = [], platform = 'win32'): string[] {
+  const denied = platform === 'win32' ? [...OPS_DISALLOWED_TOOLS, ...OPS_DISALLOWED_WINDOWS_TOOLS] : OPS_DISALLOWED_TOOLS
   return [
     '--mcp-config',
     mcpConfigPath,
     '--strict-mcp-config',
-    // Before the two list flags below, which would take it as one more tool name.
+    '--permission-mode',
+    OPS_PERMISSION_MODE,
+    // Before the three list flags below, which would take it as one more tool name.
     ...(settingsPath ? ['--settings', settingsPath] : []),
     // The base intervention's folder, for its RUNBOOK.md. --add-dir is variadic too, so
     // each folder gets its own flag and the next token is always another flag.
     ...addDirs.flatMap((dir) => ['--add-dir', dir]),
+    // One comma-separated token, never an empty one: `--tools ""` would not survive
+    // Windows PowerShell 5.1, which drops an empty argument to a native command.
+    '--tools',
+    OPS_BUILTIN_TOOLS.join(','),
     '--allowedTools',
     'mcp__ops__*',
     '--disallowedTools',
-    OPS_DISALLOWED_TOOLS.join(',')
+    denied.join(',')
   ]
+}
+
+/**
+ * Does this `claude --help` text list the `--tools` option? Read from the option's own
+ * line, so `--allowed-tools`, `--disallowedTools` and prose that mentions `--tools` (the
+ * `--restricted` paragraph) do not count.
+ */
+export function claudeHelpHasToolsFlag(help: string): boolean {
+  return /^[ \t]*--tools[ \t]+</m.test(help)
+}
+
+export const OPS_CLI_TOO_OLD_ERROR = 'This Claude Code cannot limit its own tools; update Claude Code to open an ops terminal.'
+
+/**
+ * Why an ops launch of `provider` cannot go ahead on this CLI, or null. Claude Code must
+ * take `--tools` (claudeHelpHasToolsFlag): without the allowlist its own shell tools
+ * would reach a server outside the gate, so an older one is refused, never launched with
+ * the denylist alone. Codex finds its ops server another way and is not concerned.
+ */
+export function opsCliRefusal(provider: string | undefined, hasToolsFlag: boolean): string | null {
+  if ((provider ?? 'claude') !== 'claude') return null
+  return hasToolsFlag ? null : OPS_CLI_TOO_OLD_ERROR
 }
 
 /** The extra settings file of an ops terminal, beside its MCP config. */
@@ -131,7 +187,7 @@ export function withOpsEnvPrefix(cmd: string, env: Record<string, string>): stri
  * Claude Code's positional prompt (see initialPromptArg). Only that step: a --resume must
  * not be given the task a second time, and the bare fallback also runs after a session
  * that ended with an error, where it would do the same. It goes straight after the
- * session flag, ahead of `extra`, because --allowedTools and --disallowedTools are
+ * session flag, ahead of `extra`, because --tools, --allowedTools and --disallowedTools are
  * variadic and would swallow a positional that followed them.
  *
  * `withResumePrompt` is the one exception: a resumed ops intervention

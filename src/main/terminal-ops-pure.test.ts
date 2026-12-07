@@ -4,7 +4,11 @@ import {
   agyLaunch,
   agyLoginBat,
   claudeChain,
+  claudeHelpHasToolsFlag,
   claudeOpsFlags,
+  OPS_BUILTIN_TOOLS,
+  OPS_CLI_TOO_OLD_ERROR,
+  opsCliRefusal,
   initialPromptArg,
   initialPromptValue,
   isOpsLaunch,
@@ -20,7 +24,8 @@ import {
 const WIN_PATH = 'C:\\Users\\Jo Leite\\AppData\\Roaming\\argos\\ops-mcp\\t1\\claude.json'
 const UNIX_PATH = '/home/jo leite/.config/argos/ops-mcp/t1/claude.json'
 const SID = '0b5c1d2e-aaaa-bbbb-cccc-1234567890ab'
-const DISALLOWED = 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent,Task'
+const DISALLOWED_UNIX = 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent,Task'
+const DISALLOWED = `${DISALLOWED_UNIX},PowerShell`
 
 describe('claudeOpsFlags', () => {
   it('points at the ops config only, allows the ops tools and removes the local ones', () => {
@@ -28,6 +33,10 @@ describe('claudeOpsFlags', () => {
       '--mcp-config',
       WIN_PATH,
       '--strict-mcp-config',
+      '--permission-mode',
+      'default',
+      '--tools',
+      'Read',
       '--allowedTools',
       'mcp__ops__*',
       '--disallowedTools',
@@ -38,7 +47,7 @@ describe('claudeOpsFlags', () => {
   it('gives each extra folder its own --add-dir, before the variadic tool lists', () => {
     const base = 'C:\\Program Files\\Argos\\resources\\runbooks\\intervention'
     const flags = claudeOpsFlags(WIN_PATH, undefined, [base])
-    expect(flags).toEqual(['--mcp-config', WIN_PATH, '--strict-mcp-config', '--add-dir', base, '--allowedTools', 'mcp__ops__*', '--disallowedTools', DISALLOWED])
+    expect(flags).toEqual(['--mcp-config', WIN_PATH, '--strict-mcp-config', '--permission-mode', 'default', '--add-dir', base, '--tools', 'Read', '--allowedTools', 'mcp__ops__*', '--disallowedTools', DISALLOWED])
     expect(claudeOpsFlags(WIN_PATH, undefined, [])).toEqual(claudeOpsFlags(WIN_PATH))
   })
 })
@@ -46,7 +55,7 @@ describe('claudeOpsFlags', () => {
 describe('quoteArgs for the ops flags', () => {
   it('pwsh: single quotes, the path with a space kept whole', () => {
     expect(quoteArgs('pwsh', claudeOpsFlags(WIN_PATH))).toBe(
-      `'--mcp-config' '${WIN_PATH}' '--strict-mcp-config' '--allowedTools' 'mcp__ops__*' '--disallowedTools' '${DISALLOWED}'`
+      `'--mcp-config' '${WIN_PATH}' '--strict-mcp-config' '--permission-mode' 'default' '--tools' 'Read' '--allowedTools' 'mcp__ops__*' '--disallowedTools' '${DISALLOWED}'`
     )
   })
 
@@ -56,15 +65,109 @@ describe('quoteArgs for the ops flags', () => {
 
   it('cmd: double quotes', () => {
     expect(quoteArgs('cmd', claudeOpsFlags(WIN_PATH))).toBe(
-      `"--mcp-config" "${WIN_PATH}" "--strict-mcp-config" "--allowedTools" "mcp__ops__*" "--disallowedTools" "${DISALLOWED}"`
+      `"--mcp-config" "${WIN_PATH}" "--strict-mcp-config" "--permission-mode" "default" "--tools" "Read" "--allowedTools" "mcp__ops__*" "--disallowedTools" "${DISALLOWED}"`
     )
   })
 
   it('unix: single quotes, the glob not left for the shell to expand', () => {
-    expect(quoteArgs('unix', claudeOpsFlags(UNIX_PATH))).toBe(
-      `'--mcp-config' '${UNIX_PATH}' '--strict-mcp-config' '--allowedTools' 'mcp__ops__*' '--disallowedTools' '${DISALLOWED}'`
+    expect(quoteArgs('unix', claudeOpsFlags(UNIX_PATH, undefined, [], 'linux'))).toBe(
+      `'--mcp-config' '${UNIX_PATH}' '--strict-mcp-config' '--permission-mode' 'default' '--tools' 'Read' '--allowedTools' 'mcp__ops__*' '--disallowedTools' '${DISALLOWED_UNIX}'`
     )
     expect(quoteArgs('unix', ["it's"])).toBe(`'it'\\''s'`)
+  })
+
+  it('every shell gets the allowlist as one non-empty token, never an empty argument', () => {
+    for (const kind of ['pwsh', 'powershell', 'cmd', 'unix', 'wsl', 'ssh'] as const) {
+      const line = quoteArgs(kind, claudeOpsFlags(kind === 'pwsh' || kind === 'powershell' || kind === 'cmd' ? WIN_PATH : UNIX_PATH))
+      const q = kind === 'cmd' ? '"' : "'"
+      expect(line).toContain(`${q}--tools${q} ${q}Read${q} ${q}--allowedTools${q}`)
+      expect(line).not.toContain(`${q}${q}`)
+    }
+  })
+})
+
+describe('the ops allowlist', () => {
+  it('keeps only read tools: no shell, no network, no editing, no sub-agents', () => {
+    expect(OPS_BUILTIN_TOOLS).toEqual(['Read'])
+    for (const t of ['Bash', 'PowerShell', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'NotebookEdit', 'Write', 'Edit']) {
+      expect(OPS_BUILTIN_TOOLS).not.toContain(t)
+    }
+  })
+
+  it('names the tools to make available, not only the ones to pre-approve', () => {
+    const f = claudeOpsFlags(WIN_PATH)
+    expect(f[f.indexOf('--tools') + 1]).toBe('Read')
+    // --allowedTools only skips a prompt; it must never carry a built-in tool.
+    expect(f[f.indexOf('--allowedTools') + 1]).toBe('mcp__ops__*')
+  })
+
+  it('sets the permission mode itself, so a user default of bypass or auto-accept cannot carry over', () => {
+    const f = claudeOpsFlags(WIN_PATH)
+    expect(f[f.indexOf('--permission-mode') + 1]).toBe('default')
+    expect(f).not.toContain('--dangerously-skip-permissions')
+    expect(f).not.toContain('--allow-dangerously-skip-permissions')
+  })
+
+  it('denies PowerShell as well on Windows, and only there', () => {
+    const deny = (platform: string): string[] => {
+      const f = claudeOpsFlags(WIN_PATH, undefined, [], platform)
+      return f[f.indexOf('--disallowedTools') + 1].split(',')
+    }
+    expect(deny('win32')).toContain('PowerShell')
+    expect(deny('win32')).toContain('Bash')
+    expect(deny('darwin')).not.toContain('PowerShell')
+    expect(deny('linux')).toEqual(DISALLOWED_UNIX.split(','))
+  })
+
+  it('keeps every variadic list flag behind the single-value ones and last on the line', () => {
+    const f = claudeOpsFlags(WIN_PATH, '/s.json', ['C:\\base'])
+    const lists = ['--tools', '--allowedTools', '--disallowedTools'].map((x) => f.indexOf(x))
+    for (const single of ['--permission-mode', '--settings', '--add-dir', '--strict-mcp-config']) {
+      expect(f.indexOf(single)).toBeLessThan(Math.min(...lists))
+    }
+    // Each list holds exactly one token before the next flag (or the end of the line).
+    for (const i of lists) expect(f[i + 2] === undefined || f[i + 2].startsWith('--')).toBe(true)
+  })
+})
+
+describe('claudeHelpHasToolsFlag', () => {
+  const WITH = [
+    'Usage: claude [options] [command] [prompt]',
+    '  --allowedTools, --allowed-tools <tools...>',
+    '      Comma or space-separated list of tool names to allow (e.g. "Bash(git *)',
+    '  --restricted                          Restricted mode: removes the built-in',
+    '                                        tools that run commands or code (Bash,',
+    '                                        PowerShell and the other code-running',
+    '                                        tools) and WebFetch unless --tools names',
+    '  --tools <tools...>                    Built-in tools to make available: "" for',
+    '                                        none, "default" for the default set, or'
+  ].join('\r\n')
+
+  it('finds the option line', () => {
+    expect(claudeHelpHasToolsFlag(WITH)).toBe(true)
+    expect(claudeHelpHasToolsFlag('\t--tools <tools...>  Built-in tools')).toBe(true)
+  })
+
+  it('does not take the allow/deny lists or prose that mentions --tools for it', () => {
+    const without = WITH.split('\r\n')
+      .filter((l) => !l.startsWith('  --tools'))
+      .concat(['  --disallowedTools, --disallowed-tools <tools...>'])
+      .join('\n')
+    expect(claudeHelpHasToolsFlag(without)).toBe(false)
+    expect(claudeHelpHasToolsFlag('')).toBe(false)
+    expect(claudeHelpHasToolsFlag("error: unknown option '--help'")).toBe(false)
+  })
+})
+
+describe('opsCliRefusal', () => {
+  it('refuses a Claude Code without --tools, with the one sentence for it', () => {
+    expect(opsCliRefusal('claude', false)).toBe(OPS_CLI_TOO_OLD_ERROR)
+    expect(opsCliRefusal(undefined, false)).toBe(OPS_CLI_TOO_OLD_ERROR)
+  })
+
+  it('lets a Claude Code with --tools through, and does not concern Codex', () => {
+    expect(opsCliRefusal('claude', true)).toBeNull()
+    expect(opsCliRefusal('codex', false)).toBeNull()
   })
 })
 
@@ -347,7 +450,7 @@ describe('opsPluginSettings', () => {
 describe('claudeOpsFlags with a settings overlay', () => {
   it('puts --settings before the list flags that would swallow it', () => {
     const f = claudeOpsFlags('/m.json', '/s.json')
-    expect(f.slice(0, 5)).toEqual(['--mcp-config', '/m.json', '--strict-mcp-config', '--settings', '/s.json'])
+    expect(f.slice(0, 7)).toEqual(['--mcp-config', '/m.json', '--strict-mcp-config', '--permission-mode', 'default', '--settings', '/s.json'])
     expect(f.indexOf('--settings')).toBeLessThan(f.indexOf('--allowedTools'))
   })
 
