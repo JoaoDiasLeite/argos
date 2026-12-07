@@ -13,6 +13,7 @@ export default {
   'connect.useApiKey': 'Use an API key',
   'connect.savedChip': 'Saved',
   'connect.apiKeyDesc': 'Stored encrypted in your OS keychain. Terminals and background tasks (standup, planner assist) use it.',
+  'connect.apiKeyPlain': "This machine has no keyring, so the key is stored unencrypted in Argos's data folder. Install or unlock gnome-keyring or KWallet to protect it.",
   'connect.recheck': 'Re-check',
   'connect.skip': 'Skip',
   'connect.start': 'Start using Argos',

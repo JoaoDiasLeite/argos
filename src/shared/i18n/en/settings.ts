@@ -124,7 +124,7 @@ export default {
   'connection.lead': 'Which logins this app runs chats under. Claude and Codex each sign in through their own CLI; add them under Accounts.',
   'connection.secrets.label': 'Secret storage',
   'connection.secrets.encrypted': 'Encrypted with the OS keyring',
-  'connection.secrets.plain': 'Unencrypted: no keyring on this machine',
+  'connection.secrets.plain': 'Unencrypted: no keyring on this machine. Install or unlock gnome-keyring or KWallet',
   'connection.accounts.label': 'Accounts',
   'connection.accounts.manage': 'Manage',
   'connection.accounts.count.one': '{n} account',
