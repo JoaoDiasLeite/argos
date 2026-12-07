@@ -17,6 +17,14 @@ import { useLanguage, useT } from '../i18n'
 import type { TFunction } from '../../../shared/i18n'
 import FileTree from './FileTree'
 import { chatDisplayName, isUnnamedChat } from '../lib/chat-name'
+import {
+  chatRowAction,
+  deleteNeedsConfirm,
+  focusAfterRemoval,
+  navTarget,
+  tabStopId,
+  visibleRowIds
+} from '../lib/chat-list-nav-pure'
 import './Sidebar.css'
 import './AccountPicker.css'
 
@@ -188,6 +196,13 @@ export default function Sidebar({
    *  badly — or never titled at all — could not be corrected from the list it appears in. */
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  // Keyboard side of the chat list: the row that last had focus (the list's one tab stop),
+  // the row whose delete is waiting for a yes, and a row to hand focus to after the next
+  // render (rows are re-created when a rename or a confirmation closes).
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(null)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const sessionListRef = useRef<HTMLDivElement>(null)
+  const pendingFocusRef = useRef<string | null>(null)
   // App-level account picker (the account row). Only toggles when there's more than
   // one account and the row is in the ready state; otherwise the row opens Settings.
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
@@ -567,6 +582,41 @@ export default function Sidebar({
     return active.projectPath ? projectKey(active.projectPath, active.wslDistro, keyCtx) : NO_FOLDER_KEY
   }, [sessions, activeId, keyCtx])
 
+  // The rows on screen, in draw order — what the arrow keys walk.
+  const rowIds = useMemo(
+    () =>
+      visibleRowIds({
+        searching: searchQuery.trim() !== '',
+        flat: filteredSessions.map((s) => s.id),
+        groups: groups.map((g) => ({ key: g.key, ids: g.sessions.map((s) => s.id) })),
+        collapsed: collapsedGroups,
+        expanded: expandedGroups,
+        activeGroupKey,
+        cap: GROUP_ROW_CAP
+      }),
+    [searchQuery, filteredSessions, groups, collapsedGroups, expandedGroups, activeGroupKey]
+  )
+  const tabStop = tabStopId(rowIds, focusedRowId, activeId || null)
+
+  const focusRow = (id: string | null) => {
+    if (!id) return
+    setFocusedRowId(id)
+    const el = sessionListRef.current?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"]`)
+    if (el) el.focus()
+    else pendingFocusRef.current = id
+  }
+  // A row that was replaced (rename box, confirmation) or created after the key press gets
+  // its focus here, once it exists.
+  useEffect(() => {
+    const id = pendingFocusRef.current
+    if (!id) return
+    const el = sessionListRef.current?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"]`)
+    if (el) {
+      pendingFocusRef.current = null
+      el.focus()
+    }
+  })
+
   const formatDate = (ts: number) => {
     const d = new Date(ts)
     const now = new Date()
@@ -603,11 +653,60 @@ export default function Sidebar({
         placeholder={chatDisplayName(s.name, t)}
         onChange={(e) => setRenameDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') commitRename(s)
-          else if (e.key === 'Escape') setRenamingId(null)
+          // Back onto the row afterwards, so the keyboard user is not dropped at the page's start.
+          if (e.key === 'Enter') { pendingFocusRef.current = s.id; commitRename(s) }
+          else if (e.key === 'Escape') { pendingFocusRef.current = s.id; setRenamingId(null) }
         }}
         onBlur={() => commitRename(s)}
       />
+    </div>
+  )
+
+  // Deleting a chat that is working or waiting on you also kills its terminal, so that asks
+  // first, in place of the row. An idle chat is deleted straight away, as before. Either way
+  // focus ends up on the neighbouring row, not on a row that no longer exists.
+  const requestDelete = (s: Session) => {
+    if (deleteNeedsConfirm(runningIds.has(s.id), attentionIds.has(s.id))) {
+      setConfirmingId(s.id)
+      return
+    }
+    doDelete(s.id)
+  }
+  const doDelete = (id: string) => {
+    setHoveredId(null)
+    setConfirmingId(null)
+    const next = focusAfterRemoval(rowIds, id)
+    if (next) pendingFocusRef.current = next
+    if (next) setFocusedRowId(next)
+    onDeleteSession(id)
+  }
+  const cancelDelete = (id: string) => {
+    setHoveredId(null)
+    pendingFocusRef.current = id
+    setConfirmingId(null)
+  }
+
+  const renderConfirmRow = (s: Session) => (
+    <div
+      key={s.id}
+      className={`session-row session-confirm ${s.id === activeId ? 'active' : ''}`}
+      role="group"
+      aria-label={t('sidebar.session.deleteRunningConfirm', { name: chatDisplayName(s.name, t) })}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); cancelDelete(s.id) }
+      }}
+    >
+      <span className="session-confirm-text">
+        {t('sidebar.session.deleteRunningConfirm', { name: chatDisplayName(s.name, t) })}
+      </span>
+      <span className="session-confirm-actions">
+        <button className="btn-ghost" autoFocus onClick={() => cancelDelete(s.id)}>
+          {t('sidebar.session.keep')}
+        </button>
+        <button className="btn-primary danger" onClick={() => doDelete(s.id)}>
+          {t('sidebar.session.deleteRunningAction')}
+        </button>
+      </span>
     </div>
   )
 
@@ -617,6 +716,7 @@ export default function Sidebar({
   // search view, where there's no group header to say which folder a hit belongs to.
   const renderSessionRow = (s: Session, showProject = false) => {
     if (renamingId === s.id) return renderRenameRow(s)
+    if (confirmingId === s.id) return renderConfirmRow(s)
     // Status dot: approval waiting > running. At most one.
     const status = attentionIds.has(s.id)
       ? 'attention'
@@ -626,6 +726,11 @@ export default function Sidebar({
     const statusTitle =
       status === 'attention' ? t('sidebar.session.waitingApproval')
         : status === 'running' ? t('sidebar.session.running') : undefined
+    // The same state in words, for anyone who cannot see the dot's colour. Read after the
+    // name: "Deploy fix, Running, Unread".
+    const statusText = [statusTitle ?? t('sidebar.session.stopped'), s.unread ? t('sidebar.session.unread') : null]
+      .filter(Boolean)
+      .join(', ')
     // The CLI, when it is not the one a new chat starts on.
     const provider = sessionProvider(s)
     const modelLabel = provider !== provOf(models, defaultModel)
@@ -648,6 +753,23 @@ export default function Sidebar({
       <div
         key={s.id}
         className={`session-row ${s.id === activeId ? 'active' : ''}`}
+        role="option"
+        aria-selected={s.id === activeId}
+        data-session-id={s.id}
+        tabIndex={s.id === tabStop ? 0 : -1}
+        onFocus={(e) => { if (e.target === e.currentTarget) setFocusedRowId(s.id) }}
+        onKeyDown={(e) => {
+          // Only keys pressed on the row itself: the rename and delete buttons inside it
+          // keep their own Enter and Space.
+          if (e.target !== e.currentTarget) return
+          const action = chatRowAction(e.key, { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })
+          if (!action) return
+          e.preventDefault()
+          if (action.type === 'move') focusRow(navTarget(rowIds, s.id, action.key))
+          else if (action.type === 'open') onSelectSession(s.id)
+          else if (action.type === 'rename') startRename(s)
+          else requestDelete(s)
+        }}
         onClick={() => onSelectSession(s.id)}
         /* Dragging the row opens the conversation in split view (see PaneGrid). The id goes
            on a custom type, never on 'text/plain', so it can never be mistaken for a file or
@@ -672,6 +794,7 @@ export default function Sidebar({
         >
           {chatDisplayName(s.name, t)}
         </span>
+        <span className="session-sr-only">, {statusText}</span>
         {showProject && s.projectPath && (
           <span className="chip session-chip" title={s.projectPath}>
             {s.projectPath.split(/[\\/]/).filter(Boolean).pop()}
@@ -700,7 +823,7 @@ export default function Sidebar({
             </button>
             <button
               className="sidebar-icon-btn danger"
-              onClick={(e) => { e.stopPropagation(); onDeleteSession(s.id) }}
+              onClick={(e) => { e.stopPropagation(); requestDelete(s) }}
               title={t('common.delete')}
               aria-label={t('sidebar.session.deleteLabel')}
             >
@@ -925,7 +1048,7 @@ export default function Sidebar({
                 )}
               </div>
             )}
-            <div className="session-list">
+            <div className="session-list" ref={sessionListRef}>
               {visibleSessions.length === 0 && (
                 <div className="help sidebar-empty">
                   {t('sidebar.list.empty')}
@@ -938,7 +1061,9 @@ export default function Sidebar({
                 // Flatten while searching — results read as one list, collapse state
                 // doesn't apply, and each row carries its own project chip since
                 // there's no group header here to say which folder it belongs to.
-                filteredSessions.map((s) => renderSessionRow(s, true))
+                <div role="listbox" aria-label={t('sidebar.list.chatsLabel')}>
+                  {filteredSessions.map((s) => renderSessionRow(s, true))}
+                </div>
               ) : (
                 groups.map((g) => {
                   const isCollapsed = collapsedGroups.has(g.key) && g.key !== activeGroupKey
@@ -1046,7 +1171,9 @@ export default function Sidebar({
                       </div>
                       {!isCollapsed && (
                         <div className="session-group-rows">
-                          {visibleRows.map((s) => renderSessionRow(s))}
+                          <div role="listbox" aria-label={displayName}>
+                            {visibleRows.map((s) => renderSessionRow(s))}
+                          </div>
                           {remaining > 0 && (
                             <button
                               className="session-group-more"
