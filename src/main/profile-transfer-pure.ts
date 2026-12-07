@@ -9,11 +9,12 @@ import * as path from 'path'
 import { encodeProjectPath } from './codex-data-pure'
 import { projectNameKey } from './project-move-pure'
 import { canonicalTrustKey, parseTrustEntry, verifiedTrustEntry, type TrustEntry } from './ssh-trust-pure'
-import { SECRET_FIELDS, hostAuthSource, stripSecrets, type HostSecrets, type SecretField } from './ssh-host-pure'
+import { SECRET_FIELDS, hostAuthSource, stripSecrets, type HostSecrets, type SecretField, type SshHost } from './ssh-host-pure'
 import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
 import { safeResumeId } from './terminal-ops-pure'
 import type { AppConfig } from './config'
-import type { ImportFolder } from '../shared/profile-transfer'
+import type { ExportMode, ExportRequest, ImportFolder, TeamRefusals } from '../shared/profile-transfer'
+import type { SshGroup } from './ssh-group-pure'
 import {
   FACTS_MAX,
   STORE_VERSION,
@@ -43,6 +44,11 @@ export const BUNDLE_VERSION = 2
  *  file carries one, so an export without a passphrase stays version 2 and older builds,
  *  which accept nothing but 2, still read it; they refuse a version 3 file outright. */
 export const BUNDLE_VERSION_SEALED = 3
+/** 4: a team file (see Team mode below). Its own version because a build that knows only 2
+ *  and 3 would take it as a personal file and replace this machine's servers and groups
+ *  wholesale with the stripped entries, losing their logins, credentials and tunnels; such a
+ *  build refuses version 4 outright. A personal export never writes it. */
+export const BUNDLE_VERSION_TEAM = 4
 
 /** Top-level profile JSON files that travel in the bundle. */
 export const PROFILE_JSON_FILES = [
@@ -123,6 +129,8 @@ export interface BundleHeader {
   platform: string
   home: string
   userData: string
+  /** Present only on a team file. Absent: personal. */
+  mode?: 'team'
 }
 
 export interface ProfileLine {
@@ -205,12 +213,18 @@ export function encodeLine(line: BundleHeader | BundleLine): string {
 export function validateHeader(parsed: unknown): BundleHeader {
   const h = parsed as Partial<BundleHeader> | null
   if (!h || typeof h !== 'object' || h.format !== BUNDLE_FORMAT) throw new BundleError('not-argos')
-  if (h.version !== BUNDLE_VERSION && h.version !== BUNDLE_VERSION_SEALED) {
+  if (h.version !== BUNDLE_VERSION && h.version !== BUNDLE_VERSION_SEALED && h.version !== BUNDLE_VERSION_TEAM) {
     throw new BundleError('unsupported-version', typeof h.version === 'number' ? h.version : undefined)
   }
   if (typeof h.home !== 'string' || typeof h.userData !== 'string' || typeof h.platform !== 'string') {
     throw new BundleError('corrupt')
   }
+  // A mode this build does not know is not read as personal: the file is refused. Version 4 is
+  // always a team file, and so is any file that says team, whatever its version.
+  const mode: unknown = (h as { mode?: unknown }).mode
+  if (mode !== undefined && mode !== 'team' && mode !== 'personal') throw new BundleError('corrupt')
+  if (h.version === BUNDLE_VERSION_TEAM && mode === 'personal') throw new BundleError('corrupt')
+  const team = mode === 'team' || h.version === BUNDLE_VERSION_TEAM
   return {
     format: BUNDLE_FORMAT,
     version: h.version,
@@ -218,8 +232,14 @@ export function validateHeader(parsed: unknown): BundleHeader {
     appVersion: typeof h.appVersion === 'string' ? h.appVersion : '',
     platform: h.platform,
     home: h.home,
-    userData: h.userData
+    userData: h.userData,
+    ...(team ? { mode: 'team' as const } : {})
   }
+}
+
+/** The mode a header (as validateHeader returns it) puts the import under. */
+export function bundleMode(header: BundleHeader): ExportMode {
+  return header.mode === 'team' ? 'team' : 'personal'
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -1067,6 +1087,231 @@ export function mergeTrust(local: Record<string, unknown>, imported: Record<stri
     merged[endpoint] = { fp: mine.fp, type: theirs.type, key: theirs.key } satisfies TrustEntry
   }
   return { trust: merged, refused }
+}
+
+// ─── Team mode ────────────────────────────────────────────────────────────────
+//
+// A team file hands a colleague the servers one works on: where they are and how they are
+// grouped, never how to get in. screenTeamProfile alone decides what of a profile line a team
+// file carries. The export runs the profile it read through it; the import runs whatever a team
+// file holds through it again and counts what it had to take out, so a file that says team is
+// held to these rules by what it contains, not by what its header claims about it.
+
+/** The server fields a team file carries. */
+export const TEAM_HOST_FIELDS = ['id', 'name', 'host', 'port', 'username', 'authType', 'groupId', 'jumpHostId', 'production', 'tags'] as const
+
+/**
+ * The server fields a team file never carries, secrets aside: a login or a link to one, a key
+ * path on this disk, what makes a machine run something (tunnels that start on their own, VPN
+ * up and down lines run through sudo, the remote CLI path and folder), the user's own notes and
+ * favourites, and elevation, which is about this user's rights on the server.
+ */
+export const TEAM_HOST_LEFT_OUT = [
+  'authSource',
+  'credentialId',
+  'privateKeyPath',
+  'remotePath',
+  'claudePath',
+  'elevation',
+  'elevateCommand',
+  'favorite',
+  'notes',
+  'forwards',
+  'vpns',
+  'vpnId',
+  'vpnAutoUp'
+] as const
+
+// Every server field is classified for team files too: one added later fails the typecheck
+// here instead of travelling to a colleague by default.
+type UnclassifiedTeamHostField = Exclude<
+  keyof SshHost,
+  (typeof TEAM_HOST_FIELDS)[number] | (typeof TEAM_HOST_LEFT_OUT)[number] | SecretField
+>
+const everyTeamHostFieldClassified: [UnclassifiedTeamHostField] extends [never] ? true : UnclassifiedTeamHostField = true
+void everyTeamHostFieldClassified
+
+/** A server group as a team file carries it: its name and its gateway, never its credential or VPN. */
+export const TEAM_GROUP_FIELDS = ['id', 'name', 'jumpHostId'] as const
+
+const AUTH_TYPES: readonly unknown[] = ['password', 'key', 'agent']
+
+/** profile.json files that are logins or accounts, and ones that are settings. */
+const TEAM_ACCOUNT_FILES = ['accounts.json', 'provider-accounts.json', 'auth-state.json']
+const TEAM_SETTINGS_FILES = ['config.json', 'store.json']
+
+const pick = (v: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => {
+  const out: Record<string, unknown> = {}
+  for (const k of keys) if (v[k] !== undefined) out[k] = v[k]
+  return out
+}
+
+/** A server as a team file carries it. One whose login comes from a shared credential or its
+ *  group has no user or auth type of its own, so it travels without them. */
+export function teamHost(h: Record<string, unknown>): Record<string, unknown> {
+  const out = pick(h, TEAM_HOST_FIELDS)
+  if (hostAuthSource(h) !== 'own') {
+    delete out.username
+    delete out.authType
+  }
+  if (out.authType !== undefined && !AUTH_TYPES.includes(out.authType)) delete out.authType
+  return out
+}
+
+export function teamGroup(g: Record<string, unknown>): Record<string, unknown> {
+  return pick(g, TEAM_GROUP_FIELDS)
+}
+
+export function emptyTeamRefusals(): TeamRefusals {
+  return { hostKeys: 0, secrets: 0, credentials: 0, ledger: 0, accounts: 0, settings: 0, other: 0 }
+}
+
+export function teamRefusalTotal(r: TeamRefusals): number {
+  return r.hostKeys + r.secrets + r.credentials + r.ledger + r.accounts + r.settings + r.other
+}
+
+/**
+ * The profile line a team file carries: servers (teamHost) and server groups (teamGroup), and
+ * nothing else; no secrets envelope, no shared credentials, no server keys, no accounts, no
+ * settings, no folders (the ledger, sprints, planner, companion, assistant). `refused` counts
+ * what was taken out, by kind; an export ignores it, an import reports it.
+ */
+export function screenTeamProfile(profile: ProfileLine): { profile: ProfileLine; refused: TeamRefusals } {
+  const refused = emptyTeamRefusals()
+  if (profile.secrets) refused.secrets++
+  refused.credentials += profile.sshCredentials.length
+
+  const json: Record<string, unknown> = {}
+  for (const [name, value] of Object.entries(profile.json)) {
+    if (name === 'ssh-groups.json') {
+      const groups = isObj(value) && Array.isArray(value.groups) ? value.groups.filter(isObj) : []
+      for (const g of groups) if (typeof g.credentialId === 'string' && g.credentialId) refused.credentials++
+      if (groups.length) json[name] = { groups: groups.map(teamGroup) }
+    } else if (name === 'ssh-trust.json') {
+      refused.hostKeys += isObj(value) ? Object.keys(value).length : 1
+    } else if (TEAM_ACCOUNT_FILES.includes(name)) refused.accounts++
+    else if (TEAM_SETTINGS_FILES.includes(name)) refused.settings++
+    else refused.other++
+  }
+
+  for (const [name, files] of Object.entries(profile.dirs)) {
+    const n = isObj(files) ? Object.keys(files).length : 1
+    if ((SEALED_DIRS as readonly string[]).includes(name)) refused.ledger += n
+    else refused.other += n
+  }
+
+  const sshHosts = profile.sshHosts.map((h) => {
+    for (const k of SECRET_FIELDS) if (typeof h[k] === 'string' && h[k]) refused.secrets++
+    if (hostAuthSource(h) !== 'own') refused.credentials++
+    return teamHost(h)
+  })
+
+  return { profile: { type: 'profile', json, dirs: {}, sshHosts, sshCredentials: [] }, refused }
+}
+
+/** The fields of a chat record that name the exporter's CLI accounts: a team file carries none. */
+export const TEAM_CHAT_LEFT_OUT = ['accountId', 'accountName', 'codexAccountId', 'codexAccountName', 'geminiAccountId', 'geminiAccountName'] as const
+
+/** A chat record as a team file carries it, and whether it named an account (counted on import).
+ *  Without them the chat goes to the default account of whoever imports it. */
+export function teamChatRecord(record: Record<string, unknown>): { record: Record<string, unknown>; hadAccount: boolean } {
+  const out = { ...record }
+  let hadAccount = false
+  for (const k of TEAM_CHAT_LEFT_OUT) {
+    if (out[k] !== undefined) hadAccount = true
+    delete out[k]
+  }
+  return { record: out, hadAccount }
+}
+
+/** A body line a team file must not carry, and the kind it is counted under; null when it may.
+ *  A sealed line is ledger: a team file has no passphrase to seal anything under. */
+export function teamLineRefusal(line: BundleLine): keyof TeamRefusals | null {
+  return line.type === 'sealed' ? 'ledger' : null
+}
+
+/** A project's file travels: every file in a personal file, transcripts only in a team file
+ *  (Claude Code keeps other things in a project folder, such as its memory, that are not a
+ *  colleague's to receive). */
+export function projectFileTravels(mode: ExportMode, rel: string, provider: 'claude' | 'codex'): boolean {
+  return mode === 'personal' || isTranscriptRel(rel, provider)
+}
+
+/** What an export does with a request. A team file never takes a passphrase, so it holds no
+ *  secrets and no sealed ledger, and never Argos's own conversations and facts. Anything but
+ *  'team' is personal, as files written before the modes were. */
+export function exportOptions(req: ExportRequest): {
+  mode: ExportMode
+  projects: string[]
+  includeRemoteChats: boolean
+  includeAssistant: boolean
+  passphrase: string
+} {
+  const mode: ExportMode = req.mode === 'team' ? 'team' : 'personal'
+  const projects = Array.isArray(req.projects) ? req.projects.filter((p): p is string => typeof p === 'string') : []
+  const includeRemoteChats = req.includeRemoteChats === true
+  if (mode === 'team') return { mode, projects, includeRemoteChats, includeAssistant: false, passphrase: '' }
+  return {
+    mode,
+    projects,
+    includeRemoteChats,
+    includeAssistant: req.includeAssistant === true,
+    passphrase: typeof req.passphrase === 'string' ? req.passphrase : ''
+  }
+}
+
+/**
+ * A team file's servers, made ready for mergeHosts against this machine's.
+ *
+ * A server new here logs in with its own fields, which a team file leaves empty: it never takes
+ * its group's credential nor links one, so a server the file adds cannot carry a login of this
+ * machine to the address the file gives it.
+ *
+ * A server this machine already has keeps everything a team file does not carry (its login and
+ * the link to its credential, its key path, tunnels, VPNs, notes) and its group and auth type,
+ * which decide how it logs in. The address, gateway and user the file gives then go through
+ * mergeHosts' own rules, which drop this machine's secrets, or keep this machine's address, when
+ * they differ. No secret of this machine is on the entry handed over, so mergeHosts decides
+ * alone whether one stays.
+ */
+export function teamHostsForMerge<T extends HostLike>(local: T[], imported: Record<string, unknown>[]): T[] {
+  const out: T[] = []
+  for (const raw of imported) {
+    if (!isObj(raw) || typeof raw.id !== 'string') continue
+    const h = teamHost(raw)
+    const prev = local.find((x) => x.id === h.id)
+    if (!prev) {
+      out.push({
+        ...h,
+        authSource: 'own',
+        authType: AUTH_TYPES.includes(h.authType) ? h.authType : 'password',
+        username: typeof h.username === 'string' ? h.username : ''
+      } as unknown as T)
+      continue
+    }
+    const entry: Record<string, unknown> = { ...stripSecrets(prev), ...h }
+    const keep: string[] = ['groupId', 'authType']
+    if (hostAuthSource(prev) !== 'own') keep.push('username')
+    for (const k of keep) {
+      const v = (prev as Record<string, unknown>)[k]
+      if (v === undefined) delete entry[k]
+      else entry[k] = v
+    }
+    out.push(entry as T)
+  }
+  return out
+}
+
+/** A team file's server groups merged into this machine's: a new group comes with its name and
+ *  gateway only; a group this machine has stays exactly as it is here, since its credential and
+ *  gateway decide how its servers log in and which way they go. */
+export function mergeTeamGroups(local: SshGroup[], imported: SshGroup[]): SshGroup[] {
+  const out = local.map((g) => ({ ...g }))
+  for (const g of imported) {
+    if (out.some((x) => x.id === g.id)) continue
+    out.push(teamGroup(g as unknown as Record<string, unknown>) as unknown as SshGroup)
+  }
+  return out
 }
 
 // ─── Chats ↔ projects ─────────────────────────────────────────────────────────

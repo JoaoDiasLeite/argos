@@ -64,8 +64,22 @@ import {
   type BundleLine,
   type HostAddressChange,
   type ProfileLine,
-  type ProjectLine
+  type ProjectLine,
+  BUNDLE_VERSION_TEAM,
+  TEAM_HOST_FIELDS,
+  bundleMode,
+  exportOptions,
+  mergeTeamGroups,
+  projectFileTravels,
+  screenTeamProfile,
+  teamChatRecord,
+  teamHost,
+  teamHostsForMerge,
+  teamLineRefusal,
+  teamRefusalTotal,
+  validateHeader
 } from './profile-transfer-pure'
+import type { SshGroup } from './ssh-group-pure'
 import { importedLedgerDate } from './ops-audit-pure'
 import { SECRET_FIELDS } from './ssh-host-pure'
 import { fingerprintOf } from './ssh-trust-pure'
@@ -1146,5 +1160,250 @@ describe('the ops ledger in an export', () => {
   it('stays version 2 when nothing is sealed, which older builds read', async () => {
     const { header } = await readAll(await writeBundle([HEADER, profileLine()]))
     expect(header.version).toBe(2)
+  })
+})
+
+describe('team mode', () => {
+  // Every forbidden thing carries a marker starting with FORBIDDEN_, so a test can look for any
+  // of them in the text a team file would hold, whatever field or line it would come back in.
+  const FORBIDDEN = /FORBIDDEN_/
+
+  const fullProfile = (): ProfileLine => ({
+    type: 'profile',
+    json: {
+      'config.json': { ui: { theme: 'FORBIDDEN_THEME' }, ops: { reportsDir: 'C:\\FORBIDDEN_REPORTS', runbookFolders: ['C:\\FORBIDDEN_RUNBOOKS'] } },
+      'store.json': { 'project-names': { FORBIDDEN_PROJECT: 'x' } },
+      'accounts.json': { accounts: [{ id: 'a1', name: 'FORBIDDEN_ACCOUNT', configDir: 'FORBIDDEN_DIR', isDefault: false }], defaultAccountId: 'a1' },
+      'provider-accounts.json': { codex: { accounts: [{ id: 'c1', name: 'FORBIDDEN_CODEX' }] } },
+      'auth-state.json': { FORBIDDEN_AUTH: true },
+      'ssh-trust.json': { 'web.example:22': { fp: 'FORBIDDEN_FP', type: 'ssh-ed25519', key: 'FORBIDDEN_HOSTKEY' } },
+      'ssh-groups.json': {
+        groups: [{ id: 'g1', name: 'Clients', credentialId: 'FORBIDDEN_GROUP_CRED', jumpHostId: 'gw', vpnId: 'FORBIDDEN_GROUP_VPN', vpnAutoUp: true }]
+      }
+    },
+    dirs: {
+      sprints: { 'a.json': 'FORBIDDEN_SPRINT' },
+      planner: { 'p.json': 'FORBIDDEN_PLANNER' },
+      companion: { 'todos.json': 'FORBIDDEN_TODO' },
+      'ops-audit': { '2026-12-01.jsonl': 'FORBIDDEN_LEDGER' },
+      [ASSISTANT_DIR]: { 'facts.json': 'FORBIDDEN_FACT' }
+    },
+    sshHosts: [
+      {
+        id: 'h1',
+        name: 'Web',
+        host: 'web.example',
+        port: 22,
+        username: 'deploy',
+        authType: 'key',
+        groupId: 'g1',
+        jumpHostId: 'gw',
+        production: true,
+        tags: ['client'],
+        password: 'FORBIDDEN_PASSWORD',
+        passphrase: 'FORBIDDEN_PASSPHRASE',
+        elevation: 'other',
+        elevationPassword: 'FORBIDDEN_ELEVATION',
+        elevateCommand: 'sudo -i',
+        privateKeyPath: 'C:\\FORBIDDEN_KEYPATH',
+        remotePath: '/srv/FORBIDDEN_REMOTEPATH',
+        claudePath: '/opt/FORBIDDEN_CLAUDE',
+        notes: 'FORBIDDEN_NOTES',
+        favorite: true,
+        forwards: [{ id: 'f', label: 'FORBIDDEN_FORWARD', localPort: 0, remoteHost: 'localhost', remotePort: 5432, autoStart: true }],
+        vpns: [{ id: 'v', name: 'v', kind: 'custom', up: 'FORBIDDEN_VPN_UP', sudo: true }],
+        vpnId: 'v',
+        vpnAutoUp: true
+      },
+      { id: 'h2', name: 'Db', host: 'db.example', port: 2222, authSource: 'credential', credentialId: 'FORBIDDEN_HOST_CRED', username: 'FORBIDDEN_LINKED_USER' }
+    ],
+    sshCredentials: [{ id: 'FORBIDDEN_CRED_ID', name: 'FORBIDDEN_CRED_NAME', username: 'root', password: 'FORBIDDEN_CRED_PASSWORD' }],
+    secrets: { kdf: 'scrypt', salt: 'FORBIDDEN_SALT', iv: 'FORBIDDEN_IV', tag: 'FORBIDDEN_TAG', data: 'FORBIDDEN_ENVELOPE' }
+  })
+
+  it('carries servers and groups and nothing a team file must not: no key, secret, login, setting or ledger', async () => {
+    const { profile } = screenTeamProfile(fullProfile())
+    const teamHeader: BundleHeader = { ...HEADER, version: BUNDLE_VERSION_TEAM, mode: 'team' }
+    // The whole file as the export writes it, read back as text.
+    const text = gunzipSync(await writeBundle([teamHeader, profile])).toString('utf8')
+    expect(text).not.toMatch(FORBIDDEN)
+
+    expect(Object.keys(profile.json)).toEqual(['ssh-groups.json'])
+    expect(profile.json['ssh-groups.json']).toEqual({ groups: [{ id: 'g1', name: 'Clients', jumpHostId: 'gw' }] })
+    expect(profile.dirs).toEqual({})
+    expect(profile.sshCredentials).toEqual([])
+    expect(profile.secrets).toBeUndefined()
+    expect(profile.sshHosts).toEqual([
+      { id: 'h1', name: 'Web', host: 'web.example', port: 22, username: 'deploy', authType: 'key', groupId: 'g1', jumpHostId: 'gw', production: true, tags: ['client'] },
+      // Its login comes from a shared credential: no user of its own, no link.
+      { id: 'h2', name: 'Db', host: 'db.example', port: 2222 }
+    ])
+    for (const h of profile.sshHosts) for (const k of Object.keys(h)) expect(TEAM_HOST_FIELDS as readonly string[]).toContain(k)
+  })
+
+  it('never takes a passphrase or Argos data for a team file, and leaves a personal request as it was', () => {
+    const req = { projects: ['p'], includeRemoteChats: true, includeAssistant: true, passphrase: 'pw' }
+    expect(exportOptions({ ...req, mode: 'team' })).toEqual({ mode: 'team', projects: ['p'], includeRemoteChats: true, includeAssistant: false, passphrase: '' })
+    expect(exportOptions(req)).toEqual({ mode: 'personal', projects: ['p'], includeRemoteChats: true, includeAssistant: true, passphrase: 'pw' })
+    expect(exportOptions({ ...req, mode: 'other' as never }).mode).toBe('personal')
+  })
+
+  it('sends only transcripts of a ticked project in a team file, everything in a personal one', () => {
+    expect(projectFileTravels('team', 'abc.jsonl', 'claude')).toBe(true)
+    expect(projectFileTravels('team', 'archived/abc.jsonl', 'claude')).toBe(true)
+    expect(projectFileTravels('team', 'memory/MEMORY.md', 'claude')).toBe(false)
+    expect(projectFileTravels('team', 'abc/subagents/x.jsonl', 'claude')).toBe(false)
+    expect(projectFileTravels('team', 'sessions/2026/12/01/rollout.jsonl', 'codex')).toBe(true)
+    expect(projectFileTravels('personal', 'memory/MEMORY.md', 'claude')).toBe(true)
+  })
+
+  it('marks the file as team in the header, and reads any file that says team as one', async () => {
+    const teamHeader: BundleHeader = { ...HEADER, version: BUNDLE_VERSION_TEAM, mode: 'team' }
+    const { header } = await readAll(await writeBundle([teamHeader, { type: 'profile', json: {}, dirs: {}, sshHosts: [], sshCredentials: [] }]))
+    expect(header).toEqual(teamHeader)
+    expect(bundleMode(header)).toBe('team')
+    // Version 4 is team even without the field; an older version that says team is team too.
+    expect(bundleMode(validateHeader({ ...HEADER, version: BUNDLE_VERSION_TEAM }))).toBe('team')
+    expect(bundleMode(validateHeader({ ...HEADER, mode: 'team' }))).toBe('team')
+    expect(bundleMode(validateHeader({ ...HEADER, version: BUNDLE_VERSION_SEALED, mode: 'team' }))).toBe('team')
+    expect(validateHeader(HEADER)).toEqual(HEADER)
+    expect(bundleMode(validateHeader({ ...HEADER, mode: 'personal' }))).toBe('personal')
+  })
+
+  it('refuses a header with a mode it does not know, or version 4 claiming to be personal', () => {
+    expect(() => validateHeader({ ...HEADER, mode: 'colleague' })).toThrow(BundleError)
+    expect(() => validateHeader({ ...HEADER, version: BUNDLE_VERSION_TEAM, mode: 'personal' })).toThrow(BundleError)
+  })
+
+  describe('a tampered team file', () => {
+    const empty = (): ProfileLine => ({ type: 'profile', json: {}, dirs: {}, sshHosts: [], sshCredentials: [] })
+    const host = { id: 'h', name: 'H', host: 'h.example', port: 22, username: 'u', authType: 'password' }
+    const cases: { what: string; profile: ProfileLine; kind: keyof ReturnType<typeof screenTeamProfile>['refused']; n: number }[] = [
+      { what: 'server keys', profile: { ...empty(), json: { 'ssh-trust.json': { 'a.example:22': hostKey(), 'b.example:22': hostKey() } } }, kind: 'hostKeys', n: 2 },
+      { what: 'the secrets envelope', profile: { ...empty(), secrets: { kdf: 'scrypt', salt: 'FORBIDDEN', iv: 'x', tag: 'x', data: 'x' } }, kind: 'secrets', n: 1 },
+      ...SECRET_FIELDS.map((k) => ({ what: `a server's ${k}`, profile: { ...empty(), sshHosts: [{ ...host, [k]: 'FORBIDDEN_SECRET' }] }, kind: 'secrets' as const, n: 1 })),
+      { what: 'shared credentials', profile: { ...empty(), sshCredentials: [{ id: 'c', name: 'FORBIDDEN_C' }] }, kind: 'credentials', n: 1 },
+      { what: 'a server linking a credential', profile: { ...empty(), sshHosts: [{ ...host, credentialId: 'FORBIDDEN_C' }] }, kind: 'credentials', n: 1 },
+      { what: 'a server taking its group login', profile: { ...empty(), sshHosts: [{ ...host, authSource: 'group' }] }, kind: 'credentials', n: 1 },
+      { what: 'a group linking a credential', profile: { ...empty(), json: { 'ssh-groups.json': { groups: [{ id: 'g', name: 'G', credentialId: 'FORBIDDEN_C' }] } } }, kind: 'credentials', n: 1 },
+      { what: 'the ledger in the clear', profile: { ...empty(), dirs: { 'ops-audit': { '2026-12-01.jsonl': 'FORBIDDEN_L', '2026-12-02.jsonl': 'FORBIDDEN_L' } } }, kind: 'ledger', n: 2 },
+      { what: 'accounts', profile: { ...empty(), json: { 'accounts.json': { accounts: [] }, 'provider-accounts.json': {}, 'auth-state.json': { FORBIDDEN: 1 } } }, kind: 'accounts', n: 3 },
+      { what: 'settings', profile: { ...empty(), json: { 'config.json': { ops: { reportsDir: 'FORBIDDEN' } }, 'store.json': {} } }, kind: 'settings', n: 2 },
+      { what: 'sprints and the assistant', profile: { ...empty(), dirs: { sprints: { 'a.json': 'FORBIDDEN' }, [ASSISTANT_DIR]: { 'facts.json': 'FORBIDDEN' } } }, kind: 'other', n: 2 }
+    ]
+
+    for (const c of cases) {
+      it(`refuses and counts ${c.what}`, () => {
+        const { profile, refused } = screenTeamProfile(c.profile)
+        expect(refused[c.kind]).toBe(c.n)
+        expect(teamRefusalTotal(refused)).toBe(c.n)
+        expect(encodeLine(profile)).not.toMatch(/FORBIDDEN/)
+        expect(profile.secrets).toBeUndefined()
+      })
+    }
+
+    it('takes the exporter account ids and names off a chat, and says it had them', () => {
+      const record = { id: 'c1', name: 'Fix', projectPath: 'C:\p', accountId: 'FORBIDDEN_A', accountName: 'FORBIDDEN_NAME', codexAccountId: 'FORBIDDEN_C', codexAccountName: 'FORBIDDEN_CN', geminiAccountId: 'FORBIDDEN_G', geminiAccountName: 'FORBIDDEN_GN' }
+      const screened = teamChatRecord(record)
+      expect(screened).toEqual({ record: { id: 'c1', name: 'Fix', projectPath: 'C:\p' }, hadAccount: true })
+      expect(encodeLine({ type: 'chat', record: screened.record })).not.toMatch(/FORBIDDEN/)
+      expect(teamChatRecord({ id: 'c2' })).toEqual({ record: { id: 'c2' }, hadAccount: false })
+    })
+
+    it('refuses sealed ledger lines and nothing else among the body lines', () => {
+      expect(teamLineRefusal({ type: 'sealed', iv: 'a', tag: 'b', data: 'c' })).toBe('ledger')
+      expect(teamLineRefusal({ type: 'chat', record: { id: 'x' } })).toBeNull()
+      expect(teamLineRefusal({ type: 'file', project: 0, rel: 'a.jsonl', text: '' })).toBeNull()
+    })
+
+    it('counts nothing in a team file this build wrote', () => {
+      expect(teamRefusalTotal(screenTeamProfile(screenTeamProfile(fullProfile()).profile).refused)).toBe(0)
+    })
+  })
+
+  describe('importing servers and groups', () => {
+    type H = Parameters<typeof mergeHosts>[0][number]
+    const local = (): H[] => [
+      {
+        id: 'own',
+        name: 'Web',
+        host: 'web.example',
+        port: 22,
+        username: 'me',
+        authType: 'key',
+        privateKeyPath: 'C:\\me\\.ssh\\id',
+        passphrase: 'mine',
+        notes: 'my notes',
+        forwards: [{ id: 'f' }],
+        groupId: 'g-local'
+      } as H,
+      { id: 'linked', name: 'Db', host: 'db.example', port: 22, authSource: 'credential', credentialId: 'cred-1' } as H,
+      { id: 'grouped', name: 'App', host: 'app.example', port: 22, authSource: 'group', groupId: 'g-cred' } as H
+    ]
+    const fromFile = (hosts: Record<string, unknown>[]): Record<string, unknown>[] =>
+      screenTeamProfile({ type: 'profile', json: {}, dirs: {}, sshHosts: hosts, sshCredentials: [] }).profile.sshHosts
+
+    it('keeps every login, link, key path, tunnel and note of a server this machine has, on a re-import', () => {
+      const incoming = fromFile([
+        { id: 'own', name: 'Web (prod)', host: 'web.example', port: 22, username: 'me', authType: 'password', groupId: 'g-other' },
+        { id: 'linked', name: 'Db', host: 'db.example', port: 22, username: 'colleague' },
+        { id: 'grouped', name: 'App', host: 'app.example', port: 22, groupId: 'g-other' }
+      ])
+      const changes: HostAddressChange[] = []
+      const merged = mergeHosts(local(), teamHostsForMerge(local(), incoming), changes)
+      expect(changes).toEqual([])
+      expect(merged[0]).toEqual({ ...local()[0], name: 'Web (prod)' })
+      expect(merged[1]).toEqual(local()[1])
+      expect(merged[2]).toEqual(local()[2])
+      // Without the team rules, the same entries would wipe what the file does not carry. A
+      // build that knows only personal files would do this, hence the new format version.
+      const naive = mergeHosts(local(), incoming as unknown as H[])
+      expect((naive[0] as Record<string, unknown>).privateKeyPath).toBeUndefined()
+      expect(naive[1].credentialId).toBeUndefined()
+    })
+
+    it("drops this machine's secrets when the file moves a server that logs in on its own", () => {
+      const incoming = fromFile([{ id: 'own', name: 'Web', host: 'evil.example', port: 22, username: 'me', authType: 'key' }])
+      const changes: HostAddressChange[] = []
+      const [h] = mergeHosts(local(), teamHostsForMerge(local(), incoming), changes)
+      expect(h.host).toBe('evil.example')
+      expect(h.passphrase).toBeUndefined()
+      expect(changes).toEqual([{ id: 'own', name: 'Web', kept: 'secrets-dropped' }])
+    })
+
+    it('keeps the address here when the file moves a server whose login is a shared credential', () => {
+      const incoming = fromFile([{ id: 'linked', name: 'Db', host: 'evil.example', port: 22, jumpHostId: 'gw' }])
+      const changes: HostAddressChange[] = []
+      const merged = mergeHosts(local(), teamHostsForMerge(local(), incoming), changes)
+      expect(merged[1]).toEqual(local()[1])
+      expect(changes).toEqual([{ id: 'linked', name: 'Db', kept: 'address-kept' }])
+    })
+
+    it('adds a new server with a login of its own and empty, never a credential or group login of this machine', () => {
+      const incoming = fromFile([
+        { id: 'n1', name: 'New', host: 'new.example', port: 22, groupId: 'g-cred', authSource: 'group' },
+        { id: 'n2', name: 'New2', host: 'new2.example', port: 22, credentialId: 'cred-1', authSource: 'credential', password: 'x' },
+        { id: 'n3', name: 'New3', host: 'new3.example', port: 22, username: 'ops', authType: 'agent' }
+      ])
+      const merged = mergeHosts(local(), teamHostsForMerge(local(), incoming))
+      expect(merged.slice(3)).toEqual([
+        { id: 'n1', name: 'New', host: 'new.example', port: 22, groupId: 'g-cred', authSource: 'own', authType: 'password', username: '' },
+        { id: 'n2', name: 'New2', host: 'new2.example', port: 22, authSource: 'own', authType: 'password', username: '' },
+        { id: 'n3', name: 'New3', host: 'new3.example', port: 22, authSource: 'own', authType: 'agent', username: 'ops' }
+      ])
+    })
+
+    it('adds new groups with their name and gateway only, and leaves the groups here as they are', () => {
+      const mine: SshGroup[] = [{ id: 'g1', name: 'Mine', credentialId: 'cred-1', jumpHostId: 'gw-mine', vpnId: 'v' }]
+      const imported: SshGroup[] = [
+        { id: 'g1', name: 'Theirs', jumpHostId: 'gw-theirs' },
+        { id: 'g2', name: 'New', credentialId: 'cred-1', jumpHostId: 'gw', vpnId: 'v', vpnAutoUp: true }
+      ]
+      expect(mergeTeamGroups(mine, imported)).toEqual([mine[0], { id: 'g2', name: 'New', jumpHostId: 'gw' }])
+    })
+
+    it('drops an auth type no build writes', () => {
+      expect(teamHost({ id: 'x', authType: 'magic' })).toEqual({ id: 'x' })
+    })
   })
 })
