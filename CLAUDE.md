@@ -52,3 +52,8 @@ Cutting the release once the version's work is merged to `main`:
 3. On the merged `main`, create and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
    Only the repository admin can push `v*` tags (tag ruleset).
 4. The GitHub Actions workflow takes it from there — no local build/publish step needed.
+   Its first job refuses the tag when the commit is not on `main`, when the tag does not
+   match `version` in `package.json`, or when `typecheck`, `test` or `build` did not pass
+   for that commit; nothing is built then. The release is created as a draft.
+5. Review the draft on GitHub (installers and `latest.yml` attached, notes), then publish
+   it. Installed copies only see the update once it is published.
