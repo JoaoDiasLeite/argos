@@ -39,6 +39,17 @@ const main: Record<keyof typeof en, string> = {
   'notify.trayHint.body':
     'A aplicação continua em execução na área de notificação. Utiliza o ícone para a reabrir ou para sair.',
 
+  'quitGuard.title': 'Sair do Argos?',
+  'quitGuard.runs.one': '{n} intervenção está a decorrer em {servers}.',
+  'quitGuard.runs.other': '{n} intervenções estão a decorrer em {servers}.',
+  'quitGuard.chats.one': '{n} chat ainda está a trabalhar.',
+  'quitGuard.chats.other': '{n} chats ainda estão a trabalhar.',
+  'quitGuard.detailRuns':
+    'Se saíres, param e ficam registadas como interrompidas. Uma alteração em curso num servidor pode ficar a meio.',
+  'quitGuard.detailChats': 'Se saíres, terminam onde estão.',
+  'quitGuard.stay': 'Não sair',
+  'quitGuard.quit': 'Sair mesmo assim',
+
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
   'sshTrust.changed.title': 'A chave do anfitrião SSH foi alterada',
   'sshTrust.changed.message': 'A ligação a {endpoint} foi recusada.',
@@ -314,7 +325,7 @@ const main: Record<keyof typeof en, string> = {
   'sessions.title.tooLong': 'Mantém o título abaixo de {max} caracteres.',
   'projects.move.alreadyExists': 'já existe: {path}',
   'updater.readyTitle': 'Atualização pronta',
-  'updater.readyBody': 'O Argos {version} será instalado no próximo reinício.',
+  'updater.readyBody': 'O Argos {version} será instalado no próximo reinício. Clica para abrir as Definições.',
   'updater.availableTitle': 'Atualização disponível',
   'updater.availableBody': 'Saiu o Argos {version}. Clica para abrir a página de transferência.',
   'jumplist.newTerminal': 'Novo terminal',

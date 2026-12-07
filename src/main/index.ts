@@ -3,7 +3,7 @@ import { isDevInstance, syncDevFromProd } from './dev-instance'
 import { listExportCandidates, exportProfile, previewImport, applyImport } from './profile-transfer'
 import type { ExportRequest, ImportRequest } from '../shared/profile-transfer'
 import { isProviderId } from '../shared/providers'
-import { app, BrowserWindow, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, nativeImage, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, nativeImage, powerMonitor, session, shell, systemPreferences } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { appIconPath } from './app-icon'
@@ -336,7 +336,8 @@ import { MAX_CLIP_BYTES } from './companion-voice-pure'
 import { micAllowedFor, type MicSurface } from './assistant-speech-pure'
 import { cancelVoiceInstall, disposeVoice, installVoiceModels, prepareVoice, setVoiceProgressListener, transcribe, voiceStatus } from './companion-voice'
 import { currentLanguage, t } from './i18n'
-import { initUpdater, getUpdaterState, checkNow, quitAndInstall } from './updater'
+import { initUpdater, getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
+import { liveRunServers, quitConfirmText, quitDecision } from './quit-guard-pure'
 import { getPlanUsageForIpc, startPlanUsageWatcher } from './plan-usage'
 import { getCodexAccountsUsage } from './codex-usage'
 import { getAgyAccountsUsage } from './agy-usage'
@@ -765,6 +766,12 @@ function createWindow(): void {
     })
     if (action === 'proceed') return
     if (action === 'quit') {
+      // Asked here, not in before-quit: by then this window would already be gone.
+      if (quitNeedsGuard()) {
+        e.preventDefault()
+        void guardedQuit(() => app.quit())
+        return
+      }
       isQuitting = true
       return
     }
@@ -789,6 +796,12 @@ function createWindow(): void {
         body: t('main.notify.trayHint.body')
       }).show()
     }
+  })
+  // Windows ends the session without a before-quit: start ending the live runs (best effort,
+  // the process may not outlive it) and never ask from here on.
+  mainWindow.on('session-end', () => {
+    noteSystemShutdown()
+    void drainTerminalOps('app quit')
   })
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -906,6 +919,17 @@ app.whenReady().then(async () => {
   // Before any window exists, so the default menu's clipboard accelerators never get a chance
   // to bind (see installApplicationMenu for why that matters to the terminals).
   installApplicationMenu()
+  // Before the window, so no run of this session has started when it looks. Only the
+  // instance that holds the lock writes the ledger.
+  if (app.hasSingleInstanceLock()) closeInterruptedOpsRuns()
+  // macOS and Linux announce a shutdown: end the live runs and quit without asking, before
+  // a dialog could hold the shutdown up. (Windows sends no before-quit then: see session-end.)
+  powerMonitor.on('shutdown', (e?: { preventDefault?: () => void }) => {
+    noteSystemShutdown()
+    if (terminalOps.size === 0) return
+    e?.preventDefault?.()
+    void guardedQuit(() => app.quit())
+  })
   createWindow()
   // A click that started the app (rather than focusing a running one) arrives here,
   // on this launch's own argv. sendToMainWindow tolerates a renderer that is still
@@ -915,7 +939,11 @@ app.whenReady().then(async () => {
   createOverlayWindow()
   createToastWindow()
   // No-op in dev (see updater.ts) — schedules its own delayed first check + interval.
-  initUpdater(sendToMainWindow)
+  // The "update ready" click opens Settings, where the install button is; it never quits.
+  initUpdater(sendToMainWindow, () => {
+    showMainWindow()
+    sendToMainWindow('app:open-view', 'settings/about')
+  })
   const shortcut = registerOverlayShortcut(getConfig().system.overlayShortcut)
   hasTray = !!createTray(
     {
@@ -930,10 +958,11 @@ app.whenReady().then(async () => {
       onCompanionToday: showCompanionToday,
       onCompanionQuiet: setCompanionQuiet,
       companionQuietUntil,
-      onQuit: () => {
-        isQuitting = true
-        app.quit()
-      }
+      onQuit: () =>
+        void guardedQuit(() => {
+          isQuitting = true
+          app.quit()
+        })
     },
     shortcut
   )
@@ -1026,7 +1055,15 @@ app.on('window-all-closed', () => {
   if (!hasTray && process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
+  // Cmd+Q, the app menu, a second instance's quit: anything that did not come through
+  // guardedQuit is stopped here and asked the same way, then quits again.
+  if (quitNeedsGuard()) {
+    e.preventDefault()
+    void guardedQuit(() => app.quit())
+    return
+  }
+  quitCleared = false
   isQuitting = true
   killAllTerminals()
   remoteShellKillAll()
@@ -1044,6 +1081,139 @@ app.on('will-quit', () => {
   companionScheduler?.stop()
   disposeVoice()
 })
+
+// ─── Quit guard (PROD-13, ARCH-01) ──────────────────────────────────────────────
+//
+// A quit with an intervention live (or a chat working) asks first, and a confirmed one ends
+// the runs properly (abort, run.end, the upload sweep) before the terminals and SSH sessions
+// go, instead of leaving that to race the exit. Every quit path calls guardedQuit;
+// before-quit catches the ones that do not (Cmd+Q, the app menu).
+
+// The operator said quit (or nothing needed asking) and the runs were ended: the before-quit
+// that follows goes ahead and takes it. Dropped after a while in case that quit never came
+// (an update that could not install), so a later quit asks again.
+let quitCleared = false
+// A confirm or a drain in progress: a second Quit meanwhile is not a second dialog.
+let quitGuardBusy = false
+// The OS is shutting down or logging off: never ask then, only end the runs.
+let systemShuttingDown = false
+/** How long a quit waits for live runs to log run.end and sweep their uploads. */
+const QUIT_DRAIN_MS = 5000
+
+/** The OS said it is shutting down. Forgotten after a minute: another app may cancel it. */
+function noteSystemShutdown(): void {
+  systemShuttingDown = true
+  setTimeout(() => (systemShuttingDown = false), 60_000)
+}
+
+/** Each live ops run's servers, as the confirm names them. */
+function quitLiveRuns(): string[][] {
+  return [...terminalOps.values()]
+    .filter((s) => !s.ctx.ended)
+    .map((s) =>
+      liveRunServers({
+        runbook: s.ctx.runbook.ref.name,
+        hosts: [...s.ctx.hosts.byId.values()].map((h) => h.host),
+        ...(s.ctx.scope?.kind === 'host' ? { scopeHostId: s.ctx.scope.hostId } : {}),
+        approvedHostIds: [...s.ctx.approvedHosts]
+      })
+    )
+}
+
+/** Chat terminals whose CLI is working; an intervention's terminal is counted as its run. */
+function quitBusyChats(): number {
+  return busyTerminals().filter((id) => !terminalOps.has(id)).length
+}
+
+function quitNeedsGuard(): boolean {
+  return (
+    quitDecision({
+      liveRuns: quitLiveRuns().length,
+      busyChats: quitBusyChats(),
+      confirmed: quitCleared,
+      systemShutdown: systemShuttingDown
+    }) !== 'proceed'
+  )
+}
+
+/**
+ * End every live ops run as aborted and wait, at most QUIT_DRAIN_MS, for each to log run.end
+ * and sweep its uploads. Before the SSH sessions go: the sweep needs them, and an exec ended
+ * by a disconnect would read as a dropped connection rather than an abort.
+ */
+async function drainTerminalOps(reason: string): Promise<void> {
+  opsExecutor?.abortAll(reason)
+  const ends = [...terminalOps.keys()].map((id) => endTerminalOps(id, { ok: false, aborted: true, error: reason }))
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([Promise.allSettled(ends), new Promise((resolve) => (timer = setTimeout(resolve, QUIT_DRAIN_MS)))])
+  clearTimeout(timer)
+}
+
+/**
+ * Quit through `doQuit`, asking first when an intervention or a working chat would be cut
+ * off (a native confirm, "stay" the default) and ending the live runs before. False when
+ * the operator chose to stay, or a confirm was already open. `confirmed`: the operator
+ * already chose this quit elsewhere, so only the runs are ended.
+ */
+async function guardedQuit(doQuit: () => void, opts: { confirmed?: boolean } = {}): Promise<boolean> {
+  if (quitGuardBusy) return false
+  quitGuardBusy = true
+  try {
+    const runs = quitLiveRuns()
+    const chats = quitBusyChats()
+    const decision = quitDecision({
+      liveRuns: runs.length,
+      busyChats: chats,
+      confirmed: quitCleared || opts.confirmed === true,
+      systemShutdown: systemShuttingDown
+    })
+    if (decision === 'ask') {
+      const text = quitConfirmText(t, runs, chats)
+      const box = {
+        type: 'warning' as const,
+        title: text.title,
+        message: text.message,
+        detail: text.detail,
+        buttons: text.buttons,
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      }
+      // Not parented to a window in the tray or minimized: a sheet on it would not be seen.
+      const win = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() ? mainWindow : null
+      const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box)
+      if (response !== 1) {
+        // Whatever set it on the way here (a closing window, the tray), this is no quit.
+        isQuitting = false
+        return false
+      }
+    }
+    if (decision !== 'proceed') await drainTerminalOps('app quit')
+  } finally {
+    quitGuardBusy = false
+  }
+  // Outside the busy window: app.quit() emits before-quit at once, which must see it clear.
+  quitCleared = true
+  setTimeout(() => (quitCleared = false), 10_000)
+  doQuit()
+  return true
+}
+
+/**
+ * At startup, close the runs the app left open when it last quit, crashed or was killed:
+ * each gets a run.end as interrupted, so history and resume see it ended rather than
+ * running forever (ARCH-01). Before the window exists, so no run of this process has
+ * started yet; the live check stays as a guard all the same.
+ */
+function closeInterruptedOpsRuns(): void {
+  const isLive = (runId: string): boolean => [...terminalOps.values()].some((s) => s.runId === runId)
+  void getOpsLedger()
+    .closeInterruptedRuns(isLive)
+    .then((r) => {
+      if (!r.ok) console.warn(`[ops] could not close interrupted runs: ${r.error}`)
+      else if (r.closed.length) console.log(`[ops] closed ${r.closed.length} run(s) left open by the last session`)
+    })
+}
 
 // ─── Quick-launcher overlay IPC ────────────────────────────────────────────────
 
@@ -2042,7 +2212,12 @@ function notifyCompanion(title: string, body: string): void {
 
 ipcMain.handle('updater:state', () => getUpdaterState())
 ipcMain.handle('updater:check', () => checkNow())
-ipcMain.handle('updater:install', () => quitAndInstall())
+// Asked before quitAndInstall: electron-updater starts the installer first and quits after,
+// so a "stay" in before-quit could no longer take the install back.
+ipcMain.handle('updater:install', async () => {
+  if (installQuits()) await guardedQuit(() => quitAndInstall())
+  else quitAndInstall()
+})
 
 // ─── Dev instance ───────────────────────────────────────────────────────────
 
@@ -2079,9 +2254,16 @@ ipcMain.handle('profile:import-preview', () => previewImport(mainWindow))
 // IPC reply reach the renderer first.
 function relaunchAfterImport(): void {
   setTimeout(() => {
-    app.relaunch()
-    isQuitting = true
-    app.quit()
+    // Not asked: the import is already on disk, and staying would leave the old state in
+    // memory to be saved over it. The live runs are still ended properly first.
+    void guardedQuit(
+      () => {
+        app.relaunch()
+        isQuitting = true
+        app.quit()
+      },
+      { confirmed: true }
+    )
   }, 300)
 }
 ipcMain.handle('profile:import', async (_, req: ImportRequest) => {
