@@ -87,7 +87,12 @@ describe('intervention runbook: loading', () => {
     const runnable = entries.filter((e) => !e.interactive)
     expect(jarvisRules).toHaveLength(runnable.length)
     expect(jarvisRules.filter((r) => r.class === 'mutate')).toHaveLength(runnable.filter((e) => e.changes).length)
-    expect(runbook.policy.allow.every((r) => r.approval === undefined && !!r.title)).toBe(true)
+    expect(runbook.policy.allow.every((r) => !!r.title)).toBe(true)
+    // The only explicit approval is the diagnosis's ask on getent (a DNS lookup of a name
+    // the model picks); every catalog rule takes the default for its class.
+    expect(runbook.policy.allow.filter((r) => r.approval !== undefined).map((r) => [r.cmd, r.approval])).toEqual([
+      ['^getent (hosts|ahosts|ahostsv4|ahostsv6) [A-Za-z0-9.-]+$', 'ask']
+    ])
     expect(runbook.policy.allow.filter((r) => r.class === 'mutate').every((r) => r.cmd.includes('jarvis run script'))).toBe(true)
   })
 
@@ -131,6 +136,13 @@ describe('intervention runbook: gate', () => {
     `sudo ${J} ruby/install_build_packages --lane=next --step=4 --timing=true`
   ])('asks before the change %s', (cmd) => {
     expect(run(cmd)).toBe('ask')
+  })
+
+  // Carried from the diagnosis: reads that reach the network with a host name the model picks.
+  it('asks before getent and tls-check.sh, as the diagnosis does', () => {
+    expect(run('getent hosts recrutamento.cm-tvedras.pt')).toBe('ask')
+    const tls = classify({ tool: 'script', hostId: HOST.id, name: 'tls-check.sh', args: ['recrutamento.cm-tvedras.pt'] }, runbook.policy, HOST, groups)
+    expect(tls.decision).toBe('ask')
   })
 
   it.each([

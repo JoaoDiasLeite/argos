@@ -229,6 +229,7 @@
       ],
       "cmd": "^getent (hosts|ahosts|ahostsv4|ahostsv6) [A-Za-z0-9.-]+$",
       "class": "read",
+      "approval": "ask",
       "title": "Verificação da resolução de nomes"
     },
     {
@@ -1036,6 +1037,7 @@
         "todos"
       ],
       "class": "read",
+      "approval": "ask",
       "title": "Verificação do certificado TLS",
       "args": {
         "max": 2,

