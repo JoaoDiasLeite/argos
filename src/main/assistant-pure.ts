@@ -444,8 +444,8 @@ const listOf = (items: readonly string[]): string =>
 function placesFor(language: AskPromptInput['language']): string {
   const n =
     language === 'pt-PT'
-      ? { ops: 'Servidores > Operações', chat: 'Chat', companion: 'Companheiro', planner: 'Planeador', usage: 'Utilização', settings: 'Definições' }
-      : { ops: 'Servers > Operations', chat: 'Chat', companion: 'Companion', planner: 'Planner', usage: 'Usage', settings: 'Settings' }
+      ? { ops: 'Servidores > Intervenções', chat: 'Chat', companion: 'Companheiro', planner: 'Planeador', usage: 'Utilização', settings: 'Definições' }
+      : { ops: 'Servers > Interventions', chat: 'Chat', companion: 'Companion', planner: 'Planner', usage: 'Usage', settings: 'Settings' }
   return [
     `"${n.ops}" for interventions`,
     `"${n.chat}" for chats`,

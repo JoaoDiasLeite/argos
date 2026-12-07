@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useModalA11y } from '../hooks/useModalA11y'
 import { backdropClose } from '../lib/backdrop-close'
 import { transferBytes } from '../lib/transfer-format'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import type { ExportCandidate, ExportCandidates, ExportCounts, ExportMode } from '../../../shared/profile-transfer'
 import './ExportProfileModal.css'
@@ -19,6 +19,7 @@ interface Done {
 
 export default function ExportProfileModal({ onClose }: Props) {
   const t = useT()
+  const { locale } = useLanguage()
   const dialogRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
@@ -151,7 +152,7 @@ export default function ExportProfileModal({ onClose }: Props) {
                   chats: plural(t, 'settings.transfer.chats', done.counts.chats),
                   sprints: plural(t, 'settings.transfer.sprints', done.counts.sprints),
                   servers: plural(t, 'settings.transfer.servers', done.counts.servers),
-                  size: transferBytes(t, done.bytes)
+                  size: transferBytes(t, done.bytes, locale)
                 })}
               </p>
               {done.counts.mode === 'team' ? (
@@ -242,7 +243,7 @@ export default function ExportProfileModal({ onClose }: Props) {
                             <span className="export-row-path" title={p.realPath}>{p.realPath}</span>
                           </span>
                           <span className="export-row-meta">
-                            {plural(t, 'settings.transfer.chats', p.sessionCount)} · {transferBytes(t, p.bytes)}
+                            {plural(t, 'settings.transfer.chats', p.sessionCount)} · {transferBytes(t, p.bytes, locale)}
                           </span>
                         </label>
                       ))}
@@ -328,7 +329,7 @@ export default function ExportProfileModal({ onClose }: Props) {
               <span className="help export-total">
                 {t('settings.export.selected', {
                   chats: plural(t, 'settings.transfer.chats', chatCount),
-                  size: transferBytes(t, totalBytes)
+                  size: transferBytes(t, totalBytes, locale)
                 })}
               </span>
               <button type="button" className="btn-ghost" onClick={close} disabled={busy}>{t('settings.transfer.cancel')}</button>

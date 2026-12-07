@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { RemoteEntry } from '../types'
 import { useLanguage, useT } from '../i18n'
+import { formatBytes } from '../lib/number-format-pure'
 import './SftpBrowser.css'
 
 interface Props {
@@ -36,18 +37,6 @@ function posixBasename(p: string): string {
 
 /** dataTransfer type carrying the remote path of a row being dragged within the browser. */
 const ROW_DRAG_TYPE = 'application/x-argos-sftp-path'
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let v = bytes / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i += 1
-  }
-  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`
-}
 
 function formatDate(ms: number, locale?: string): string {
   if (!ms) return ''
@@ -433,7 +422,7 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
                 ) : (
                   <>
                     <span className="fb-row-meta">
-                      {[entry.type === 'file' ? formatSize(entry.size) : '', formatDate(entry.mtime, locale)].filter(Boolean).join(' · ')}
+                      {[entry.type === 'file' ? formatBytes(entry.size, locale) : '', formatDate(entry.mtime, locale)].filter(Boolean).join(' · ')}
                     </span>
                     <div className="fb-row-actions">
                       {entry.type === 'directory' && (

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLanguage, useT } from '../i18n'
+import { formatUsd } from '../lib/number-format-pure'
 import { plural } from '../../../shared/i18n'
 import AssistantOrb from '../components/AssistantOrb'
 import { useOpsEvents } from '../hooks/useOpsEvents'
@@ -153,7 +154,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
   // Why a question failed: its own line in the list, for as long as the question is there.
   const errorText =
     talk.error === 'budget' && talk.budget
-      ? t('app.assistant.ask.budget', { spent: talk.budget.spentUsd.toFixed(2), budget: talk.budget.budgetUsd.toFixed(2) })
+      ? t('app.assistant.ask.budget', { spent: formatUsd(talk.budget.spentUsd, locale), budget: formatUsd(talk.budget.budgetUsd, locale) })
       : t(askErrorKey(talk.error ?? 'error'))
   const captionText = view.caption.kind === 'talk-error' ? errorText : captionFor(t, view.caption)
   const speaking = (view.caption.kind === 'note' && view.caption.fresh) || view.caption.kind === 'notice'
@@ -223,7 +224,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
         <div className="assistant-side-gap" />
         <AssistantHistory />
         {glance && spentUsd !== null && (
-          <p className="assistant-spent">{plural(t, 'app.assistant.today.spent', glance.askedToday, { cost: `$${spentUsd.toFixed(2)}` })}</p>
+          <p className="assistant-spent">{plural(t, 'app.assistant.today.spent', glance.askedToday, { cost: formatUsd(spentUsd, locale) })}</p>
         )}
       </aside>
 
@@ -236,7 +237,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
                 <p>{turn.text}</p>
                 {turn.role === 'assistant' && turn.cost && (
                   <span className="assistant-turn-note">
-                    {t('app.assistant.cost', { model: shortModel(turn.cost.model), cost: `$${turn.cost.costUsd.toFixed(3)}` })}
+                    {t('app.assistant.cost', { model: shortModel(turn.cost.model), cost: formatUsd(turn.cost.costUsd, locale, 3) })}
                   </span>
                 )}
               </div>

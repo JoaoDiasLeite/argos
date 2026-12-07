@@ -894,7 +894,7 @@ describe('intervention scope', () => {
     const fake = createFakeBackend()
     const r = await openOpsSession({ ...baseOptions(fake), scope: { kind: 'host', hostId: 'nope' } })
     expect(r.ok).toBe(false)
-    expect(!r.ok && r.error).toMatch(/not in any host group of runbook nginx-config-reload/)
+    expect(!r.ok && r.error).toMatch(/not in any server group of runbook nginx-config-reload/)
     expect(fake.calls).toEqual([])
   })
 

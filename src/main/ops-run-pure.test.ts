@@ -541,7 +541,7 @@ describe('plan', () => {
         { title: 'elsewhere', hostId: 'nope', commands: ["df  '-h'"] },
         { title: 'just words', commands: [] }
       ])
-      expect(steps[0]).toEqual({ title: 'elsewhere', commands: ['df -h'], verdict: 'unknown', reason: "host 'nope' is not in this runbook" })
+      expect(steps[0]).toEqual({ title: 'elsewhere', commands: ['df -h'], verdict: 'unknown', reason: "server 'nope' is not in this runbook" })
       expect(steps[1]).toMatchObject({ title: 'just words', commands: [], verdict: 'unknown' })
       expect(summary).toEqual({ runs: 0, asks: 0, denied: 0, mutates: 0 })
     })

@@ -101,7 +101,7 @@ describe('plan approvals', () => {
     const totals = planTotals(plan)
     expect(totals).toEqual({ runs: 1, asks: 1, denied: 0, mutates: 1, unknown: 0, total: 2 })
     expect(planTotalsGroups(totals, t).map((g) => `${g.n} ${g.text}`)).toEqual(['1 runs on its own', '1 will ask you first'])
-    expect(planChangesLine(totals, t)).toBe('1 changes the host')
+    expect(planChangesLine(totals, t)).toBe('1 changes the server')
   })
   it('prefers the gate summary and leaves zero groups out', () => {
     const totals = planTotals({ ...plan, planSummary: { runs: 1, asks: 0, denied: 0, mutates: 0 } })
@@ -112,7 +112,7 @@ describe('plan approvals', () => {
     expect(planTotalsGroups(many, t).map((g) => `${g.n} ${g.text}`)).toEqual([
       '5 run on their own', '2 will ask you first', '1 not allowed'
     ])
-    expect(planChangesLine(many, t)).toBe('3 change the host')
+    expect(planChangesLine(many, t)).toBe('3 change the server')
   })
   it('names the single host, else the runbook', () => {
     expect(planTarget(plan, t)).toBe('on web1')
