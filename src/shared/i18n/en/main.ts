@@ -355,4 +355,11 @@ export default {
   'cliUpdates.failed.singleLocal': 'Could not update {cli} on this machine. Details are in Settings, General.',
   'cliUpdates.failed.many': 'Could not update {count} agent CLIs. Details are in Settings, General.',
   'labs.off': 'This is an experimental feature, and it is off (Settings: the Alpha menu, from the version).',
+
+  'agyInstall.title': 'Install Antigravity?',
+  'agyInstall.message': 'Antigravity (agy) is not installed on this computer.',
+  'agyInstall.detail':
+    "Argos will run Google's installer for Antigravity:\n\n{command}\n\nIt downloads from {url}. You are asked this once: after you agree, Argos installs it by itself when it is missing.",
+  'agyInstall.dontInstall': "Don't install",
+  'agyInstall.install': 'Install',
 } satisfies Record<string, string>
