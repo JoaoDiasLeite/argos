@@ -5,6 +5,7 @@ import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
 import { oneShotCommand, type OneShotOptions } from './wsl-oneshot-pure'
+import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, resolveRunning } from './wsl-list-pure'
 
 export interface WslDistro {
   name: string
@@ -16,45 +17,49 @@ export interface WslDistro {
 
 const isWindows = process.platform === 'win32'
 
-/** Enumerate installed WSL distros. `wsl --list --verbose` output is UTF-16LE on Windows. */
-export function listDistros(): Promise<WslDistro[]> {
-  if (!isWindows) return Promise.resolve([])
+/** One wsl.exe listing call; null when it failed or printed nothing. Always bounded. */
+function wslList(args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
       systemExe('wsl.exe'),
-      ['--list', '--verbose'],
-      { encoding: 'buffer', windowsHide: true },
+      args,
+      { encoding: 'buffer', windowsHide: true, timeout: 10_000 },
       (err, stdoutBuf) => {
-        // A non-zero exit means there is no distro list to parse: on a machine where the
-        // WSL feature is not enabled, wsl.exe prints its usage text (to stdout, UTF-16LE)
-        // and exits 1 — every line of that help once rendered as a distro named "Usage:",
+        // A non-zero exit means there is no list to parse: on a machine where the WSL
+        // feature is not enabled, wsl.exe prints its usage text (to stdout, UTF-16LE) and
+        // exits 1 — every line of that help once rendered as a distro named "Usage:",
         // "Arguments:", "--install"… so never parse output from a failed call.
-        if (err || !stdoutBuf?.length) return resolve([])
-        // Output is UTF-16LE. Decode it (keeping real spaces, which separate the
-        // NAME / STATE / VERSION columns) and parse the name from each data row.
-        const text = Buffer.from(stdoutBuf).toString('utf16le')
-        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-        const distros: WslDistro[] = []
-        // First line is the header (NAME STATE VERSION). Default distro is marked with '*'.
-        for (let i = 1; i < lines.length; i++) {
-          const raw = lines[i]
-          const isDefault = raw.startsWith('*')
-          const withoutStar = isDefault ? raw.slice(1).trim() : raw
-          const cols = withoutStar.split(/\s+/)
-          // A data row is exactly NAME STATE VERSION, with VERSION a single digit (1 or 2).
-          // Column labels and the STATE word are localized, the shape is not — anything
-          // else (usage text, "no distributions" notices, error lines) is skipped.
-          if (cols.length !== 3 || !/^[12]$/.test(cols[2])) continue
-          const [name, state] = cols
-          // STATE comes free with `--verbose`; RemoteView shows it as a live dot. Note it
-          // means "the VM is up right now", NOT "reachable" — a Stopped distro is perfectly
-          // usable, WSL just boots it on connect, so don't render it as an error.
-          distros.push({ name, isDefault, running: state === 'Running' })
-        }
-        resolve(distros)
+        if (err || !stdoutBuf?.length) return resolve(null)
+        resolve(decodeWslOutput(Buffer.from(stdoutBuf)))
       }
     )
   })
+}
+
+/**
+ * Enumerate installed WSL distros. Neither call starts a distro. The STATE column is
+ * localised, so which distros are up comes from `--running --quiet` (names only) instead
+ * of comparing a word — see wsl-list-pure.ts.
+ */
+export async function listDistros(): Promise<WslDistro[]> {
+  if (!isWindows) return []
+  const [verbose, runningText] = await Promise.all([
+    wslList(['--list', '--verbose']),
+    wslList(['--list', '--running', '--quiet'])
+  ])
+  if (verbose === null) return []
+  const rows = parseDistroList(verbose)
+  // With nothing running wsl.exe may exit non-zero, which reads as "unknown" here; the
+  // fallback inside resolveRunning then yields "not running" for a non-English listing
+  // and is right for an English one.
+  const running = resolveRunning(
+    rows,
+    runningText === null ? null : parseRunningNames(runningText, rows.map((r) => r.name))
+  )
+  // `running` means "the VM is up right now", NOT "reachable" — a stopped distro is
+  // perfectly usable, WSL just boots it on connect, so RemoteView must not render it as
+  // an error.
+  return rows.map((r) => ({ name: r.name, isDefault: r.isDefault, running: running.has(r.name) }))
 }
 
 // Run `claude`/`node` through an INTERACTIVE login shell. Per-user version managers (nvm,
@@ -183,13 +188,13 @@ export async function getWslCredentialsPaths(
  * For every reachable WSL distro that has Claude Code data, return Windows-side UNC paths
  * to its ~/.claude so the existing fs-based parsing can read it directly.
  */
-export async function getWslClaudeRoots(): Promise<WslClaudeRoot[]> {
+export async function getWslClaudeRoots(wake = true): Promise<WslClaudeRoot[]> {
   if (!isWindows) return []
   const distros = await listDistros()
-  const hidden = new Set(getHiddenDistros())
   const roots: WslClaudeRoot[] = []
-  for (const d of distros) {
-    if (SKIP_DISTROS.has(d.name) || hidden.has(d.name)) continue
+  // `wake` false is a background poll: a stopped distro is left alone, since resolving its
+  // $HOME or touching its share would boot it. Only a user action passes true.
+  for (const d of distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })) {
     const home = await sourceHome(d.name)
     if (!home) continue
     const unc = `${wslShareRoot(d.name)}${home.replace(/\//g, '\\')}`
@@ -232,13 +237,11 @@ export interface WslCodexHome {
  * without this its transcripts exist on disk and nothing lists them. Same skipping as
  * `getWslClaudeRoots`; a home without a `sessions` dir is no source.
  */
-export async function getWslCodexHomes(): Promise<WslCodexHome[]> {
+export async function getWslCodexHomes(wake = true): Promise<WslCodexHome[]> {
   if (!isWindows) return []
   const distros = await listDistros()
-  const hidden = new Set(getHiddenDistros())
   const out: WslCodexHome[] = []
-  for (const d of distros) {
-    if (SKIP_DISTROS.has(d.name) || hidden.has(d.name)) continue
+  for (const d of distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })) {
     const home = await sourceHome(d.name)
     if (!home) continue
     const codexHome = `${wslShareRoot(d.name)}${home.replace(/\//g, '\\')}\\.codex`

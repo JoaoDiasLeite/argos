@@ -143,10 +143,15 @@ function codexAsSource(src: CodexSource): ClaudeSource {
 
 // Cache discovered sources briefly so navigating Usage/Projects doesn't re-probe WSL.
 let sourceCache: { at: number; sources: ClaudeSource[] } | null = null
+// What a background poll saw without waking anything. Kept apart so a user action never
+// gets a list that is missing the distros that were asleep at the time.
+let sleepSafeCache: { at: number; sources: ClaudeSource[] } | null = null
 
-export async function getSources(force = false): Promise<ClaudeSource[]> {
+/** `wake` false: leave stopped WSL distros stopped (they are not listed). Polls pass false. */
+export async function getSources(force = false, wake = true): Promise<ClaudeSource[]> {
   const now = Date.now()
   if (!force && sourceCache && now - sourceCache.at < 30000) return sourceCache.sources
+  if (!wake && !force && sleepSafeCache && now - sleepSafeCache.at < 30000) return sleepSafeCache.sources
   // A forced re-probe is the user asking for fresh data, and the Codex reader keeps a
   // cache of its own that would otherwise outlive it by up to 30s.
   if (force) invalidateCodexScan()
@@ -182,7 +187,7 @@ export async function getSources(force = false): Promise<ClaudeSource[]> {
     // A broken Codex install must never cost the Claude Code sources.
   }
   try {
-    for (const root of await getWslClaudeRoots()) {
+    for (const root of await getWslClaudeRoots(wake)) {
       sources.push({
         id: `wsl:${root.distro}`,
         label: root.distro,
@@ -200,11 +205,12 @@ export async function getSources(force = false): Promise<ClaudeSource[]> {
   // Codex run from a distro's shell keeps its conversations in that distro's ~/.codex.
   // Listed and filed like any Codex home; never launched from (see CodexSource.kind).
   try {
-    for (const src of codexWslSources(await getWslCodexHomes())) sources.push(codexAsSource(src))
+    for (const src of codexWslSources(await getWslCodexHomes(wake))) sources.push(codexAsSource(src))
   } catch {
     // Same as above: a distro that cannot be read costs only its own rows.
   }
-  sourceCache = { at: now, sources }
+  if (wake) sourceCache = { at: now, sources }
+  else sleepSafeCache = { at: now, sources }
   return sources
 }
 
