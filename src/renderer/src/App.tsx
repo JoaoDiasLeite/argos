@@ -1,23 +1,11 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
 import {
   Session,
-  ChatPopoutSpec,
-  AuthStatus,
-  ModelInfo,
   CCSessionMeta,
-  ApprovalRequest,
-  CCAccountStatus,
-  ProviderAccountStatus,
   ProviderId,
   PlannerTask,
-  PlanUsageReport,
   CcSessionTarget,
-  LiveSession,
   OpsIntervention,
-  OpsRunListItem,
-  OpsOperatorRequest,
-  OpsSecretRequest,
-  HostSecretRequest,
   GitFile
 } from './types'
 import Sidebar from './components/Sidebar'
@@ -26,12 +14,10 @@ import ArgosMark from './components/ArgosMark'
 import ResizeHandles from './components/ResizeHandles'
 import PaneGrid from './components/PaneGrid'
 import { SessionPaneApi } from './hooks/useSessionPane'
-import NavRail, { ALL_VIEWS, View, VIEW_GROUPS, groupOwnsView, isRestorableView, startViewFor } from './components/NavRail'
+import NavRail, { View, VIEW_GROUPS, groupOwnsView, isRestorableView } from './components/NavRail'
 
 import { SETTINGS_SECTIONS, settingsSectionLabel } from './lib/settings-sections'
 
-/** The view the app was on, for "open where I left off" (ui.startView === 'last'). */
-const LAST_VIEW_KEY = 'argos.lastView'
 import ServerTabs from './components/ServerTabs'
 import ApprovalModal from './components/ApprovalModal'
 import SecretPrompt from './components/SecretPrompt'
@@ -46,28 +32,24 @@ import { observedKey, unseenCount, waitKind, type Notice, type Observed } from '
 import { observeForAssistant, resetAssistantNotices, useAssistantNotices } from './lib/assistant-notices'
 import { navigationFor } from './lib/assistant-cards'
 import AssistantPresenceSync from './components/AssistantPresenceSync'
-import { CLI_PROVIDERS, setEnabledProviders, useEnabledProviders } from './lib/cli-providers'
+import { CLI_PROVIDERS } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
 import { readLocalFile, writeLocalFile } from './lib/local-file-io'
 import { installEditingKeys } from './lib/clipboard-paste'
 import TextContextMenu from './components/TextContextMenu'
-import { applyTheme, zoomFor } from './lib/theme'
 import CommandPalette, { CommandItem } from './components/CommandPalette'
 import OnboardingModal from './components/OnboardingModal'
 import AccountsModal from './components/AccountsModal'
 import ShortcutsModal from './components/ShortcutsModal'
 import { modLabel } from './lib/shortcuts'
 import { IS_DARWIN } from './lib/platform'
-import { UiPrefs, UiPrefsPatch } from './types'
 import {
   provOf,
   acctOf,
-  accountSwitched,
   originOf,
   nextChatAfterClose,
   isUnstarted,
-  hasHistory,
   sessionProvider,
   AccountDefaults
 } from './lib/account-scope'
@@ -91,9 +73,18 @@ import {
   ProjectKeyContext
 } from './lib/project-key'
 import { projectDisplayName, projectDisplayNames, RepoName } from './lib/project-name'
-import { chatTerminalId, sessionIdFromTerminalId } from './lib/terminal-id'
+import { chatTerminalId } from './lib/terminal-id'
 import { usePanes } from './hooks/usePanes'
-import type { LayoutId } from './lib/panes'
+import { useAppNavigation } from './hooks/useAppNavigation'
+import { useOpsQueues } from './hooks/useOpsQueues'
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
+import { useWindowChrome } from './hooks/useWindowChrome'
+import { usePopouts } from './hooks/usePopouts'
+import { useChatSessions } from './hooks/useChatSessions'
+import { useAccounts } from './hooks/useAccounts'
+import { LAST_VIEW_KEY, useAppConfig } from './hooks/useAppConfig'
+import { useTerminalActivity } from './hooks/useTerminalActivity'
+import { agyLinkDirty, codexLinkDirty } from './lib/thread-link-dirty'
 import { SESSION_DRAG_TYPE, type DropPlan } from './lib/pane-drop'
 // The secondary views below are only ever mounted once the user navigates away
 // from the default 'chat' view, so they're loaded lazily (React.lazy) instead
@@ -104,7 +95,6 @@ import { SshHostPublic, RemoteTarget, type ContainerTabMode, type RemoteContaine
 import { useT } from './i18n'
 import { useAssistant } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
-import { mergeById } from './lib/merge-by-id'
 import { selectPending, transcriptGrowth, withoutIds } from './lib/pending-bar-pure'
 import { singleFlight } from './lib/single-flight-pure'
 import { plural, type MessageKey } from '../../shared/i18n'
@@ -126,8 +116,6 @@ const OpsWorkspace = lazy(() => import('./views/OpsWorkspace'))
 const SettingsView = lazy(() => import('./views/SettingsView'))
 const HomeView = lazy(() => import('./views/HomeView'))
 const AssistantView = lazy(() => import('./views/AssistantView'))
-
-const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed'
 
 /** Minimal, style-consistent fallback shown while a lazy view's chunk loads. */
 function ViewLoading() {
@@ -153,28 +141,6 @@ function basename(p: string): string {
 function str(v: unknown): string {
   return typeof v === 'string' ? v : v == null ? '' : String(v)
 }
-
-/**
- * The main window's appearance. lib/theme.ts owns everything that is CSS; the two
- * things left here are the two that are main-window-only:
- *
- *  - density, because [data-density] rules target chat and sidebar rows that exist in
- *    no other window, and setting it in the overlay would silently restyle it;
- *  - zoom, because 'app:set-zoom' zooms the main window specifically — calling it from
- *    the overlay or the pill would resize the wrong window.
- */
-function applyUi(ui: UiPrefs) {
-  const root = document.documentElement
-  applyTheme(root, ui)
-  root.dataset.density = ui.density
-  window.electronAPI.setZoom(zoomFor(ui))
-}
-
-/**
- * How long before a chat that could not be matched to a live CLI is tried again. Well
- * above the registry poll: adoption is a repair, not a heartbeat.
- */
-const ADOPT_RETRY_MS = 60_000
 
 function newSession(projectPath: string | undefined, provider: ProviderId, accountId?: string): Session {
   const now = Date.now()
@@ -247,16 +213,13 @@ export default function App() {
   const t = useT()
   // The assistant orb (labs + its own switch). Off, its view is unreachable: the rail hides
   // it, the palette leaves it out, and a deep link or a switch turned off mid-view lands on
-  // Home (the effect below), once the switches are known: null until the config is read.
+  // Home (useAppNavigation's effect), once the switches are known: null until the config is read.
   const assistantGate = useAssistant()
   const assistantOn = assistantGate === true
   // Read from inside long-lived effects and intervals, which must not restart when the
   // language changes.
   const tRef = useRef(t)
   tRef.current = t
-  const [sessions, setSessions] = useState<Session[]>([])
-  const sessionsRef = useRef(sessions)
-  sessionsRef.current = sessions
   // `focused`/`openInFocused` stand in for the old `activeId`/`setActiveId` state pair:
   // every one of setActiveId's call sites means "show me this chat", which is exactly
   // what openInFocused does (see lib/panes.ts for the exact semantics, including how
@@ -279,73 +242,26 @@ export default function App() {
     resetPanes,
     restore
   } = usePanes()
+  const {
+    sessions,
+    setSessions,
+    sessionsRef,
+    saveError,
+    terminalPrompts,
+    setTerminalPrompts,
+    clearTerminalPrompt,
+    setSessionProject,
+    patchSession,
+    adoptSessionId
+  } = useChatSessions(tRef, focused)
 
-  // Chats popped out into windows of their own (src/main/chat-popout.ts). Such a chat has no
-  // pane here, and must not get one while it is out: two terminals on one pty would fight
-  // over its size. So every way of opening a chat goes through the two guards below, which
-  // bring its window forward instead.
-  const [poppedOut, setPoppedOut] = useState<ReadonlySet<string>>(new Set())
-  const poppedOutRef = useRef(poppedOut)
-  poppedOutRef.current = poppedOut
-  // Chats deleted this run. Deleting a popped-out chat closes its window, and that close
-  // comes back as an ordinary 'popout:closed' — possibly before `sessions` (and so
-  // sessionsRef) has caught up with the delete. This answers "is it gone?" at once.
-  const deletedIdsRef = useRef(new Set<string>())
-  const openInFocused = useCallback(
-    (sessionId: string) => {
-      if (sessionId && poppedOutRef.current.has(sessionId)) {
-        void window.electronAPI.popoutFocus(sessionId)
-        return
-      }
-      openInFocusedPane(sessionId)
-    },
-    [openInFocusedPane]
-  )
-  const insertPane = useCallback(
-    (sessionId: string, index: number, nextLayout: LayoutId) => {
-      if (poppedOutRef.current.has(sessionId)) {
-        void window.electronAPI.popoutFocus(sessionId)
-        return
-      }
-      insertPaneAt(sessionId, index, nextLayout)
-    },
-    [insertPaneAt]
-  )
-  useEffect(() => {
-    // A reloaded main window learns again which chats are out.
-    window.electronAPI
-      .popoutList()
-      .then((ids) => setPoppedOut(new Set(ids)))
-      .catch(() => undefined)
-    // The window closed: the chat comes back as a pane, beside what is open — unless the
-    // chat no longer exists (deleted while out, whichever of the delete and this event
-    // lands first), which would leave a blank pane focused on a missing id.
-    return window.electronAPI.onPopoutClosed((sessionId) => {
-      setPoppedOut((prev) => {
-        if (!prev.has(sessionId)) return prev
-        const next = new Set(prev)
-        next.delete(sessionId)
-        return next
-      })
-      if (deletedIdsRef.current.has(sessionId)) return
-      if (!sessionsRef.current.some((s) => s.id === sessionId)) return
-      openInNewPane(sessionId)
-    })
-  }, [openInNewPane])
-  const popOutChat = (spec: ChatPopoutSpec) => {
-    setPoppedOut((prev) => new Set(prev).add(spec.sessionId))
-    closePane(spec.sessionId)
-    void window.electronAPI.popoutOpen(spec).then((ok) => {
-      if (ok) return
-      // Main refused it: nothing went out, so the pane comes straight back.
-      setPoppedOut((prev) => {
-        const next = new Set(prev)
-        next.delete(spec.sessionId)
-        return next
-      })
-      openInNewPane(spec.sessionId)
-    })
-  }
+  const { poppedOut, poppedOutRef, openInFocused, insertPane, popOutChat, markDeleted, forgetPopout } = usePopouts({
+    sessionsRef,
+    openInFocusedPane,
+    insertPaneAt,
+    openInNewPane,
+    closePane
+  })
 
   const activeId = focused
   const setActiveId = openInFocused
@@ -358,38 +274,23 @@ export default function App() {
   // A stable dependency for the effects below: `visibleIds` is a new Set whenever `panes`
   // changes identity, and React could not compare a Set anyway.
   const visibleKey = useMemo(() => [...visibleIds].sort().join('|'), [visibleIds])
-  /**
-   * Terminal ids whose CLI is waiting on the user rather than working.
-   *
-   * Read from the notification the CLI writes into its own pty (see
-   * terminal-osc-pure.ts), which is the only thing a chat driven from the terminal can
-   * say about itself: a Codex approval prompt is drawn inside that terminal and never
-   * reaches Argos's own approval queue, so a chat parked on one used to be
-   * indistinguishable from one that had simply finished. Declared up here because
-   * attentionIds reads it; it is filled beside the busy signal, far below.
-   */
-  const [waitingTerminalIds, setWaitingTerminalIds] = useState<Set<string>>(new Set())
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<'files' | 'sessions'>('sessions')
-  // The chat list hidden to give the panes its width. Remembered across launches, like the
-  // list's own width: it is a choice about how you like to work, not about this chat.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
-  const toggleSidebar = () =>
-    setSidebarCollapsed((c) => {
-      try {
-        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, c ? '0' : '1')
-      } catch {
-        // Storage unavailable — the toggle still works, it just won't be remembered.
-      }
-      return !c
-    })
+  const {
+    view,
+    setView,
+    preSettingsView,
+    settingsTarget,
+    setSettingsTarget,
+    ccTarget,
+    setCcTarget,
+    projectFocus,
+    setProjectFocus,
+    sidebarCollapsed,
+    toggleSidebar,
+    goToView
+  } = useAppNavigation(assistantGate)
   // File opened from the sidebar's Files tab, shown in the FileEditor modal.
   const [openFilePath, setOpenFilePath] = useState<string | null>(null)
   // Chats the user hid from the pending-requests bar; cleared per id when that chat next
@@ -415,169 +316,18 @@ export default function App() {
     const n = newChatNonceSeq.current
     setNewChatNonces((prev) => ({ ...prev, [sid]: n }))
   }, [])
-  const [auth, setAuth] = useState<AuthStatus | null>(null)
-  // Home is where the app opens: it answers "what needs me now" before you have to
-  // pick a chat, and it is the one view whose content is about every chat at once.
-  const [view, setView] = useState<View>('home')
-  // Where Settings' "Back to app" goes. Settings is a full screen, so it displaces
-  // whatever was showing, and the way out has to lead back there — not to Chat, which
-  // is what a hardcoded fallback would give someone who opened Settings from Usage.
-  // A ref rather than state: nothing renders from it, and it must not cause one.
-  const preSettingsView = useRef<View>('chat')
-  // A deep link to one Settings section ("settings/companion" from the pet's menu); `n`
-  // makes the same section asked twice count as a new request.
-  const [settingsTarget, setSettingsTarget] = useState<{ section: string; n: number } | null>(null)
-  useEffect(() => {
-    if (view === 'settings') return
-    preSettingsView.current = view
-    // A deep link's section is for that visit only: once Settings is left, the next
-    // plain "open Settings" goes back to the section it was last on.
-    setSettingsTarget(null)
-  }, [view])
-  // A conversation named by a notification click (`argos://session`). Held here
-  // rather than passed straight through so a second click on the same conversation
-  // still re-opens it: the object identity is what ProjectsView reacts to.
-  const [ccTarget, setCcTarget] = useState<CcSessionTarget | null>(null)
-  // The project Home asked Projects to open, by the same key Home groups repo rows by.
-  // Stamped so clicking the same row twice, with a detour in between, still lands.
-  const [projectFocus, setProjectFocus] = useState<{ key: string; at: number } | { path: string; at: number } | null>(null)
-  const [models, setModels] = useState<ModelInfo[]>([])
-  const [defaultModel, setDefaultModel] = useState('claude-sonnet-5-5')
-  const [ui, setUi] = useState<UiPrefs | null>(null)
-  // Remember the view for "open where I left off". Not before the config has loaded:
-  // the mount-time 'home' would overwrite the stored view before startup had read it.
-  const uiLoaded = ui !== null
-  useEffect(() => {
-    if (!uiLoaded || !isRestorableView(view)) return
-    try {
-      localStorage.setItem(LAST_VIEW_KEY, view)
-    } catch {
-      // Storage unavailable: nothing to remember.
-    }
-  }, [view, uiLoaded])
-  // Prompts waiting to be typed into a chat's terminal, by session id. "Start this" has no
-  // transcript to post into, so the text is parked here and ChatTerminal types it into the
-  // CLI once that CLI is up. Cleared as soon as it is sent: a restart must not re-run the
-  // task.
-  const [terminalPrompts, setTerminalPrompts] = useState<Record<string, string>>({})
-  const clearTerminalPrompt = useCallback((sid: string) => {
-    setTerminalPrompts((prev) => {
-      if (!(sid in prev)) return prev
-      const next = { ...prev }
-      delete next[sid]
-      return next
-    })
-  }, [])
-  const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
-  // Masked secret prompts, answered one at a time (head of the queue): sudo passwords from ops
-  // runs, and the secrets a connecting Remote Session asks for (`source: 'host'`). Each goes
-  // back on its own channel.
-  const [secretQueue, setSecretQueue] = useState<(OpsSecretRequest | HostSecretRequest)[]>([])
-  useEffect(() => {
-    const bySecretId = (r: OpsSecretRequest | HostSecretRequest): string => r.requestId
-    const off = window.electronAPI.onOpsSecretRequest((req) => setSecretQueue((q) => mergeById(q, [req], bySecretId)))
-    const offHost = window.electronAPI.onHostSecretRequest((req) => setSecretQueue((q) => mergeById(q, [req], bySecretId)))
-    // Main stopped waiting (the session was closed while connecting): the prompt goes too.
-    const offCancel = window.electronAPI.onHostSecretCancel(({ requestId }) =>
-      setSecretQueue((q) => q.filter((r) => r.requestId !== requestId))
-    )
-    // A reload lost the queue: pull back what main still waits on (a push can race it).
-    window.electronAPI
-      .opsPending()
-      .then((p) => setSecretQueue((q) => mergeById(mergeById(q, p.secrets, bySecretId), p.hostSecrets ?? [], bySecretId)))
-      .catch(() => undefined)
-    return () => {
-      off()
-      offHost()
-      offCancel()
-    }
-  }, [])
-  const answerSecret = (request: OpsSecretRequest | HostSecretRequest, value: string | null, save: boolean) => {
-    const { requestId } = request
-    if ('source' in request && request.source === 'host') {
-      void window.electronAPI.respondHostSecret({ requestId, value, save })
-    } else {
-      void window.electronAPI.respondOpsSecret({ requestId, value })
-    }
-    setSecretQueue((q) => q.filter((r) => r.requestId !== requestId))
-  }
-  // The model's ask_operator requests: a command for the operator to run in their own
-  // session, answered on a card in that terminal's activity column. Held here, like the
-  // approvals, so one that arrives while its workspace is not on screen waits for it. A
-  // request goes when the operator answers it, or when the ledger shows its answer (a
-  // stopped run answers it as declined).
-  const [operatorRequests, setOperatorRequests] = useState<OpsOperatorRequest[]>([])
-  useEffect(() => {
-    const byOperatorId = (r: OpsOperatorRequest): string => r.requestId
-    const off = window.electronAPI.onOpsOperatorRequest((req) => setOperatorRequests((q) => mergeById(q, [req], byOperatorId)))
-    window.electronAPI
-      .opsPending()
-      .then((p) => setOperatorRequests((q) => mergeById(q, p.operatorAsks, byOperatorId)))
-      .catch(() => undefined)
-    return off
-  }, [])
-  // Today's finished ops runs, for Home's "Earlier today": read on mount, again when a run ends.
-  const [opsRunsToday, setOpsRunsToday] = useState<OpsRunListItem[]>([])
-  useEffect(() => {
-    const load = () =>
-      window.electronAPI
-        .opsRuns({ limit: 30 })
-        .then((r) => {
-          if (!r.ok) return
-          const today = new Date().toDateString()
-          setOpsRunsToday(r.runs.filter((x) => x.endedAt && new Date(x.startedAt).toDateString() === today))
-        })
-        .catch(() => undefined)
-    void load()
-    return window.electronAPI.onOpsEvent((data) => {
-      if (data?.line?.event?.kind === 'run.end') void load()
-    })
-  }, [])
-  useEffect(
-    () =>
-      window.electronAPI.onOpsEvent((data) => {
-        const e = data?.line?.event
-        if (e?.kind !== 'operator.answered' || typeof e.askId !== 'string') return
-        const done = (r: OpsOperatorRequest) => r.askId === e.askId && r.runId === e.runId
-        setOperatorRequests((q) => (q.some(done) ? q.filter((r) => !done(r)) : q))
-      }),
-    []
-  )
-  const answerOperator = useCallback((requestId: string, output: string | null) => {
-    void window.electronAPI.opsOperatorResponse({ requestId, output })
-    setOperatorRequests((q) => q.filter((r) => r.requestId !== requestId))
-  }, [])
-  // When each approvalId entered the queue, for Home's "since" — ApprovalRequest itself
-  // carries no timestamp, and reading Date.now() at render time would restart the count
-  // on every re-render instead of showing how long it has actually been pending.
-  const approvalSinceRef = useRef<Map<string, number>>(new Map())
-  // Every login, whichever agent CLIs are switched on. What the app offers is the three
-  // lists below these: a CLI that is off (Settings → General) offers no accounts, so no
-  // picker, sidebar group or start box shows it, while a chat already on it still opens.
-  const [allAccounts, setAccounts] = useState<CCAccountStatus[]>([])
-  const [defaultAccountId, setDefaultAccountId] = useState('default')
-  const [allCodexAccounts, setCodexAccounts] = useState<ProviderAccountStatus[]>([])
-  const [codexDefaultAccountId, setCodexDefaultAccountId] = useState('default')
-  const [allGeminiAccounts, setGeminiAccounts] = useState<ProviderAccountStatus[]>([])
-  const enabledProviders = useEnabledProviders()
-  const accounts = useMemo(() => (enabledProviders.claude ? allAccounts : []), [enabledProviders.claude, allAccounts])
-  const codexAccounts = useMemo(() => (enabledProviders.codex ? allCodexAccounts : []), [enabledProviders.codex, allCodexAccounts])
-  const geminiAccounts = useMemo(() => (enabledProviders.gemini ? allGeminiAccounts : []), [enabledProviders.gemini, allGeminiAccounts])
-  const [geminiDefaultAccountId, setGeminiDefaultAccountId] = useState('default')
+  const {
+    approvalQueue,
+    approvalSinceRef,
+    respondApprovalById,
+    respondApprovalStopById,
+    secretQueue,
+    answerSecret,
+    operatorRequests,
+    answerOperator,
+    opsRunsToday
+  } = useOpsQueues()
   const [accountsOpen, setAccountsOpen] = useState(false)
-  const [maximized, setMaximized] = useState(false)
-  // Live plan usage pushed by the main-process watcher — feeds the sidebar badge.
-  const [planReport, setPlanReport] = useState<PlanUsageReport | null>(null)
-  // Codex plan-usage badge data, keyed by Codex account id — the Codex analog of
-  // accountUsage below, but there's no watcher pushing this one (no persistent
-  // main-process process to piggyback on), so it's fetched directly.
-  const [codexAccountUsage, setCodexAccountUsage] = useState<
-    Record<string, { utilization: number; resetsAt?: string; windowMinutes?: number }>
-  >({})
-  // The same for Antigravity's one account, from `agy usage`.
-  const [geminiAccountUsage, setGeminiAccountUsage] = useState<
-    Record<string, { utilization: number; resetsAt?: string; windowMinutes?: number }>
-  >({})
 
   const activeIdRef = useRef(activeId)
   activeIdRef.current = activeId
@@ -608,12 +358,41 @@ export default function App() {
   // fresh sessions and defaults (see openCcTarget).
   const openCcTargetRef = useRef<(target: CcSessionTarget) => void>(() => {})
 
+  const {
+    accounts,
+    codexAccounts,
+    geminiAccounts,
+    defaultAccountId,
+    codexDefaultAccountId,
+    geminiDefaultAccountId,
+    accountUsage,
+    codexAccountUsage,
+    geminiAccountUsage,
+    refreshAccounts,
+    refreshProviderAccounts,
+    switchDefaultAccount,
+    switchProviderDefaultAccount
+  } = useAccounts({ resetPanes, setSessions, activeIdRef })
+  const { auth, refreshAuth, models, defaultModel, ui, handleSetDefaultModel, handleSetProviderEnabled, updateUi } =
+    useAppConfig({ restore, setSessions, setActiveId, setView, refreshAccounts, refreshProviderAccounts })
+  // Remember the view for "open where I left off". Not before the config has loaded:
+  // the mount-time 'home' would overwrite the stored view before startup had read it.
+  const uiLoaded = ui !== null
+  useEffect(() => {
+    if (!uiLoaded || !isRestorableView(view)) return
+    try {
+      localStorage.setItem(LAST_VIEW_KEY, view)
+    } catch {
+      // Storage unavailable: nothing to remember.
+    }
+  }, [view, uiLoaded])
+
   // Clear a chat's unread flag the moment it comes on screen, regardless of which of the
   // many setActiveId call sites got it there (sidebar click, opening from Projects, a
   // fork, …) — a single effect covers all of them instead of threading a "mark read" call
   // through every entry point. Visibility, not focus: a chat sitting in a pane you can see
   // has been read even while you type in the one beside it. Persists on its own: the
-  // save-on-change effect below picks up the new object references.
+  // autosave in useChatSessions picks up the new object references.
   // Keyed on `seenKey`, since the Set itself is a fresh object on every render.
   useEffect(() => {
     const seen = seenIdsRef.current
@@ -637,214 +416,17 @@ export default function App() {
   useEffect(() => {
     setOpenFilePath(null)
   }, [activeProjectPath, view])
-  // Sessions with a pending approval — drives the amber sidebar dot. Two sources, because
-  // an approval can be raised in either place: Argos's own queue, for a run it is driving,
-  // and the CLI's notification, for a chat driven from the terminal where the prompt is
-  // drawn inside the terminal and never reaches that queue.
-  const attentionIds = useMemo(() => {
-    const out = new Set(approvalQueue.map((r) => r.appSessionId))
-    for (const tid of waitingTerminalIds) {
-      const sid = sessionIdFromTerminalId(tid)
-      if (sid) out.add(sid)
-    }
-    return out
-  }, [approvalQueue, waitingTerminalIds])
 
   const dismissRun = useCallback((sid: string) => {
     setDismissedRunIds((prev) => new Set(prev).add(sid))
   }, [])
 
-  const refreshAuth = useCallback(async () => {
-    const status = await window.electronAPI.authStatus()
-    setAuth(status)
-    return status
-  }, [])
 
-  // Which providers' default account has actually been read. The ids start out as the
-  // placeholder 'default' and are only filled in once the lists arrive, so until then a
-  // change is the app finding out where it already was — see the account-switch effect.
-  // State, not a ref: a read that returns 'default' itself changes no id, and the effect
-  // still has to learn that 'default' is now a real account a later pick moves away from.
-  const [defaultsKnown, setDefaultsKnown] = useState({ claude: false, codex: false, gemini: false })
-  const markDefaultKnown = useCallback((p: ProviderId) => {
-    setDefaultsKnown((prev) => (prev[p] ? prev : { ...prev, [p]: true }))
-  }, [])
 
-  const refreshAccounts = useCallback(async () => {
-    const list = await window.electronAPI.accountsList()
-    markDefaultKnown('claude')
-    setAccounts(list.accounts)
-    setDefaultAccountId(list.defaultAccountId)
-    return list
-  }, [markDefaultKnown])
 
-  const refreshProviderAccounts = useCallback(async () => {
-    const [codex, gemini] = await Promise.all([
-      window.electronAPI.providerAccountsList('codex'),
-      window.electronAPI.providerAccountsList('gemini')
-    ])
-    markDefaultKnown('codex')
-    setCodexAccounts(codex.accounts)
-    setCodexDefaultAccountId(codex.defaultAccountId)
-    markDefaultKnown('gemini')
-    setGeminiAccounts(gemini.accounts)
-    setGeminiDefaultAccountId(gemini.defaultAccountId)
-  }, [markDefaultKnown])
 
-  // Switching account closes every pane and drops the split, landing on the welcome pane.
-  // The open chats belong to the account just left: keeping them on screen would leave the
-  // sidebar scoped to that account (it follows the active chat) and the next chat opening
-  // into a layout arranged for another account's work. Anything else — leaving the chat
-  // view and coming back — keeps the panes exactly as they were (see goToView).
-  //
-  // Watching the default ids rather than hooking each way of switching covers all of them
-  // at once: the sidebar picker, the command palette and the accounts dialog all end in
-  // these three states. A layout effect, so the frame with the new account and the old
-  // panes is never painted. The terminals are not killed; their chats stay in the sidebar
-  // of the account they belong to.
-  const prevDefaultsRef = useRef<AccountDefaults>({})
-  useLayoutEffect(() => {
-    const known = defaultsKnown
-    const next: AccountDefaults = {
-      defaultAccountId: known.claude ? defaultAccountId : undefined,
-      codexDefaultAccountId: known.codex ? codexDefaultAccountId : undefined,
-      geminiDefaultAccountId: known.gemini ? geminiDefaultAccountId : undefined
-    }
-    const prev = prevDefaultsRef.current
-    prevDefaultsRef.current = next
-    if (accountSwitched(prev, next)) resetPanes()
-  }, [defaultsKnown, defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId, resetPanes])
 
-  // Mount: load sessions, auth, models, config
-  useEffect(() => {
-    const init = async () => {
-      const [saved, models, config] = await Promise.all([
-        window.electronAPI.listSessions(),
-        window.electronAPI.getModels(),
-        window.electronAPI.getConfig()
-      ])
-      await refreshAuth()
-      await refreshAccounts()
-      await refreshProviderAccounts()
-      setModels(models)
-      setDefaultModel(config.defaultModel)
-      setEnabledProviders(config.providers)
-      setUi(config.ui)
-      applyUi(config.ui)
-      // Where the app opens (Settings → General): Home, Chat or where it was last, and
-      // never a Home the rail no longer shows. Functional, so a deep link that already
-      // moved the view is left alone.
-      let last: string | null = null
-      try {
-        last = localStorage.getItem(LAST_VIEW_KEY)
-      } catch {
-        // Storage unavailable: open as if nothing was remembered.
-      }
-      const start = startViewFor(config.ui.startView, config.ui.hiddenNavItems, config.ui.navOrder, last)
-      if (start !== 'home') setView((v) => (v === 'home' ? start : v))
-      // No auto-created blank draft: with no saved chats the main area shows the
-      // welcome pane until the user explicitly starts one.
-      // Restore whatever pane layout was persisted, filtered to sessions that still
-      // exist. Unconditionally, even with nothing saved: restoring is also what arms
-      // persistence, so skipping it on a first run would leave the layout unsaved for
-      // the whole session.
-      const restored = restore(saved.map((s) => s.id))
-      if (saved.length > 0) {
-        setSessions(saved)
-        // No panes came back (first run, or a wiped/invalid entry) — fall back to the
-        // pre-panes behaviour of just focusing the first saved session.
-        if (restored.panes.length === 0) {
-          setActiveId(saved[0].id)
-        }
-      }
-    }
-    init()
-  }, [refreshAuth, refreshAccounts, restore])
 
-  // The main process pushes resolved prefs whenever they change — which includes the
-  // one change no renderer can see for itself: the OS flipping light/dark while
-  // ui.mode is 'system'. Re-applying here is also what keeps this window in step with
-  // a save made from a settings screen in any other window.
-  useEffect(() => {
-    return window.electronAPI.onUiPrefs((next) => {
-      setUi(next)
-      applyUi(next)
-    })
-  }, [])
-
-  // Persist changed sessions periodically (unread flags, names, links picked up by the
-  // terminal sync). The explicit saves elsewhere cover what must not wait for a tick.
-  const savedSessionsRef = useRef(new Map<string, Session>())
-  const [saveError, setSaveError] = useState('')
-  useEffect(() => {
-    const timer = setInterval(() => {
-      for (const session of sessionsRef.current) {
-        if (!hasHistory(session)) continue
-        if (savedSessionsRef.current.get(session.id) === session) continue
-        savedSessionsRef.current.set(session.id, session)
-        window.electronAPI.saveSession(session).then((result) => {
-          if (!result.success) throw new Error(tRef.current('app.saveFailed'))
-          setSaveError('')
-        }).catch((error) => {
-          savedSessionsRef.current.delete(session.id)
-          setSaveError(String(error))
-        })
-      }
-    }, 1500)
-    return () => clearInterval(timer)
-  }, [])
-
-  // Approval listeners — the queue is fed by ops runs (the gate in main), never by a chat.
-  useEffect(() => {
-    const byApprovalId = (r: ApprovalRequest): string => r.approvalId
-    const offApproval = window.electronAPI.onApprovalRequest((data: ApprovalRequest) => {
-      if (!approvalSinceRef.current.has(data.approvalId)) approvalSinceRef.current.set(data.approvalId, Date.now())
-      setApprovalQueue((prev) => mergeById(prev, [data], byApprovalId))
-    })
-    // A reload lost the queue while the runs kept waiting: pull back what main still holds.
-    // The wait is timed from now; the original request time did not survive the reload.
-    window.electronAPI
-      .opsPending()
-      .then((p) => {
-        for (const r of p.approvals) {
-          if (!approvalSinceRef.current.has(r.approvalId)) approvalSinceRef.current.set(r.approvalId, Date.now())
-        }
-        setApprovalQueue((prev) => mergeById(prev, p.approvals, byApprovalId))
-      })
-      .catch(() => undefined)
-
-    // An approval answered elsewhere (e.g. the always-on-top toast while this
-    // window was hidden) — drop it here so the modal doesn't linger unanswered.
-    const offResolved = window.electronAPI.onApprovalResolved((approvalId: string) => {
-      approvalSinceRef.current.delete(approvalId)
-      setApprovalQueue((prev) => prev.filter((r) => r.approvalId !== approvalId))
-    })
-
-    return () => {
-      offApproval()
-      offResolved()
-    }
-  }, [])
-
-  // Answer a specific queued approval by id: send the response, prune it from the
-  // queue. Used by the approval modal and the Ops workspace's activity column.
-  // `skipSteps`: an ops plan approved without those steps (0-based into its planSteps).
-  const respondApprovalById = (approvalId: string, allow: boolean, skipSteps?: number[]) => {
-    const req = approvalQueue.find((r) => r.approvalId === approvalId)
-    if (!req) return
-    window.electronAPI.respondApproval({ approvalId, allow, ...(allow && skipSteps?.length ? { skipSteps } : {}) })
-    approvalSinceRef.current.delete(approvalId)
-    setApprovalQueue((prev) => prev.filter((r) => r.approvalId !== approvalId))
-  }
-
-  // Ops calls only: deny this call and stop the whole run (main aborts the turn).
-  const respondApprovalStopById = (approvalId: string) => {
-    const req = approvalQueue.find((r) => r.approvalId === approvalId)
-    if (!req) return
-    window.electronAPI.respondApproval({ approvalId, allow: false, stop: true })
-    approvalSinceRef.current.delete(approvalId)
-    setApprovalQueue((prev) => prev.filter((r) => r.approvalId !== approvalId))
-  }
 
 
   /**
@@ -942,70 +524,16 @@ export default function App() {
     // roles, and without them none of those keystrokes reached anything at all. See
     // lib/clipboard-paste.ts.
     const offPaste = installEditingKeys()
-    const offPlan = window.electronAPI.onPlanUsage(setPlanReport)
-    // Plan-limit notification clicks navigate here; validate against real views.
-    // ALL_VIEWS is the list the View type itself is derived from, so a view added to
-    // the rail is reachable from a deep link without anyone remembering to add it
-    // here too — which is precisely what a second hand-written copy did not manage.
-    const offView = window.electronAPI.onOpenView((v) => {
-      if (v.startsWith('settings/')) {
-        setSettingsTarget((prev) => ({ section: v.slice('settings/'.length), n: (prev?.n ?? 0) + 1 }))
-        setView('settings')
-        return
-      }
-      if ((ALL_VIEWS as readonly string[]).includes(v)) setView(v as View)
-    })
-    // Prime the badge without waiting for the watcher's first (~30s) tick.
-    window.electronAPI.ccPlanUsage(false).then(setPlanReport).catch(() => {})
     return () => {
       offNewChat()
       offPrompt()
       offOpen()
       offCc()
-      offPlan()
-      offView()
       offPaste()
     }
   }, [])
 
-  // Codex has no watcher, so this is the only read: once at launch and again when Codex is
-  // switched on. Skipped while it is off, so no `codex app-server` runs for a hidden CLI.
-  // Its accounts are read again too when it comes back on: while it was off main listed
-  // them without asking each for its login.
-  const codexWasOnRef = useRef(enabledProviders.codex)
-  useEffect(() => {
-    const wasOn = codexWasOnRef.current
-    codexWasOnRef.current = enabledProviders.codex
-    if (!enabledProviders.codex) return
-    window.electronAPI.codexUsage(false).then(setCodexAccountUsage).catch(() => {})
-    if (!wasOn) void refreshProviderAccounts().catch(() => {})
-  }, [enabledProviders.codex, refreshProviderAccounts])
-  // Antigravity likewise: while it was off main listed its account as not signed in
-  // without starting `agy` to ask.
-  const geminiWasOnRef = useRef(enabledProviders.gemini)
-  useEffect(() => {
-    const wasOn = geminiWasOnRef.current
-    geminiWasOnRef.current = enabledProviders.gemini
-    if (!enabledProviders.gemini) return
-    window.electronAPI.agyUsage(false).then(setGeminiAccountUsage).catch(() => {})
-    if (!wasOn) void refreshProviderAccounts().catch(() => {})
-  }, [enabledProviders.gemini, refreshProviderAccounts])
 
-  // Per-account 5h-window usage, keyed by managed account id — the account picker
-  // shows each account's own number inside its dropdown row (instead of a single
-  // ambient badge on the always-visible account chip).
-  const accountUsage = useMemo(() => {
-    const map: Record<string, { utilization: number; resetsAt?: string }> = {}
-    if (!planReport) return map
-    for (const acc of planReport.accounts) {
-      const w = acc.windows.find((win) => win.key === 'five_hour')
-      if (!w) continue
-      const entry = { utilization: w.utilization, resetsAt: w.resetsAt }
-      for (const id of acc.accountIds ?? []) map[id] = entry
-      if (acc.isDefault) map['default'] = entry
-    }
-    return map
-  }, [planReport])
 
   // projectPath, when a string, overrides the folder normally inherited from the
   // active session (e.g. an Explorer "Open with Argos" or Jump List launch).
@@ -1086,45 +614,11 @@ export default function App() {
   }
   createSessionRef.current = createSession
 
-  // Navigation from the nav rail / command palette, as opposed to the setView calls that
-  // already pick a specific chat to land on (createSession, pickAccount, …).
-  //
-  // Arriving at the chat view creates nothing. A chat is a real thing — a CLI process
-  // starting in some folder — and spawning one every time you passed through the view is
-  // not something anyone asked for. A chat is created when you press New terminal, and
-  // only then.
-  //
-  // What you get back is exactly what you left: the same panes, in the same layout and
-  // order, at the same sizes, with the same one focused. Leaving the view unmounts the
-  // panes but not their state, and the terminals kept running meanwhile, so each one
-  // reattaches where it was. Going somewhere else to check usage or a project is not a
-  // reason to lose a split you arranged. The welcome pane shows only when no pane is open.
-  // The one thing that does clear them is switching account, because those chats belong
-  // to the account you just left (see the account-switch effect).
-  const goToView = (v: View) => {
-    // Chat pressed while already in Chat: nothing to navigate to, so the click shows or
-    // hides the chat list — the way to get it back once it is collapsed.
-    if (v === 'chat' && view === 'chat') {
-      toggleSidebar()
-      return
-    }
-    setView(v)
-  }
-
   const deleteSession = async (id: string) => {
-    deletedIdsRef.current.add(id)
+    markDeleted(id)
     // A chat that is out goes with its window. The local set is updated here, not on the
-    // window's 'popout:closed' round-trip, which the handler above ignores for this id.
-    if (poppedOutRef.current.has(id)) {
-      const next = new Set(poppedOutRef.current)
-      next.delete(id)
-      poppedOutRef.current = next
-      setPoppedOut((prev) => {
-        const without = new Set(prev)
-        without.delete(id)
-        return without
-      })
-    }
+    // window's 'popout:closed' round-trip, which usePopouts' handler ignores for this id.
+    forgetPopout(id)
     // Always asked, even when not out here: main also drops the chat's remembered bounds.
     await window.electronAPI.popoutClose(id).catch(() => false)
     // Chat terminals outlive their pane (see ChatTerminal's effect cleanup), so deleting the
@@ -1175,55 +669,6 @@ export default function App() {
     closePane(sid)
   }
 
-  const setSessionProject = (path: string) => {
-    setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, projectPath: path } : s)))
-  }
-
-  // Patch a session from the setup pane's config bar (folder, environment) or from the
-  // terminal's own activity.
-  const patchSession = (sid: string, patch: Partial<Session>) => {
-    let patched: Session | undefined
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== sid) return s
-        patched = { ...s, ...patch }
-        return patched
-      })
-    )
-    // Saved at once rather than on the next autosave tick: without this a chat could vanish
-    // on a restart right after hasTerminalActivity made it visible in the sidebar. The
-    // terminal's session id has to survive the same way and for a sharper reason: it is
-    // the only record of which Claude Code conversation that terminal started, and losing
-    // it means the chat can never be matched back to its own transcript.
-    if ((patch.hasTerminalActivity || patch.terminalSessionId || patch.terminalStartedAt) && patched) {
-      window.electronAPI.saveSession(patched)
-    }
-  }
-
-  // Account selection is app-level: it sets the DEFAULT account used for new chats.
-  // Existing sessions keep their own accountId forever (a chat is permanently bound to
-  // the account that created it — its Claude Code resume id only exists there). The one
-  // exception: an unstarted draft (see isUnstarted) follows the switch. The switch closes
-  // its pane (see the account-switch effect), but New chat on the welcome pane reuses that
-  // draft (see blankDraft), so it has to start on the account you just picked.
-  const switchDefaultAccount = async (accountId: string) => {
-    const { accounts: next, defaultAccountId: nextDefault } =
-      await window.electronAPI.accountsSetDefault(accountId)
-    setAccounts(next)
-    setDefaultAccountId(nextDefault)
-    const name = next.find((a) => a.id === accountId)?.name
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === activeIdRef.current && isUnstarted(s)
-          ? { ...s, accountId, accountName: name }
-          : s
-      )
-    )
-    // Force a fresh plan-usage read so the sidebar badge reflects the newly
-    // selected default account immediately, instead of showing the previous
-    // account's number until the watcher's next (~5min) tick.
-    window.electronAPI.ccPlanUsage(true).then(setPlanReport).catch(() => {})
-  }
 
   // The active chat's provider and that provider's account. Drives which CLI the embedded
   // terminal launches and under which account, and which account the sidebar row, its
@@ -1239,35 +684,14 @@ export default function App() {
   const firstModelForProvider = (provider: ProviderId): string | undefined =>
     models.find((m) => m.provider === provider)?.id
 
-  // Generalized version of switchDefaultAccount above, covering all three providers. Also
+  // Generalized version of useAccounts' switchDefaultAccount, covering all three providers. Also
   // switches the app's default model to that provider's top model when the pick crosses a
   // provider boundary, so a newly-picked Codex/Gemini account is actually used by new chats.
   const switchDefaultProviderAccount = async (provider: ProviderId, accountId: string) => {
     if (provider === 'claude') {
       await switchDefaultAccount(accountId)
     } else {
-      const { accounts: next, defaultAccountId: nextDefault } =
-        await window.electronAPI.providerAccountsSetDefault(provider, accountId)
-      if (provider === 'codex') {
-        setCodexAccounts(next)
-        setCodexDefaultAccountId(nextDefault)
-        // Force-refresh past the cache — mirrors ccPlanUsage(true) in switchDefaultAccount
-        // above, so the badge reflects the newly-picked account immediately.
-        window.electronAPI.codexUsage(true).then(setCodexAccountUsage).catch(() => {})
-      } else {
-        setGeminiAccounts(next)
-        setGeminiDefaultAccountId(nextDefault)
-        window.electronAPI.agyUsage(true).then(setGeminiAccountUsage).catch(() => {})
-      }
-      const name = next.find((a) => a.id === accountId)?.name
-      setSessions((prev) =>
-        prev.map((s) => {
-          if (s.id !== activeIdRef.current || !isUnstarted(s)) return s
-          return provider === 'codex'
-            ? { ...s, codexAccountId: accountId, codexAccountName: name }
-            : { ...s, geminiAccountId: accountId, geminiAccountName: name }
-        })
-      )
+      await switchProviderDefaultAccount(provider, accountId)
     }
     if (provider !== defaultProvider) {
       const m = firstModelForProvider(provider)
@@ -1520,13 +944,12 @@ export default function App() {
    * stayed called "New chat" for good. Here the conversation is claimed after the fact,
    * by folder and time, in main (see codex-thread-link-pure.ts for what it refuses).
    *
-   * Gated on `codexLinkDirtyRef`, which the pty busy signal fills: a chat sitting idle
+   * Gated on `codexLinkDirty`, which the pty busy signal fills: a chat sitting idle
    * at its prompt cannot have gained a conversation, and every attempt costs an
    * app-server spawn. So this stays silent until a terminal has actually done something.
    */
-  const codexLinkDirtyRef = useRef<Set<string>>(new Set())
   const syncCodexThreadLinks = useCallback(async () => {
-    const dirty = codexLinkDirtyRef.current
+    const dirty = codexLinkDirty
     if (!dirty.size) return
     const candidates = sessionsRef.current.filter(
       (s) =>
@@ -1615,9 +1038,8 @@ export default function App() {
    * no grouping by account. The link is also what the chat's terminal resumes next time.
    * Gated on its own dirty set, filled by the same busy signal.
    */
-  const agyLinkDirtyRef = useRef<Set<string>>(new Set())
   const syncAgyThreadLinks = useCallback(async () => {
-    const dirty = agyLinkDirtyRef.current
+    const dirty = agyLinkDirty
     if (!dirty.size) return
     const candidates = sessionsRef.current.filter(
       (s) =>
@@ -1729,207 +1151,13 @@ export default function App() {
     }
   }, [])
 
-  /**
-   * Bind a chat to the Claude Code session its terminal turned out to be running.
-   *
-   * Written straight to disk as well as to state: this is the only record of which
-   * conversation that terminal holds, and a repair that lasts until the next restart is
-   * not a repair. Only ever `terminalSessionId` — see the adoption effect for why a chat
-   * with a `claudeSessionId` is left alone.
-   */
-  const adoptSessionId = useCallback((id: string, ccId: string) => {
-    // The save is built from the ref, not from inside the updater: this runs from a
-    // promise callback, where React may defer the updater past the save line.
-    const current = sessionsRef.current.find((s) => s.id === id)
-    if (!current) return
-    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, terminalSessionId: ccId } : s)))
-    window.electronAPI.saveSession({ ...current, terminalSessionId: ccId })
-  }, [])
 
-  /**
-   * Claude Code session ids the live registry currently reports as busy.
-   *
-   * Nothing in Argos itself knows whether a terminal chat's CLI is working or sitting
-   * idle. The registry does, and since each terminal chat pins its own session id, its
-   * rows can be matched back to chats.
-   */
-  const [liveBusyIds, setLiveBusyIds] = useState<Set<string>>(new Set())
-  // Raw registry rows, kept alongside liveBusyIds so Home's "running" list can show
-  // CLI sessions by name/source rather than just gating a busy id — same poll, no
-  // second timer.
-  const [liveSessions, setLiveSessions] = useState<LiveSession[]>([])
-  useEffect(() => {
-    let alive = true
-    const poll = async () => {
-      try {
-        const live = await window.electronAPI.ccLiveSessions()
-        if (!alive) return
-        setLiveSessions(live)
-        setLiveBusyIds((prev) => {
-          const next = new Set(live.filter((l) => l.status === 'busy').map((l) => l.sessionId))
-          // Same-contents check: a fresh Set every few seconds would re-render the whole
-          // sidebar on a tick where nothing actually changed.
-          if (next.size === prev.size && [...next].every((id) => prev.has(id))) return prev
-          return next
-        })
-      } catch {
-        // A registry that can't be read just means no extra rows light up.
-      }
-    }
-    poll()
-    const timer = setInterval(poll, 6000)
-    return () => {
-      alive = false
-      clearInterval(timer)
-    }
-  }, [])
-
-  /**
-   * Terminal ids whose pty is producing output right now.
-   *
-   * The provider-agnostic half of "this chat is working". `liveBusyIds` above covers only
-   * Claude Code, which publishes its own status and can be pinned to a session id; codex
-   * and Antigravity publish nothing and codex cannot even be pinned (no `--session-id`),
-   * so for those this is the only signal there is. Pushed from main on the transition, not
-   * polled — see busyTerminals() there for why output is a sound proxy.
-   */
-  const [busyTerminalIds, setBusyTerminalIds] = useState<Set<string>>(new Set())
-  useEffect(() => {
-    let alive = true
-    // Seeded like the busy set, and for the same reason: the notification that raised the
-    // mark was emitted once, so a window that opens after it would never hear about a chat
-    // already parked on an approval.
-    window.electronAPI.terminalWaitingList().then((ids) => {
-      if (alive && ids.length) setWaitingTerminalIds((prev) => new Set([...prev, ...ids]))
-    }).catch(() => {
-      // No seed just means the mark waits for the next notification.
-    })
-    const off = window.electronAPI.onTerminalNotify(({ id, waiting }) => {
-      setWaitingTerminalIds((prev) => {
-        if (prev.has(id) === waiting) return prev
-        const next = new Set(prev)
-        if (waiting) next.add(id)
-        else next.delete(id)
-        return next
-      })
-    })
-    return () => {
-      alive = false
-      off()
-    }
-  }, [])
-  useEffect(() => {
-    let alive = true
-    // Seeded as well as subscribed: transitions only start arriving once this listener is
-    // registered, so without the seed a chat that was already working when the window
-    // opened would stay dark until it happened to change state.
-    window.electronAPI.terminalBusyList().then((ids) => {
-      if (alive && ids.length) setBusyTerminalIds(new Set(ids))
-    }).catch(() => {
-      // No seed just means the first transition is what lights the chat up.
-    })
-    const off = window.electronAPI.onTerminalBusy(({ id, busy }) => {
-      // Every transition is a moment a Codex chat may have gained a conversation: the
-      // start of a turn creates one, and the end of a turn guarantees it is recorded.
-      // Linking is gated on this so an idle terminal never spawns an app-server — see
-      // syncCodexThreadLinks.
-      const sid = sessionIdFromTerminalId(id)
-      if (sid) {
-        codexLinkDirtyRef.current.add(sid)
-        agyLinkDirtyRef.current.add(sid)
-      }
-      setBusyTerminalIds((prev) => {
-        if (prev.has(id) === busy) return prev
-        const next = new Set(prev)
-        if (busy) next.add(id)
-        else next.delete(id)
-        return next
-      })
-    })
-    return () => {
-      alive = false
-      off()
-    }
-  }, [])
-
-  /**
-   * Adopt the CLI a chat's terminal actually started, when the id the chat picked for it
-   * did not take.
-   *
-   * A chat names its session before launching (see newSession), so this normally has
-   * nothing to do. The launch chain can still fall through to a bare `claude` — a CLI too
-   * old to know `--session-id`, or a terminal started by a build that predates the
-   * pinning — and then the CLI invents an id the app was never told. The chat is left
-   * holding an id that names no live process: no transcript, no title, no running dot,
-   * and no way back, because nothing about that chat ever changes again.
-   *
-   * The link is descent: the pty is our own child, so the `claude` under it is that
-   * chat's and nothing else is. Main does the matching (session-adoption.ts) and refuses
-   * to guess when two live sessions share one terminal.
-   *
-   * Only for chats with no `claudeSessionId` of their own. A chat that has one launched
-   * its terminal with `--resume` against a real conversation; rewriting its identity from
-   * the process table, on the strength of a resume that appears to have failed, risks
-   * pointing it at someone else's transcript to fix a missing dot.
-   */
-  const adoptTriedRef = useRef<Map<string, number>>(new Map())
-  useEffect(() => {
-    if (!liveSessions.length) return
-    const claimedBy = (ccId: string | undefined): boolean =>
-      !!ccId &&
-      sessionsRef.current.some((s) => s.claudeSessionId === ccId || s.terminalSessionId === ccId)
-    // Nothing unclaimed is running, so nothing can be adopted — leave without paying for
-    // the process-table read this would otherwise lead to.
-    if (!liveSessions.some((l) => !l.foreign && !claimedBy(l.sessionId))) return
-
-    const now = Date.now()
-    const orphans = sessionsRef.current.filter(
-      (s) =>
-        s.hasTerminalActivity &&
-        !s.claudeSessionId &&
-        !s.wslDistro &&
-        !s.remoteHostId &&
-        !liveSessions.some((l) => l.sessionId === s.terminalSessionId) &&
-        // Throttled per chat, well above the 6s poll: a chat whose terminal is closed
-        // stays orphaned forever by definition, and retrying it every tick would make a
-        // permanent background cost out of a one-off repair.
-        now - (adoptTriedRef.current.get(s.id) ?? 0) > ADOPT_RETRY_MS
-    )
-    if (!orphans.length) return
-    for (const s of orphans) adoptTriedRef.current.set(s.id, now)
-
-    const chatOf = new Map(orphans.map((s) => [chatTerminalId(s.id), s.id]))
-    window.electronAPI.ccAdoptSessions([...chatOf.keys()]).then((found) => {
-      for (const [terminalId, ccId] of Object.entries(found)) {
-        const chatId = chatOf.get(terminalId)
-        // Re-checked here rather than above: this resolves a round later, and a chat
-        // that claimed this id in the meantime (a transcript sync landing, say) owns it.
-        if (!chatId || claimedBy(ccId)) continue
-        adoptSessionId(chatId, ccId)
-      }
-    }).catch(() => {
-      // Nothing adopted this round; the throttle above decides when to try again.
-    })
-  }, [liveSessions, adoptSessionId])
-
-  /**
-   * What the sidebar shows as running: any chat whose Claude Code session the registry
-   * reports busy, or whose terminal is producing output.
-   */
-  const displayRunningIds = useMemo(() => {
-    const out = new Set<string>()
-    if (!liveBusyIds.size && !busyTerminalIds.size) return out
-    for (const s of sessions) {
-      const ccId = s.claudeSessionId || s.terminalSessionId
-      if (ccId && liveBusyIds.has(ccId)) out.add(s.id)
-      // Where Claude Code reports its own status that remains the more precise answer,
-      // and this is here to cover the chats it says nothing about — every codex and
-      // Antigravity terminal, and any Claude one whose registry entry could not be read.
-      else if (busyTerminalIds.has(chatTerminalId(s.id))) out.add(s.id)
-    }
-    return out
-  }, [liveBusyIds, busyTerminalIds, sessions])
-
+  const { liveSessions, busyTerminalIds, displayRunningIds, attentionIds } = useTerminalActivity({
+    approvalQueue,
+    sessions,
+    sessionsRef,
+    adoptSessionId
+  })
   // Chats on the window-wide pending bar: waiting on you, working, or finished during this
   // run of the app and not read yet (see selectPending for the rules). The chat you're
   // already looking at is left out — you can see it, so listing it is just noise.
@@ -2641,9 +1869,6 @@ export default function App() {
   const reportOpsRunning = useCallback((id: string) => setOpsRunning((prev) => markOpsRunning(prev, id)), [])
   useEffect(() => window.electronAPI.onTerminalExit((e) => setOpsRunning((prev) => markOpsEnded(prev, e.id))), [])
   const opsSummary = summarizeOpsRunning(opsRunning, approvalQueue)
-  useEffect(() => {
-    if (view === 'assistant' && assistantGate === false) setView('home')
-  }, [view, assistantGate])
   // The tabs: every running intervention, plus the one on screen even once it has ended
   // (Stop keeps it there, greyed); it drops out when the operator leaves it.
   const opsOnScreenId = view === 'ops-workspace' && opsWorkspace ? opsTerminalIdFor(opsWorkspace) : null
@@ -2971,86 +2196,10 @@ export default function App() {
     [startTerminal]
   )
 
-  const handleSetDefaultModel = async (modelId: string) => {
-    setDefaultModel(modelId)
-    await window.electronAPI.setDefaultModel(modelId)
-  }
 
-  // Switching an agent CLI on or off (Settings → General). Main answers with the default
-  // model too, which it moves when the CLI going off was the default's own; the model list
-  // is read again because it only holds the CLIs that are on.
-  const handleSetProviderEnabled = async (id: ProviderId, on: boolean) => {
-    const res = await window.electronAPI.setProviderEnabled(id, on)
-    setEnabledProviders(res.providers)
-    setDefaultModel(res.defaultModel)
-    const nextModels = await window.electronAPI.getModels()
-    setModels(nextModels)
-    // An untouched draft is what New chat reuses (see blankDraft), so one left on the CLI
-    // just switched off would start the next chat on it. It moves to the new default.
-    const nextProvider = provOf(nextModels, res.defaultModel)
-    if (!on && nextProvider !== id) {
-      setSessions((prev) =>
-        prev.map((s) =>
-          isUnstarted(s) && sessionProvider(s) === id ? { ...s, provider: nextProvider, model: res.defaultModel } : s
-        )
-      )
-    }
-  }
+  useGlobalShortcuts({ setPaletteOpen, setShortcutsOpen, createSessionRef, panesRef, activeIdRef, setFocus, closePane })
 
-  const updateUi = async (patch: UiPrefsPatch) => {
-    const next = await window.electronAPI.setUiPrefs(patch)
-    setUi(next)
-    applyUi(next)
-  }
-
-  // Global shortcuts: Ctrl/Cmd-K toggles the command palette, Ctrl/Cmd-N starts a new
-  // chat, Ctrl/Cmd-/ shows the shortcut sheet, Ctrl/Cmd-1..3 focuses a pane by position,
-  // Ctrl/Cmd-Shift-W closes the focused pane. Anything added here belongs in
-  // lib/shortcuts.ts too — that is what the sheet reads, and it cannot tell that a key
-  // has moved. None of these filter by event target (matching Ctrl-K/N above) — none of them
-  // type a literal character, so stealing them from a focused input/textarea/xterm is
-  // harmless, and bubbling order means xterm's own handler (on the terminal element)
-  // already ran by the time this window-level listener sees the event.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setPaletteOpen((v) => !v)
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
-        e.preventDefault()
-        createSessionRef.current()
-      } else if ((e.metaKey || e.ctrlKey) && e.key === '/') {
-        // Toggles, like the palette: the same key that asked for the sheet puts it away.
-        e.preventDefault()
-        setShortcutsOpen((v) => !v)
-      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && ['1', '2', '3'].includes(e.key)) {
-        // Focus the 1st/2nd/3rd pane by position. A no-op past the end of `panes`
-        // (e.g. Ctrl+3 with a single pane open) — nothing to focus, so don't preventDefault
-        // and let the key fall through to whatever's typing it.
-        const pane = panesRef.current[Number(e.key) - 1]
-        if (pane) {
-          e.preventDefault()
-          setFocus(pane.sessionId)
-        }
-      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'w') {
-        // Close the focused pane only — just removes it from the layout, same as the
-        // sidebar's close affordance; the session/chat itself is untouched. Closing the
-        // last remaining pane correctly lands back on the welcome pane (closePane's job).
-        if (activeIdRef.current) {
-          e.preventDefault()
-          closePane(activeIdRef.current)
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
-  // Track window maximize state for the custom title bar (icon + corner rounding).
-  useEffect(() => {
-    window.electronAPI.windowIsMaximized().then(setMaximized)
-    return window.electronAPI.onWindowMaximized(setMaximized)
-  }, [])
+  const maximized = useWindowChrome()
 
   const paletteItems: CommandItem[] = useMemo(() => {
     const items: CommandItem[] = []
