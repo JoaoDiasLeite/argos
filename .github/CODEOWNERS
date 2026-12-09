@@ -17,6 +17,9 @@
 
 # Process boundary and IPC surface
 /src/main/index.ts              @JoaoDiasLeite
+/src/main/main-window.ts        @JoaoDiasLeite
+/src/main/*-ipc.ts              @JoaoDiasLeite
+/src/main/ipc-registration*.ts  @JoaoDiasLeite
 /src/preload/                   @JoaoDiasLeite
 /src/main/window-security.ts    @JoaoDiasLeite
 /src/shared/                    @JoaoDiasLeite
