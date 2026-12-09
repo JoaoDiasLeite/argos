@@ -30,6 +30,7 @@ const CHANGELOG: Entry[] = [
           'Commands that reach the network, such as a TLS check or a name lookup, ask you first, even during a read-only diagnosis.',
           'Secrets in a command (passwords, tokens, keys, credentials in URLs) are masked in the server’s syslog line and in the ledger. Both carry a short hash so the two records still match.',
           'The scripts that read a database or the environment show the model only the shape of what they find: column names and a row count, whether a variable is set, queries without their values. Seeing the real values always asks you first, whatever the runbook says.',
+          'A masked database query reports its rows as a band (0, 1, 2 to 10, 11 to 100, more than 100) and a masked variable its length as a band; the exact values come only with an approved reveal.',
           'A command you approved runs once: the sudo password is asked for only when sudo refused before running anything.',
           'A command the agent proposes for you to run is checked as the command it really runs, through wrappers and shells, and one that hides what it runs is refused.',
           'Passwords on the command line of more database, directory and registry clients are masked in the syslog line and in the ledger.',
@@ -56,6 +57,7 @@ const CHANGELOG: Entry[] = [
         items: [
           'The chat list can be used with the keyboard: arrow keys, Home and End move between chats, Enter opens, F2 renames and Delete deletes. Each row also states its state in words for screen readers.',
           'Deleting a chat that is running or waiting on an approval asks first.',
+          'The command palette, deleting a chat and closing server tabs act on what is on screen now, and an approval already answered no longer comes back after a reload.',
           'When the CLI a chat needs is not installed, the terminal names it and shows the command that installs it.',
           'Antigravity asks before running its installer, showing the exact command, and remembers your answer if you agree.',
           'Opening Home no longer piles up git processes or blank console windows on Windows.'
@@ -92,7 +94,7 @@ const CHANGELOG: Entry[] = [
           'On Linux, Argos finds CLIs installed through your shell’s rc files (nvm, fnm, volta, asdf), even when started from a launcher or an AppImage.',
           'Saved servers, credentials, keys and the ledger are stored with private file modes, and Linux without a keyring is reported as not encrypted, with the keyring to install.',
           'Git, the agent CLIs and other programs Argos starts are resolved from PATH or System32 only, never from the current folder.',
-          'Sprint backfill runs with only the forge’s read tools, and the Planner’s assist, standup and backfill give up after a timeout.',
+          'Sprint backfill and the standup run with only the forge’s read tools on every provider and in WSL. With Codex or Antigravity as the provider they run on Claude Code and say so, or are refused when that is not possible. The Planner’s assist, standup and backfill give up after a timeout.',
           'Terminals on SSH servers ignore clipboard writes sent by the server.'
         ]
       }
