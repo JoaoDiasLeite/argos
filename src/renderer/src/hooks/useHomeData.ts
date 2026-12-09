@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import type { ApprovalRequest, GitFile, LiveSession, ModelInfo, ProviderId, Session } from '../types'
+import type { ApprovalRequest, GitFile, LiveSession, ProviderId, Session } from '../types'
 import type { View } from '../components/NavRail'
 import type {
   HomeAttention,
@@ -52,8 +52,6 @@ export function useHomeData({
   displayRunningIds,
   attentionIds,
   liveSessions,
-  models,
-  defaultModel,
   defaultProvider,
   accounts,
   codexAccounts,
@@ -77,8 +75,6 @@ export function useHomeData({
   displayRunningIds: Set<string>
   attentionIds: Set<string>
   liveSessions: LiveSession[]
-  models: ModelInfo[]
-  defaultModel: string
   defaultProvider: ProviderId
   accounts: Accounts['accounts']
   codexAccounts: Accounts['codexAccounts']
@@ -254,7 +250,7 @@ export function useHomeData({
         startedAt: l.startedAt
       }))
     return [...chats, ...cli]
-  }, [sessions, displayRunningIds, attentionIds, liveSessions, models, defaultModel])
+  }, [sessions, displayRunningIds, attentionIds, liveSessions, t])
 
   // gitStatus per homeRepoEntries, kept apart from name resolution below: this effect
   // should only re-run when the entries themselves change, not every time a repo name

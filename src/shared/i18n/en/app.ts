@@ -25,6 +25,7 @@ export default {
   'views.ops': 'Interventions',
   'saveFailed': 'Session could not be saved',
   'home.chatFallback': 'Chat',
+  'home.waitingForYou': 'waiting for you',
   'home.statusError': 'Could not read status',
   'palette.newTerminal': 'New terminal',
   'palette.shortcuts': 'Keyboard shortcuts',

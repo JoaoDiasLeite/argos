@@ -117,7 +117,7 @@ export function useOpsInterventions({
       name: label.title,
       tag: label,
       tooltip: label.tooltip,
-      detail: waiting ? 'waiting for you' : undefined,
+      detail: waiting ? t('app.home.waitingForYou') : undefined,
       waiting
     }))
   // Forget an ended intervention once it is off screen: there is no tab left to reach it.

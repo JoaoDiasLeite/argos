@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
+import { seedValue } from '../lib/seed-merge-pure'
 import type { CCAccountStatus, PlanUsageReport, ProviderAccountStatus, ProviderId, Session } from '../types'
 import { useEnabledProviders } from '../lib/cli-providers'
 import { accountSwitched, isUnstarted, type AccountDefaults } from '../lib/account-scope'
@@ -100,9 +101,15 @@ export function useAccounts({
   }, [defaultsKnown, defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId, resetPanes])
 
   useEffect(() => {
-    const offPlan = window.electronAPI.onPlanUsage(setPlanReport)
+    // Subscribe first, then prime; a report the watcher pushed meanwhile is newer than the
+    // read that was already in flight, so it is kept.
+    let pushed = false
+    const offPlan = window.electronAPI.onPlanUsage((report) => {
+      pushed = true
+      setPlanReport(report)
+    })
     // Prime the badge without waiting for the watcher's first (~30s) tick.
-    window.electronAPI.ccPlanUsage(false).then(setPlanReport).catch(() => {})
+    window.electronAPI.ccPlanUsage(false).then((report) => setPlanReport((cur) => seedValue(cur, report, pushed))).catch(() => {})
     return () => {
       offPlan()
     }

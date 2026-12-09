@@ -26,6 +26,21 @@ export function useServerSessions({
   // sessions open at once; the strip groups them per target.
   const [serverSessions, setServerSessions] = useState<ServerSession[]>([])
   const [activeServerSessionId, setActiveServerSessionId] = useState<string | null>(null)
+  // What the handlers below read instead of their closure: a tab button's handler can be
+  // a render old, and two clicks in one batch both see the same list. Assigned during
+  // render; the writers below also advance it at once, so a second call in the same batch
+  // starts from what the first left.
+  const serverSessionsRef = useRef(serverSessions)
+  serverSessionsRef.current = serverSessions
+  const activeServerSessionIdRef = useRef(activeServerSessionId)
+  activeServerSessionIdRef.current = activeServerSessionId
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const addServerSession = (session: ServerSession) => {
+    const next = [...serverSessionsRef.current, session]
+    serverSessionsRef.current = next
+    setServerSessions(next)
+  }
   /** Per-session connection state, reported up by RemoteSessionView. Drives the Remote &
    *  WSL list's status dots: an open tab proves nothing on its own, since the connection
    *  may have been refused. */
@@ -42,7 +57,7 @@ export function useServerSessions({
    */
   const openServerSession = (target: RemoteTarget, newSession = false) => {
     const groupKey = serverGroupKey(target)
-    const existing = serverSessions.filter((s) => s.groupKey === groupKey)
+    const existing = serverSessionsRef.current.filter((s) => s.groupKey === groupKey)
     if (!newSession && existing.length > 0) {
       setActiveServerSessionId(existing[existing.length - 1].id)
       setView('remote-session')
@@ -56,7 +71,7 @@ export function useServerSessions({
     seqCounterRef.current[groupKey] = seq
     const id = `${groupKey}#${seq}`
     const title = target.kind === 'ssh' ? target.host.name : target.distro
-    setServerSessions((prev) => [...prev, { id, groupKey, target, title, seq }])
+    addServerSession({ id, groupKey, target, title, seq })
     setActiveServerSessionId(id)
     setView('remote-session')
   }
@@ -70,7 +85,7 @@ export function useServerSessions({
     const id = `${groupKey}#${seq}`
     const target: ServerTarget = host ? { kind: 'ssh', host } : { kind: 'local' }
     const session: ServerSession = { id, groupKey, target, title: name, seq, container: { target: container, name, mode } }
-    setServerSessions((prev) => [...prev, session])
+    addServerSession(session)
     setActiveServerSessionId(id)
     setView('remote-session')
   }
@@ -83,10 +98,11 @@ export function useServerSessions({
   // triggers its remoteShellKill/terminalKill cleanups). Falls back to an adjacent remaining
   // tab, or back to the Remote & WSL list if none are left.
   const closeServerSession = (id: string) => {
-    const idx = serverSessions.findIndex((s) => s.id === id)
+    const current = serverSessionsRef.current
+    const idx = current.findIndex((s) => s.id === id)
     if (idx === -1) return
-    const closed = serverSessions[idx]
-    const next = serverSessions.filter((s) => s.id !== id)
+    const closed = current[idx]
+    const next = current.filter((s) => s.id !== id)
 
     // The ssh2 connection is per HOST and shared by every session on it (SFTP and each
     // shell channel ride the same client — see getRemoteClient in main/sftp.ts), so it can
@@ -99,19 +115,21 @@ export function useServerSessions({
       if (!stillUsed) window.electronAPI.sftpDisconnect(hostId)
     }
 
+    serverSessionsRef.current = next
     setServerSessions(next)
     setServerSessionStatus((prev) => {
       const { [id]: _gone, ...rest } = prev
       return rest
     })
-    if (activeServerSessionId === id) {
+    if (activeServerSessionIdRef.current === id) {
       const fallback = next[idx] ?? next[idx - 1] ?? null
-      setActiveServerSessionId(fallback ? fallback.id : null)
+      activeServerSessionIdRef.current = fallback ? fallback.id : null
+      setActiveServerSessionId(activeServerSessionIdRef.current)
       // Nothing left to show → leave the (now empty) session layer. Only when we're
       // actually in it: the same close button also sits in the inline strip on the
       // Servers screens, and closing a tab from there shouldn't yank the user off
       // whichever Servers screen they're on.
-      if (!fallback && view === 'remote-session') setView('remote')
+      if (!fallback && viewRef.current === 'remote-session') setView('remote')
     }
   }
 

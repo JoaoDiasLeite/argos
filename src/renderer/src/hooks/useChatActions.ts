@@ -6,7 +6,8 @@ import type { useAppNavigation } from './useAppNavigation'
 import type { useChatSessions } from './useChatSessions'
 import type { usePanes } from './usePanes'
 import type { usePopouts } from './usePopouts'
-import { acctOf, nextChatAfterClose, isUnstarted, sessionProvider, AccountDefaults } from '../lib/account-scope'
+import { acctOf, isUnstarted, sessionProvider, AccountDefaults } from '../lib/account-scope'
+import { planAfterDelete } from '../lib/delete-plan-pure'
 import { parseWslUnc } from '../lib/project-key'
 import { chatTerminalId } from '../lib/terminal-id'
 import { installEditingKeys } from '../lib/clipboard-paste'
@@ -69,7 +70,6 @@ export function useChatActions({
   sessionsRef,
   setTerminalPrompts,
   activeSession,
-  activeId,
   activeIdRef,
   visibleIdsRef,
   setActiveId,
@@ -100,7 +100,6 @@ export function useChatActions({
   sessionsRef: Chats['sessionsRef']
   setTerminalPrompts: Chats['setTerminalPrompts']
   activeSession: Session | undefined
-  activeId: string
   activeIdRef: MutableRefObject<string>
   visibleIdsRef: MutableRefObject<Set<string>>
   setActiveId: Popouts['openInFocused']
@@ -185,7 +184,9 @@ export function useChatActions({
       window.electronAPI.saveSession(s)
       return s.id
     },
-    [models, defaultModel]
+    // defaultProvider is the only default it reads: it is derived from the model, so the
+    // two used to stand in for it here.
+    [defaultProvider]
   )
 
   // The quick launcher and the tray: a terminal where the active chat runs, on its CLI and
@@ -327,36 +328,17 @@ export function useChatActions({
     // chat is what finally tears its pty down — otherwise it would linger until app quit.
     await window.electronAPI.terminalKill(chatTerminalId(id))
     await window.electronAPI.deleteSession(id)
-    setSessions((prev) => {
-      const next = prev.filter((s) => s.id !== id)
-      const closed = prev.find((s) => s.id === id)
-      // Land on another chat of the same account, or the welcome pane — no auto-draft.
-      // Never the first chat in the list: the active chat decides the sidebar's account,
-      // so that would switch accounts just for closing a chat.
-      if (activeId === id) {
-        const defaults: AccountDefaults = { defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId }
-        const successor = (closed && nextChatAfterClose(closed, next, defaults)?.id) || ''
-        // Whatever happens, no pane may be left pointed at a chat that no longer exists.
-        if (!successor) {
-          // Nothing to land on: the pane goes (with a single pane, exactly the old
-          // setActiveId('')).
-          closePane(id)
-        } else if (visibleIdsRef.current.has(successor)) {
-          // The successor is already on screen in another pane, so opening it here would
-          // only move the focus and orphan this one — close this pane, then focus it.
-          closePane(id)
-          setActiveId(successor)
-        } else {
-          // The successor takes this pane over in place, keeping its position.
-          setActiveId(successor)
-        }
-      } else {
-        // Not the chat you were typing in, but it may still have been on screen in another
-        // pane — closePane is a no-op when no pane shows it.
-        closePane(id)
-      }
-      return next
-    })
+    // Decided now, from the state as it is after the awaits above: `activeId` in this closure
+    // is from before them, and the chat on screen may have changed while the terminal died.
+    // The pane changes run here, not inside the state updater, which React may call twice
+    // and which must stay free of side effects.
+    const defaults: AccountDefaults = { defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId }
+    const plan = planAfterDelete(id, activeIdRef.current, sessionsRef.current, visibleIdsRef.current, defaults)
+    // No pane may be left pointed at a chat that no longer exists. With a single pane, the
+    // first case is exactly the old setActiveId('').
+    if (plan.closePane) closePane(id)
+    if (plan.focus) setActiveId(plan.focus)
+    setSessions((prev) => prev.filter((s) => s.id !== id))
   }
 
   // Leave the terminal that IS the chat. Unlike unmounting the pane,
