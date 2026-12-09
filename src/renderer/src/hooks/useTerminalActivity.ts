@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { ApprovalRequest, LiveSession, Session } from '../types'
 import { chatTerminalId, sessionIdFromTerminalId } from '../lib/terminal-id'
+import { seedIdSet } from '../lib/seed-merge-pure'
 import { agyLinkDirty, codexLinkDirty } from '../lib/thread-link-dirty'
 
 /**
@@ -100,15 +101,14 @@ export function useTerminalActivity({
   const [busyTerminalIds, setBusyTerminalIds] = useState<Set<string>>(new Set())
   useEffect(() => {
     let alive = true
-    // Seeded like the busy set, and for the same reason: the notification that raised the
-    // mark was emitted once, so a window that opens after it would never hear about a chat
-    // already parked on an approval.
-    window.electronAPI.terminalWaitingList().then((ids) => {
-      if (alive && ids.length) setWaitingTerminalIds((prev) => new Set([...prev, ...ids]))
-    }).catch(() => {
-      // No seed just means the mark waits for the next notification.
-    })
+    // Terminals a notification named since the subscription: the seed below is a snapshot
+    // taken before it and must not overwrite what they said (see seedIdSet).
+    const touched = new Set<string>()
+    // Subscribe first, then seed. Seeded like the busy set, and for the same reason: the
+    // notification that raised the mark was emitted once, so a window that opens after it
+    // would never hear about a chat already parked on an approval.
     const off = window.electronAPI.onTerminalNotify(({ id, waiting }) => {
+      touched.add(id)
       setWaitingTerminalIds((prev) => {
         if (prev.has(id) === waiting) return prev
         const next = new Set(prev)
@@ -117,6 +117,11 @@ export function useTerminalActivity({
         return next
       })
     })
+    window.electronAPI.terminalWaitingList().then((ids) => {
+      if (alive && ids.length) setWaitingTerminalIds((prev) => seedIdSet(prev, ids, touched))
+    }).catch(() => {
+      // No seed just means the mark waits for the next notification.
+    })
     return () => {
       alive = false
       off()
@@ -124,15 +129,13 @@ export function useTerminalActivity({
   }, [])
   useEffect(() => {
     let alive = true
-    // Seeded as well as subscribed: transitions only start arriving once this listener is
+    // Terminals a transition named since the subscription; the seed must not overwrite them.
+    const touched = new Set<string>()
+    // Subscribed as well as seeded: transitions only start arriving once this listener is
     // registered, so without the seed a chat that was already working when the window
     // opened would stay dark until it happened to change state.
-    window.electronAPI.terminalBusyList().then((ids) => {
-      if (alive && ids.length) setBusyTerminalIds(new Set(ids))
-    }).catch(() => {
-      // No seed just means the first transition is what lights the chat up.
-    })
     const off = window.electronAPI.onTerminalBusy(({ id, busy }) => {
+      touched.add(id)
       // Every transition is a moment a Codex chat may have gained a conversation: the
       // start of a turn creates one, and the end of a turn guarantees it is recorded.
       // Linking is gated on this so an idle terminal never spawns an app-server — see
@@ -149,6 +152,11 @@ export function useTerminalActivity({
         else next.delete(id)
         return next
       })
+    })
+    window.electronAPI.terminalBusyList().then((ids) => {
+      if (alive && ids.length) setBusyTerminalIds((prev) => seedIdSet(prev, ids, touched))
+    }).catch(() => {
+      // No seed just means the first transition is what lights the chat up.
     })
     return () => {
       alive = false

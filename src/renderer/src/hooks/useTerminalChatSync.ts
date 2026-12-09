@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
-import type { ModelInfo, Session } from '../types'
+import type { Session } from '../types'
 import { parseWslUnc } from '../lib/project-key'
 import { sessionProvider } from '../lib/account-scope'
 import { NEW_CHAT_NAME } from '../lib/chat-name'
@@ -19,8 +19,6 @@ export function useTerminalChatSync({
   poppedOutRef,
   activeId,
   visibleKey,
-  models,
-  defaultModel,
   codexDefaultAccountId
 }: {
   sessionsRef: MutableRefObject<Session[]>
@@ -29,9 +27,6 @@ export function useTerminalChatSync({
   poppedOutRef: MutableRefObject<ReadonlySet<string>>
   activeId: string
   visibleKey: string
-  // Not read by the syncs: they sit in the link callbacks' dependencies, as they did in App.
-  models: ModelInfo[]
-  defaultModel: string
   codexDefaultAccountId: string | undefined
 }): void {
   // Read each terminal chat's transcript from disk once the CLI it launched has written
@@ -231,7 +226,7 @@ export function useTerminalChatSync({
         return next
       })
     }
-  }, [models, defaultModel, codexDefaultAccountId])
+  }, [codexDefaultAccountId])
 
   /**
    * The same for Antigravity terminal chats: `agy` takes no id for a new conversation
@@ -290,7 +285,7 @@ export function useTerminalChatSync({
       }
       return next
     })
-  }, [models, defaultModel])
+  }, [])
 
   // Runs on the same cadence, and for the same reason, as the transcript sync below: a
   // chat left working in the background has to catch up without being looked at. The

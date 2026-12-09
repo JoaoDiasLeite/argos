@@ -26,6 +26,7 @@ const app: Record<keyof typeof en, string> = {
   'views.ops': 'Intervenções',
   'saveFailed': 'Não foi possível guardar a sessão',
   'home.chatFallback': 'Chat',
+  'home.waitingForYou': 'à tua espera',
   'home.statusError': 'Não foi possível ler o estado',
   'palette.newTerminal': 'Novo terminal',
   'palette.shortcuts': 'Atalhos de teclado',

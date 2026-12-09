@@ -320,7 +320,6 @@ export default function App() {
     sessionsRef,
     setTerminalPrompts,
     activeSession,
-    activeId,
     activeIdRef,
     visibleIdsRef,
     setActiveId,
@@ -370,8 +369,6 @@ export default function App() {
     poppedOutRef,
     activeId,
     visibleKey,
-    models,
-    defaultModel,
     codexDefaultAccountId
   })
 
@@ -392,7 +389,6 @@ export default function App() {
     seenKey,
     displayRunningIds,
     attentionIds,
-    models,
     accounts,
     codexAccounts,
     geminiAccounts,
@@ -427,8 +423,6 @@ export default function App() {
     displayRunningIds,
     attentionIds,
     liveSessions,
-    models,
-    defaultModel,
     defaultProvider,
     accounts,
     codexAccounts,
@@ -539,9 +533,18 @@ export default function App() {
 
   const maximized = useWindowChrome()
 
+  // The palette's rows are memoised on the data they show, but what they run must be the
+  // latest: goToView closes over `view` (Chat while in Chat toggles the list instead of
+  // navigating) and the others over the defaults. Called through refs, the rows never go
+  // stale and the list is not rebuilt for every navigation.
+  const goToViewRef = useRef(goToView)
+  goToViewRef.current = goToView
+  const switchDefaultAccountRef = useRef(switchDefaultAccount)
+  switchDefaultAccountRef.current = switchDefaultAccount
+
   const paletteItems: CommandItem[] = useMemo(() => {
     const items: CommandItem[] = []
-    items.push({ id: 'new', title: t('app.palette.newTerminal'), group: t('app.palette.groupActions'), subtitle: '⌘N', run: createSession })
+    items.push({ id: 'new', title: t('app.palette.newTerminal'), group: t('app.palette.groupActions'), subtitle: '⌘N', run: () => createSessionRef.current() })
     items.push({
       id: 'shortcuts',
       title: t('app.palette.shortcuts'),
@@ -567,7 +570,7 @@ export default function App() {
         id: `view:${v}`,
         title: t('app.palette.goTo', { view: t(label) }),
         group: t('app.palette.groupViews'),
-        run: () => goToView(v)
+        run: () => goToViewRef.current(v)
       })
     }
     items.push({ id: 'settings', title: t('app.palette.openSettings'), group: t('app.palette.groupViews'), run: () => setView('settings') })
@@ -602,7 +605,7 @@ export default function App() {
         title: t('app.palette.switchAccount', { name: a.name }),
         subtitle: a.loggedIn ? a.email ?? t('app.palette.accountNewChats') : t('app.palette.accountNotLoggedIn'),
         group: t('app.palette.groupSwitchAccount'),
-        run: () => switchDefaultAccount(a.id)
+        run: () => switchDefaultAccountRef.current(a.id)
       })
     }
     return items

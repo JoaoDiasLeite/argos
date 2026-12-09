@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
-import type { CCAccountStatus, ModelInfo, ProviderAccountStatus, ProviderId, Session } from '../types'
+import type { CCAccountStatus, ProviderAccountStatus, ProviderId, Session } from '../types'
 import type { PendingRun } from '../components/PendingRuns'
 import type { useT } from '../i18n'
 import { acctOf, originOf, sessionProvider, type AccountDefaults } from '../lib/account-scope'
@@ -20,7 +20,6 @@ export function usePendingRuns({
   seenKey,
   displayRunningIds,
   attentionIds,
-  models,
   accounts,
   codexAccounts,
   geminiAccounts,
@@ -38,8 +37,6 @@ export function usePendingRuns({
   seenKey: string
   displayRunningIds: Set<string>
   attentionIds: Set<string>
-  // Not read: it sits in the pending list's dependencies, as it did in App.
-  models: ModelInfo[]
   accounts: CCAccountStatus[]
   codexAccounts: ProviderAccountStatus[]
   geminiAccounts: ProviderAccountStatus[]
@@ -129,7 +126,7 @@ export function usePendingRuns({
     finishedRunIds,
     attentionIds,
     seenIds,
-    models,
+    t,
     accounts,
     defaultAccountId,
     codexAccounts,
