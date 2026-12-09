@@ -1,14 +1,7 @@
 // First, before anything reads userData: dev moves it aside. See dev-instance.ts.
-import { isDevInstance, syncDevFromProd } from './dev-instance'
-import { listExportCandidates, exportProfile, previewImport, applyImport } from './profile-transfer'
-import type { ExportRequest, ImportRequest } from '../shared/profile-transfer'
-import { isProviderId } from '../shared/providers'
-import { app, BrowserWindow, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, nativeImage, powerMonitor, session, shell, systemPreferences } from 'electron'
-import { join } from 'path'
+import { isDevInstance } from './dev-instance'
+import { app, ipcMain, dialog, Notification, globalShortcut, Menu, MenuItemConstructorOptions, clipboard, nativeTheme, powerMonitor, session, shell, systemPreferences } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { appIconPath } from './app-icon'
-import { hardenWebContents } from './window-security'
-import { readClipboardFiles } from './clipboard-files'
 import { resolvePolicy } from './ai-policy'
 import { getEngine } from './providers/registry'
 import { collectText } from './providers/collect'
@@ -19,52 +12,17 @@ import * as os from 'os'
 import { randomUUID } from 'crypto'
 import {
   loadAuthState,
-  setMode,
-  setApiKey,
-  getApiKey,
-  getAuthStatus,
-  buildSubprocessEnv,
-  AuthMode
+  buildSubprocessEnv
 } from './auth'
-import { loadConfig, getConfig, isProviderEnabled, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
-import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
-import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
+import { loadConfig, getConfig, reresolveUiPrefs, noteCliUpdateFailures, opsDir, opsDirsView, providerFor } from './config'
+import { buildModelsCatalog } from './models-catalog'
+import { runCliUpdates } from './cli-updates'
 import { cliFailureNotice, failureSignature } from './cli-updates-pure'
 import {
-  getAllProjects,
-  listSessions,
-  readChatTranscript,
-  getUsage,
-  listSources,
-  searchSessions,
-  readSessionPeek,
   localTranscriptExists
 } from './claude-data'
-import { writeTagsForSession } from './tags-sweep'
-import {
-  archiveSession,
-  deleteSession,
-  moveSession,
-  renameSession,
-  renameChatSession,
-  unarchiveSession
-} from './session-lifecycle'
-import { deleteProject, moveProjectFolder } from './project-lifecycle'
-import { listLiveSessions } from './live-sessions'
-import { adoptTerminalSessions } from './session-adoption'
-import {
-  deleteLabel,
-  foldIn,
-  getLabels,
-  labelUsage,
-  mergeLabel,
-  renameLabel,
-  setLabelColor
-} from './labels'
 import {
   listMcpServers,
-  upsertGlobalMcpServer,
-  removeGlobalMcpServer,
   mcpServersForProject
 } from './mcp'
 import { getWeek, saveWeek, WeekPlan } from './planner'
@@ -88,93 +46,25 @@ import {
 } from './sprint-backfill-run-pure'
 import { Forge, forgeFromRemote, pickForgeServer } from './forge-pure'
 import {
-  getStatus,
   getLog,
-  getRepoName,
-  getRemoteUrl,
-  getFileDiff
+  getRemoteUrl
 } from './git'
 import {
-  listHosts,
-  saveHost,
-  deleteHost,
-  getHost,
-  testConnection,
-  testClaude,
-  askAgainAboutHostKeys,
-  secretStorageState,
-  listCredentials,
-  saveCredential,
-  deleteCredential,
-  getStoredCredential,
-  hostIdsUsingCredential,
-  listGroups,
-  saveGroup,
-  deleteGroup,
-  getStoredGroup,
-  hostIdsInheritingGroup,
-  hostIdsTakingGroupJumpOf,
-  getJumpFor,
-  hostIdsBehindGateway,
-  SshHostInput,
-  type SshCredentialInput,
-  type SshGroupInput
+  listHosts
 } from './ssh'
-import { toPublicHost } from './ssh-host-pure'
-import { credentialConnectionChanged, hostConnectionChanged } from './ssh-credential-pure'
-import { listSshKeys, generateKey } from './ssh-keys'
-import { forgetTrustedKey, listTrustedKeys, setHostKeyAuditSink } from './ssh-trust'
-import { hostKeyAuditEvent } from './ssh-trust-pure'
 import { isLabsOn } from './labs'
 import { labsActionAllowed } from './labs-pure'
 import {
-  sftpConnect,
-  sftpList,
-  sftpRead,
-  sftpWrite,
-  sftpMkdir,
-  sftpRename,
-  sftpDelete,
-  sftpDownload,
-  sftpUpload,
-  sftpHistory,
-  sftpDisconnect,
-  sftpForceDisconnect,
-  sftpDisconnectAll,
-  getHostWithSessionSecrets,
-  setHostSecretAsker,
-  type HostSecretAsk
+  sftpDisconnectAll
 } from './sftp'
-import { vpnStatus, vpnSwitch } from './vpn-gateway'
-import { forgetGatewayVpns, knownVpnStates, setVpnChangedSink } from './vpn-exec'
 import {
-  remoteShellCreate,
-  localContainerShellCreate,
-  remoteShellWrite,
-  remoteShellResize,
-  remoteShellKill,
-  remoteShellKillAll,
-  remoteShellSendSecret,
-  remoteShellElevate,
-  setSecretHintSink
+  remoteShellKillAll
 } from './remote-shell'
 import {
-  listActiveForwards,
-  reconcileHostForwards,
-  setForwardsChangedSink,
-  startAutoForwards,
-  startForward,
-  stopAllForwards,
-  stopForward,
-  stopHostForwards
+  stopAllForwards
 } from './port-forwards'
-import { remoteContainers } from './remote-containers'
-import { localContainers } from './local-containers'
-import { composeAction, containerAction, containerStats } from './container-actions'
-import { listDistros, testDistro, testDistroClaude, runWslOneShot, uncToWslPath, wslHistory, wslHome, listWslDriveMap, wslClipboardImageCapable, wslToLinuxPaths, wslShareRoot } from './wsl'
-import { readTextFile, fsWriteFile, fsMkdir, fsRename, fsDelete } from './local-fs'
+import { runWslOneShot, uncToWslPath } from './wsl'
 import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind } from './ops-audit'
-import { HISTORY_RUN_ID_RE } from './ops-briefing-pure'
 import { earlierRunsInScope } from './ops-tools'
 import { handoverFileName } from './ops-handover-pure'
 import { reportFileName } from './ops-report-pure'
@@ -187,7 +77,6 @@ import { builtinRunbookDir } from './ops-builtin'
 import { baseProposal, issueUrl, type BaseProposal } from './ops-proposal-pure'
 import { summarizePolicy } from './ops-policy-pure'
 import { interventionPrompt, referenceLine } from './ops-scope-pure'
-import type { OpsScope } from './ops-types'
 import {
   bridgeSessionFor,
   finishOpsRun,
@@ -203,50 +92,16 @@ import { removeOpsMcpConfig, writeOpsMcpConfig } from './ops-mcp-config'
 import { opsRelayCommand, type OpsCli } from './ops-mcp-config-pure'
 import { OPS_MCP_FLAG, runOpsRelay } from './ops-relay'
 import { OPS_MAX_TIMEOUT_MS } from './ops-types'
-import { posixToWslUnc } from './local-fs-pure'
-import {
-  getHiddenDistros,
-  setDistroHidden,
-  getProjectNames,
-  setProjectName,
-  getFavoriteProjects,
-  setProjectFavorite,
-  setProjectArchived,
-  reloadStore
-} from './store'
-import { getSessionMigration, setSessionMigration } from './store'
-import { migrateLegacySessions, type MigrationState } from './session-migrate'
 import {
   loadAccounts,
-  listAccountStatus,
-  accountConfigDir,
-  addAccount,
-  renameAccount,
-  removeAccount,
-  setDefaultAccount,
-  loginAccount
+  accountConfigDir
 } from './accounts'
 import { repairClaudeCliIfBroken } from './claude-cli'
 import { migrateUserDataDir } from './migrate-userdata'
 import {
   loadProviderAccounts,
-  listProviderAccountStatus,
-  providerAccountEnv,
-  providerAccountConfigDir,
-  addProviderAccount,
-  renameProviderAccount,
-  removeProviderAccount,
-  setDefaultProviderAccount,
-  loginProviderAccount,
-  AgentProvider
+  providerAccountEnv
 } from './provider-accounts'
-import { listCodexThreads } from './codex-threads'
-import { listAgyThreads } from './agy-threads'
-import {
-  pickThreadsForChats,
-  titleForThread,
-  type LinkableChat
-} from './codex-thread-link-pure'
 import {
   busyTerminals,
   waitingTerminals,
@@ -261,23 +116,11 @@ import {
   setTerminalSecretHintSink,
   terminalSendSecret
 } from './terminal'
-import { createOverlayWindow, hideOverlay, toggleOverlay, registerOverlayShortcut, reregisterOverlayShortcut, overlayShortcut } from './overlay'
+import { createOverlayWindow, toggleOverlay, registerOverlayShortcut, overlayShortcut } from './overlay'
 import { createToastWindow, showToast, hideToast, sendToToast } from './toast'
-import {
-  chatPopoutInView,
-  chatPopoutSpec,
-  chatPopoutWindows,
-  closeChatPopout,
-  focusChatPopout,
-  openChatPopout,
-  openChatPopouts,
-  refreshPopoutTitle,
-  updateChatPopout,
-  type ChatPopoutSpec
-} from './chat-popout'
+import { refreshPopoutTitle } from './chat-popout'
 import { noteTerminalBusy } from './run-indicators-pure'
-import { successBadge, errorBadge, approvalBadge } from './badges'
-import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
+import { createTray, quietUntilLabel, refreshTrayMenu } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
 import { registerAssistantIpc } from './assistant-ipc'
 import type { CompanionIntent, PlannerIntent } from './assistant-proposals-pure'
@@ -307,7 +150,6 @@ import { weekSummary, weekSummaryDue } from './companion-week-pure'
 import { QUNS, userNotificationState } from './companion-win32'
 import { activeSprint, activeSprintView, linkedItem, promote, sprintLinks, unlink, withSprintDone } from './companion-promote-pure'
 import {
-  applyCompanionPrefs,
   closeBubble,
   companionShortcut,
   companionVoiceShortcut,
@@ -325,7 +167,6 @@ import {
   popupPetMenu,
   registerCompanionShortcut,
   registerVoiceShortcut,
-  reregisterCompanionShortcut,
   sendToBubble,
   setBubbleSize,
   setCaptureThinking,
@@ -342,11 +183,9 @@ import { MAX_CLIP_BYTES } from './companion-voice-pure'
 import { micAllowedFor, type MicSurface } from './assistant-speech-pure'
 import { cancelVoiceInstall, disposeVoice, installVoiceModels, prepareVoice, setVoiceProgressListener, transcribe, voiceStatus } from './companion-voice'
 import { currentLanguage, t } from './i18n'
-import { initUpdater, getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
+import { initUpdater } from './updater'
 import { liveRunServers, quitConfirmText, quitDecision } from './quit-guard-pure'
-import { getPlanUsageForIpc, startPlanUsageWatcher } from './plan-usage'
-import { getCodexAccountsUsage } from './codex-usage'
-import { getAgyAccountsUsage } from './agy-usage'
+import { startPlanUsageWatcher } from './plan-usage'
 import {
   syncExplorerContextMenu,
   extractLaunchAction,
@@ -358,11 +197,8 @@ import { extendLinuxPath, setOpenAtLogin } from './linux-desktop'
 import { extendDarwinEnv, extendLinuxEnv } from './shell-env'
 import { tightenSecretFiles } from './secret-files'
 import {
-  mainWindowCloseAction,
   microphoneAccessFromStatus,
   microphoneSettingsUrl,
-  shouldStartHidden,
-  trafficLightPosition,
   type MicrophoneAccess
 } from './main-window-pure'
 import { readJsonFile } from './json-file'
@@ -371,13 +207,8 @@ import {
   SessionTarget,
   type NotifyPayload,
   extractDeepLink,
-  hookSettingsBlock,
-  notifyHookCommand,
-  notifyHookInstalled,
   notifyHookMode,
-  parseDeepLink,
-  withNotifyHook,
-  wslHookCommand
+  parseDeepLink
 } from './notify-hook-pure'
 import {
   notifyPayloadFrom,
@@ -385,19 +216,37 @@ import {
   runNotifyShow,
   showHookNotification
 } from './notify-hook'
+import {
+  chatInView,
+  createWindow,
+  flagAttention,
+  getHasTray,
+  getMainWindow,
+  installApplicationMenu,
+  mainWindowInactive,
+  notifyCompanion,
+  registerMainWindowIpc,
+  send,
+  sendToMainWindow,
+  setHasTray,
+  setQuitting,
+  showMainWindow,
+  updateRunIndicators
+} from './main-window'
+import { registerLocalIpc } from './local-ipc'
+import { registerAppIpc } from './app-ipc'
+import { registerCcIpc } from './cc-ipc'
+import { broadcastUiPrefs, registerConfigIpc } from './config-ipc'
+import { chatName, ensureDirs, registerSessionsIpc, sessionsDir, startSessionMigration } from './sessions-ipc'
+import { pendingHostSecretRequests, registerSshIpc } from './ssh-ipc'
+import { registerRemoteSessionIpc } from './remote-session-ipc'
+import { buildAssistPrompt, buildStandupPrompt, extractJson, type PlannerAssistMode } from './planner-ai-pure'
+import { isBuiltinRunbookPath, isRunId, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
 
 // Before anything spawns a CLI: a desktop launcher hands Linux apps the session PATH,
 // which often lacks where claude, codex and gemini are installed.
 extendLinuxPath()
 
-let mainWindow: BrowserWindow | null = null
-// True once the user (or OS) actually intends to exit — lets the close handler
-// distinguish "hide to tray" from a real quit.
-let isQuitting = false
-// Close-to-tray only engages when a tray icon actually exists, so the app can
-// never be stranded running invisibly.
-let hasTray = false
-let trayHintShown = false
 // The companion's reminder timer; started after ready, stopped on will-quit.
 let companionScheduler: CompanionScheduler | null = null
 
@@ -423,10 +272,6 @@ if ((notifyMode || opsMcpMode) && process.platform === 'darwin') {
 }
 
 if (opsMcpMode) void runOpsRelay({ exit: (code) => app.exit(code) })
-
-// The first main window decides startup visibility (--hidden, login item, start
-// minimized); one re-created later (a Dock click after it was destroyed) always shows.
-let firstWindow = true
 
 // Second launches (e.g. clicking the exe while the app lives in the tray) focus
 // the running instance instead of spawning a duplicate. The hook process does its
@@ -463,8 +308,8 @@ if (!notifyMode && !opsMcpMode) {
       }
       // `--toggle` (a hotkey launching the exe): a window already in front of you goes
       // away; one hidden in the tray, minimized or behind another window comes forward.
-      if (hasToggleFlag(commandLine) && mainWindow && !mainWindowInactive()) {
-        mainWindow.minimize()
+      if (hasToggleFlag(commandLine) && getMainWindow() && !mainWindowInactive()) {
+        getMainWindow()!.minimize()
         return
       }
       showMainWindow()
@@ -492,16 +337,6 @@ function openDeepLink(link: string): void {
   else showMainWindow()
 }
 
-function showMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow()
-    return
-  }
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
-  mainWindow.focus()
-}
-
 // Turn a --folder / --new-chat launch (from the Explorer menu, Jump List, or CLI)
 // into a new chat in the renderer. A folder path only rides along if it still exists;
 // otherwise fall through to a plain new chat. sendToMainWindow tolerates a still-
@@ -527,50 +362,6 @@ function runsInFlight(): number {
   return busyTerminalSet.size
 }
 
-// True while the main window is destroyed/hidden/minimized/unfocused. When a run
-// needs attention (approval, completion) in this state we surface it out-of-window
-// via the toast and taskbar so it never stalls invisibly in the tray.
-function mainWindowInactive(): boolean {
-  return (
-    !mainWindow ||
-    mainWindow.isDestroyed() ||
-    !mainWindow.isVisible() ||
-    mainWindow.isMinimized() ||
-    !mainWindow.isFocused()
-  )
-}
-
-/** You are looking at this chat: the main window is active, or the chat's own pop-out is. */
-function chatInView(terminalId: string): boolean {
-  return !mainWindowInactive() || chatPopoutInView(terminalId)
-}
-
-// Taskbar progress: an indeterminate bar while any terminal is working, cleared to
-// none at zero. setProgressBar is a no-op on unsupported platforms — safe to call.
-function updateRunIndicators(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  if (runsInFlight() > 0) mainWindow.setProgressBar(2, { mode: 'indeterminate' })
-  else mainWindow.setProgressBar(-1)
-}
-
-// Attention cue for a state change (run finished / approval pending) that happened
-// while the window wasn't focused: flash the taskbar button and stamp an overlay
-// dot. Cleared on the main window's focus event. All calls are guarded/no-op-safe.
-function flagAttention(kind: 'success' | 'error' | 'approval'): void {
-  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused()) return
-  mainWindow.flashFrame(true)
-  // macOS has no overlay icon: the Dock badge carries the cue (flashFrame bounces it).
-  if (process.platform === 'darwin') {
-    app.dock?.setBadge('•')
-    return
-  }
-  const badge =
-    kind === 'success' ? successBadge() : kind === 'error' ? errorBadge() : approvalBadge()
-  const desc =
-    kind === 'success' ? t('main.taskbar.runFinished') : kind === 'error' ? t('main.taskbar.runFailed') : t('main.taskbar.approvalNeeded')
-  mainWindow.setOverlayIcon(badge, desc)
-}
-
 // Pending toast approvals by id, so the toast stays up until the last one clears.
 const toastApprovals = new Set<string>()
 
@@ -591,246 +382,6 @@ function withdrawToastApprovals(): void {
   for (const id of toastApprovals) sendToToast('approval:resolved', id)
   toastApprovals.clear()
   hideToast()
-}
-
-const sessionsDir = path.join(app.getPath('userData'), 'sessions')
-// Where the pre-2.0 migration puts each SDK chat's transcript, and its original JSON.
-const chatExportsDir = path.join(app.getPath('userData'), 'exports', 'chats')
-const sessionsBackupDir = path.join(app.getPath('userData'), 'sessions-pre-2.0')
-
-function ensureDirs(): void {
-  if (!fs.existsSync(sessionsDir)) fs.mkdirSync(sessionsDir, { recursive: true })
-}
-
-/**
- * The pre-2.0 chat migration (plan §3): started once at startup, right after ensureDirs.
- * session:list waits on it, so the renderer never sees a session in the old shape.
- * Never rejects: a file that fails is left as it was and retried next launch.
- */
-let sessionsMigrated: Promise<void> = Promise.resolve()
-
-function startSessionMigration(): void {
-  sessionsMigrated = migrateLegacySessions({
-    sessionsDir,
-    backupDir: sessionsBackupDir,
-    exportsDir: chatExportsDir,
-    writeState: (state) => setSessionMigration(state)
-  })
-    .then((r) => {
-      if (r.exported || r.upgraded || r.failed.length) {
-        console.log(`[sessions] pre-2.0 migration: ${r.exported} exported, ${r.upgraded} upgraded, ${r.failed.length} failed`)
-      }
-    })
-    .catch((e) => console.warn('[sessions] pre-2.0 migration failed:', e))
-}
-
-/**
- * Replace Electron's default application menu with a minimal one.
- *
- * The window is frameless and draws its own title bar, so this menu is never *seen* on
- * Windows/Linux (autoHideMenuBar, and no menu bar in a frameless window anyway) — it exists
- * purely for the accelerators it binds.
- *
- * Which is exactly why the default had to go: it ships an Edit submenu whose `role: 'paste'`
- * binds CmdOrCtrl+V to webContents.paste(). In a normal app that's a nice fallback, but on top
- * of the chat/remote terminals it fired a main-process paste *in addition to* xterm's own
- * paste handling of the same keystroke — so pasted text arrived twice, once raw and once
- * bracketed (\x1b[200~…), garbling whatever the CLI was reading. So: NO Edit roles here.
- *
- * **What WAS lost by dropping them, and how it is paid for.** This comment used to claim
- * Chromium handles Ctrl+C/V/X/A/Z natively inside inputs without a menu accelerator. It
- * does not: with no Edit roles anywhere, Ctrl+V was dead in every field in the app —
- * settings, filters, the composer — and the paste event never even reached the document.
- * The bug was invisible for as long as it was because the only report it produced was
- * "I can't paste images", which sounded like an image problem and was not.
- *
- * They are not coming back, because the accelerator is exactly what fired a second paste
- * on top of xterm's. Instead the renderer handles Ctrl+V itself (see lib/clipboard-paste.ts),
- * which reads through the IPC below and leaves terminals to their own bracketed-paste path.
- */
-function installApplicationMenu(): void {
-  const template: MenuItemConstructorOptions[] = [
-    // macOS puts Quit/Hide/Services in the first submenu, and dropping it there would leave
-    // the app with no Cmd+Q. It carries no clipboard roles, so it's safe to keep.
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
-    {
-      label: t('main.menu.view'),
-      submenu: [
-        { role: 'reload', label: t('main.menu.reload') },
-        { role: 'forceReload', label: t('main.menu.forceReload') },
-        { role: 'toggleDevTools', label: t('main.menu.toggleDevTools') },
-        { type: 'separator' },
-        { role: 'resetZoom', label: t('main.menu.resetZoom') },
-        { role: 'zoomIn', label: t('main.menu.zoomIn') },
-        { role: 'zoomOut', label: t('main.menu.zoomOut') }
-      ]
-    },
-    // macOS: the system's own Window menu (Minimize, Zoom, Bring All to Front, the window
-    // list) in place of ours. Still no clipboard roles.
-    process.platform === 'darwin'
-      ? { role: 'windowMenu' }
-      : {
-          label: t('main.menu.window'),
-          submenu: [
-            { role: 'minimize', label: t('main.menu.minimize') },
-            { role: 'close', label: t('main.menu.close') }
-          ]
-        }
-  ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-}
-
-function createWindow(): void {
-  // Mirrors global.css --bg-0 for each theme, so the native window background
-  // (visible briefly before the renderer paints) doesn't flash the wrong theme.
-  const backgroundColor = getConfig().ui.theme === 'light' ? '#f7f5f1' : '#141312'
-  const isMac = process.platform === 'darwin'
-  // A window being created is not a quit in progress: a flag left over from a quit that
-  // never completed would otherwise let the next close destroy this one (macOS keeps the
-  // app alive with no window, so this is where it can happen).
-  if (isMac) isQuitting = false
-  mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 900,
-    minHeight: 600,
-    show: false,
-    // Frameless with a custom title bar (see TitleBar.tsx) drawn by the renderer;
-    // the window itself is opaque, flat-themed chrome — no OS backdrop material.
-    // macOS keeps the native traffic lights inset into that bar instead (the renderer
-    // hides its own buttons there and leaves room for them); zoom on double-click and
-    // full screen then work as the system preference says.
-    ...(isMac
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: trafficLightPosition() }
-      : { autoHideMenuBar: true, frame: false }),
-    resizable: true,
-    backgroundColor,
-    // Packaged Windows takes the multi-size .ico embedded in Argos.exe: any PNG handed
-    // to the window left the taskbar button on Windows' blank page. Dev has no such exe.
-    icon:
-      app.isPackaged && process.platform === 'win32'
-        ? undefined
-        : nativeImage.createFromPath(appIconPath()).resize({ width: 256, height: 256 }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true
-    }
-  })
-
-  // Startup visibility: launched with --hidden (e.g. via the "start with Windows" login
-  // item) or the user's "start minimized to tray" preference skips the initial show().
-  // Guard on hasTray too, and fall back to showing after a grace period below, so the
-  // app can never end up stranded with no window and no tray to bring one back.
-  // Not the preference in dev: it arrives copied from prod, and a dev window that starts
-  // hidden sits behind a tray icon indistinguishable from prod's.
-  // macOS ignores login-item args, so there the launch itself says it came from the login
-  // item; only the first window asks, so one re-created by a Dock click always shows.
-  const startHidden =
-    (firstWindow || !isMac) &&
-    shouldStartHidden({
-      argv: process.argv,
-      openedAtLogin: isMac && firstWindow && app.getLoginItemSettings().wasOpenedAtLogin,
-      startMinimized: getConfig().system.startMinimized,
-      isDev: isDevInstance
-    })
-  firstWindow = false
-  mainWindow.on('ready-to-show', () => {
-    // macOS needs no tray to come back: the Dock icon stays and a click on it shows the window.
-    if (startHidden && (hasTray || isMac)) return
-    mainWindow!.show()
-  })
-  // Focusing the window means the user is here now: stop flashing and clear the
-  // taskbar overlay badge (macOS: the Dock badge) that was cueing a background run's state change.
-  mainWindow.on('focus', () => {
-    mainWindow?.flashFrame(false)
-    if (isMac) app.dock?.setBadge('')
-    else mainWindow?.setOverlayIcon(null, '')
-    withdrawToastApprovals()
-  })
-  // Keep the renderer's maximize/restore icon and corner rounding in sync.
-  mainWindow.on('maximize', () => mainWindow?.webContents.send('window:maximized', true))
-  mainWindow.on('unmaximize', () => mainWindow?.webContents.send('window:maximized', false))
-  // macOS: the title bar gives back the room it keeps for the traffic lights in full screen.
-  mainWindow.on('enter-full-screen', () => mainWindow?.webContents.send('window:fullscreen', true))
-  mainWindow.on('leave-full-screen', () => mainWindow?.webContents.send('window:fullscreen', false))
-
-  // Close hides to the tray so in-flight runs keep going.
-  // A real exit happens via the tray's Quit item or an OS-initiated quit.
-  mainWindow.on('close', (e) => {
-    // Close-to-tray only engages when a tray exists AND the user hasn't opted out via
-    // settings. Otherwise treat this like a real quit so the app fully exits instead
-    // of lingering invisibly with no way back in.
-    // Dev always quits on close, for the same reason it never starts hidden: closing the
-    // window should end the `npm run dev`, not leave it in a look-alike tray icon.
-    // macOS hides on close whatever the tray says (the Dock icon is the way back) and
-    // quits only through Cmd+Q / the app menu, whose before-quit sets isQuitting.
-    const action = mainWindowCloseAction({
-      platform: process.platform,
-      isQuitting,
-      hasTray,
-      isDev: isDevInstance,
-      closeToTray: getConfig().system.closeToTray
-    })
-    if (action === 'proceed') return
-    if (action === 'quit') {
-      // Asked here, not in before-quit: by then this window would already be gone.
-      if (quitNeedsGuard()) {
-        e.preventDefault()
-        void guardedQuit(() => app.quit())
-        return
-      }
-      isQuitting = true
-      return
-    }
-    e.preventDefault()
-    const win = mainWindow
-    if (!win) return
-    if (isMac) {
-      // Hiding a full-screen window leaves its Space black: leave full screen first.
-      if (win.isFullScreen()) {
-        win.once('leave-full-screen', () => win.hide())
-        win.setFullScreen(false)
-      } else {
-        win.hide()
-      }
-      return
-    }
-    win.hide()
-    if (!trayHintShown && Notification.isSupported()) {
-      trayHintShown = true
-      new Notification({
-        title: t('main.notify.trayHint.title'),
-        body: t('main.notify.trayHint.body')
-      }).show()
-    }
-  })
-  // Windows ends the session without a before-quit: start ending the live runs (best effort,
-  // the process may not outlive it) and never ask from here on.
-  mainWindow.on('session-end', () => {
-    noteSystemShutdown()
-    void drainTerminalOps('app quit')
-  })
-  mainWindow.on('closed', () => {
-    mainWindow = null
-    // A closed main window means exit when there's no tray (the hidden aux windows
-    // would otherwise keep the app alive and window-all-closed would never fire) or
-    // when the close handler above already decided this close is a real quit
-    // (close-to-tray disabled in settings). On macOS only the latter: a closed window
-    // with no quit under way leaves the app in the Dock, as macOS apps do.
-    if (isQuitting || (!hasTray && process.platform !== 'darwin')) {
-      isQuitting = true
-      app.quit()
-    }
-  })
-
-  hardenWebContents(mainWindow)
-
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
 }
 
 app.whenReady().then(async () => {
@@ -956,7 +507,7 @@ app.whenReady().then(async () => {
     sendToMainWindow('app:open-view', 'settings/about')
   })
   const shortcut = registerOverlayShortcut(getConfig().system.overlayShortcut)
-  hasTray = !!createTray(
+  setHasTray(!!createTray(
     {
       onShowMain: showMainWindow,
       onNewChat: () => {
@@ -971,12 +522,12 @@ app.whenReady().then(async () => {
       companionQuietUntil,
       onQuit: () =>
         void guardedQuit(() => {
-          isQuitting = true
+          setQuitting(true)
           app.quit()
         })
     },
     shortcut
-  )
+  ))
   // Live plan usage: refresh in the background (initial fetch ~30s in, then every 10
   // minutes), push updates to the renderer, keep the tray tooltip current, and fire
   // threshold notifications from the main process so they surface while tray-resident.
@@ -1030,7 +581,8 @@ app.whenReady().then(async () => {
   // failed to materialize (or is still spinning up), never strand the user with
   // no window and no tray to bring one back.
   setTimeout(() => {
-    if (!hasTray && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+    const mainWindow = getMainWindow()
+    if (!getHasTray() && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
       mainWindow.show()
     }
   }, 1500)
@@ -1063,7 +615,7 @@ app.on('window-all-closed', () => {
   remoteShellKillAll()
   stopAllForwards()
   sftpDisconnectAll()
-  if (!hasTray && process.platform !== 'darwin') app.quit()
+  if (!getHasTray() && process.platform !== 'darwin') app.quit()
 })
 
 app.on('before-quit', (e) => {
@@ -1075,7 +627,7 @@ app.on('before-quit', (e) => {
     return
   }
   quitCleared = false
-  isQuitting = true
+  setQuitting(true)
   killAllTerminals()
   remoteShellKillAll()
   // Before the ssh sessions go: an ops exec ended by the disconnect would otherwise read
@@ -1191,11 +743,12 @@ async function guardedQuit(doQuit: () => void, opts: { confirmed?: boolean } = {
         noLink: true
       }
       // Not parented to a window in the tray or minimized: a sheet on it would not be seen.
+      const mainWindow = getMainWindow()
       const win = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() ? mainWindow : null
       const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box)
       if (response !== 1) {
         // Whatever set it on the way here (a closing window, the tray), this is no quit.
-        isQuitting = false
+        setQuitting(false)
         return false
       }
     }
@@ -1226,85 +779,16 @@ function closeInterruptedOpsRuns(): void {
     })
 }
 
-// ─── Quick-launcher overlay IPC ────────────────────────────────────────────────
+// ─── The main window (main-window.ts) ───────────────────────────────────────────
 
-// Deliver an event to the main window, tolerating the (startup/reload) edge where
-// the renderer hasn't finished loading yet.
-function sendToMainWindow(channel: string, payload?: unknown): void {
-  const target = mainWindow
-  if (!target || target.isDestroyed()) return
-  if (target.webContents.isLoading()) {
-    target.webContents.once('did-finish-load', () => {
-      // Small grace period so the React app has mounted its IPC listeners.
-      setTimeout(() => {
-        if (!target.isDestroyed()) target.webContents.send(channel, payload)
-      }, 400)
-    })
-  } else {
-    target.webContents.send(channel, payload)
-  }
-}
-
-ipcMain.on('overlay:hide', () => hideOverlay())
-ipcMain.handle('overlay:shortcut', () => overlayShortcut())
-ipcMain.on('overlay:open-main', () => {
-  hideOverlay()
-  showMainWindow()
-})
-// From the approval toast's "Open app" button. Reuses the overlay's open-main path
-// but does NOT hide the toast — the approval:resolved broadcast cleans it up once
-// the user answers in the modal.
-ipcMain.on('toast:open-main', () => {
-  hideOverlay()
-  showMainWindow()
-})
-// ─── A chat popped out into its own window (chat-popout.ts) ────────────────────
-const isPopoutSpec = (v: unknown): v is ChatPopoutSpec => {
-  const s = v as Partial<ChatPopoutSpec> | null
-  const optStr = (x: unknown) => x === undefined || typeof x === 'string'
-  return (
-    !!s &&
-    typeof s.sessionId === 'string' &&
-    s.sessionId !== '' &&
-    typeof s.terminalId === 'string' &&
-    s.terminalId !== '' &&
-    typeof s.name === 'string' &&
-    (s.provider === 'claude' || s.provider === 'codex' || s.provider === 'gemini') &&
-    [s.cwd, s.accountId, s.wslDistro, s.remoteHostId, s.resumeSessionId, s.pinSessionId].every(optStr)
-  )
-}
-ipcMain.handle('popout:open', (_, spec: unknown) => {
-  if (!isPopoutSpec(spec)) return false
-  const backgroundColor = getConfig().ui.theme === 'light' ? '#f7f5f1' : '#141312'
-  // Seeded with the chat's current run state, so the title is right before the next change.
-  openChatPopout(spec, backgroundColor, (sessionId) => sendToMainWindow('popout:closed', sessionId), {
-    busy: busyTerminals().includes(spec.terminalId),
-    waiting: waitingTerminals().includes(spec.terminalId)
-  })
-  return true
-})
-ipcMain.handle('popout:update', (_, sessionId: unknown, patch: unknown) => {
-  if (typeof sessionId !== 'string' || !patch || typeof patch !== 'object') return false
-  const name = (patch as { name?: unknown }).name
-  if (typeof name !== 'string') return false
-  return updateChatPopout(sessionId, { name })
-})
-ipcMain.handle('popout:spec', (_, sessionId: unknown) => (typeof sessionId === 'string' ? chatPopoutSpec(sessionId) : null))
-ipcMain.handle('popout:focus', (_, sessionId: unknown) => (typeof sessionId === 'string' ? focusChatPopout(sessionId) : false))
-ipcMain.handle('popout:close', (_, sessionId: unknown) => (typeof sessionId === 'string' ? closeChatPopout(sessionId) : false))
-ipcMain.handle('popout:list', () => openChatPopouts())
-
-ipcMain.on('overlay:submit', (_, payload: { prompt: string }) => {
-  if (!payload || typeof payload.prompt !== 'string' || !payload.prompt.trim()) return
-  hideOverlay()
-  showMainWindow()
-  sendToMainWindow('app:overlay-prompt', { prompt: payload.prompt })
-})
-ipcMain.on('overlay:open-session', (_, sessionId: string) => {
-  if (typeof sessionId !== 'string' || !sessionId) return
-  hideOverlay()
-  showMainWindow()
-  sendToMainWindow('app:open-session', sessionId)
+// Its own chrome's handlers (overlay, toast, pop-outs, title bar), and what its close and
+// focus need from the quit guard and the approvals toast, which stay here.
+registerMainWindowIpc({
+  onFocus: withdrawToastApprovals,
+  quitNeedsGuard,
+  guardedQuit,
+  noteSystemShutdown,
+  drainTerminalOps
 })
 
 // ─── Companion IPC (companion-window.ts) ────────────────────────────────────────
@@ -1485,17 +969,6 @@ function tellCompanionPlan(alert: CompanionPlanAlert): boolean {
 function showUsageView(): void {
   showMainWindow()
   sendToMainWindow('app:open-view', 'usage')
-}
-
-/** A chat's name from its session file, for the bubble's title. */
-function chatName(sessionId: string): string {
-  try {
-    const s = readJsonFile<{ name?: unknown }>(path.join(sessionsDir, `${sessionId}.json`))
-    if (typeof s.name === 'string' && s.name.trim()) return s.name.trim()
-  } catch {
-    /* no file yet: the chat was never saved */
-  }
-  return t('main.companion.terminal.untitled')
 }
 
 function openChat(sessionId: string): void {
@@ -2172,171 +1645,9 @@ ipcMain.handle('mic:open-settings', async () => {
   if (url) await shell.openExternal(url).catch(() => {})
 })
 
-// ─── Notifications ────────────────────────────────────────────────────────────
+// ─── Updater, dev instance, profile, auth and accounts (app-ipc.ts) ─────────────
 
-// ─── Window controls (custom frameless title bar) ─────────────────────────────
-
-ipcMain.handle('window:minimize', () => mainWindow?.minimize())
-ipcMain.handle('window:maximize-toggle', () => {
-  if (!mainWindow) return false
-  if (mainWindow.isMaximized()) mainWindow.unmaximize()
-  else mainWindow.maximize()
-  return mainWindow.isMaximized()
-})
-ipcMain.handle('window:close', () => mainWindow?.close())
-ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false)
-ipcMain.handle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false)
-ipcMain.handle('window:get-bounds', () => mainWindow?.getBounds() ?? { x: 0, y: 0, width: 0, height: 0 })
-ipcMain.on('window:set-bounds', (_, bounds: { x: number; y: number; width: number; height: number }) => {
-  mainWindow?.setBounds(bounds)
-})
-
-ipcMain.handle('app:set-zoom', (e, factor: number) => {
-  const f = Math.max(0.6, Math.min(1.4, factor || 1))
-  // The window that asked: the main one, or a popped-out chat following the same setting.
-  e.sender.setZoomFactor(f)
-  return f
-})
-
-ipcMain.handle('app:notify', (_, payload: { title: string; body: string }) => {
-  if (!Notification.isSupported()) return { shown: false }
-  const n = new Notification({ title: payload.title, body: payload.body, silent: false })
-  n.on('click', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
-  })
-  n.show()
-  return { shown: true }
-})
-
-// Companion reminders when the pet window could not be created (see queueCompanionAlerts).
-function notifyCompanion(title: string, body: string): void {
-  if (!Notification.isSupported()) return
-  const n = new Notification({ title, body, silent: false })
-  n.on('click', () => showMainWindow())
-  n.show()
-}
-
-// ─── Auto-update ────────────────────────────────────────────────────────────
-
-ipcMain.handle('updater:state', () => getUpdaterState())
-ipcMain.handle('updater:check', () => checkNow())
-// Asked before quitAndInstall: electron-updater starts the installer first and quits after,
-// so a "stay" in before-quit could no longer take the install back.
-ipcMain.handle('updater:install', async () => {
-  if (installQuits()) await guardedQuit(() => quitAndInstall())
-  else quitAndInstall()
-})
-
-// ─── Dev instance ───────────────────────────────────────────────────────────
-
-ipcMain.handle('dev:is-dev', () => isDevInstance)
-// Re-copies prod's data over dev's (see dev-instance.ts), reloads the modules that keep
-// it in memory, then reloads the window so the renderer reads it all again.
-ipcMain.handle('dev:sync-from-prod', () => {
-  const result = syncDevFromProd()
-  if (!result.migrated) {
-    const error = result.detail ?? 'nothing was copied'
-    console.error(`[dev-sync] ${error}`)
-    return { ok: false, error }
-  }
-  loadAuthState()
-  loadAccounts()
-  loadProviderAccounts()
-  loadConfig()
-  reloadStore()
-  if (result.detail) console.log(`[dev-userdata] ${result.detail}`)
-  setTimeout(() => mainWindow?.webContents.reload(), 50)
-  return { ok: true }
-})
-
-// ─── Profile export / import ────────────────────────────────────────────────
-
-// One `.argos` file with the profile and the chosen projects' chats (see
-// profile-transfer.ts). Both dialogs are shown from here, so a path never comes from
-// the renderer except the one the import preview itself handed back.
-ipcMain.handle('profile:export-candidates', () => listExportCandidates())
-ipcMain.handle('profile:export', (_, req: ExportRequest) => exportProfile(mainWindow, req))
-ipcMain.handle('profile:import-preview', () => previewImport(mainWindow))
-// Relaunch on the merged profile, through the same clean quit as the tray's Quit:
-// terminals, ops runs and ssh sessions are closed by before-quit. The delay lets the
-// IPC reply reach the renderer first.
-function relaunchAfterImport(): void {
-  setTimeout(() => {
-    // Not asked: the import is already on disk, and staying would leave the old state in
-    // memory to be saved over it. The live runs are still ended properly first.
-    void guardedQuit(
-      () => {
-        app.relaunch()
-        isQuitting = true
-        app.quit()
-      },
-      { confirmed: true }
-    )
-  }, 300)
-}
-ipcMain.handle('profile:import', async (_, req: ImportRequest) => {
-  const result = await applyImport(req)
-  // With skips the app stays up so the renderer can list them; it relaunches through
-  // profile:relaunch once the user has read them.
-  if (result.ok && result.skipped.length === 0) relaunchAfterImport()
-  return result
-})
-ipcMain.handle('profile:relaunch', () => relaunchAfterImport())
-ipcMain.handle('profile:show-file', (_, filePath: string) => {
-  if (typeof filePath === 'string' && filePath && fs.existsSync(filePath)) shell.showItemInFolder(filePath)
-})
-
-// ─── Auth IPC ───────────────────────────────────────────────────────────────
-
-ipcMain.handle('auth:status', () => getAuthStatus())
-ipcMain.handle('auth:set-mode', (_, mode: AuthMode) => {
-  setMode(mode)
-  return getAuthStatus()
-})
-ipcMain.handle('auth:set-api-key', (_, key: string) => {
-  setApiKey(key)
-  return getAuthStatus()
-})
-ipcMain.handle('auth:has-api-key', () => getApiKey() !== null)
-
-// ─── Accounts (multiple Claude Code logins) ──────────────────────────────────
-
-ipcMain.handle('accounts:list', () => listAccountStatus())
-ipcMain.handle('accounts:add', (_, name: string) => addAccount(name))
-ipcMain.handle('accounts:rename', (_, id: string, name: string) => {
-  renameAccount(id, name)
-  return listAccountStatus()
-})
-ipcMain.handle('accounts:remove', (_, id: string) => removeAccount(id))
-ipcMain.handle('accounts:set-default', (_, id: string) => setDefaultAccount(id))
-ipcMain.handle('accounts:login', (_, id: string) => loginAccount(id))
-
-// ─── Provider accounts (multiple Codex / Gemini logins) ─────────────────────
-
-ipcMain.handle('provider-accounts:list', (_, provider: AgentProvider) => listProviderAccountStatus(provider))
-ipcMain.handle('provider-accounts:add', (_, provider: AgentProvider, name: string) => addProviderAccount(provider, name))
-ipcMain.handle('provider-accounts:rename', (_, provider: AgentProvider, id: string, name: string) => {
-  renameProviderAccount(provider, id, name)
-  return listProviderAccountStatus(provider)
-})
-ipcMain.handle('provider-accounts:remove', (_, provider: AgentProvider, id: string) => {
-  removeProviderAccount(provider, id)
-  return listProviderAccountStatus(provider)
-})
-ipcMain.handle('provider-accounts:set-default', (_, provider: AgentProvider, id: string) => {
-  setDefaultProviderAccount(provider, id)
-  return listProviderAccountStatus(provider)
-})
-ipcMain.handle('provider-accounts:login', (_, provider: AgentProvider, id: string) => loginProviderAccount(provider, id))
-
-// Codex plan-usage badge — the Codex analog of 'cc:plan-usage' above, one entry
-// per Codex account keyed by account id (see codex-usage.ts).
-ipcMain.handle('codex-usage:get', (_, force?: boolean) => getCodexAccountsUsage(!!force))
-// The same badge for Antigravity's one account, from `agy usage --json` (agy-usage.ts).
-ipcMain.handle('agy-usage:get', (_, force?: boolean) => getAgyAccountsUsage(!!force))
+registerAppIpc({ guardedQuit })
 
 // ─── Ops runs (docs/OPS_AGENT_PLAN.md) ──────────────────────────────────────
 
@@ -2390,7 +1701,7 @@ ipcMain.handle('ops:builtin-runbook', () => ({ path: builtinRunbookDir('diagnosi
 // `onBase`: load the runbook added to the base intervention, as the run would see it.
 ipcMain.handle('ops:load-runbook', async (_, dir: string, opts?: { onBase?: boolean }) => {
   if (typeof dir !== 'string' || dir.trim() === '') return { ok: false, error: t('main.ipc.ops.noRunbookFolder') }
-  const onBase = !!(opts && typeof opts === 'object' && opts.onBase === true) && !isBuiltinRunbookPath(dir)
+  const onBase = !!(opts && typeof opts === 'object' && opts.onBase === true) && !isBuiltinRunbookPath(dir, builtinRunbookDir)
   const r = onBase ? await loadRunbookOnBase(dir, builtinRunbookDir('intervention')) : await loadRunbook(dir)
   if (!r.ok) return { ok: false, error: r.error, ...(r.errors ? { errors: r.errors } : {}) }
   const rb = r.runbook
@@ -2453,7 +1764,7 @@ async function baseProposalFor(runId: string): Promise<{ ok: true; proposal: Bas
   const end = events.find((e) => e.kind === 'run.end')
   if (start?.kind !== 'run.start' || end?.kind !== 'run.end') return { ok: true, proposal: null }
   const decided = events.flatMap((e) => (e.kind === 'call.decided' ? [e] : []))
-  if (decided.length === 0 || isBuiltinRunbookPath(start.runbook.path)) return { ok: true, proposal: null }
+  if (decided.length === 0 || isBuiltinRunbookPath(start.runbook.path, builtinRunbookDir)) return { ok: true, proposal: null }
   const [own, base] = await Promise.all([loadRunbook(start.runbook.path), loadRunbook(builtinRunbookDir('intervention'))])
   if (!own.ok) return { ok: false, error: own.error }
   if (!base.ok) return { ok: false, error: t('runbook.load.baseFailed', { error: base.error }) }
@@ -2717,71 +2028,6 @@ type TerminalOpsResult =
       pinSessionId?: string
     }
   | { ok: false; error: string }
-
-/** One intervention as the start screen describes it (docs/INTERVENTIONS_PLAN.md §2). */
-interface OpsIntervention {
-  runbookPath: string
-  scope: OpsScope
-  task: string
-  ticket?: string
-  client?: string
-  /** "Hand over to a runbook": the diagnosis run this intervention follows. */
-  parentRunId?: string
-  /** "Retomar" (INTERVENTION_HISTORY_PLAN §2): the earlier run this one continues. */
-  resumesRunId?: string
-  /** Earlier runs the operator pointed to on the start screen (≤ 5). */
-  relatedRunIds?: string[]
-  /** "Somar à base": the runbook runs added to the base intervention shipped with Argos
-   *  (docs/BASE_INTERVENTION_PLAN.md §5). Never set for a built-in runbook. */
-  onBase?: boolean
-}
-
-/** A run id is a UUID; anything else is not one Argos wrote. */
-const isRunId = (x: unknown): x is string => typeof x === 'string' && HISTORY_RUN_ID_RE.test(x)
-
-/** How many related runs one intervention may name. */
-const RELATED_RUNS_MAX = 5
-
-function parseIntervention(v: unknown): OpsIntervention | { error: string } {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: t('main.ipc.ops.noIntervention') }
-  const o = v as Record<string, unknown>
-  if (typeof o.runbookPath !== 'string' || o.runbookPath.trim() === '') return { error: t('main.ipc.ops.noRunbookFolder') }
-  const sc = o.scope as Record<string, unknown> | null | undefined
-  let scope: OpsScope
-  if (sc && sc.kind === 'open') scope = { kind: 'open' }
-  else if (sc && sc.kind === 'host' && typeof sc.hostId === 'string' && sc.hostId !== '') scope = { kind: 'host', hostId: sc.hostId }
-  else return { error: t('main.ipc.ops.interventionNoServer') }
-  if (typeof o.task !== 'string') return { error: t('main.ipc.ops.interventionNoTask') }
-  const text = (x: unknown, max: number): string | undefined =>
-    typeof x === 'string' && x.trim() !== '' ? x.trim().slice(0, max) : undefined
-  const ticket = text(o.ticket, 200)
-  const client = text(o.client, 200)
-  const parentRunId = isRunId(o.parentRunId) ? o.parentRunId : undefined
-  const resumesRunId = isRunId(o.resumesRunId) ? o.resumesRunId : undefined
-  // Invalid ids dropped, duplicates and the resumed run left out, at most five.
-  const relatedRunIds = Array.isArray(o.relatedRunIds)
-    ? [...new Set(o.relatedRunIds.filter(isRunId))].filter((id) => id !== resumesRunId).slice(0, RELATED_RUNS_MAX)
-    : []
-  return {
-    runbookPath: o.runbookPath,
-    scope,
-    task: o.task.trim().slice(0, 4000),
-    ...(ticket ? { ticket } : {}),
-    ...(client ? { client } : {}),
-    ...(parentRunId ? { parentRunId } : {}),
-    ...(resumesRunId ? { resumesRunId } : {}),
-    ...(relatedRunIds.length ? { relatedRunIds } : {}),
-    // A built-in runbook is never added to the base: the diagnosis is read-only by design,
-    // and the base on itself is just the base.
-    ...(o.onBase === true && !isBuiltinRunbookPath(o.runbookPath) ? { onBase: true } : {})
-  }
-}
-
-/** Whether a folder is one of the runbooks shipped with Argos. */
-function isBuiltinRunbookPath(dir: string): boolean {
-  const norm = (p: string): string => path.resolve(p).toLowerCase()
-  return (['diagnosis', 'intervention'] as const).some((name) => norm(builtinRunbookDir(name)) === norm(dir))
-}
 
 function terminalOpsReply(s: TerminalOpsSession): TerminalOpsResult {
   return {
@@ -3088,7 +2334,7 @@ ipcMain.handle(
 
 ipcMain.handle('ops:terminal-session', async (_, terminalId: string, intervention: unknown) => {
   if (typeof terminalId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(terminalId)) return { ok: false, error: t('main.ipc.ops.invalidTerminalId') }
-  const parsed = parseIntervention(intervention)
+  const parsed = parseIntervention(intervention, t, builtinRunbookDir)
   if ('error' in parsed) return { ok: false, error: parsed.error }
   const pending = terminalOpsOpening.get(terminalId)
   if (pending) return pending
@@ -3098,13 +2344,6 @@ ipcMain.handle('ops:terminal-session', async (_, terminalId: string, interventio
 })
 
 // ─── Approvals (ops) ──────────────────────────────────────────────────────────
-
-function send(channel: string, payload: unknown): void {
-  mainWindow?.webContents.send(channel, payload)
-  // A popped-out chat's terminal lives in its own window: it needs its pty's output and
-  // exit too. Each terminal filters by id, so the other windows ignore what is not theirs.
-  if (channel.startsWith('terminal:')) for (const w of chatPopoutWindows()) w.webContents.send(channel, payload)
-}
 
 // Pending tool-approval prompts, keyed by an approval id, awaiting a renderer decision.
 interface ApprovalDecision {
@@ -3219,60 +2458,6 @@ ipcMain.handle('ops:secret-response', (_, payload: { requestId: string; value: s
   return { ok: true }
 })
 
-// Pending secret prompts of a Remote Session that is connecting (a password nobody saved, a
-// key's passphrase, a keyboard-interactive question), keyed by a request id. A sibling of the
-// ops prompt above, on its own channels so the ops flow stays as it was; the renderer shows
-// both in the same masked dialog. Main window only, both ways. The answer goes to sftp.ts,
-// which keeps it in memory for the connection or, when the user ticked "save" on a login
-// password, saves it; it is never logged or sent anywhere else.
-const pendingHostSecrets = new Map<
-  string,
-  { req: Record<string, unknown>; canSave: boolean; finish: (answer: { value: string; save: boolean } | null) => void }
->()
-let hostSecretSeq = 0
-
-function requestHostSecret(req: HostSecretAsk, signal: AbortSignal): Promise<{ value: string; save: boolean } | null> {
-  if (signal.aborted || !mainWindow) return Promise.resolve(null)
-  hostSecretSeq += 1
-  const requestId = `hostsecret_${hostSecretSeq}_${Date.now().toString(36)}`
-  return new Promise((resolve) => {
-    const finish = (answer: { value: string; save: boolean } | null) => {
-      signal.removeEventListener('abort', onAbort)
-      if (!pendingHostSecrets.delete(requestId)) return
-      // Gone from the renderer too when main stopped waiting (a disconnect, a dropped link).
-      if (!answer) send('ssh:secret-cancel', { requestId })
-      resolve(answer)
-    }
-    const onAbort = () => finish(null)
-    const payload = {
-      source: 'host',
-      requestId,
-      hostId: req.hostId,
-      hostName: req.hostName,
-      kind: req.kind,
-      prompt: req.prompt,
-      echo: req.echo,
-      canSave: req.canSave
-    }
-    pendingHostSecrets.set(requestId, { req: payload, canSave: req.canSave, finish })
-    signal.addEventListener('abort', onAbort, { once: true })
-    send('ssh:secret-request', payload)
-    flagAttention('approval')
-  })
-}
-setHostSecretAsker(requestHostSecret)
-
-ipcMain.handle('ssh:secret-response', (e, payload: { requestId?: unknown; value?: unknown; save?: unknown }) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false }
-  const pending = payload && typeof payload.requestId === 'string' ? pendingHostSecrets.get(payload.requestId) : undefined
-  if (!pending) return { ok: true }
-  // "Save" only counts where main offered it, whatever the renderer sends.
-  pending.finish(
-    typeof payload.value === 'string' ? { value: payload.value, save: pending.canSave && payload.save === true } : null
-  )
-  return { ok: true }
-})
-
 // Pending ask_operator requests of ops runs: a command the model may not run, waiting
 // for the operator to run it in their own session and paste the output. Keyed by a
 // request id; `askId` is the ledger's id for the same ask. Main window only: the answer
@@ -3326,340 +2511,34 @@ ipcMain.handle('ops:operator-response', (_, payload: { requestId: string; output
 ipcMain.handle('ops:pending', () => ({
   approvals: [...pendingApprovals.values()].map((p) => p.req),
   secrets: [...pendingSecrets.values()].map((p) => p.req),
-  hostSecrets: [...pendingHostSecrets.values()].map((p) => p.req),
+  hostSecrets: pendingHostSecretRequests(),
   operatorAsks: [...pendingOperatorAsks.values()].map((p) => p.req),
   toastApprovalIds: [...toastApprovals]
 }))
 
-// ─── SSH hosts / remote ─────────────────────────────────────────────────────
+// ─── SSH hosts, credentials, groups, tunnels, VPNs and host keys (ssh-ipc.ts) ───
 
-ipcMain.handle('ssh:list', () => listHosts())
+registerSshIpc({ getOpsLedger, opsOperator })
 
-/**
- * Closes a host's pooled connection and its tunnels, and the same for every host that rides it
- * as a gateway: their channels die with it. Explicitly as well as through the connection's
- * close: a connection the pool already let go of is not ended by the disconnect, and tunnels
- * riding it would stay up.
- */
-function closeHostConnection(hostId: string): void {
-  for (const id of [hostId, ...hostIdsBehindGateway(hostId)]) {
-    stopHostForwards(id)
-    sftpForceDisconnect(id)
-  }
-}
+// ─── A Remote Session's files, containers and shell (remote-session-ipc.ts) ──────
 
-// The pooled sftp connection was opened with the old host, port, user, secret and gateway, so
-// a change to any of them (or deleting the host) must close it; the next use reconnects. The
-// login is compared as resolved (getHost), so linking, unlinking or switching a shared
-// credential counts too.
-ipcMain.handle('ssh:save', (_, host: SshHostInput) => {
-  const prev = host.id ? getHost(host.id) : null
-  // The gateway in force, not only the host's own field: moving to another group can change it.
-  const prevJump = prev ? effectiveJumpKey(prev.id) : ''
-  const res = saveHost(host)
-  if (res.ok && prev) {
-    const next = getHost(prev.id)
-    if (!next || hostConnectionChanged(prev, next) || effectiveJumpKey(prev.id) !== prevJump) closeHostConnection(prev.id)
-    else reconcileHostForwards(prev.id)
-    // What was seen of its VPNs may no longer describe the profiles it has now.
-    if (JSON.stringify(prev.vpns ?? []) !== JSON.stringify(next?.vpns ?? [])) forgetGatewayVpns(prev.id)
-  }
-  return res
-})
+registerRemoteSessionIpc()
 
-/** Which gateway a host goes through right now, as a comparable string. */
-function effectiveJumpKey(hostId: string): string {
-  const j = getJumpFor(hostId)
-  return j.ok ? (j.jump?.id ?? '') : '!'
-}
-// A gateway other hosts still go through is refused by deleteHost, so nothing is closed then.
-ipcMain.handle('ssh:delete', (_, id: string) => {
-  const res = deleteHost(id)
-  if (res.ok) {
-    closeHostConnection(id)
-    forgetGatewayVpns(id)
-  }
-  return res
-})
-// Shared credentials. A credential edit that changes the login (not elevation alone) closes
-// the pooled connection of every host linked to it, as a host edit does.
-ipcMain.handle('ssh:credentials-list', () => listCredentials())
-ipcMain.handle('ssh:credential-save', (_, cred: SshCredentialInput) => {
-  const prev = cred && typeof cred.id === 'string' && cred.id ? getStoredCredential(cred.id) : null
-  const res = saveCredential(cred)
-  if (res.ok && prev) {
-    const next = getStoredCredential(prev.id)
-    if (!next || credentialConnectionChanged(prev, next)) {
-      for (const hostId of hostIdsUsingCredential(prev.id)) closeHostConnection(hostId)
-    }
-  }
-  return res
-})
-ipcMain.handle('ssh:credential-delete', (_, id: string) => deleteCredential(id))
-// Server groups. Changing the credential a group carries closes the pooled connection of
-// every host that inherits it; deleting a group closes those of the hosts that inherited
-// from it, which have no login left.
-ipcMain.handle('ssh:groups-list', () => listGroups())
-ipcMain.handle('ssh:group-save', (_, group: SshGroupInput) => {
-  const prev = group && typeof group.id === 'string' && group.id ? getStoredGroup(group.id) : null
-  const res = saveGroup(group)
-  if (res.ok && prev) {
-    const next = getStoredGroup(prev.id)
-    if ((next?.credentialId ?? '') !== (prev.credentialId ?? '')) {
-      for (const hostId of hostIdsInheritingGroup(prev.id)) closeHostConnection(hostId)
-    }
-    // A new gateway for the group: its servers that take it connect another way now.
-    if ((next?.jumpHostId ?? '') !== (prev.jumpHostId ?? '')) {
-      for (const hostId of hostIdsTakingGroupJumpOf(prev.id)) closeHostConnection(hostId)
-    }
-  }
-  return res
-})
-ipcMain.handle('ssh:group-delete', (_, id: string) => {
-  // Read before the delete moves them out: the servers that went through the group's gateway.
-  const takers = getStoredGroup(id)?.jumpHostId ? hostIdsTakingGroupJumpOf(id) : []
-  const res = deleteGroup(id)
-  if (res.ok) {
-    for (const hostId of new Set([...res.orphaned, ...takers])) closeHostConnection(hostId)
-  }
-  return res
-})
-// `explicit`: the Servers screen's Test buttons, not a status dot; a changed key the operator
-// refused earlier is asked about again (askAgainAboutHostKeys).
-ipcMain.handle('ssh:test', (_, id: string, explicit?: unknown) => {
-  if (explicit === true && typeof id === 'string') askAgainAboutHostKeys(id)
-  return testConnection(id)
-})
-ipcMain.handle('ssh:test-claude', (_, id: string, explicit?: unknown) => {
-  if (explicit === true && typeof id === 'string') askAgainAboutHostKeys(id)
-  return testClaude(id)
-})
-ipcMain.handle('ssh:secret-storage', () => secretStorageState())
-// Which secrets a host's terminal can use right now, counting a password typed at the connect
-// prompt for its live session. Flags only, for the terminal's buttons; never the values.
-ipcMain.handle('ssh:secret-flags', (_, hostId: unknown) => {
-  const h = typeof hostId === 'string' ? getHostWithSessionSecrets(hostId) : null
-  if (!h) return null
-  const { hasPassword, hasPassphrase, hasElevation } = toPublicHost(h)
-  return { hasPassword, hasPassphrase, hasElevation }
-})
-// Local port forwards (port-forwards.ts). Ids only cross here; main reads the forward from
-// the saved host. Starting may connect and so ask for a password: main window only, as for
-// the other prompts of a Remote Session.
-ipcMain.handle('ssh:forward-start', (e, hostId: unknown, forwardId: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  if (typeof hostId !== 'string' || typeof forwardId !== 'string') return { ok: false, error: 'bad request' }
-  return startForward(hostId, forwardId)
-})
-ipcMain.handle('ssh:forward-stop', (_, hostId: unknown, forwardId: unknown) => {
-  if (typeof hostId !== 'string' || typeof forwardId !== 'string') return { ok: false }
-  return stopForward(hostId, forwardId)
-})
-ipcMain.handle('ssh:forwards-list', () => listActiveForwards())
-// The host's Remote Session has connected: its autoStart forwards start, once each.
-ipcMain.handle('ssh:forwards-autostart', (e, hostId: unknown) => {
-  if (e.sender !== mainWindow?.webContents || typeof hostId !== 'string') return []
-  return startAutoForwards(hostId)
-})
-setForwardsChangedSink((list) => send('ssh:forwards-changed', list))
-// VPNs on a gateway host (vpn-gateway.ts). Ids only cross here; main reads the profile from
-// the saved host. Up and down may connect the gateway and so ask for its password: main
-// window only, as for a tunnel. Status never asks. None of this reaches the ops agent.
-ipcMain.handle('vpn:status', (_, gatewayId: unknown, vpnId?: unknown) => vpnStatus(gatewayId, vpnId))
-ipcMain.handle('vpn:up', (e, gatewayId: unknown, vpnId: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, reason: 'failed', error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'failed', error: t('main.labs.off') }
-  return vpnSwitch(gatewayId, vpnId, 'up')
-})
-ipcMain.handle('vpn:down', (e, gatewayId: unknown, vpnId: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, reason: 'failed', error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'failed', error: t('main.labs.off') }
-  return vpnSwitch(gatewayId, vpnId, 'down')
-})
-ipcMain.handle('vpn:known', () => knownVpnStates())
-setVpnChangedSink((ev) => send('vpn:changed', ev))
-ipcMain.handle('ssh:keys-list', () => listSshKeys())
-ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string) => generateKey(name, comment))
-// Trusted host keys (ssh-trust.ts): the list never carries a key blob. Forgetting one is a
-// trust change, so main window only, an exact store key, and recorded in the audit log.
-ipcMain.handle('ssh:trust-list', () => listTrustedKeys(listHosts()))
-ipcMain.handle('ssh:trust-forget', (e, storeKey: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  if (typeof storeKey !== 'string' || !storeKey) return { ok: false, error: 'bad request' }
-  return forgetTrustedKey(storeKey, listHosts())
-})
-// A replaced or forgotten host key goes to the ops audit log as a line outside any run.
-setHostKeyAuditSink(async (change) => (await getOpsLedger().append(hostKeyAuditEvent(change, opsOperator()))).ok)
+// ─── WSL, project names, git, files and the clipboard (local-ipc.ts) ──────────
 
-// ─── SFTP (Remote Session file browser) ────────────────────────────────────
+registerLocalIpc()
 
-// `vpnUp`: the "bring the VPN up and try again" button of a connect that stopped on it.
-// Only with the experimental features on: without them the button is hidden and the option
-// is dropped here, so the connect behaves as a plain retry (a VPN set to come up by itself
-// still does, as the host was saved).
-ipcMain.handle('sftp:connect', (_, hostId: string, opts?: unknown) =>
-  sftpConnect(hostId, {
-    vpnUp:
-      labsActionAllowed(isLabsOn()) && !!opts && typeof opts === 'object' && (opts as { vpnUp?: unknown }).vpnUp === true
-  })
-)
-// The renderer's calls serve the user's Remote Session, so they may ask for a secret.
-ipcMain.handle('sftp:list', (_, hostId: string, dir: string) => sftpList(hostId, dir, { interactive: true }))
-ipcMain.handle('sftp:read', (_, hostId: string, p: string) => sftpRead(hostId, p, undefined, { interactive: true }))
-ipcMain.handle('sftp:write', (_, hostId: string, p: string, content: string) => sftpWrite(hostId, p, content))
-ipcMain.handle('sftp:mkdir', (_, hostId: string, dir: string) => sftpMkdir(hostId, dir))
-ipcMain.handle('sftp:rename', (_, hostId: string, from: string, to: string) => sftpRename(hostId, from, to))
-ipcMain.handle('sftp:delete', (_, hostId: string, p: string) => sftpDelete(hostId, p))
-ipcMain.handle('sftp:download', (_, hostId: string, p: string) => sftpDownload(hostId, p))
-ipcMain.handle('sftp:upload', (_, hostId: string, dir: string, localPaths?: string[]) =>
-  sftpUpload(hostId, dir, localPaths)
-)
-ipcMain.handle('sftp:history', (_, hostId: string) => sftpHistory(hostId))
-ipcMain.handle('remote:containers', (_, hostId: string) => remoteContainers(hostId))
-ipcMain.handle('local:containers', () => localContainers())
-// Start / stop / restart a container or a compose project, and the running ones' CPU and
-// memory. The source is a host id or null for this computer; main takes the runtime and
-// sudo from its own last listing of that source (container-actions.ts). Main window only,
-// as an action may connect.
-ipcMain.handle('containers:action', (e, source: unknown, id: unknown, action: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  return containerAction(source, id, action)
-})
-ipcMain.handle('containers:compose-action', (e, source: unknown, project: unknown, action: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  return composeAction(source, project, action)
-})
-ipcMain.handle('containers:stats', (e, source: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false }
-  return containerStats(source)
-})
-// The last session on the host closed: its tunnels go with the connection.
-ipcMain.handle('sftp:disconnect', (_, hostId: string) => {
-  stopHostForwards(hostId)
-  return sftpDisconnect(hostId)
-})
+// ─── Config, the agent CLIs' updates and the notify hook (config-ipc.ts) ───────
 
-// ─── WSL ──────────────────────────────────────────────────────────────────
-
-ipcMain.handle('wsl:list', () => listDistros())
-ipcMain.handle('wsl:test', (_, distro: string) => testDistro(distro))
-ipcMain.handle('wsl:test-claude', (_, distro: string) => testDistroClaude(distro))
-ipcMain.handle('wsl:hidden', () => getHiddenDistros())
-ipcMain.handle('wsl:set-hidden', (_, distro: string, hidden: boolean) => setDistroHidden(distro, hidden))
-ipcMain.handle('wsl:history', (_, distro: string) => wslHistory(distro))
-ipcMain.handle('wsl:home', (_, distro: string) => wslHome(distro))
-ipcMain.handle('wsl:drive-map', () => listWslDriveMap())
-// Asked when a WSL terminal opens, not when something is pasted into it: the probe boots
-// the distro if it is cold, and a paste should never wait on that. See wsl.ts.
-ipcMain.handle('wsl:clipboard-image-capable', (_, distro: string) => wslClipboardImageCapable(distro))
-ipcMain.handle('wsl:to-linux-paths', (_, distro: string, paths: string[]) => wslToLinuxPaths(distro, paths))
-
-// ─── Project names (sidebar custom display names) ─────────────────────────────
-
-ipcMain.handle('projects:get-names', () => getProjectNames())
-ipcMain.handle('projects:set-name', (_, key: string, name: string) => {
-  setProjectName(key, name)
-  return true
-})
-
-// ─── Config / Models ──────────────────────────────────────────────────────────
-
-ipcMain.handle('config:get', () => ({
-  ...getConfig(),
-  claudeSettings: getClaudeSettings()
-}))
-ipcMain.handle('config:models', () => buildModelsCatalog())
-ipcMain.handle('config:set-default-model', (_, modelId: string) => {
-  setDefaultModel(modelId)
-  return getConfig()
-})
-// Turning an agent CLI on or off (Settings, General). Answers with the switches as they
-// now stand and the default model, which moves when its own CLI was the one turned off.
-ipcMain.handle('config:set-provider-enabled', (_, id: unknown, on: unknown) => {
-  if (!isProviderId(id)) throw new Error('Unknown agent CLI')
-  // A catalog built while this CLI was off skipped its discovery, so the next read
-  // has to probe it again rather than serve that one from the TTL cache.
-  if (on === true) invalidateModelsCatalog()
-  return setProviderEnabled(id, on === true)
-})
-// Keeping the agent CLIs current (cli-updates.ts): the switch, what the last run did, and
-// a run on demand. A run answers when it has finished.
-ipcMain.handle('cli-updates:state', () => cliUpdatesState())
-ipcMain.handle('cli-updates:set-auto', (_, on: unknown) => {
-  setUpdateClis(on === true)
-  return cliUpdatesState()
-})
-ipcMain.handle('cli-updates:run', () => runCliUpdates())
-ipcMain.handle('cli-updates:wait', () => awaitCliUpdates())
-ipcMain.handle('config:set-limits', (_, limits: Partial<UsageLimits>) => setLimits(limits))
-/**
- * Push the resolved appearance to EVERY window, not just the main one.
- *
- * Unlike the other pushes in this file, this one cannot go through sendToMainWindow:
- * the overlay and the toast each paint themselves from the same
- * palette, and they read it exactly once when they mount. Before this, the only way
- * they picked up a theme change was by being recreated — which is fine for a change
- * the user just made in the main window's settings, and useless for the OS flipping
- * to dark at sunset while all three windows are alive.
- */
-function broadcastUiPrefs(ui: UiPrefs): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:ui', ui)
-  }
-}
-
-ipcMain.handle('config:set-ui', (_, prefs: UiPrefsPatch) => {
-  const prevLanguage = currentLanguage()
-  const ui = setUiPrefs(prefs)
-  broadcastUiPrefs(ui)
-  // Menus are built once with their labels baked in; rebuild them in the new language.
-  if (currentLanguage() !== prevLanguage) {
-    installApplicationMenu()
-    refreshTrayMenu()
-    if (process.platform !== 'darwin') refreshJumpList()
-  }
-  return ui
-})
-// The hidden "experimental features" switch. Every window hears it, so the UI it gates
-// appears or goes without a restart; main reads it at use time (labs.ts). Turning it off
-// leaves every saved host, credential, group, gateway, VPN and tunnel as it is.
-ipcMain.handle('config:set-labs', (_, on: unknown) => {
-  const labs = setLabs(on === true)
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:labs', labs)
-  }
-  return labs
-})
-// Developer mode: unlocked by seven taps on the version, locked again from the Alpha menu.
-// Locking turns every experiment off at once (labs.ts, mayAskAssistant) but keeps their
-// switches, so unlocking again brings back what was on.
-ipcMain.handle('config:set-dev-mode', (_, on: unknown) => {
-  const devMode = setDevMode(on === true)
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:dev-mode', devMode)
-  }
-  // Argos's gate is developer mode and its own switch: its shortcut and windows follow.
-  assistantIpc.syncWindows()
-  return devMode
-})
-// Argos's own switch, beside labs in the Alpha menu. Every window hears it; off, its question
-// in flight stops and its shortcut and windows outside the main one go (assistant-ipc.ts);
-// on again, they come back as the settings say.
-ipcMain.handle('config:set-assistant', (_, on: unknown) => {
-  const assistant = setAssistant(on === true)
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:assistant', assistant)
-  }
-  assistantIpc.syncWindows()
-  return assistant
-})
+// A getter: assistantIpc is created below, and the handlers only ask for it once they run.
+registerConfigIpc({ assistant: () => assistantIpc })
 
 // ─── Argos, the assistant (labs) ──────────────────────────────────────────────
 // Its questions, its stop and its settings: assistant-ipc.ts, fed what main holds.
 const assistantIpc = registerAssistantIpc({
   assistantDir: () => path.join(app.getPath('userData'), 'assistant'),
   getOpsLedger,
-  sessionsDir,
+  sessionsDir: sessionsDir(),
   listTerminals,
   busyTerminals,
   waitingTerminals,
@@ -3669,7 +2548,10 @@ const assistantIpc = registerAssistantIpc({
   companionStore,
   currentLanguage,
   buildSubprocessEnv,
-  isMainWindow: (sender) => !!mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents,
+  isMainWindow: (sender) => {
+    const mainWindow = getMainWindow()
+    return !!mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents
+  },
   showMainOnAssistant: () => {
     showMainWindow()
     sendToMainWindow('app:open-view', 'assistant')
@@ -3688,247 +2570,9 @@ const assistantIpc = registerAssistantIpc({
   voice: { transcribe, prepare: prepareVoice }
 })
 
-ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
-  const prevOpenAtLogin = getConfig().system.openAtLogin
-  const prevShortcut = getConfig().system.overlayShortcut
-  const prevExplorerMenu = getConfig().system.explorerContextMenu
-  const system = setSystemPrefs(prefs)
+// ─── Claude Code data, chats' threads, tags and MCP (cc-ipc.ts) ────────────────
 
-  // Add/remove the Explorer folder context-menu entries when the toggle changed.
-  // Skipped in dev (electron.exe path is meaningless outside this checkout).
-  if (
-    !is.dev &&
-    prefs.explorerContextMenu !== undefined &&
-    prefs.explorerContextMenu !== prevExplorerMenu
-  ) {
-    if (process.platform !== 'darwin') void syncExplorerContextMenu(system.explorerContextMenu)
-  }
-
-  // Only touch the login entry when the pref actually changed, and never in dev (see
-  // the startup call for why: electron.exe isn't a meaningful login target there).
-  if (!is.dev && prefs.openAtLogin !== undefined && prefs.openAtLogin !== prevOpenAtLogin) {
-    setOpenAtLogin(system.openAtLogin, ['--hidden'])
-  }
-
-  // Re-register the global shortcut only when it changed, and reflect the winner
-  // (which may differ from what was requested, e.g. if it's already taken) in
-  // both the tray menu label and the response so the UI can show the truth.
-  if (prefs.overlayShortcut !== undefined && prefs.overlayShortcut !== prevShortcut) {
-    const registered = reregisterOverlayShortcut(system.overlayShortcut)
-    updateTrayShortcutLabel(registered)
-    // Argos's summon key steps aside from a key the overlay now holds.
-    assistantIpc.syncWindows()
-  }
-
-  return { system, registeredShortcut: overlayShortcut() }
-})
-// The companion's prefs: cleaned in config.ts, applied to the live windows, and the
-// summon shortcut re-registered when it changed. Returns the accelerator that won.
-ipcMain.handle('config:set-companion', (_, patch: unknown) => {
-  const prev = getConfig().companion
-  const companion = setCompanionPrefs(patch)
-  applyCompanionPrefs(companion)
-  if (companion.shortcut !== prev.shortcut) reregisterCompanionShortcut(companion.shortcut)
-  if (companion.shortcut !== prev.shortcut || companion.voice !== prev.voice || companion.voiceShortcut !== prev.voiceShortcut) {
-    registerVoiceShortcut(companion.voice, companion.voiceShortcut)
-  }
-  // Argos's summon key steps aside from a key the companion now holds.
-  assistantIpc.syncWindows()
-  return { companion, registeredShortcut: companionShortcut(), registeredVoiceShortcut: companionVoiceShortcut() }
-})
-// The ops folders (reports, handovers, runbooks) and the loose runbooks: null or '' resets
-// a folder to its default (no runbooks folder), null empties the loose list. Returns the
-// stored prefs and the effective folders, so Settings can show the default it fell back to.
-ipcMain.handle('config:set-ops', (_, patch: OpsPrefsPatch) => {
-  const r = setOpsPrefs(patch)
-  return r.ok ? { ...r, dirs: opsDirsView() } : r
-})
-ipcMain.handle('config:ops-dirs', () => opsDirsView())
-ipcMain.handle('config:get-permissions', () => getClaudePermissions())
-ipcMain.handle('config:set-permissions', (_, perms: unknown) => setClaudePermissions(perms))
-/**
- * Everything the Notifications panel needs to tell the user what to paste.
- *
- * It hands back text, and only text. `~/.claude/settings.json` is the user's file —
- * it holds their permissions, their own hooks, their env — and a merge written by
- * us is a merge we would have to get right every time against a schema that is not
- * ours. The block goes on the clipboard; the edit is theirs.
- */
-ipcMain.handle('notify-hook:info', () => {
-  const command = notifyHookCommand(process.execPath, app.isPackaged ? '' : app.getAppPath())
-  const wsl = process.platform === 'win32' ? wslHookCommand(process.execPath) : null
-  return {
-    command,
-    block: hookSettingsBlock(command),
-    wslCommand: wsl,
-    wslBlock: wsl ? hookSettingsBlock(wsl) : null,
-    installed: notifyHookInstalled(getClaudeHooks()),
-    settingsPath: path.join(os.homedir(), '.claude', 'settings.json')
-  }
-})
-
-/**
- * Wires the hook in, through the same validating writer the Permissions and Hooks
- * panels already use — `setClaudeHooks` merges by event key (unknown events, and any
- * other `Notification` entries the user wrote, are carried through untouched) and
- * refuses to touch a settings.json it can't parse. `withNotifyHook` is what decides
- * *what* to merge: add if missing, update in place if the exe path moved.
- */
-ipcMain.handle('notify-hook:install', () => {
-  const command = notifyHookCommand(process.execPath, app.isPackaged ? '' : app.getAppPath())
-  const wsl = process.platform === 'win32' ? wslHookCommand(process.execPath) : null
-  const result = setClaudeHooks(withNotifyHook(getClaudeHooks(), command))
-  return {
-    ok: result.ok,
-    error: result.error,
-    command,
-    block: hookSettingsBlock(command),
-    wslCommand: wsl,
-    wslBlock: wsl ? hookSettingsBlock(wsl) : null,
-    installed: notifyHookInstalled(result.ok ? (result.hooks ?? {}) : getClaudeHooks()),
-    settingsPath: path.join(os.homedir(), '.claude', 'settings.json')
-  }
-})
-
-ipcMain.handle('config:get-hooks', () => getClaudeHooks())
-ipcMain.handle('config:set-hooks', (_, hooks: unknown) => setClaudeHooks(hooks))
-
-// ─── Claude Code data (real projects / sessions / usage, local + WSL) ──────────
-
-ipcMain.handle('cc:sources', () => listSources())
-ipcMain.handle('cc:list-projects', () => getAllProjects())
-ipcMain.handle('cc:list-sessions', async (_, sourceId: string, encodedDir: string, archived = false) => {
-  const sessions = await listSessions(sourceId, encodedDir, archived)
-  // Accumulate the vocabulary as we go, so a tag applied from outside the app (the
-  // CLI, another tool) gets a colour the first time it is seen. Best-effort by
-  // design — it must never cost the caller the session list.
-  try {
-    foldIn(sessions.flatMap((s) => s.tags))
-  } catch {
-    /* colours only */
-  }
-  return sessions
-})
-// Terminal-driven chats address a transcript by cwd + session id rather than by
-// source/encodedDir — see readChatTranscript's own doc comment for the resolution.
-ipcMain.handle(
-  'cc:chat-transcript',
-  (_, cwd: string, sessionId: string, preferSourceId?: string) =>
-    readChatTranscript(cwd, sessionId, preferSourceId)
-)
-/**
- * Match Codex terminal chats to the conversations they started.
- *
- * The listing and the claim are both done here rather than in the renderer: the listing
- * spawns a process, and the claim has to see every chat at once to hand two chats in one
- * folder their own threads. `claimed` is the thread ids other chats already hold, so a
- * chat whose terminal is reopened cannot take one that is already spoken for.
- */
-ipcMain.handle(
-  'codex:link-threads',
-  async (_, chats: LinkableChat[], claimed: string[], accountId?: string) => {
-    if (!Array.isArray(chats) || !chats.length) return {}
-    const configDir = providerAccountConfigDir('codex', accountId)
-    const threads = await listCodexThreads(chats.map((c) => c.cwd), configDir)
-    if (!threads.length) return {}
-    const picked = pickThreadsForChats(chats, threads, new Set(claimed))
-    const byId = new Map(threads.map((t) => [t.id, t]))
-    const out: Record<string, { threadId: string; title: string | null }> = {}
-    for (const [chatId, threadId] of Object.entries(picked)) {
-      const thread = byId.get(threadId)
-      if (thread) out[chatId] = { threadId, title: titleForThread(thread) }
-    }
-    return out
-  }
-)
-/**
- * The same for Antigravity terminal chats (agy-threads.ts). One login and one history on
- * the machine, so there is no account to choose. Nothing is read with Antigravity
- * switched off in Settings.
- */
-ipcMain.handle('agy:link-threads', async (_, chats: LinkableChat[], claimed: string[]) => {
-  if (!Array.isArray(chats) || !chats.length || !isProviderEnabled('gemini')) return {}
-  const usable = chats.filter((c) => c && typeof c.id === 'string' && typeof c.cwd === 'string' && Number.isFinite(c.startedAt))
-  if (!usable.length) return {}
-  const threads = await listAgyThreads(Math.min(...usable.map((c) => c.startedAt)))
-  if (!threads.length) return {}
-  const picked = pickThreadsForChats(usable, threads, new Set(Array.isArray(claimed) ? claimed : []))
-  const byId = new Map(threads.map((t) => [t.id, t]))
-  const out: Record<string, { threadId: string; title: string | null }> = {}
-  for (const [chatId, threadId] of Object.entries(picked)) {
-    const thread = byId.get(threadId)
-    if (thread) out[chatId] = { threadId, title: titleForThread(thread) }
-  }
-  return out
-})
-ipcMain.handle('cc:usage', (_, force = false) => getUsage(force))
-ipcMain.handle('cc:plan-usage', (_, force = false) => getPlanUsageForIpc(!!force))
-// A scope narrows the sweep to one project AND narrows what counts as a hit to
-// prose — see SearchScope. The renderer passes one or it doesn't; there is no third
-// depth to pick from.
-ipcMain.handle('cc:search', (_, query: string, scope?: { sourceId: string; encodedDir: string }) =>
-  searchSessions(query, 100, scope?.sourceId && scope?.encodedDir ? scope : undefined)
-)
-ipcMain.handle(
-  'cc:session-peek',
-  (_, sourceId: string, encodedDir: string, sessionId: string, archived = false) =>
-    readSessionPeek(sourceId, encodedDir, sessionId, archived)
-)
-
-// ─── Session lifecycle ────────────────────────────────────────────────────────
-// Archiving is the reversible one and delete is not; both are file-level and go
-// through the same path guard as every other transcript write.
-
-ipcMain.handle('cc:session-archive', (_, sourceId: string, encodedDir: string, sessionId: string) =>
-  archiveSession(sourceId, encodedDir, sessionId)
-)
-ipcMain.handle('cc:session-unarchive', (_, sourceId: string, encodedDir: string, sessionId: string) =>
-  unarchiveSession(sourceId, encodedDir, sessionId)
-)
-ipcMain.handle(
-  'cc:session-delete',
-  (_, sourceId: string, encodedDir: string, sessionId: string, archived = false) =>
-    deleteSession(sourceId, encodedDir, sessionId, archived)
-)
-ipcMain.handle(
-  'cc:session-rename',
-  (_, sourceId: string, encodedDir: string, sessionId: string, title: string, archived = false) =>
-    renameSession(sourceId, encodedDir, sessionId, title, archived)
-)
-ipcMain.handle(
-  'cc:chat-rename',
-  (_, cwd: string, sessionId: string, title: string, preferSourceId?: string) =>
-    renameChatSession(cwd, sessionId, title, preferSourceId)
-)
-ipcMain.handle(
-  'cc:session-move',
-  (
-    _,
-    sourceId: string,
-    encodedDir: string,
-    sessionId: string,
-    toSourceId: string,
-    toEncodedDir: string,
-    archived = false
-  ) => moveSession(sourceId, encodedDir, sessionId, toSourceId, toEncodedDir, archived)
-)
-ipcMain.handle('cc:favorites', () => getFavoriteProjects())
-ipcMain.handle('cc:set-favorite', (_, sourceId: string, encodedDir: string, on: boolean) =>
-  setProjectFavorite(sourceId, encodedDir, on)
-)
-
-// ─── Project lifecycle ────────────────────────────────────────────────────────
-//
-// Archiving a project is a preference — organisation, not files — and orthogonal to
-// archiving a session, which moves one. Deleting a project is refused while it still
-// holds a transcript, active or archived, so it can never wipe a conversation.
-
-ipcMain.handle('cc:project-archive', (_, sourceId: string, encodedDir: string, on: boolean) =>
-  setProjectArchived(sourceId, encodedDir, on)
-)
-ipcMain.handle('cc:project-delete', (_, sourceId: string, encodedDir: string) =>
-  deleteProject(sourceId, encodedDir)
-)
+registerCcIpc({ busyProjectPaths })
 
 /**
  * Folders a run is working in right now.
@@ -3951,7 +2595,7 @@ function busyProjectPaths(): string[] {
     const m = /^chatterm_([A-Za-z0-9_-]{1,128})$/.exec(id)
     if (!m) continue
     try {
-      const s = readJsonFile<{ projectPath?: string }>(path.join(sessionsDir, `${m[1]}.json`))
+      const s = readJsonFile<{ projectPath?: string }>(path.join(sessionsDir(), `${m[1]}.json`))
       if (s.projectPath) out.add(s.projectPath)
     } catch {
       // Unsaved session — nothing to read a path from.
@@ -3959,62 +2603,6 @@ function busyProjectPaths(): string[] {
   }
   return [...out]
 }
-
-ipcMain.handle('cc:project-move', (_, sourceId: string, encodedDir: string, toPath: string) =>
-  moveProjectFolder(sourceId, encodedDir, toPath, busyProjectPaths())
-)
-
-// ─── Live sessions ────────────────────────────────────────────────────────────
-// Read-only. Every field comes from Claude Code's own registry, and nothing here
-// sends a signal to anything.
-
-ipcMain.handle('cc:live-sessions', () => listLiveSessions())
-
-// Also read-only: matches a chat terminal's pty to the live `claude` under it. See
-// session-adoption.ts for why it refuses to guess.
-ipcMain.handle('cc:adopt-sessions', (_, terminalIds: string[]) => adoptTerminalSessions(terminalIds))
-
-// ─── Session tags + the label vocabulary ──────────────────────────────────────
-//
-// Conflicts come back as values, not exceptions: each one needs a different move in
-// the UI (reload, offer a merge, report a partial sweep) and a catch would flatten
-// them into one failure.
-
-ipcMain.handle(
-  'cc:set-session-tags',
-  async (_, sourceId: string, encodedDir: string, sessionId: string, tags: unknown) => {
-    try {
-      // Routed rather than resolved here: a Codex conversation keeps its tags in
-      // Argos's store, because its rollout is read back by a typed deserialiser and
-      // must not carry a line Argos invented (see store.ts).
-      const clean = await writeTagsForSession(sourceId, encodedDir, sessionId, tags)
-      if (!clean) return { ok: false as const, error: 'not-found' as const }
-      try {
-        foldIn(clean)
-      } catch {
-        /* colours only */
-      }
-      return { ok: true as const, tags: clean }
-    } catch (e) {
-      return { ok: false as const, error: 'invalid' as const, message: (e as Error).message }
-    }
-  }
-)
-
-ipcMain.handle('cc:labels', () => getLabels())
-ipcMain.handle('cc:label-set-color', (_, name: string, color?: string) => setLabelColor(name, color))
-ipcMain.handle('cc:label-usage', (_, name: string) => labelUsage(name))
-ipcMain.handle('cc:label-rename', (_, from: string, to: string) => renameLabel(from, to))
-ipcMain.handle('cc:label-merge', (_, from: string, into: string) => mergeLabel(from, into))
-ipcMain.handle('cc:label-delete', (_, name: string) => deleteLabel(name))
-
-// ─── MCP ────────────────────────────────────────────────────────────────────
-
-ipcMain.handle('mcp:list', () => listMcpServers())
-ipcMain.handle('mcp:upsert', (_, name: string, cfg: Record<string, unknown>) =>
-  upsertGlobalMcpServer(name, cfg)
-)
-ipcMain.handle('mcp:remove', (_, name: string) => removeGlobalMcpServer(name))
 
 // ─── Terminal (embedded PTY) ────────────────────────────────────────────────
 
@@ -4027,7 +2615,7 @@ function onTerminalBusy(id: string, busy: boolean): void {
   try {
     const change = noteTerminalBusy(busyTerminalSet, id, busy)
     if (change.kind === 'none') return
-    updateRunIndicators()
+    updateRunIndicators(runsInFlight())
     if (change.kind === 'started') {
       forgetTerminalAlert(terminalKey(id))
       return
@@ -4043,7 +2631,7 @@ function onTerminalBusy(id: string, busy: boolean): void {
 /** A pty that went away without an idle transition: drop it from the count, quietly. */
 function dropBusyTerminal(id: string): void {
   if (!busyTerminalSet.delete(id)) return
-  updateRunIndicators()
+  updateRunIndicators(runsInFlight())
 }
 
 ipcMain.handle(
@@ -4137,7 +2725,7 @@ ipcMain.on('terminal:resize', (_, id: string, cols: number, rows: number) =>
 // for remote-shell:send-secret. The host and its secret are resolved in terminal.ts from the
 // terminal id; nothing secret comes back.
 ipcMain.handle('terminal:send-secret', (e, id: unknown, opts: unknown) =>
-  e.sender !== mainWindow?.webContents
+  e.sender !== getMainWindow()?.webContents
     ? { ok: false, reason: 'unknown-shell' }
     : !labsActionAllowed(isLabsOn())
       ? { ok: false, reason: 'labs-off' }
@@ -4180,66 +2768,6 @@ ipcMain.handle(
     return startCliInTerminal(id, provider, resumeSessionId, pinSessionId, agyMode)
   }
 )
-
-// ─── Remote shell (Remote Session SSH terminal, over the SFTP connection) ──────
-
-ipcMain.handle(
-  'remote-shell:create',
-  (
-    _,
-    id: string,
-    hostId: string | null,
-    cols: number,
-    rows: number,
-    container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
-    logs?: unknown
-  ) =>
-    // No host: a container on this computer (the Servers screen's local containers).
-    hostId === null
-      ? localContainerShellCreate(
-          id,
-          cols,
-          rows,
-          (tid, data) => send('remote-shell:data', { id: tid, data }),
-          (tid, code) => send('remote-shell:exit', { id: tid, code }),
-          container,
-          logs
-        )
-      : remoteShellCreate(
-          id,
-          hostId,
-          cols,
-          rows,
-          (tid, data) => send('remote-shell:data', { id: tid, data }),
-          (tid, code) => send('remote-shell:exit', { id: tid, code }),
-          container,
-          logs
-        )
-)
-ipcMain.on('remote-shell:write', (_, id: string, data: string) => remoteShellWrite(id, data))
-ipcMain.on('remote-shell:resize', (_, id: string, cols: number, rows: number) =>
-  remoteShellResize(id, cols, rows)
-)
-ipcMain.handle('remote-shell:kill', (_, id: string) => remoteShellKill(id))
-// "Send password" and "Elevate": only the main window may ask, by a click there. The host and
-// its secret are resolved in remote-shell.ts from the shell id; nothing secret comes back.
-// Both refused with the experimental features off ('labs-off'): their buttons are hidden then.
-ipcMain.handle('remote-shell:send-secret', (e, id: unknown, opts: unknown) =>
-  e.sender !== mainWindow?.webContents
-    ? { ok: false, reason: 'unknown-shell' }
-    : !labsActionAllowed(isLabsOn())
-      ? { ok: false, reason: 'labs-off' }
-      : remoteShellSendSecret(id, opts)
-)
-ipcMain.handle('remote-shell:elevate', (e, id: unknown) =>
-  e.sender !== mainWindow?.webContents
-    ? { ok: false, reason: 'unknown-shell' }
-    : !labsActionAllowed(isLabsOn())
-      ? { ok: false, reason: 'labs-off' }
-      : remoteShellElevate(id)
-)
-// Only whether a prompt is showing, and of which kind: never the text around it.
-setSecretHintSink((id, kind) => send('remote-shell:secret-hint', { id, kind }))
 
 // ─── Planner ──────────────────────────────────────────────────────────────────
 
@@ -4306,148 +2834,6 @@ ipcMain.handle('sprint:delete', (_, id: string) => {
   companionSprintChanged()
   return left
 })
-
-type PlannerAssistMode = 'review' | 'draft' | 'reflect' | 'rebalance' | 'import'
-
-const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
-function serializeWeek(week: WeekPlan): string {
-  const lines: string[] = []
-  lines.push(`Week of ${week.weekStart} (Monday).`)
-  if (week.intention?.trim()) lines.push(`Intention for the week: ${week.intention.trim()}`)
-  lines.push('')
-  lines.push('Weekly priorities:')
-  if (week.priorities.length === 0) lines.push('  (none set)')
-  for (const p of week.priorities) lines.push(`  - [${p.id}] ${p.title}`)
-  lines.push('')
-  for (let d = 0; d < 7; d++) {
-    const dayTasks = week.tasks.filter((t) => t.day === d)
-    lines.push(`${DAY_NAMES[d]}:`)
-    if (dayTasks.length === 0) lines.push('  (empty)')
-    for (const t of dayTasks) {
-      const bits: string[] = []
-      if (t.timeOfDay) bits.push(`${t.timeOfDay}${t.endTime ? `–${t.endTime}` : ''}`)
-      if (t.durationMin) bits.push(`${t.durationMin}min`)
-      if (t.effort) bits.push(t.effort)
-      if (t.priorityId) {
-        const pr = week.priorities.find((p) => p.id === t.priorityId)
-        if (pr) bits.push(`priority:"${pr.title}"`)
-      }
-      const meta = bits.length ? ` (${bits.join(', ')})` : ''
-      lines.push(`  - [${t.id}]${t.done ? ' [done]' : ''} ${t.title}${meta}`)
-    }
-  }
-  const backlog = week.tasks.filter((t) => t.day === null)
-  if (backlog.length) {
-    lines.push('')
-    lines.push('Unscheduled backlog:')
-    for (const t of backlog) lines.push(`  - [${t.id}] ${t.title}`)
-  }
-  return lines.join('\n')
-}
-
-function buildAssistPrompt(mode: PlannerAssistMode, week: WeekPlan, notes?: string): string {
-  const ctx = serializeWeek(week)
-  const note = notes?.trim() ? `\n\nUser's notes / goals for this request:\n${notes.trim()}` : ''
-  const common =
-    'You are a sharp, experienced executive planning coach. Be specific, realistic, and concise. ' +
-    'Respond with ONLY a single JSON object, no markdown fences, no prose outside the JSON.'
-
-  switch (mode) {
-    case 'review':
-      return `${common}
-
-Here is the user's current weekly plan:
-
-${ctx}${note}
-
-Critique this plan. Return JSON of exactly this shape:
-{
-  "score": <integer 0-100, how well-balanced and realistic the week is>,
-  "summary": "<2-3 sentence overall read of the week>",
-  "warnings": ["<concrete risk, e.g. overloaded day, no buffer, missing priority>", ...],
-  "suggestions": [{ "title": "<short actionable suggestion>", "detail": "<one sentence why/how>" }, ...]
-}
-Focus on overload, unrealistic days, missing weekly priorities, lack of deep-work blocks, and no recovery time. 3-6 warnings/suggestions max.`
-
-    case 'draft':
-      return `${common}
-
-The user wants you to draft a balanced week from their goals.${note}
-
-Current state (may be partial — build on it, don't discard existing tasks unless they conflict):
-
-${ctx}
-
-Return JSON of exactly this shape:
-{
-  "intention": "<one-line theme for the week>",
-  "priorities": [{ "title": "<weekly priority, 2-4 total>" }, ...],
-  "tasks": [{ "title": "<task>", "day": <0-6 Mon-Sun>, "effort": "light|medium|deep", "timeOfDay": "<start HH:MM or null>", "endTime": "<end HH:MM or null>", "durationMin": <minutes or null>, "priorityTitle": "<matching priority title or null>" }, ...]
-}
-Distribute deep work across mornings, avoid stacking everything on Monday, leave Friday afternoon and the weekend lighter, and keep each weekday realistic (no more than ~3 deep tasks/day).`
-
-    case 'reflect':
-      return `${common}
-
-The week is ending. Here is the plan with completion status:
-
-${ctx}${note}
-
-Reflect on planned vs. done. Return JSON of exactly this shape:
-{
-  "summary": "<2-3 sentence honest reflection>",
-  "wins": ["<what went well>", ...],
-  "misses": ["<what slipped and a likely reason>", ...],
-  "adjustments": ["<concrete change to try next week>", ...]
-}`
-
-    case 'rebalance':
-      return `${common}
-
-The user feels this week is unbalanced. Redistribute existing tasks across the week WITHOUT inventing new tasks or deleting any.
-
-${ctx}${note}
-
-Return JSON of exactly this shape:
-{
-  "summary": "<one sentence on what you rebalanced>",
-  "moves": [{ "id": "<existing task id>", "day": <0-6 Mon-Sun, or null for backlog>, "reason": "<short why>" }, ...]
-}
-Only include tasks whose day you are changing. Spread load evenly, protect mornings for deep work, and keep the weekend light.`
-
-    case 'import':
-      return `${common}
-
-The user has attached a screenshot/image of a calendar or weekly schedule. Read it carefully and convert it into a structured weekly plan. Map each calendar entry to the correct weekday (Monday=0 … Sunday=6). Use the event's start time as timeOfDay (24h "HH:MM") and infer durationMin from the block length when visible. Group recurring or themed entries into 2-4 weekly priorities. Ignore the image's own week-of date; map purely by weekday.${note}
-
-Existing plan for context (you may ignore it and build fresh from the image):
-
-${ctx}
-
-Return JSON of exactly this shape:
-{
-  "intention": "<one-line theme inferred from the calendar, or empty>",
-  "priorities": [{ "title": "<weekly priority, 2-4 total>" }, ...],
-  "tasks": [{ "title": "<event/task as written>", "day": <0-6 Mon-Sun>, "effort": "light|medium|deep", "timeOfDay": "<start HH:MM or null>", "endTime": "<end HH:MM or null>", "durationMin": <minutes or null>, "priorityTitle": "<matching priority title or null>" }, ...]
-}
-Transcribe every visible event. Capture both the start (timeOfDay) and end (endTime) of each block when the calendar shows them. If a label is unreadable, use your best guess and keep it short. Do not invent events that aren't in the image.`
-  }
-}
-
-function extractJson(text: string): unknown {
-  let t = text.trim()
-  // Strip ```json … ``` fences if the model added them anyway.
-  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  if (fence) t = fence[1].trim()
-  // Otherwise grab the first {...} span.
-  if (!t.startsWith('{')) {
-    const start = t.indexOf('{')
-    const end = t.lastIndexOf('}')
-    if (start >= 0 && end > start) t = t.slice(start, end + 1)
-  }
-  return JSON.parse(t)
-}
 
 /**
  * The companion's layer 2 (plan §5.1): one line plus the date context to the model, the
@@ -4570,36 +2956,6 @@ ipcMain.handle(
 )
 
 // ─── Standup generation (git log + board state → draft standup) ─────────────────
-
-function buildStandupPrompt(
-  date: string,
-  commits: { date: string; subject: string }[],
-  boardSummary?: string
-): string {
-  const commitLines =
-    commits.length > 0
-      ? commits.map((c) => `  - ${c.date}: ${c.subject}`).join('\n')
-      : '  (no recent commits found)'
-  const board = boardSummary?.trim() ? `\n\nSprint board (supplementary context only):\n${boardSummary.trim()}` : ''
-  return `You are helping a developer write their daily standup for ${date}. Their git commits are the record of what they ACTUALLY worked on — use them as the PRIMARY source. The sprint board is only extra context, and is often empty; never let an empty board be the answer.
-
-Recent git commits (newest first, author-filtered):
-${commitLines}${board}
-
-Be concise, concrete, first person, plain past/present tense — no fluff. Derive the standup from the commits:
-- "yesterday": what actually got done, summarised from the commits dated on or just before ${date} — group related commits into outcomes, don't just echo commit subjects or hashes.
-- "today": infer what they'll continue from the direction of the most recent commits (and any in-progress board items). If the board has nothing in progress, infer from the commit momentum — do NOT write that the board is empty or that there are no items.
-- "blockers": only if clearly evident from the commits/board, otherwise an empty string.
-
-If there are genuinely no commits AND no board context, say so plainly in "yesterday" and leave "today"/"blockers" empty — but if there are commits, always ground the standup in them.
-
-Respond with ONLY a single JSON object, no markdown fences, no prose outside the JSON:
-{
-  "yesterday": "<what got done — 1-4 short bullet-like sentences separated by newlines>",
-  "today": "<what you plan to work on today>",
-  "blockers": "<blockers if any are evident, otherwise an empty string>"
-}`
-}
 
 ipcMain.handle(
   'standup:generate',
@@ -4788,195 +3144,7 @@ ipcMain.handle(
   }
 )
 
-// ─── Git ──────────────────────────────────────────────────────────────────────
+// ─── Sessions: the app's chat records (sessions-ipc.ts) ─────────────────────────
 
-ipcMain.handle('git:status', (_, cwd: string) => getStatus(cwd))
-ipcMain.handle('git:file-diff', (_, cwd: string, filePath: string, origPath?: string) => getFileDiff(cwd, filePath, origPath))
-ipcMain.handle('git:repo-name', (_, cwd: string) => getRepoName(cwd))
-
-// ─── File System ──────────────────────────────────────────────────────────────
-
-ipcMain.handle('fs:read-dir', (_, dirPath: string) => {
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true })
-    return entries
-      .filter((e) => !e.name.startsWith('.'))
-      .map((e) => ({
-        name: e.name,
-        path: path.join(dirPath, e.name),
-        type: e.isDirectory() ? 'directory' : 'file'
-      }))
-      .sort((a, b) => {
-        if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
-        return a.name.localeCompare(b.name)
-      })
-  } catch (err: unknown) {
-    return { error: err instanceof Error ? err.message : String(err) }
-  }
-})
-
-/**
- * The clipboard, for the renderer's own Ctrl+V handling.
- *
- * An image wins over text when both are present: a screenshot on the clipboard also
- * carries a text/html fragment, and pasting that markup into a composer instead of
- * the picture is never what was meant.
- *
- * Read here rather than through `navigator.clipboard` in the renderer because that
- * one needs a permission prompt this app has no way to answer, while the main
- * process can simply read it.
- *
- * Files copied in Explorer come back as their paths, for a terminal to type out; they
- * carry no text of their own, so without this such a paste did nothing at all.
- */
-ipcMain.handle('clipboard:read', async () => {
-  const image = clipboard.readImage()
-  if (!image.isEmpty()) {
-    return { image: { mediaType: 'image/png', data: image.toPNG().toString('base64') } }
-  }
-  const text = clipboard.readText()
-  if (text) return { text }
-  const files = await readClipboardFiles()
-  return files.length ? { text, files } : { text }
-})
-
-/**
- * Put text on the clipboard on the renderer's behalf — used by the terminals' OSC 52
- * handler, where a CLI on the far side of a pty asks the terminal to copy for it. The
- * renderer's own `navigator.clipboard.writeText` wants a user gesture, and a sequence
- * arriving from the pty is not one.
- */
-ipcMain.handle('clipboard:write', (_e, text: string) => {
-  clipboard.writeText(text)
-})
-
-/**
- * Put the clipboard's image somewhere the terminal's CLI can actually reach, and
- * return the path to type at it.
- *
- * A WSL chat runs `claude` inside the distro, where the Windows clipboard does not
- * exist — Alt+V there answers "no image in clipboard found", correctly, because from
- * inside Linux there is none. Argos sits on the Windows side of that boundary and can
- * see it, so it writes the image across and hands back a path the CLI can open.
- *
- * For a distro the file goes to its own `/tmp` over the UNC share rather than through
- * `/mnt/c`: not every distro mounts the Windows drives, and the share is the same one
- * this app already reads sessions from.
- *
- * SSH is refused rather than fudged. The file would land on this machine while the CLI
- * looked for it on another, and a path that silently points at nothing is worse than a
- * refusal that says so.
- */
-ipcMain.handle(
-  'clipboard:image-to-file',
-  async (_, wslDistro?: string, remoteHostId?: string) => {
-    if (remoteHostId) return { ok: false as const, error: 'remote' as const }
-    const image = clipboard.readImage()
-    if (image.isEmpty()) return { ok: false as const, error: 'no-image' as const }
-    const name = `argos-paste-${Date.now()}.png`
-    try {
-      if (wslDistro) {
-        // Built with posixToWslUnc rather than by hand. Written by hand it was
-        // `\\wsl.localhost\${d}\tmp\${n}`, where JS reads `\$` as an escaped dollar —
-        // so the distro never interpolated — and `\t` as a tab. The write failed
-        // every time, and the failure looked exactly like "no image on the clipboard".
-        const posix = `/tmp/${name}`
-        await fs.promises.writeFile(posixToWslUnc(wslDistro, posix, wslShareRoot(wslDistro)), image.toPNG())
-        return { ok: true as const, path: posix }
-      }
-      const full = path.join(os.tmpdir(), name)
-      await fs.promises.writeFile(full, image.toPNG())
-      return { ok: true as const, path: full }
-    } catch (e) {
-      return { ok: false as const, error: 'failed' as const, message: (e as Error).message }
-    }
-  }
-)
-
-
-ipcMain.handle('fs:open-folder', async (_, defaultPath?: string) => {
-  if (!mainWindow) return null
-  const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openDirectory'],
-    ...(defaultPath ? { defaultPath } : {})
-  })
-  if (result.canceled) return null
-  return result.filePaths[0]
-})
-
-// Size/binary-guarded text read (same result shape as sftp:read), used by the file editor —
-// unlike fs:read-file above it never hands back a multi-megabyte or binary blob.
-ipcMain.handle('fs:read-text', (_, filePath: string) => readTextFile(filePath))
-
-// Guarded local-fs mutation IPC — backs the WSL "Connect" file browser (LocalBrowser),
-// which reads via the existing fs:read-dir/fs:read-file above and writes via these. See
-// local-fs.ts for the empty-path / filesystem-root guards.
-ipcMain.handle('fs:write-file', (_, filePath: string, content: string) => fsWriteFile(filePath, content))
-ipcMain.handle('fs:mkdir', (_, dirPath: string) => fsMkdir(dirPath))
-ipcMain.handle('fs:rename', (_, from: string, to: string) => fsRename(from, to))
-ipcMain.handle('fs:delete', (_, targetPath: string) => fsDelete(targetPath))
-
-// ─── Sessions ─────────────────────────────────────────────────────────────────
-
-ipcMain.handle('session:list', async () => {
-  await sessionsMigrated
-  try {
-    return fs
-      .readdirSync(sessionsDir)
-      .filter((f) => f.endsWith('.json'))
-      .flatMap((f) => {
-        try { return [readJsonFile<any>(path.join(sessionsDir, f))] }
-        catch { console.warn(`[sessions] Could not read ${f}`); return [] }
-      })
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-  } catch {
-    return []
-  }
-})
-
-ipcMain.handle('session:save', (_, session: unknown) => {
-  const s = session as { id: string }
-  if (typeof s.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(s.id) || s.id.length === 0 || s.id.length > 128) {
-    return { success: false, reason: 'invalid-id' }
-  }
-  const filename = path.join(sessionsDir, `${s.id}.json`)
-  fs.writeFileSync(`${filename}.tmp`, JSON.stringify(session, null, 2))
-  fs.renameSync(`${filename}.tmp`, filename)
-  // Keep the "Recent projects" Jump List current. Debounced inside refreshJumpList,
-  // so a burst of saves only rebuilds once.
-  if (process.platform !== 'darwin') refreshJumpList()
-  return { success: true }
-})
-
-// The pre-2.0 migration's record and where its transcripts are (Settings → General).
-ipcMain.handle('sessions:migration-info', async () => {
-  await sessionsMigrated
-  return { state: getSessionMigration<MigrationState>(), exportsDir: chatExportsDir }
-})
-
-/**
- * Open a migrated chat's transcript, show it in its folder, or (no path) open the
- * folder itself. Only inside the exports folder: this is not a general file opener.
- */
-ipcMain.handle('sessions:open-export', async (_, filePath?: string, reveal?: boolean) => {
-  const target = typeof filePath === 'string' && filePath ? path.resolve(filePath) : chatExportsDir
-  const rel = path.relative(chatExportsDir, target)
-  if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, error: t('main.ipc.exports.notChatExport') }
-  if (!fs.existsSync(target)) return { ok: false, error: t('main.ipc.exports.fileGone') }
-  if (reveal) {
-    shell.showItemInFolder(target)
-    return { ok: true }
-  }
-  const error = await shell.openPath(target)
-  return error ? { ok: false, error } : { ok: true }
-})
-
-ipcMain.handle('session:delete', (_, sessionId: string) => {
-  if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(sessionId) || sessionId.length === 0 || sessionId.length > 128) {
-    return { success: false, reason: 'invalid-id' }
-  }
-  const filePath = path.join(sessionsDir, `${sessionId}.json`)
-  if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
-  return { success: true }
-})
+registerSessionsIpc()
 

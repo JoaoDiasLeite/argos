@@ -1,7 +1,8 @@
 /**
- * Which IPC handlers in index.ts still wait for the experimental features. index.ts needs
- * electron and cannot be loaded here, so this reads it as text, as conventions.test.ts does:
- * a handler's body runs from its `ipcMain.handle('<channel>'` to the next `ipcMain.` call.
+ * Which IPC handlers in main still wait for the experimental features. index.ts and the
+ * `*-ipc.ts` modules it registers need electron and cannot be loaded here, so this reads them
+ * as text, as conventions.test.ts does: a handler's body runs from its
+ * `ipcMain.handle('<channel>'` to the next `ipcMain.` call in the same file.
  *
  * Tunnels left labs: starting one, and the autoStart ones when a session connects, no longer
  * ask for the switch, and turning the switch off no longer closes them. What stays behind it
@@ -20,14 +21,20 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 }
 
-const SRC = stripComments(fs.readFileSync(path.join(HERE, 'index.ts'), 'utf8'))
+/** index.ts and the modules it registers handlers from, each read on its own. */
+const SOURCES = ['index.ts', ...fs.readdirSync(HERE).filter((f) => f.endsWith('-ipc.ts'))].map((f) =>
+  stripComments(fs.readFileSync(path.join(HERE, f), 'utf8'))
+)
 
 function handler(channel: string): string {
-  const found = new RegExp(`ipcMain\\.handle\\(\\s*'${channel}'`).exec(SRC)
-  if (!found) throw new Error(`no handler for ${channel}`)
-  const start = found.index
-  const next = SRC.indexOf('ipcMain.', start + 1)
-  return SRC.slice(start, next === -1 ? undefined : next)
+  for (const src of SOURCES) {
+    const found = new RegExp(`ipcMain\\.handle\\(\\s*'${channel}'`).exec(src)
+    if (!found) continue
+    const start = found.index
+    const next = src.indexOf('ipcMain.', start + 1)
+    return src.slice(start, next === -1 ? undefined : next)
+  }
+  throw new Error(`no handler for ${channel}`)
 }
 
 const LABS_GATE = 'labsActionAllowed(isLabsOn())'
