@@ -68,3 +68,58 @@ export function parseFolded(raw: string | null): Set<string> {
 export function serializeFolded(folded: Set<string>): string {
   return JSON.stringify([...folded].sort())
 }
+
+/**
+ * How a change of group in the server form moves its route, for the line the form shows when
+ * the experimental features are off (their gateway select is hidden then). A server with no
+ * gateway of its own (`jumpHostId` absent) goes through its group's, and needs its group's VPN
+ * unless it sets its own (`vpnId` absent), so picking or leaving a group can add or drop a
+ * gateway. `before` is the gateway in force as saved ('' or absent: direct, as for a new
+ * server). null: the route stays as it is.
+ */
+export type GroupRouteChange =
+  | { kind: 'through'; jumpHostId: string; vpnId?: string }
+  | { kind: 'direct'; jumpHostId: string }
+
+export function groupRouteChange(
+  before: string | undefined,
+  host: { jumpHostId?: string; vpnId?: string },
+  group: { jumpHostId?: string; vpnId?: string } | undefined
+): GroupRouteChange | null {
+  const after = host.jumpHostId !== undefined ? host.jumpHostId : (group?.jumpHostId ?? '')
+  const was = before ?? ''
+  if (after === was) return null
+  if (!after) return { kind: 'direct', jumpHostId: was }
+  const fromGroup = host.jumpHostId === undefined
+  const vpnId = fromGroup && host.vpnId === undefined && group?.vpnId ? group.vpnId : undefined
+  return vpnId ? { kind: 'through', jumpHostId: after, vpnId } : { kind: 'through', jumpHostId: after }
+}
+
+/**
+ * What the groups form sends to main. Every field the group carries is sent as it is in the
+ * form, so one saved with the experimental features off (which hide its credential, gateway
+ * and VPN) keeps them. A VPN belongs to the gateway: none without one.
+ */
+export function groupToSave<T extends { credentialId?: string; jumpHostId?: string; vpnId?: string; vpnAutoUp?: boolean }>(editing: T): T {
+  return {
+    ...editing,
+    credentialId: editing.credentialId || undefined,
+    jumpHostId: editing.jumpHostId || undefined,
+    vpnId: (editing.jumpHostId && editing.vpnId) || undefined,
+    vpnAutoUp: (editing.jumpHostId && editing.vpnId && editing.vpnAutoUp) || undefined
+  }
+}
+
+/**
+ * Whether a group can be deleted from the groups sheet. Deleting it leaves the servers that
+ * inherit its credential with no login, and with the experimental features off nothing on
+ * screen can give them another: such a group stays until the features are on again.
+ */
+export function mayDeleteGroup(labs: boolean, inheriting: number): boolean {
+  return labs || inheriting === 0
+}
+
+/** How many servers of group `id` go through its gateway: deleting it sends them direct. */
+export function groupGatewayRiders(hosts: readonly { groupId?: string; jumpSource?: string }[], id: string): number {
+  return hosts.filter((h) => h.groupId === id && h.jumpSource === 'group').length
+}
