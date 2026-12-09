@@ -1,8 +1,9 @@
 /**
  * Which IPC handlers in main still wait for the experimental features, for containers.
- * index.ts and the `*-ipc.ts` modules it registers need electron and cannot be loaded here,
- * so this reads them as text, as conventions.test.ts does: a handler's body runs from its
- * `ipcMain.handle('<channel>'` to the next `ipcMain.` call in the same file.
+ * index.ts and the modules it registers (`*-ipc.ts`, `ops-prompts.ts`) need electron and
+ * cannot be loaded here, so this reads them as text, as conventions.test.ts does: a handler's
+ * body runs from its `ipcMain.handle('<channel>'` to the next `ipcMain.` call in the same
+ * file.
  *
  * Containers left labs: their start, stop and restart (one or a compose project), their CPU
  * and memory, and their logs tab no longer ask for the switch. What stays behind it (a VPN
@@ -21,7 +22,7 @@ function stripComments(src: string): string {
 }
 
 /** index.ts and the modules it registers handlers from, each read on its own. */
-const SOURCES = ['index.ts', ...fs.readdirSync(HERE).filter((f) => f.endsWith('-ipc.ts'))].map((f) =>
+const SOURCES = ['index.ts', 'ops-prompts.ts', ...fs.readdirSync(HERE).filter((f) => f.endsWith('-ipc.ts'))].map((f) =>
   stripComments(fs.readFileSync(path.join(HERE, f), 'utf8'))
 )
 
