@@ -11,6 +11,8 @@ import {
   backupPathFor,
   failedExec,
   makeCapture,
+  newRevealToken,
+  scriptExecArgv,
   type ExecOpts,
   type ExecResult,
   type OpsBackend,
@@ -23,6 +25,12 @@ export interface FakeScript {
    * exit 0, stdout `ok`.
    */
   exec?: (argv: string[]) => Partial<ExecResult> | Promise<Partial<ExecResult>>
+  /**
+   * runScript only, in place of `exec`: run the script itself. Gets the script's content,
+   * the made-up path it was uploaded to and the argv the ssh backend would run there
+   * (scriptExecArgv, with a fresh reveal token when the call reveals).
+   */
+  runScript?: (content: Buffer, remotePath: string, argv: string[]) => Partial<ExecResult> | Promise<Partial<ExecResult>>
   /** Absolute path → content. `write` adds to it; directories are implied by the paths. */
   files?: Record<string, string>
   /** hostId → reachable. Hosts not listed are reachable. */
@@ -79,7 +87,7 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
   const files: Record<string, string> = { ...(script.files ?? {}) }
   const delayMs = script.delayMs ?? 0
 
-  async function respond(argv: string[], opts: ExecOpts): Promise<ExecResult> {
+  async function respond(argv: string[], opts: ExecOpts, produce?: () => Partial<ExecResult> | Promise<Partial<ExecResult>>): Promise<ExecResult> {
     const startedAt = Date.now()
     if (opts.signal.aborted) return failedExec('aborted before start')
     const timedOut = delayMs > opts.timeoutMs
@@ -99,7 +107,7 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
         truncated: false
       }
     }
-    const part = script.exec ? await script.exec(argv) : {}
+    const part = produce ? await produce() : script.exec ? await script.exec(argv) : {}
     const out = makeCapture(opts.maxOutputBytes)
     const err = makeCapture(opts.maxOutputBytes)
     out.push(part.stdout ?? 'ok')
@@ -209,7 +217,12 @@ export function createFakeBackend(script: FakeScript = {}): FakeBackend {
       // The same order of hooks as the ssh backend, around a made-up upload path.
       const remote = `/home/ops/.argos-ops/fake/${name}`
       await hooks.uploaded?.(remote)
-      const r = await respond([name, ...args], opts)
+      const run = script.runScript
+      const r = await respond(
+        [name, ...args],
+        opts,
+        run ? () => run(content, remote, scriptExecArgv(remote, args, opts.reveal ? newRevealToken() : null)) : undefined
+      )
       await hooks.finished?.(r)
       await hooks.removed?.(remote)
       return r

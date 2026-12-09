@@ -16,6 +16,7 @@
 import * as path from 'path'
 import type { OpsApproval, OpsClass, OpsGateResult, OpsHostRef, OpsPolicy, OpsToolInput } from './ops-types'
 import { isSafeRemotePath } from './sftp-pure'
+import { OPS_REVEAL_ARG_PREFIX } from './ops-exec-pure'
 
 /** Longest command line the parser will look at; a 10 KB "command" is not a command. */
 export const OPS_MAX_COMMAND_LENGTH = 4096
@@ -716,7 +717,12 @@ function classifyScript(name: unknown, args: unknown, reveal: unknown, policy: O
     return deny(`script '${name}' has no valid pinned sha256`, cls)
   }
   if (!Array.isArray(args)) return deny('script args must be an array of strings', cls)
-  const max = typeof entry.args?.max === 'number' && Number.isInteger(entry.args.max) && entry.args.max > 0 ? entry.args.max : 0
+  // Checked before the count and the pattern, in every position, so no runbook's pattern
+  // can let it through: only Argos's own exec puts the reserved argument (scriptExecArgv).
+  if (args.some((a) => typeof a === 'string' && a.toLowerCase().startsWith(OPS_REVEAL_ARG_PREFIX))) {
+    return deny(`script arguments may not start with ${OPS_REVEAL_ARG_PREFIX}: it is reserved for Argos's own reveal request`, cls)
+  }
+  const max =typeof entry.args?.max === 'number' && Number.isInteger(entry.args.max) && entry.args.max > 0 ? entry.args.max : 0
   if (args.length > max) return deny(`script '${name}' takes at most ${max} argument(s); got ${args.length}`, cls)
   for (const a of args) {
     if (typeof a !== 'string') return deny('script args must be an array of strings', cls)

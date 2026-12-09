@@ -6,8 +6,8 @@
 # Liga como o utilizador SSH; se não conseguir e o sudo não pedir password, como postgres.
 # A sessão corre com default_transaction_read_only e statement_timeout de 15s.
 # Por omissão, o texto das queries em curso sai com os literais ('...' e números) trocados
-# por ?: podem ser dados do cliente. Com ARGOS_REVEAL=1, que o Argos põe depois de o
-# operador aprovar, sai como o PostgreSQL o tem.
+# por ?: podem ser dados do cliente. Quando o Argos pede reveal nesta execução, depois de
+# o operador aprovar, sai como o PostgreSQL o tem.
 
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -15,7 +15,14 @@ export PGCONNECT_TIMEOUT=5
 MAX_LINES=1500
 shopt -s nullglob
 REVEAL=0
-[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1
+# Só mostra os valores quando o Argos o pede nesta execução: o mesmo token aleatório no
+# primeiro argumento e em ARGOS_REVEAL. A variável sozinha, já definida na conta, nunca
+# basta. O argumento sai sempre daqui, para não chegar ao resto do script.
+if [[ ${1:-} == --argos-reveal=* ]]; then
+  [[ ${1#--argos-reveal=} =~ ^[0-9a-f]{32}$ && ${ARGOS_REVEAL:-} == "${1#--argos-reveal=}" ]] && REVEAL=1
+  shift
+fi
+unset ARGOS_REVEAL
 
 PSQL=""
 AS_POSTGRES=0

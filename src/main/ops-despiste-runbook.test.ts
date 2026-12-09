@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'fs'
 import * as path from 'path'
 import { sha256Hex } from './ops-audit-pure'
+import { OPS_REVEAL_ARG, OPS_REVEAL_ARG_PREFIX, OPS_REVEAL_ENV, OPS_REVEAL_TOKEN_RE } from './ops-exec-pure'
 import { assembleRunbook, type LoadedRunbook } from './ops-runbook-pure'
 import { classify } from './ops-gate-pure'
 import { resolveHostGroups } from './ops-policy-pure'
@@ -86,12 +87,29 @@ describe('despiste runbook: loading', () => {
     expect([...rules, ...scripts].every((x) => x.approval === 'ask')).toBe(true)
   })
 
-  it('declares reveal on exactly the scripts that mask client data, and each reads only ARGOS_REVEAL=1', () => {
+  it('declares reveal on exactly the scripts that mask client data, and each reveals only on the token of its own exec', () => {
     expect(runbook.policy.scripts.filter((s) => s.reveal === true).map((s) => s.name).sort()).toEqual(REVEAL_SCRIPTS)
+    // The one check every masking script makes, with the names scriptExecArgv sends: the
+    // reserved first argument and the variable must hold the same token of the right shape.
+    const check = [
+      `if [[ \${1:-} == ${OPS_REVEAL_ARG}* ]]; then`,
+      `  [[ \${1#${OPS_REVEAL_ARG}} =~ ^[0-9a-f]{32}$ && \${${OPS_REVEAL_ENV}:-} == "\${1#${OPS_REVEAL_ARG}}" ]] && REVEAL=1`,
+      '  shift',
+      'fi',
+      `unset ${OPS_REVEAL_ENV}`
+    ]
+    expect(OPS_REVEAL_TOKEN_RE.source).toBe('^[0-9a-f]{32}$')
     for (const name of readdirSync(SCRIPTS)) {
-      const text = readFileSync(path.join(SCRIPTS, name), 'utf8')
-      const reads = text.split('\n').filter((l) => l.includes('ARGOS_REVEAL') && !l.startsWith('#'))
-      expect(reads, name).toEqual(REVEAL_SCRIPTS.includes(name) ? ['[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1'] : [])
+      const lines = readFileSync(path.join(SCRIPTS, name), 'utf8').split('\n')
+      const code = lines.filter((l) => !l.trimStart().startsWith('#'))
+      const reads = code.filter((l) => l.includes(OPS_REVEAL_ENV) || l.includes(OPS_REVEAL_ARG_PREFIX) || /\bREVEAL=1/.test(l))
+      if (!REVEAL_SCRIPTS.includes(name)) {
+        expect(reads, name).toEqual([])
+        continue
+      }
+      expect(reads, name).toEqual([check[0], check[1], check[4]])
+      const at = code.indexOf(check[0])
+      expect(code.slice(at - 1, at + check.length), name).toEqual(['REVEAL=0', ...check])
     }
   })
 
