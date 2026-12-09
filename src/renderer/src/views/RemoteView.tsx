@@ -31,7 +31,7 @@ import Select from '../components/Select'
 import LoginFields, { AUTH_CHIP, AUTH_LABEL, type LoginValue } from '../components/LoginFields'
 import CredentialsSheet, { type CredentialsStart } from '../components/CredentialsSheet'
 import GroupsSheet, { type GroupsStart } from '../components/GroupsSheet'
-import { UNGROUPED_KEY, groupHosts, parseFolded, serializeFolded } from '../lib/host-groups'
+import { UNGROUPED_KEY, groupHosts, groupRouteChange, parseFolded, serializeFolded } from '../lib/host-groups'
 import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
 import { IS_DARWIN } from '../lib/platform'
@@ -276,8 +276,8 @@ export default function RemoteView({
 }: Props) {
   const t = useT()
   const { locale } = useLanguage()
-  // The experimental features (Settings, About). Off, this screen is the 3.8.0 one: no
-  // credentials, groups, gateways, VPNs, tunnels, favourites, tags, notes or PROD marker.
+  // The experimental features (Settings, About). Off, this screen hides credentials,
+  // gateways, VPNs, tunnels, favourites, tags and notes; groups and the PROD marker stay.
   // Only the UI goes: whatever a host carries is kept in the form and saved as it was.
   const labs = useLabs()
   const [hosts, setHosts] = useState<SshHostPublic[]>([])
@@ -535,6 +535,22 @@ export default function RemoteView({
   const pickVpn = (value: string): string | undefined =>
     value === INHERIT_VPN ? undefined : value === NO_VPN ? (editingGroup?.vpnId ? '' : undefined) : value
 
+  // With the features off the gateway, VPN and login controls are hidden, but a group still
+  // carries them. A server that logs in with its group's credential keeps its group (another
+  // could leave it with no login and no way to pick one), and a change of group that moves
+  // the server onto a gateway, or off one, says so under the select.
+  const groupLocked = !labs && inheriting && !!editing?.groupId
+  const route = !labs && editing ? groupRouteChange(savedHost?.jumpViaId, editing, editingGroup) : null
+  const routeGateway = route ? hosts.find((h) => h.id === route.jumpHostId)?.name ?? t('remote.form.jumpMissing') : ''
+  const routeVpn = route?.kind === 'through' && route.vpnId ? hosts.find((h) => h.id === route.jumpHostId)?.vpns?.find((v) => v.id === route.vpnId)?.name : undefined
+  const routeNote = !route
+    ? null
+    : route.kind === 'direct'
+      ? t('remote.form.groupDirect', { name: routeGateway })
+      : routeVpn
+        ? t('remote.form.groupThroughVpn', { name: routeGateway, vpn: routeVpn })
+        : t('remote.form.groupThrough', { name: routeGateway })
+
   /** The host form switching back to a login of its own. The login fields already hold what
    *  the host showed (its own, or its credential's when it was saved linked), so only the link
    *  and any secret typed meanwhile are dropped: a credential's secrets never move to a host. */
@@ -656,8 +672,8 @@ export default function RemoteView({
   const shownDistros = (kind === 'all' || kind === 'wsl') && activeTags.length === 0 ? visibleDistros.filter(matchesDistro) : []
   const shownHosts = kind === 'all' || kind === 'ssh' ? filterHosts(hosts, query, activeTags, labs) : []
   const filtering = !!q || activeTags.length > 0
-  // No groups at all, or the features off: the list stays flat, as before groups existed.
-  const hostSections = labs && groups.length > 0 ? groupHosts(shownHosts, groups, filtering, locale) : []
+  // No groups at all: the list stays flat, as before groups existed.
+  const hostSections = groups.length > 0 ? groupHosts(shownHosts, groups, filtering, locale) : []
   const showLocal = local.runtime && (kind === 'all' || kind === 'docker') && activeTags.length === 0
   // The containers section answers for itself ("no container matches").
   const nothingMatches = kind !== 'docker' && !showLocal && shownDistros.length === 0 && shownHosts.length === 0
@@ -750,7 +766,7 @@ export default function RemoteView({
           </span>
         )}
         <span className="rv-name">{h.name}</span>
-        {labs && h.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
+        {h.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
         <span className="chip">{t(AUTH_CHIP[h.authType])}</span>
         {labs && h.tags?.map((tag) => (
           <span key={tag} className="chip rv-tag">{tag}</span>
@@ -978,7 +994,7 @@ export default function RemoteView({
           <dl className="rv-dl">
             {selHost ? (
               <>
-                {labs && selHost.groupId && groups.some((g) => g.id === selHost.groupId) && (
+                {selHost.groupId && groups.some((g) => g.id === selHost.groupId) && (
                   <>
                     <dt>{t('remote.col.group')}</dt>
                     <dd>{groups.find((g) => g.id === selHost.groupId)?.name}</dd>
@@ -1239,17 +1255,15 @@ export default function RemoteView({
           {t('remote.keys.title')}
         </button>
         {labs && (
-          <>
-            <button type="button" className="btn-ghost" onClick={() => setCredSheet({ kind: 'list' })}>
-              <UserIcon />
-              {t('remote.creds.button')}
-            </button>
-            <button type="button" className="btn-ghost" onClick={() => setGroupSheet({ kind: 'list' })}>
-              <FolderIcon />
-              {t('remote.groups.button')}
-            </button>
-          </>
+          <button type="button" className="btn-ghost" onClick={() => setCredSheet({ kind: 'list' })}>
+            <UserIcon />
+            {t('remote.creds.button')}
+          </button>
         )}
+        <button type="button" className="btn-ghost" onClick={() => setGroupSheet({ kind: 'list' })}>
+          <FolderIcon />
+          {t('remote.groups.button')}
+        </button>
         <button type="button" className="btn-ghost" onClick={() => openEditor(emptyHost())}>
           <PlusIcon />
           {t('remote.addHost')}
@@ -1391,7 +1405,7 @@ export default function RemoteView({
                           <span className="ctr-group-name" title={label}>
                             {label}
                           </span>
-                          {group?.credentialId && (
+                          {labs && group?.credentialId && (
                             <span className="ctr-group-icon" title={t('remote.groups.carries', { name: group.credentialName ?? '' })}>
                               <KeyIcon />
                             </span>
@@ -1495,29 +1509,32 @@ export default function RemoteView({
                 />
               </div>
             </div>
+            <div className="form-group">
+              <label>
+                {t('remote.form.group')}
+                <span className="optional">{t('remote.form.optional')}</span>
+              </label>
+              <Select
+                value={editingGroup ? editingGroup.id : ''}
+                disabled={groupLocked}
+                onChange={(e) => {
+                  if (e.target.value === NEW_GROUP) setGroupSheet({ kind: 'new' })
+                  else setEditing({ ...editing, groupId: e.target.value || undefined })
+                }}
+              >
+                <option value="">{t('remote.form.groupNone')}</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+                <option value={NEW_GROUP}>{t('remote.form.groupNew')}</option>
+              </Select>
+              {groupLocked && <p className="help">{t('remote.form.groupLocked')}</p>}
+              {routeNote && <p className="help">{routeNote}</p>}
+            </div>
             {labs && (
               <>
-                <div className="form-group">
-                  <label>
-                    {t('remote.form.group')}
-                    <span className="optional">{t('remote.form.optional')}</span>
-                  </label>
-                  <Select
-                    value={editingGroup ? editingGroup.id : ''}
-                    onChange={(e) => {
-                      if (e.target.value === NEW_GROUP) setGroupSheet({ kind: 'new' })
-                      else setEditing({ ...editing, groupId: e.target.value || undefined })
-                    }}
-                  >
-                    <option value="">{t('remote.form.groupNone')}</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                    <option value={NEW_GROUP}>{t('remote.form.groupNew')}</option>
-                  </Select>
-                </div>
                 <div className="form-group">
                   <label>{t('remote.form.jump')}</label>
                   <Select
@@ -1691,36 +1708,38 @@ export default function RemoteView({
               <p className="help">{t('remote.form.claudePathHelp')}</p>
             </div>
             {labs && (
+              <div className="form-group rv-toggle-row">
+                <label>{t('remote.form.favorite')}</label>
+                <label className="toggle-switch">
+                  <input
+                    type="checkbox"
+                    checked={!!editing.favorite}
+                    onChange={(e) => setEditing({ ...editing, favorite: e.target.checked })}
+                    aria-label={t('remote.form.favorite')}
+                  />
+                  <span className="toggle-track">
+                    <span className="toggle-thumb" />
+                  </span>
+                </label>
+              </div>
+            )}
+            <div className="form-group rv-toggle-row">
+              <label>{t('remote.form.production')}</label>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={!!editing.production}
+                  onChange={(e) => setEditing({ ...editing, production: e.target.checked })}
+                  aria-label={t('remote.form.production')}
+                />
+                <span className="toggle-track">
+                  <span className="toggle-thumb" />
+                </span>
+              </label>
+            </div>
+            <p className="help rv-toggle-help">{t('remote.form.productionHelp')}</p>
+            {labs && (
               <>
-                <div className="form-group rv-toggle-row">
-                  <label>{t('remote.form.favorite')}</label>
-                  <label className="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={!!editing.favorite}
-                      onChange={(e) => setEditing({ ...editing, favorite: e.target.checked })}
-                      aria-label={t('remote.form.favorite')}
-                    />
-                    <span className="toggle-track">
-                      <span className="toggle-thumb" />
-                    </span>
-                  </label>
-                </div>
-                <div className="form-group rv-toggle-row">
-                  <label>{t('remote.form.production')}</label>
-                  <label className="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={!!editing.production}
-                      onChange={(e) => setEditing({ ...editing, production: e.target.checked })}
-                      aria-label={t('remote.form.production')}
-                    />
-                    <span className="toggle-track">
-                      <span className="toggle-thumb" />
-                    </span>
-                  </label>
-                </div>
-                <p className="help rv-toggle-help">{t('remote.form.productionHelp')}</p>
                 <div className="form-group">
                   <label>
                     {t('remote.form.tags')}<span className="optional">{t('remote.form.optional')}</span>

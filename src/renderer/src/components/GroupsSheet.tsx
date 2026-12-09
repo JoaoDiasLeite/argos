@@ -5,6 +5,8 @@ import Select from './Select'
 import { plural } from '../../../shared/i18n'
 import { useT } from '../i18n'
 import { NO_VPN, VpnNeededField } from './GatewayVpns'
+import { useLabs } from '../hooks/useLabs'
+import { groupGatewayRiders, groupToSave, mayDeleteGroup } from '../lib/host-groups'
 
 /**
  * Server groups: one per client, as RDM folders. The list (name, credential, how many
@@ -14,6 +16,10 @@ import { NO_VPN, VpnNeededField } from './GatewayVpns'
  *
  * Opened from a group header or the host form, it starts on that group's form (or its
  * delete confirm) and closes when done.
+ *
+ * Groups themselves are always on. Their credential, gateway and VPN are experimental: with
+ * the features off the form shows what a group carries as text, without the controls, and
+ * saves it as it was.
  */
 
 export type GroupsStart = { kind: 'list' } | { kind: 'new' } | { kind: 'edit'; id: string } | { kind: 'delete'; id: string }
@@ -44,6 +50,7 @@ const toInput = (g: SshGroupPublic): SshGroupInput => ({
 
 export default function GroupsSheet({ start, groups, credentials, hosts, onClose, onChanged, onHostsChanged }: Props) {
   const t = useT()
+  const labs = useLabs()
   const initial = (): SshGroupInput | null => {
     if (start.kind === 'new') return emptyGroup()
     if (start.kind === 'edit') {
@@ -94,14 +101,7 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
   const save = () =>
     run(async () => {
       if (!editing || !valid) return
-      const res = await window.electronAPI.sshGroupSave({
-        ...editing,
-        credentialId: editing.credentialId || undefined,
-        jumpHostId: editing.jumpHostId || undefined,
-        // A VPN belongs to the gateway: none without one.
-        vpnId: (editing.jumpHostId && editing.vpnId) || undefined,
-        vpnAutoUp: (editing.jumpHostId && editing.vpnId && editing.vpnAutoUp) || undefined
-      })
+      const res = await window.electronAPI.sshGroupSave(groupToSave(editing))
       if (!res.ok) {
         setError(res.error)
         return
@@ -135,6 +135,14 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
     if (Date.now() - openedAt.current < 400) return
     e.preventDefault()
     void save()
+  }
+
+  // The route a group gives its servers, as one line for the form with the features off.
+  const readOnlyRoute = (g: SshGroupInput): string => {
+    const gateway = hosts.find((h) => h.id === g.jumpHostId)
+    const name = gateway?.name ?? t('remote.form.jumpMissing')
+    const vpn = g.vpnId ? gateway?.vpns?.find((v) => v.id === g.vpnId)?.name : undefined
+    return vpn ? t('remote.groups.throughVpn', { name, vpn }) : t('remote.groups.through', { name })
   }
 
   const errorLine = error ? (
@@ -173,47 +181,58 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
               autoFocus
             />
           </div>
-          <div className="form-group">
-            <label>
-              {t('remote.groups.credential')}
-              <span className="optional">{t('remote.form.optional')}</span>
-            </label>
-            <Select value={editing.credentialId ?? ''} onChange={(e) => setEditing({ ...editing, credentialId: e.target.value || undefined })}>
-              <option value="">{t('remote.groups.credentialNone')}</option>
-              {credentials.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-            <p className="help">{t('remote.groups.credentialHelp')}</p>
-            {credentialChanged && saved && saved.inheriting > 0 && (
-              <p className="help">
-                {editing.credentialId
-                  ? plural(t, 'remote.groups.credentialAffects', saved.inheriting)
-                  : plural(t, 'remote.groups.credentialClears', saved.inheriting)}
-              </p>
-            )}
-          </div>
-          <div className="form-group">
-            <label>
-              {t('remote.form.jump')}
-              <span className="optional">{t('remote.form.optional')}</span>
-            </label>
-            <Select value={editing.jumpHostId ?? ''} onChange={(e) => setEditing({ ...editing, jumpHostId: e.target.value || undefined })}>
-              <option value="">{t('remote.form.jumpDirect')}</option>
-              {editing.jumpHostId && !jumpChoices.some((h) => h.id === editing.jumpHostId) && (
-                <option value={editing.jumpHostId}>{t('remote.form.jumpMissing')}</option>
-              )}
-              {jumpChoices.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-            </Select>
-            <p className="help">{t('remote.groups.jumpHelp')}</p>
-          </div>
-          {editing.jumpHostId && (
+          {!labs && (editing.credentialId || editing.jumpHostId) && (
+            // Set up with the features on: shown, not editable, and saved as it is.
+            <div className="form-group">
+              {saved?.credentialName && <p className="help">{t('remote.groups.carries', { name: saved.credentialName })}</p>}
+              {editing.jumpHostId && <p className="help">{readOnlyRoute(editing)}</p>}
+            </div>
+          )}
+          {labs && (
+            <>
+              <div className="form-group">
+                <label>
+                  {t('remote.groups.credential')}
+                  <span className="optional">{t('remote.form.optional')}</span>
+                </label>
+                <Select value={editing.credentialId ?? ''} onChange={(e) => setEditing({ ...editing, credentialId: e.target.value || undefined })}>
+                  <option value="">{t('remote.groups.credentialNone')}</option>
+                  {credentials.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+                <p className="help">{t('remote.groups.credentialHelp')}</p>
+                {credentialChanged && saved && saved.inheriting > 0 && (
+                  <p className="help">
+                    {editing.credentialId
+                      ? plural(t, 'remote.groups.credentialAffects', saved.inheriting)
+                      : plural(t, 'remote.groups.credentialClears', saved.inheriting)}
+                  </p>
+                )}
+              </div>
+              <div className="form-group">
+                <label>
+                  {t('remote.form.jump')}
+                  <span className="optional">{t('remote.form.optional')}</span>
+                </label>
+                <Select value={editing.jumpHostId ?? ''} onChange={(e) => setEditing({ ...editing, jumpHostId: e.target.value || undefined })}>
+                  <option value="">{t('remote.form.jumpDirect')}</option>
+                  {editing.jumpHostId && !jumpChoices.some((h) => h.id === editing.jumpHostId) && (
+                    <option value={editing.jumpHostId}>{t('remote.form.jumpMissing')}</option>
+                  )}
+                  {jumpChoices.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name}
+                    </option>
+                  ))}
+                </Select>
+                <p className="help">{t('remote.groups.jumpHelp')}</p>
+              </div>
+            </>
+          )}
+          {labs && editing.jumpHostId && (
             <VpnNeededField
               gateway={hosts.find((h) => h.id === editing.jumpHostId)}
               value={editing.vpnId || NO_VPN}
@@ -253,15 +272,20 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
               <div key={g.id} className="rv-cred">
                 <div className="rv-cred-text">
                   <span className="rv-cred-name">{g.name}</span>
-                  {confirmDelete === g.id ? (
+                  {confirmDelete === g.id && !mayDeleteGroup(labs, g.inheriting) ? (
+                    <span className="rv-cred-meta rv-group-confirm" role="alert">
+                      {plural(t, 'remote.groups.deleteLocked', g.inheriting)}
+                    </span>
+                  ) : confirmDelete === g.id ? (
                     <span className="rv-cred-meta rv-group-confirm" role="alert">
                       {t('remote.groups.confirmDelete', { name: g.name })}
                       {g.inheriting > 0 && <> {plural(t, 'remote.groups.deleteOrphans', g.inheriting)}</>}
+                      {groupGatewayRiders(hosts, g.id) > 0 && <> {plural(t, 'remote.groups.deleteDirect', groupGatewayRiders(hosts, g.id))}</>}
                     </span>
                   ) : (
                     <span className="rv-cred-meta">
                       {plural(t, 'remote.groups.hosts', g.hosts)}
-                      {g.credentialName && (
+                      {labs && g.credentialName && (
                         <>
                           {' · '}
                           <span className="rv-cred-user">{g.credentialName}</span>
@@ -276,9 +300,12 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
                       <button type="button" className="btn-ghost small" onClick={() => (start.kind === 'delete' ? onClose() : setConfirmDelete(null))} autoFocus>
                         {t('common.cancel')}
                       </button>
-                      <button type="button" className="btn-ghost small rv-cred-delete" onClick={() => remove(g.id)} disabled={busy}>
-                        {t('remote.groups.deleteGroup')}
-                      </button>
+                      {/* With the features off, a group whose servers inherit its credential stays. */}
+                      {mayDeleteGroup(labs, g.inheriting) && (
+                        <button type="button" className="btn-ghost small rv-cred-delete" onClick={() => remove(g.id)} disabled={busy}>
+                          {t('remote.groups.deleteGroup')}
+                        </button>
+                      )}
                     </>
                   ) : (
                     <>
