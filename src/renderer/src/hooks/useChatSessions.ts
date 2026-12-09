@@ -55,7 +55,7 @@ export function useChatSessions(tRef: MutableRefObject<ReturnType<typeof useT>>,
 
   // Patch a session from the setup pane's config bar (folder, environment) or from the
   // terminal's own activity.
-  const patchSession = (sid: string, patch: Partial<Session>) => {
+  const patchSession = useCallback((sid: string, patch: Partial<Session>) => {
     let patched: Session | undefined
     setSessions((prev) =>
       prev.map((s) => {
@@ -72,7 +72,7 @@ export function useChatSessions(tRef: MutableRefObject<ReturnType<typeof useT>>,
     if ((patch.hasTerminalActivity || patch.terminalSessionId || patch.terminalStartedAt) && patched) {
       window.electronAPI.saveSession(patched)
     }
-  }
+  }, [])
 
   /**
    * Bind a chat to the Claude Code session its terminal turned out to be running.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ALL_VIEWS, type View } from '../components/NavRail'
 import type { CcSessionTarget } from '../types'
 
@@ -20,15 +20,18 @@ export function useAppNavigation(assistantGate: boolean | null) {
       return false
     }
   })
-  const toggleSidebar = () =>
-    setSidebarCollapsed((c) => {
-      try {
-        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, c ? '0' : '1')
-      } catch {
-        // Storage unavailable — the toggle still works, it just won't be remembered.
-      }
-      return !c
-    })
+  const toggleSidebar = useCallback(
+    () =>
+      setSidebarCollapsed((c) => {
+        try {
+          localStorage.setItem(SIDEBAR_COLLAPSED_KEY, c ? '0' : '1')
+        } catch {
+          // Storage unavailable — the toggle still works, it just won't be remembered.
+        }
+        return !c
+      }),
+    []
+  )
   // Home is where the app opens: it answers "what needs me now" before you have to
   // pick a chat, and it is the one view whose content is about every chat at once.
   const [view, setView] = useState<View>('home')
@@ -92,15 +95,18 @@ export function useAppNavigation(assistantGate: boolean | null) {
   // reason to lose a split you arranged. The welcome pane shows only when no pane is open.
   // The one thing that does clear them is switching account, because those chats belong
   // to the account you just left (see the account-switch effect).
-  const goToView = (v: View) => {
-    // Chat pressed while already in Chat: nothing to navigate to, so the click shows or
-    // hides the chat list — the way to get it back once it is collapsed.
-    if (v === 'chat' && view === 'chat') {
-      toggleSidebar()
-      return
-    }
-    setView(v)
-  }
+  const goToView = useCallback(
+    (v: View) => {
+      // Chat pressed while already in Chat: nothing to navigate to, so the click shows or
+      // hides the chat list — the way to get it back once it is collapsed.
+      if (v === 'chat' && view === 'chat') {
+        toggleSidebar()
+        return
+      }
+      setView(v)
+    },
+    [view, toggleSidebar]
+  )
 
   return {
     view,
