@@ -126,7 +126,7 @@ import { listSshKeys, generateKey } from './ssh-keys'
 import { forgetTrustedKey, listTrustedKeys, setHostKeyAuditSink } from './ssh-trust'
 import { hostKeyAuditEvent } from './ssh-trust-pure'
 import { isLabsOn } from './labs'
-import { labsActionAllowed, mayAutoStartForwards } from './labs-pure'
+import { labsActionAllowed } from './labs-pure'
 import {
   sftpConnect,
   sftpList,
@@ -3448,7 +3448,6 @@ ipcMain.handle('ssh:secret-flags', (_, hostId: unknown) => {
 // the other prompts of a Remote Session.
 ipcMain.handle('ssh:forward-start', (e, hostId: unknown, forwardId: unknown) => {
   if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, error: t('main.labs.off') }
   if (typeof hostId !== 'string' || typeof forwardId !== 'string') return { ok: false, error: 'bad request' }
   return startForward(hostId, forwardId)
 })
@@ -3460,8 +3459,6 @@ ipcMain.handle('ssh:forwards-list', () => listActiveForwards())
 // The host's Remote Session has connected: its autoStart forwards start, once each.
 ipcMain.handle('ssh:forwards-autostart', (e, hostId: unknown) => {
   if (e.sender !== mainWindow?.webContents || typeof hostId !== 'string') return []
-  // The tunnels stay saved on the host; with the experimental features off they wait.
-  if (!mayAutoStartForwards(isLabsOn())) return []
   return startAutoForwards(hostId)
 })
 setForwardsChangedSink((list) => send('ssh:forwards-changed', list))
@@ -3630,11 +3627,7 @@ ipcMain.handle('config:set-ui', (_, prefs: UiPrefsPatch) => {
 // appears or goes without a restart; main reads it at use time (labs.ts). Turning it off
 // leaves every saved host, credential, group, gateway, VPN and tunnel as it is.
 ipcMain.handle('config:set-labs', (_, on: unknown) => {
-  const wasOn = isLabsOn()
   const labs = setLabs(on === true)
-  // A running tunnel would be left with no button to stop it: they close with the switch.
-  // Their settings stay on the hosts.
-  if (wasOn && !isLabsOn()) stopAllForwards()
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('config:labs', labs)
   }
@@ -3642,11 +3635,9 @@ ipcMain.handle('config:set-labs', (_, on: unknown) => {
 })
 // Developer mode: unlocked by seven taps on the version, locked again from the Alpha menu.
 // Locking turns every experiment off at once (labs.ts, mayAskAssistant) but keeps their
-// switches, so unlocking again brings back what was on. Tunnels close as with labs.
+// switches, so unlocking again brings back what was on.
 ipcMain.handle('config:set-dev-mode', (_, on: unknown) => {
-  const wasOn = isLabsOn()
   const devMode = setDevMode(on === true)
-  if (wasOn && !isLabsOn()) stopAllForwards()
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('config:dev-mode', devMode)
   }
