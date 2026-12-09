@@ -32,6 +32,12 @@
     "copyright": "Copyright © 2026 João Dias Leite",
     "npmRebuild": false,
     "afterPack": "scripts/after-pack.cjs",
+    "electronFuses": {
+      "runAsNode": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
     "publish": [
       {
         "provider": "github",
