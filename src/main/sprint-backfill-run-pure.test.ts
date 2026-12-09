@@ -17,8 +17,7 @@ import {
   forgeReadToolNames,
   forgeServerConfig,
   remoteForPrompt,
-  withTimeout,
-  wslBackfillCwd
+  withTimeout
 } from './sprint-backfill-run-pure'
 
 const FORGE_CONFIG = { command: 'npx', args: ['-y', 'some-gitlab-mcp'] }
@@ -111,14 +110,6 @@ describe('forgeServerConfig', () => {
   it('is null when there is no usable config', () => {
     expect(forgeServerConfig('gitlab', undefined, {})).toBeNull()
     expect(forgeServerConfig('gitlab', 'nope', { gitlab: ['x'] })).toBeNull()
-  })
-})
-
-describe('wslBackfillCwd', () => {
-  it("runs in the distro's home, unless the forge server is kept under the project", () => {
-    expect(wslBackfillCwd('global', '/mnt/c/src/app')).toBeUndefined()
-    expect(wslBackfillCwd(undefined, '/mnt/c/src/app')).toBeUndefined()
-    expect(wslBackfillCwd('project', '/mnt/c/src/app')).toBe('/mnt/c/src/app')
   })
 })
 

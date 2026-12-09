@@ -4,7 +4,8 @@ import * as fs from 'fs'
 import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
-import { oneShotCommand, type OneShotOptions } from './wsl-oneshot-pure'
+import { oneShotCommand, oneShotStdin, type OneShotOptions } from './wsl-oneshot-pure'
+import { claudeHelpConfinesRun } from './forge-text-run-pure'
 import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, resolveRunning } from './wsl-list-pure'
 
 export interface WslDistro {
@@ -68,15 +69,6 @@ export async function listDistros(): Promise<WslDistro[]> {
 // fall back to a stale system node. Stdout shell-init noise is ignored by the stream parser
 // (non-JSON lines are skipped); job-control warnings on stderr only surface on non-zero exit.
 const CLAUDE_SHELL_FLAG = '-lic'
-
-/**
- * The Windows user-profile mounted into WSL (/mnt/c/Users/…, /c/Users/…). A WSL chat
- * defaulting here is almost always the cwd-inheritance artifact, never an intentional
- * working dir — redirect those to the distro's $HOME. (Other /mnt paths are left alone.)
- */
-function isWindowsHomeMount(p: string): boolean {
-  return /^\/mnt\/[a-z]\/Users\//i.test(p) || /^\/[a-z]\/Users\//i.test(p)
-}
 
 const SKIP_DISTROS = new Set(['docker-desktop', 'docker-desktop-data'])
 
@@ -421,23 +413,48 @@ export function wslClipboardImageCapable(distro: string): Promise<boolean> {
   return probe
 }
 
+/** Distros whose Claude Code listed every flag of a confined run. A "no" is not kept:
+ *  updating Claude Code in the distro is the fix, and it should take without a restart. */
+const confinedRunCapable = new Set<string>()
+
+/**
+ * Whether the distro's `claude` takes every flag runWslOneShot confines a run with
+ * (claudeHelpConfinesRun), read from its `--help`. False when the help cannot be read.
+ */
+export function wslClaudeConfinesRun(distro: string): Promise<boolean> {
+  if (!isWindows) return Promise.resolve(false)
+  if (confinedRunCapable.has(distro)) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    execFile(
+      systemExe('wsl.exe'),
+      ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, 'claude --help'],
+      // A cold distro has to boot first, as in the other probes.
+      { encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 },
+      (err, stdout) => {
+        const ok = !err && claudeHelpConfinesRun(stdout || '')
+        if (ok) confinedRunCapable.add(distro)
+        resolve(ok)
+      }
+    )
+  })
+}
+
 /**
  * Run a one-shot headless `claude -p` inside a distro and capture its full output — used
- * for background JSON tasks (e.g. the GitLab-MCP backlog backfill) where the MCP server
- * only exists inside WSL. Loads the distro's own MCP config automatically; bypasses
- * permission prompts (there's no interactive channel). `tools` is the base set of
- * built-in tools loaded at all (`--tools`); `allowedTools` only auto-approves, so
- * under bypassPermissions it is `tools` that keeps Bash/Write/Edit out of reach.
+ * for the forge backfill when the forge's MCP server is defined inside WSL. The run gets
+ * that one server (`mcpServers`) and the tools in `allowedTools`, and nothing of the
+ * distro's own configuration (see oneShotCommand). Call wslClaudeConfinesRun first: a CLI
+ * that does not know those flags is not to be given the run.
  * Returns the concatenated assistant text (or the final result string).
  */
 export function runWslOneShot(
   distro: string,
   prompt: string,
-  opts: OneShotOptions & { timeoutMs?: number }
+  opts: OneShotOptions & { mcpServers: Record<string, unknown>; timeoutMs?: number }
 ): Promise<{ ok: boolean; text: string; error?: string }> {
   if (!isWindows) return Promise.resolve({ ok: false, text: '', error: t('main.wsl.windowsOnly') })
   return new Promise((resolve) => {
-    const cmd = oneShotCommand(opts, !opts.cwd || isWindowsHomeMount(opts.cwd))
+    const cmd = oneShotCommand(opts)
     const child = spawn(systemExe('wsl.exe'), ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, cmd], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
@@ -488,7 +505,7 @@ export function runWslOneShot(
       finish({ ok: true, text })
     })
 
-    child.stdin?.end(prompt)
+    child.stdin?.end(oneShotStdin(opts.mcpServers, prompt))
   })
 }
 

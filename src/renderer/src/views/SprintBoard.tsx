@@ -291,6 +291,8 @@ export default function SprintBoard({
   const [standupDate, setStandupDate] = useState(() => ymd(new Date()))
   const [genBusy, setGenBusy] = useState(false)
   const [genError, setGenError] = useState<string | null>(null)
+  // Main ran the draft on Claude Code instead of the model picked, and says why.
+  const [genNotice, setGenNotice] = useState<string | null>(null)
   const [saveError, setSaveError] = useState(false)
   // One pending save per sprint id; flushed (not dropped) on unmount and when the window hides.
   const saver = useDebouncedSaver<Sprint>({
@@ -620,6 +622,7 @@ export default function SprintBoard({
     const date = standupDate
     setGenBusy(true)
     setGenError(null)
+    setGenNotice(null)
     const summarize = (st: ItemStatus, label: string) => {
       const rows = active.items.filter((i) => i.status === st)
       return rows.length ? `${label}:\n${rows.map((i) => `  - ${i.title}`).join('\n')}` : ''
@@ -639,6 +642,7 @@ export default function SprintBoard({
       accountId: runAccountId
     })
     setGenBusy(false)
+    setGenNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setGenError(res.error || t('sprints.standup.generateFailed'))
       return
@@ -900,6 +904,7 @@ export default function SprintBoard({
               onGenerate={generateStandup}
               genBusy={genBusy}
               genError={genError}
+              genNotice={genNotice}
               hasProject={!!active.projectPath}
               onDiscuss={onStandupChat ? discussStandup : undefined}
               runAccountItems={runAccountItems}
@@ -1310,6 +1315,7 @@ function StandupPanel(props: {
   onGenerate: () => void
   genBusy: boolean
   genError: string | null
+  genNotice: string | null
   hasProject: boolean
   onDiscuss?: () => void
   // Cross-provider "Run with" selector governing Generate (and the backfill sheet).
@@ -1405,6 +1411,7 @@ function StandupPanel(props: {
       )}
 
       {props.genError && <p className="sb-error">{props.genError}</p>}
+      {props.genNotice && <p className="help">{props.genNotice}</p>}
 
       {form ? (
         <>
@@ -2047,6 +2054,8 @@ function BacklogBackfillSheet(props: {
   const [fetchError, setFetchError] = useState<string | null>(null)
   // A run that succeeded but returned something other than what was asked for.
   const [fetchWarning, setFetchWarning] = useState<string | null>(null)
+  // Main ran the last call (probe or fetch) on Claude Code instead of the model picked, and says why.
+  const [runNotice, setRunNotice] = useState<string | null>(null)
   const [items, setItems] = useState<BackfillRow[]>(cache?.items ?? [])
   const [hasFetched, setHasFetched] = useState(!!cache)
   const [cachedAt, setCachedAt] = useState<number | null>(cache?.fetchedAt ?? null)
@@ -2080,6 +2089,7 @@ function BacklogBackfillSheet(props: {
     } finally {
       setResolving(false)
     }
+    setRunNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setResolveError(res.error || t('sprints.backfill.loadFailed'))
       return
@@ -2124,6 +2134,7 @@ function BacklogBackfillSheet(props: {
     }
     setFetching(false)
     setHasFetched(true)
+    setRunNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setFetchError(res.error || t('sprints.backfill.fetchFailed', { what: kindNoun(t, forge, which) }))
       return
@@ -2265,6 +2276,7 @@ function BacklogBackfillSheet(props: {
         )}
         {fetchError && !fetching && <div className="block err sb-msg">{fetchError}</div>}
         {fetchWarning && !fetching && !fetchError && <div className="block warn sb-msg">{fetchWarning}</div>}
+        {runNotice && !busy && <p className="help">{runNotice}</p>}
         {hasFetched && !fetching && !fetchError && items.length === 0 && (
           <p className="help">{t('sprints.backfill.noneCame', { what: kindNoun(t, forge, kind) })}</p>
         )}

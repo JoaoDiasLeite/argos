@@ -131,6 +131,12 @@ export default {
   'ipc.ai.noForgeMcp':
     'No GitLab or GitHub MCP server was found (checked local and WSL). Configure one in the CLI, then try again.',
   'ipc.ai.wslBackfillFailed': 'The WSL backfill run failed.',
+  'ipc.ai.forgeText.movedToClaude':
+    'This ran on Claude Code, not {provider}: it reads text other people wrote on GitLab or GitHub, and {provider} cannot be limited to reading only.',
+  'ipc.ai.forgeText.noClaude':
+    'Not run: this reads text other people wrote on GitLab or GitHub, and {provider} cannot be limited to reading only. Switch Claude Code on in Settings to run it there.',
+  'ipc.ai.forgeText.wslCli':
+    'Not run: the Claude Code in {distro} cannot be limited to reading GitLab or GitHub. Update Claude Code in {distro} and try again.',
   'ipc.exports.notChatExport': 'Not a chat export.',
   'ipc.exports.fileGone': 'The file is gone.',
 
