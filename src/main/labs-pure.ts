@@ -7,7 +7,7 @@
 // saved choice; the features are on only while developer mode is on as well, so locking it
 // again turns them off without forgetting the choice.
 //
-// What the switch hides is the unfinished remote work of 3.9.0 (shared credentials, groups,
+// What the switch hides is the unfinished remote work of 3.9.0 (shared credentials,
 // gateways, VPNs, the connect prompt, Send password and Elevate). Turning it off
 // hides the UI and stops the behaviour that would surprise someone who never turned it on,
 // but never touches saved data: a host set up while it was on keeps connecting the same way.

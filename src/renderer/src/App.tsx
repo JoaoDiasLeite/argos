@@ -102,7 +102,7 @@ import { SESSION_DRAG_TYPE, type DropPlan } from './lib/pane-drop'
 // fallback (`ViewLoading`) rendered while each view's chunk is fetched.
 import { SshHostPublic, RemoteTarget, type ContainerTabMode, type RemoteContainerTarget } from './types'
 import { useT } from './i18n'
-import { useAssistant, useLabs } from './hooks/useLabs'
+import { useAssistant } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
 import { mergeById } from './lib/merge-by-id'
 import { selectPending, transcriptGrowth, withoutIds } from './lib/pending-bar-pure'
@@ -245,8 +245,6 @@ function serverGroupKey(target: RemoteTarget): string {
 
 export default function App() {
   const t = useT()
-  // The experimental features: the PROD marker on server tabs is one of them.
-  const labs = useLabs()
   // The assistant orb (labs + its own switch). Off, its view is unreachable: the rail hides
   // it, the palette leaves it out, and a deep link or a switch turned off mid-view lands on
   // Home (the effect below), once the switches are known: null until the config is read.
@@ -2583,7 +2581,7 @@ export default function App() {
   // included) gets its red marker. Read from the host as it was when the session opened.
   const serverTabItems = serverSessions.map((s) => ({
     ...s,
-    production: labs && s.target.kind === 'ssh' && !!s.target.host.production,
+    production: s.target.kind === 'ssh' && !!s.target.host.production,
     // A logs tab reads "<name> · logs", so it is not taken for a shell on the container.
     suffix: s.container?.mode === 'logs' ? t('remote.containers.logsSuffix') : undefined
   }))
