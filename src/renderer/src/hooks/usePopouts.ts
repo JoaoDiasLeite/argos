@@ -72,7 +72,7 @@ export function usePopouts({
       openInNewPane(sessionId)
     })
   }, [openInNewPane])
-  const popOutChat = (spec: ChatPopoutSpec) => {
+  const popOutChat = useCallback((spec: ChatPopoutSpec) => {
     setPoppedOut((prev) => new Set(prev).add(spec.sessionId))
     closePane(spec.sessionId)
     void window.electronAPI.popoutOpen(spec).then((ok) => {
@@ -85,7 +85,7 @@ export function usePopouts({
       })
       openInNewPane(spec.sessionId)
     })
-  }
+  }, [closePane, openInNewPane])
 
   // Deleting a chat: remembered at once, so a 'popout:closed' that beats the delete to
   // `sessions` does not bring it back as a pane.

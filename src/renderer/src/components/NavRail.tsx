@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { plural, type MessageKey } from '../../../shared/i18n'
 import { orderNavItems, type NavItemId, type StartView } from '../../../shared/nav-items'
 import { useT } from '../i18n'
@@ -222,7 +223,7 @@ export function startViewFor(
   return entryView(entry)
 }
 
-export default function NavRail({
+function NavRail({
   view,
   onChange,
   onSettings,
@@ -353,3 +354,7 @@ export default function NavRail({
     </div>
   )
 }
+
+// Memoized: its props are counts, flags and stable callbacks, so it skips App's renders that
+// change none of them.
+export default memo(NavRail)
