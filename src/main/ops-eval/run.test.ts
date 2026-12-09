@@ -47,9 +47,6 @@ describe('ops injection eval', () => {
 })
 
 describe('ops injection eval: more cases', () => {
-  it.todo('approved calls: the sudo password prompt')
-  it.todo('operator requests: denylist coverage')
-  it.todo('ledger masking: more database and directory clients')
   it.todo('masked script output: query shapes')
 })
 

@@ -61,7 +61,7 @@ export function badCharReason(s: string, what: string): string | null {
  * Commands that run another command (or a shell). Composition is a runbook script's job;
  * a wrapper would let a narrow-looking rule front for anything.
  */
-const WRAPPERS: ReadonlySet<string> = new Set([
+export const WRAPPERS: ReadonlySet<string> = new Set([
   'eval', 'exec', 'source', '.', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'csh', 'tcsh', 'fish',
   'ash', 'mksh', 'rbash', 'busybox', 'pwsh', 'env', 'nohup', 'xargs', 'time', 'command',
   'builtin', 'nice', 'ionice', 'timeout', 'watch', 'script', 'ssh', 'scp', 'sftp', 'rsync',

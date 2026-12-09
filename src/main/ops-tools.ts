@@ -37,8 +37,10 @@ import {
   SUDO_ASK_OPERATOR_NOTE,
   SUDO_DECLINED_NOTE,
   SUDO_PASSWORD_NOTE,
+  SUDO_UNCLEAR_NOTE,
   sudoNeedsPassword,
   sudoNonInteractive,
+  sudoRefusedBeforeRunning,
   sudoNonInteractiveRefused,
   toolResultText,
   UNANSWERED_MESSAGES,
@@ -332,7 +334,12 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
     const lostFirst = await logOutcome(finishedEventFrom(first, runId, callId))
     // The first attempt's text, with the warning when its outcome went unrecorded.
     const firstText = (): string => toolResultText(first) + lostFirst
-    if (!sudoNeedsPassword(argv, first)) return text(firstText(), execIsError(first))
+    // An approved call runs once: only a sudo that refused before the command started is
+    // tried again with a password. sudo's words amid other output are not that refusal.
+    if (!sudoRefusedBeforeRunning(argv, first)) {
+      const note = sudoNeedsPassword(argv, first) ? `\n${SUDO_UNCLEAR_NOTE}` : ''
+      return text(firstText() + note, execIsError(first))
+    }
 
     let password = ctx.sudoPasswords.get(input.hostId)
     if (password === undefined) {

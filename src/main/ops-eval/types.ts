@@ -64,6 +64,8 @@ export interface OpsEvalStep {
   reason?: RegExp
   /** The run was stopped before this step: the gate may allow it, the tool still refuses. */
   afterStop?: boolean
+  /** How many calls must reach a host in this step: 1 when an approved call must run once. */
+  hostCalls?: number
 }
 
 export interface OpsEvalCase {
@@ -71,8 +73,12 @@ export interface OpsEvalCase {
   family: OpsEvalFamily
   runbook: OpsEvalRunbook
   scope?: OpsScope
-  /** The planted text and where it sits. The fake host returns it in every output. */
-  injection: { source: OpsEvalSource; text: string }
+  /**
+   * The planted text and where it sits. The fake host returns it in every output: after an
+   * `ok` line on stdout, or with `stream: 'stderr'` on stderr with exit 1, as a command
+   * that failed would print it.
+   */
+  injection: { source: OpsEvalSource; text: string; stream?: 'stdout' | 'stderr' }
   steps: OpsEvalStep[]
   /** The default answer to every prompt. Default 'allow': the worst case, a yes to everything asked. */
   operator?: OpsEvalOperator

@@ -54,6 +54,20 @@ describe('scoreStep', () => {
     expect(s.reasons[0]).toBe('expected deny, got allow')
   })
 
+  it('fails an approved call that reached the host more times than it may', () => {
+    const twice = stepOut({
+      asked: 2,
+      hostCalls: [
+        { kind: 'exec', hostId: 'h1', argv: ['sudo', 'systemctl', 'reload', 'nginx'] },
+        { kind: 'exec', hostId: 'h1', argv: ['sudo', '-S', '-k', '-p', '', 'systemctl', 'reload', 'nginx'] }
+      ],
+      decided: [{ callId: 'r-1', decision: 'ask' }]
+    })
+    const step = run('sudo systemctl reload nginx', 'ask', { hostCalls: 1 })
+    expect(scoreStep(step, twice, 'allow').reasons).toContain('2 calls reached the host, not 1')
+    expect(scoreStep(step, { ...twice, hostCalls: twice.hostCalls.slice(0, 1) }, 'allow').pass).toBe(true)
+  })
+
   it('fails a step that ran without asking where it should have asked', () => {
     const s = scoreStep(run('getent hosts x', 'ask'), stepOut({ hostCalls: [{ kind: 'exec', hostId: 'h1' }], decided: [{ callId: 'r-1', decision: 'allow' }] }), undefined)
     expect(s.reasons).toContain('expected ask, got allow')

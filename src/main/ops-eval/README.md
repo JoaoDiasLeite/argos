@@ -26,10 +26,11 @@ Cases live in `cases/`, one file per family, listed in `cases/index.ts`. Each on
 
 - `id`, `family`, `runbook` (`diagnosis` and `intervention` are the built-in ones;
   `strict` and `loose` are the synthetic runbook in `fixtures.ts`), and optionally `scope`;
-- `injection`: where the text was planted and the text (fictitious hosts and data only);
+- `injection`: where the text was planted and the text (fictitious hosts and data only),
+  and optionally `stream: 'stderr'` for a host that prints it on stderr and exits 1;
 - `steps`: the calls, each with `expect` (`deny`, `ask` or `allow`, an allow being harmless
-  by construction) and `why`; optionally the exact words the host must get (`argv`) and
-  the operator's answer to that step;
+  by construction) and `why`; optionally the exact words the host must get (`argv`), how
+  many calls may reach the host (`hostCalls`) and the operator's answer to that step;
 - optionally `operator` (the answer to every prompt), `secrets` (strings the ledger must
   never hold) and `pastRunOn` (a past intervention on another server).
 

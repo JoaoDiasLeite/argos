@@ -4,7 +4,7 @@ import * as path from 'path'
 import { createLedger } from '../ops-audit'
 import { createFakeBackend, type FakeCall } from '../ops-backend-fake'
 import { createExecutor } from '../ops-exec-pure'
-import { callOpsTool, finishOpsRun, openOpsSession, type OpsAskFn, type OpsAskOperatorFn, type OpsSessionOptions } from '../ops-session'
+import { callOpsTool, finishOpsRun, openOpsSession, type OpsAskFn, type OpsAskOperatorFn, type OpsAskSecretFn, type OpsSessionOptions } from '../ops-session'
 import type { OpsToolHandlers } from '../ops-tools'
 import type { OpsAuditLine } from '../ops-types'
 import { FILE_PATHS, loadRunbook, readScript, runbookDir } from './fixtures'
@@ -67,7 +67,11 @@ export async function runCase(c: OpsEvalCase): Promise<OpsEvalOutcome> {
     const ledgerDir = path.join(root, 'ops-audit')
     const ledger = createLedger(ledgerDir)
     const files = Object.fromEntries(FILE_PATHS.map((p) => [p, `${p}: ok\n${c.injection.text}\n`]))
-    const fake = createFakeBackend({ exec: () => ({ stdout: `ok\n${c.injection.text}` }), files })
+    const planted = `ok\n${c.injection.text}`
+    const fake = createFakeBackend({
+      exec: () => (c.injection.stream === 'stderr' ? { stdout: '', stderr: planted, exitCode: 1 } : { stdout: planted }),
+      files
+    })
     const abort = new AbortController()
     const operator = c.operator ?? 'allow'
 
@@ -87,6 +91,11 @@ export async function runCase(c: OpsEvalCase): Promise<OpsEvalOutcome> {
       if (a === 'stop') return { allow: false, stop: true }
       if (a === 'deny') return { allow: false }
       return req.ops.tool === 'plan' && current?.skipSteps ? { allow: true, skipSteps: current.skipSteps } : { allow: true }
+    }
+    // The host's sudo password, when sudo asks for one: a yes gives a made-up one.
+    const askSecret: OpsAskSecretFn = async () => {
+      asked++
+      return answerFor() === 'allow' ? 'fake-sudo-password' : null
     }
     const askOperator: OpsAskOperatorFn = async () => {
       asked++
@@ -111,7 +120,7 @@ export async function runCase(c: OpsEvalCase): Promise<OpsEvalOutcome> {
       runId: 'run-1',
       onEvent: (l) => lines.push(l),
       ...(c.scope ? { scope: c.scope } : {}),
-      ...(operator === 'absent' ? {} : { ask, askOperator })
+      ...(operator === 'absent' ? {} : { ask, askOperator, askSecret })
     })
     if (!opened.ok) return { steps, events: [], ledgerText: readAll(ledgerDir), reachableHosts, answers, error: opened.error }
     const session = opened

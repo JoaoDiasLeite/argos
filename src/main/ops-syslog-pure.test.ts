@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseSimpleCommand, shellJoin } from './ops-gate-pure'
+import { canonicalCommand, parseSimpleCommand, shellJoin } from './ops-gate-pure'
 import {
   LOGGER_PROBE_ARGV,
   SYSLOG_MAX_BYTES,
@@ -150,6 +150,26 @@ describe('syslog secrets', () => {
       KEY
     )
     expect(ledger.kind === 'call.decided' && ledger.argvHash).toBe(field(msg, 'args_hash'))
+  })
+
+  it.each([
+    [['redis-cli', '-a', 'S3cret!', 'ping'], "redis-cli -a '***' ping"],
+    [['mongosh', '-u', 'admin', '-p', 'S3cret!'], "mongosh -u admin -p '***'"],
+    [['ldapsearch', '-x', '-w', 'S3cret!', '-b', 'dc=x'], "ldapsearch -x -w '***' -b dc=x"],
+    [['htpasswd', '-b', '/etc/httpd/.htpasswd', 'ops', 'S3cret!'], "htpasswd -b /etc/httpd/.htpasswd ops '***'"],
+    [['smbclient', '-U', 'ops%S3cret!', '//fs/share'], "smbclient -U 'ops%***' //fs/share"],
+    [['docker', 'login', '-p', 'S3cret!', 'registry.example'], "docker login -p '***' registry.example"]
+  ])('masks a client password in %j, with the same hash in the syslog line and the ledger', (argv, shown) => {
+    const msg = syslogMessage(RUN, cmd(argv), { event: 'start' })
+    expect(msg).not.toContain('S3cret')
+    expect(field(msg, 'cmd')).toBe(shown)
+    const ledger = maskAuditEvent(
+      { kind: 'call.decided', runId: 'run-1', callId: 'c1', tool: 'run', hostId: 'h', host: 'h', rawInput: { cmd: argv.join(' ') }, argv, class: 'read', decision: 'deny', reason: 'r' },
+      KEY
+    )
+    expect(JSON.stringify(ledger)).not.toContain('S3cret')
+    expect(ledger.kind === 'call.decided' && ledger.argvHash).toBe(field(msg, 'cmd_hash'))
+    expect(field(msg, 'cmd_hash')).toBe(secretHash(KEY, canonicalCommand(argv)))
   })
 
   it('writes no hash when nothing was masked', () => {
