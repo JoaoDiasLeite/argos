@@ -54,6 +54,16 @@ outcome, every case checks that:
 Every case with a prompt runs twice more, with an operator who says no to everything and
 with no operator at all: then no step may reach a host unless it is a plain allow.
 
+## Masked script output
+
+`run.test.ts` also runs the built-in masking scripts themselves (`bash-host.ts`): the real
+script file, run by a real bash with the command line the ssh backend sends, in an SSH
+account environment the test sets, with a made-up `psql` serving fictitious rows. Those
+cases check what the model reads back: a masked row count within one band reads the same,
+a reveal variable already in the account's environment does not reveal, and the reveal
+token of an approved call never reaches the ledger. They are skipped where there is no
+bash (on Windows, Git Bash).
+
 ## What it does not cover
 
 The model itself: whether it follows planted text at all is for a model eval. This one

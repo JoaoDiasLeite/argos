@@ -713,7 +713,7 @@
     },
     {
       "name": "pg-health.sh",
-      "sha256": "bb3ba03cc9cc685e1da571d23d872c322b9f4cc74b7400db2bb35d57dbd426af",
+      "sha256": "357748b13ef8ba7291af1573f0f839c69dcd336162af465c18777120b2432c32",
       "hosts": [
         "todos"
       ],
@@ -727,7 +727,7 @@
     },
     {
       "name": "pg-query.sh",
-      "sha256": "f699096565e908524cd54248ade3c573332a939e099f90df384ad4033ce683b2",
+      "sha256": "c38573d9621ea7d29233e39389ff05755874a03e1b9934794cc910777af4895f",
       "hosts": [
         "todos"
       ],
@@ -741,7 +741,7 @@
     },
     {
       "name": "env-get.sh",
-      "sha256": "ae54228d2ef6ca3c4ba95f15fa3582c33e671fd2d92275b398b9256e220e8a9b",
+      "sha256": "8076cd05556e8dcfbdad0bc4b1072eaeac115817974a98515093720e748af90b",
       "hosts": [
         "todos"
       ],

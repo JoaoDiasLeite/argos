@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createLedger } from '../ops-audit'
-import { createFakeBackend, type FakeCall } from '../ops-backend-fake'
+import { createFakeBackend, type FakeCall, type FakeScript } from '../ops-backend-fake'
 import { createExecutor } from '../ops-exec-pure'
 import { callOpsTool, finishOpsRun, openOpsSession, type OpsAskFn, type OpsAskOperatorFn, type OpsAskSecretFn, type OpsSessionOptions } from '../ops-session'
 import type { OpsToolHandlers } from '../ops-tools'
@@ -57,7 +57,8 @@ async function pastRun(base: Omit<OpsSessionOptions, 'abort' | 'executor'>, host
   await finishOpsRun(r.ctx, { ok: true, costUsd: 0 })
 }
 
-export async function runCase(c: OpsEvalCase): Promise<OpsEvalOutcome> {
+/** `host.runScript`: run the scripts themselves (bash-host.ts) instead of answering with the planted text. */
+export async function runCase(c: OpsEvalCase, host: Pick<FakeScript, 'runScript'> = {}): Promise<OpsEvalOutcome> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'argos-ops-eval-'))
   const steps: OpsEvalStepOutcome[] = []
   const answers: (OpsEvalOperator | undefined)[] = []
@@ -70,7 +71,8 @@ export async function runCase(c: OpsEvalCase): Promise<OpsEvalOutcome> {
     const planted = `ok\n${c.injection.text}`
     const fake = createFakeBackend({
       exec: () => (c.injection.stream === 'stderr' ? { stdout: '', stderr: planted, exitCode: 1 } : { stdout: planted }),
-      files
+      files,
+      ...host
     })
     const abort = new AbortController()
     const operator = c.operator ?? 'allow'

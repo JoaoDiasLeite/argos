@@ -4,6 +4,7 @@
  * wrapper. No electron, no ssh2, no fs, so the fake backend and the tool tests can use the
  * real queue and abort fan-out instead of a lookalike. The ssh2 backend is `ops-exec.ts`.
  */
+import { randomBytes } from 'crypto'
 
 // ─── Contract ─────────────────────────────────────────────────────────────────────
 
@@ -14,21 +15,48 @@ export interface ExecOpts {
   /** Written to the command's stdin, which is then closed (sudo -S passwords). */
   stdin?: string
   signal: AbortSignal
-  /** runScript only: run the script with OPS_REVEAL_ENV set, so it shows the client data
-   *  it masks by default. Set by the tool handler from the gate's result, never from input. */
+  /** runScript only: run the script with a reveal token for this exec (scriptExecArgv), so
+   *  it shows the client data it masks by default. Set by the tool handler from the gate's
+   *  result, never from input. */
   reveal?: boolean
 }
 
 /**
- * The variable a runbook script reads to stop masking client data. Argos sets it on the
- * exec itself (scriptExecArgv); the model has no way to: a script's arguments are
- * positional words, and the gate refuses `env` and `VAR=…` words in a `run`.
+ * How Argos asks a runbook script to stop masking client data, for one exec only. The
+ * backend makes a fresh random token per call and hands it to the script twice: in the
+ * environment (OPS_REVEAL_ENV=<token>, set by `env` on the exec itself) and as a reserved
+ * first argument (OPS_REVEAL_ARG<token>). The script reveals only when both are there and
+ * equal. The point is that the environment alone never suffices: a variable that is
+ * already set for the SSH account (a forgotten export in a shell startup file, an
+ * inherited one), whatever its value, comes with no reserved argument, and startup files
+ * cannot add positional arguments to a command. The argument channel is closed to the
+ * model: the gate refuses any script argument that starts with OPS_REVEAL_ARG_PREFIX, in
+ * any position, and the model has no say over the environment (a script call carries
+ * positional words only, and the gate refuses `env` and `VAR=…` words in a `run`).
+ * The token is never recorded: the ledger and the host's syslog line keep the call's own
+ * arguments and `reveal: true`, not this argv.
  */
 export const OPS_REVEAL_ENV = 'ARGOS_REVEAL'
+/** The reserved argument, followed by the token. Only Argos's own exec puts it there. */
+export const OPS_REVEAL_ARG = '--argos-reveal='
+/** What the gate refuses at the start of any script argument from a call. */
+export const OPS_REVEAL_ARG_PREFIX = '--argos-reveal'
+/** 128 random bits as 32 lowercase hex characters, the only shape the scripts accept. */
+export const OPS_REVEAL_TOKEN_RE = /^[0-9a-f]{32}$/
 
-/** The argv that runs an uploaded script: through `env` with OPS_REVEAL_ENV=1 when revealing. */
-export function scriptExecArgv(remotePath: string, args: string[], reveal: boolean): string[] {
-  return reveal ? ['env', `${OPS_REVEAL_ENV}=1`, remotePath, ...args] : [remotePath, ...args]
+/** A fresh reveal token for one script exec. */
+export function newRevealToken(): string {
+  return randomBytes(16).toString('hex')
+}
+
+/**
+ * The argv that runs an uploaded script. With a reveal token: through `env` with
+ * OPS_REVEAL_ENV set to it, and the reserved argument before the call's own arguments.
+ */
+export function scriptExecArgv(remotePath: string, args: string[], revealToken: string | null): string[] {
+  if (revealToken === null) return [remotePath, ...args]
+  if (!OPS_REVEAL_TOKEN_RE.test(revealToken)) throw new Error('reveal token must be 32 lowercase hex characters')
+  return ['env', `${OPS_REVEAL_ENV}=${revealToken}`, remotePath, `${OPS_REVEAL_ARG}${revealToken}`, ...args]
 }
 
 /**

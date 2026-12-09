@@ -6,9 +6,11 @@
 # sem comandos do psql e sem funções com efeitos que uma transação de leitura ainda
 # permite (pg_terminate_backend, pg_sleep, lo_*, dblink*, set_config, ...).
 # Liga como o utilizador SSH; se não conseguir e o sudo não pedir password, como postgres.
-# Por omissão, um SELECT ou WITH mostra só os nomes das colunas e o número de linhas: os
-# valores são dados do cliente. Só com ARGOS_REVEAL=1, que o Argos põe depois de o operador
-# aprovar, mostra as linhas. SHOW e EXPLAIN (sem ANALYZE) não leem linhas e saem inteiros.
+# Por omissão, um SELECT ou WITH mostra só os nomes das colunas e a ordem de grandeza do
+# número de linhas (0, 1, 2 to 10, 11 to 100, more than 100): os valores são dados
+# do cliente, e o número exato de linhas também diz algo deles. Só
+# quando o Argos pede reveal nesta execução, depois de o operador aprovar, mostra as linhas
+# e o número exato. SHOW e EXPLAIN (sem ANALYZE) não leem linhas e saem inteiros.
 
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -17,7 +19,14 @@ MAX_LINES=1000
 shopt -s nullglob
 
 REVEAL=0
-[ "${ARGOS_REVEAL:-}" = 1 ] && REVEAL=1
+# Só mostra os valores quando o Argos o pede nesta execução: o mesmo token aleatório no
+# primeiro argumento e em ARGOS_REVEAL. A variável sozinha, já definida na conta, nunca
+# basta. O argumento sai sempre daqui, para não chegar ao resto do script.
+if [[ ${1:-} == --argos-reveal=* ]]; then
+  [[ ${1#--argos-reveal=} =~ ^[0-9a-f]{32}$ && ${ARGOS_REVEAL:-} == "${1#--argos-reveal=}" ]] && REVEAL=1
+  shift
+fi
+unset ARGOS_REVEAL
 
 PSQL=""
 AS_POSTGRES=0
@@ -166,7 +175,8 @@ main() {
   echo "== Resultado (valores mascarados) =="
   # Sem alinhamento e com um NUL entre registos: o tr faz de cada registo uma linha (e das
   # mudanças de linha dentro de um valor, espaços), e o awk só guarda a primeira linha, os
-  # nomes das colunas, e a última, o rodapé "(N rows)". Nenhum valor sai daqui. Os erros
+  # nomes das colunas, e a última, o rodapé "(N rows)", de que só sai a faixa de N. Nenhum
+  # valor sai daqui. Os erros
   # vão pelo outro descritor para mask_errors, porque a mensagem pode citar um valor. O
   # código de saída é o do psql.
   {
@@ -181,9 +191,14 @@ main() {
             if (last ~ /^\([0-9]+ rows?\) *$/) {
               n = last
               gsub(/[^0-9]/, "", n)
-              print "linhas: " n
+              n += 0
+              if (n <= 1) band = n
+              else if (n <= 10) band = "2 to 10"
+              else if (n <= 100) band = "11 to 100"
+              else band = "more than 100"
+              print "linhas: " band
             } else print "linhas: não consegui contar"
-            print "Os valores das linhas estão mascarados. Para os ver, chama de novo com reveal: o operador tem de aprovar."
+            print "Os valores das linhas estão mascarados, e o número de linhas sai só por faixas. Para os ver, chama de novo com reveal: o operador tem de aprovar."
           }'
       exit "${PIPESTATUS[1]}"
     } 2>&1 1>&4 | mask_errors

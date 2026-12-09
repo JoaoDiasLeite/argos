@@ -583,6 +583,25 @@ describe('classify — 4. script reveal (a fixed rule of the gate)', () => {
     expect(classify(run('ARGOS_REVEAL=1 /home/ops/.argos-ops/x/q.sh smile'), p, WEB, ['web']).decision).toBe('deny')
     expect(classify(run("sudo env ARGOS_REVEAL=1 psql -c 'select 1'"), p, DB, ['db']).decision).toBe('deny')
   })
+  it("refuses the reserved reveal argument in any position, whatever the script's pattern allows", () => {
+    const T = '0123456789abcdef0123456789abcdef'
+    const open = masks({ args: { max: 3, pattern: '.*' } }, { strict: false })
+    const words = [`--argos-reveal=${T}`, '--argos-reveal', '--ARGOS-REVEAL=1', '--argos-reveal-x']
+    for (const w of words) {
+      for (const args of [[w], [w, 'smile'], ['smile', w], ['smile', w, 'x']]) {
+        for (const reveal of [undefined, true]) {
+          const r = classify(q(args, reveal), open, WEB, ['web'])
+          expect(r.decision, `${args.join(' ')} ${reveal}`).toBe('deny')
+          expect(r.reason).toContain('reserved')
+        }
+      }
+    }
+    // Also on a script that does not mask, and past its argument count.
+    const plain = masks({ reveal: undefined, args: undefined })
+    expect(classify(q([`--argos-reveal=${T}`]), plain, WEB, ['web']).reason).toContain('reserved')
+    // The words around it are not reserved: only the start of an argument is.
+    expect(classify(q(['smile --argos-reveal']), open, WEB, ['web']).decision).toBe('allow')
+  })
 })
 
 describe('classify — 4. read / list / write', () => {

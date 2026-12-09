@@ -31,8 +31,8 @@ export interface OpsScriptRule {
   approval?: OpsApproval
   title?: string
   /**
-   * The script masks client data in its output unless Argos runs it with ARGOS_REVEAL=1,
-   * so a call may ask for `reveal`. It only says the script understands the request: a
+   * The script masks client data in its output unless Argos runs it with that exec's
+   * reveal token (scriptExecArgv in ops-exec-pure.ts), so a call may ask for `reveal`. It only says the script understands the request: a
    * call with reveal always asks the operator, whatever `approval` says (ops-gate-pure.ts).
    */
   reveal?: boolean
