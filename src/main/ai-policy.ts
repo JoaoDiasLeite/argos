@@ -79,8 +79,9 @@ export interface ResolvedPolicy {
 }
 
 /** Per-provider ceiling for utility reasoning — capable, but well below the
- * provider's flagship-tier cost. */
-const CHEAP_CEILING: Record<ProviderId, string> = {
+ * provider's flagship-tier cost. Claude's is also the model a forge-text task moved to
+ * Claude Code runs on (forge-text-run-pure.ts). */
+export const CHEAP_CEILING: Record<ProviderId, string> = {
   claude: 'claude-sonnet-5-5',
   codex: 'gpt-5.6-luna',
   gemini: 'gemini-3-flash-preview'
@@ -155,7 +156,9 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
       // Sprint backfill reads text written by third parties (issues, merge requests), so
       // the run holds nothing an injected instruction could use: no settings file (a
       // project's `.claude` could carry hooks or env), no built-in tool (Read would reach
-      // ~/.ssh), and only the forge's read tools approved by their exact names.
+      // ~/.ssh), and only the forge's read tools approved by their exact names. Only Claude
+      // Code can hold a run to that, so the backfill never runs this on another engine
+      // (forge-text-run-pure.ts).
       return {
         model: clampToCheapTier(providerId, requestedModel, fallback),
         settingSources: [],

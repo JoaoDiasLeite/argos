@@ -2434,6 +2434,8 @@ export interface ElectronAPI {
     raw?: string
     costUsd: number
     commitCount: number
+    /** Set when the draft ran on Claude Code instead of the model picked, and why. */
+    notice?: string
   }>
   sprintBackfill: (payload: {
     projectPath?: string
@@ -2463,6 +2465,8 @@ export interface ElectronAPI {
     error?: string
     /** The run worked, but not entirely — e.g. the forge handed back the wrong kind. */
     warning?: string
+    /** Set when the run went to Claude Code instead of the model picked, and why. */
+    notice?: string
     raw?: string
     costUsd: number
   }>

@@ -111,16 +111,6 @@ export function backfillRunRequest(input: {
 }
 
 /**
- * Where a WSL backfill runs. The distro's `claude -p` attaches a server kept under a
- * project's key in its ~/.claude.json only when it runs in that project, so a
- * project-scoped forge server keeps the project folder; any other runs in the distro's
- * $HOME (undefined), where the project's .claude settings are not loaded.
- */
-export function wslBackfillCwd(scope: string | undefined, projectCwd: string | undefined): string | undefined {
-  return scope === 'project' ? projectCwd : undefined
-}
-
-/**
  * A git remote as the prompt may quote it: any `user:token@` in an https remote is taken
  * out, so a credential stored in the remote never reaches the model.
  */

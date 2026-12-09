@@ -129,6 +129,12 @@ const main: Record<keyof typeof en, string> = {
   'ipc.ai.noForgeMcp':
     'Não foi encontrado nenhum servidor MCP do GitLab ou do GitHub (verificados local e WSL). Configura um na CLI e tenta novamente.',
   'ipc.ai.wslBackfillFailed': 'A execução de preenchimento no WSL falhou.',
+  'ipc.ai.forgeText.movedToClaude':
+    'Isto correu no Claude Code e não no {provider}: lê texto escrito por outras pessoas no GitLab ou no GitHub, e o {provider} não pode ser limitado a só ler.',
+  'ipc.ai.forgeText.noClaude':
+    'Não correu: isto lê texto escrito por outras pessoas no GitLab ou no GitHub, e o {provider} não pode ser limitado a só ler. Liga o Claude Code nas Definições para correr aí.',
+  'ipc.ai.forgeText.wslCli':
+    'Não correu: o Claude Code em {distro} não pode ser limitado a só ler o GitLab ou o GitHub. Atualiza o Claude Code em {distro} e tenta outra vez.',
   'ipc.exports.notChatExport': 'Não é uma exportação de chat.',
   'ipc.exports.fileGone': 'O ficheiro já não existe.',
 
