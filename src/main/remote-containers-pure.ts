@@ -231,7 +231,7 @@ export function containerLogsCommand(runtime: ContainerRuntime, sudo: boolean, i
   return `${sudo === true ? 'sudo ' : ''}${runtime} ${args.slice(0, -1).join(' ')} ${shQuote(args[args.length - 1])}`
 }
 
-// ─── Start, stop and restart (experimental) ──────────────────────────────────
+// ─── Start, stop and restart ─────────────────────────────────────────────────
 
 /** What a container or a compose project can be asked to do. Only these words ever reach a
  *  command line. */
@@ -350,7 +350,7 @@ export function actionErrorText(stderr: string, maxLines = 4, maxChars = 400): s
   return text.length > maxChars ? `…${text.slice(text.length - maxChars + 1)}` : text
 }
 
-// ─── CPU and memory (experimental) ───────────────────────────────────────────
+// ─── CPU and memory ──────────────────────────────────────────────────────────
 
 export const STATS_FORMAT = '{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}'
 export const STATS_TIMEOUT_MS = 15000

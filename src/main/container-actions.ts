@@ -25,19 +25,19 @@ import { t } from './i18n'
 
 /**
  * Start, stop and restart a container or a whole compose project, and read the running
- * containers' CPU and memory, for the Containers panel (experimental: index.ts refuses all
- * of it with labs off). The source is a host id, or null for this computer. The runtime and
+ * containers' CPU and memory, for the Containers panel. The source is a host id, or null
+ * for this computer. The runtime and
  * sudo come from the last listing main saw for that source (container-listings.ts), and the
  * container or project must be in it. Commands are built from validated values only: over
  * SSH as one command line on an exec channel of the host's connection, locally as an
  * argument vector with no shell. Never throws across the IPC boundary.
  */
 
-export type ContainerActionResult = { ok: true } | { ok: false; error: string; reason?: 'labs-off' | 'unsupported' }
+export type ContainerActionResult = { ok: true } | { ok: false; error: string; reason?: 'unsupported' }
 
 export type ContainerStatsResult =
   | { ok: true; stats: Record<string, { cpu: number | null; mem: string; memPerc: number | null }> }
-  | { ok: false; reason?: 'labs-off' }
+  | { ok: false }
 
 const MAX_OUTPUT = 1024 * 1024
 

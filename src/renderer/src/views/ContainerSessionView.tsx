@@ -12,7 +12,7 @@ interface Props {
   container: RemoteContainerTarget
   /** The container's name, as the listing showed it. Display only. */
   name: string
-  /** A shell inside the container, or its logs (an experimental feature). */
+  /** A shell inside the container, or its logs. */
   mode?: ContainerTabMode
   /** This tab's number within its group, so two tabs on one container get their own channel. */
   seq: number
