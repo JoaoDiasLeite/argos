@@ -29,6 +29,7 @@ const CHANGELOG: Entry[] = [
           'Interventions start the CLI with only the tools they need, and a CLI that cannot do that is refused with a clear sentence instead of being started.',
           'Commands that reach the network, such as a TLS check or a name lookup, ask you first, even during a read-only diagnosis.',
           'Secrets in a command (passwords, tokens, keys, credentials in URLs) are masked in the server’s syslog line and in the ledger. Both carry a short hash so the two records still match.',
+          'The scripts that read a database or the environment show the model only the shape of what they find: column names and a row count, whether a variable is set, queries without their values. Seeing the real values always asks you first, whatever the runbook says.',
           'Allowing a command works the same on every approval surface: it waits a moment after the request appears and ignores a held key, while refusing is always immediate.',
           'The ledger keeps a per-day manifest, reports interrupted writes, and refuses to run a command whose decision could not be recorded.',
           'Files written to a server are safer: a new file appears only when complete, an existing one is written in place and keeps its owner, mode and SELinux label, a failed write names the backup to restore, and every SFTP call has a timeout and ends on Stop.',
@@ -39,6 +40,9 @@ const CHANGELOG: Entry[] = [
       {
         title: 'Servers',
         items: [
+          'Server groups and the PROD marker are no longer experimental: group your servers per client and mark production ones.',
+          'Port forwards are no longer experimental: start a tunnel from a server’s session, and the ones set to start automatically open when it connects.',
+          'Container logs, live CPU and memory, and start, stop and restart (one container or a compose project) are no longer experimental.',
           'A server whose key changed can now be dealt with in Argos: the dialog shows the trusted and the presented fingerprint side by side, refuses by default, and can replace the key. The SSH keys screen lists every trusted server key and can forget one.',
           'A server’s SSH connection stays up while anything still uses it, such as an intervention running a command after you close the last Remote Session tab.',
           'A failed SSH connection is explained in a sentence with a next step (refused, server not found, timeout, authentication, unreadable key and others).',
