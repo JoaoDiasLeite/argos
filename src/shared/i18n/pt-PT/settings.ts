@@ -314,7 +314,7 @@ const settings: Record<keyof typeof en, string> = {
   'alpha.count': '{on} de {total} ligadas',
   'alpha.note': 'Funcionalidades por acabar, ainda em teste. Podem mudar ou desaparecer.',
   'alpha.remote.label': 'Ligações remotas',
-  'alpha.remote.help': 'Credenciais, túneis, gateways e VPN para servidores. Desligado, ficam escondidas; os servidores já configurados continuam a ligar.',
+  'alpha.remote.help': 'Credenciais, gateways e VPN para servidores. Desligado, ficam escondidas; os servidores já configurados continuam a ligar.',
   'alpha.assistant.help': 'Uma esfera que mostra o que o agente de intervenções está a fazer, e uma linha para lhe perguntares. Não consegue agir.',
   'alpha.assistant.hint': 'Responde a partir dos nomes e estados das tuas intervenções, chats, servidores e tarefas, sabe o que fizeste hoje e consegue ir ver as notas de uma intervenção, o plano da semana, os sprints, a utilização do plano, mais conversas recentes, os títulos das tuas notas e as atualizações das CLI; isso é enviado ao modelo da tua conta predefinida. Mantém o botão do microfone premido para falares com ele, e ele pode dizer as respostas em voz alta.',
   'alpha.lock': 'Desligar o modo de programador',

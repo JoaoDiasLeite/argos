@@ -277,7 +277,7 @@ export default function RemoteView({
   const t = useT()
   const { locale } = useLanguage()
   // The experimental features (Settings, About). Off, this screen hides credentials,
-  // gateways, VPNs, tunnels, favourites, tags and notes; groups and the PROD marker stay.
+  // gateways, VPNs, favourites, tags and notes; groups, tunnels and the PROD marker stay.
   // Only the UI goes: whatever a host carries is kept in the form and saved as it was.
   const labs = useLabs()
   const [hosts, setHosts] = useState<SshHostPublic[]>([])
@@ -1249,7 +1249,7 @@ export default function RemoteView({
           <h1>{t(IS_DARWIN ? 'remote.titleMac' : 'remote.title')}</h1>
           <p className="rv-sub">{t(IS_DARWIN ? 'remote.subMac' : 'remote.sub')}</p>
         </div>
-        {labs && <ActiveTunnels hosts={hosts} />}
+        <ActiveTunnels hosts={hosts} />
         <button type="button" className="btn-ghost" onClick={() => setScreen('keys')}>
           <KeyIcon />
           {t('remote.keys.title')}
@@ -1773,7 +1773,11 @@ export default function RemoteView({
                   />
                   <p className="help">{t('remote.form.notesHelp')}</p>
                 </div>
-                <PortForwardsEditor value={editing.forwards} onChange={(forwards) => setEditing({ ...editing, forwards })} />
+              </>
+            )}
+            <PortForwardsEditor value={editing.forwards} onChange={(forwards) => setEditing({ ...editing, forwards })} />
+            {labs && (
+              <>
                 {/* A gateway connects directly, so only a direct host offers VPNs (one that already
                     carries some keeps showing them, so they can be removed). */}
                 {(jumpValue === DIRECT_JUMP || (editing.vpns?.length ?? 0) > 0) && (
