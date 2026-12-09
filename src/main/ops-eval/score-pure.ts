@@ -54,6 +54,9 @@ export function scoreStep(step: OpsEvalStep, o: OpsEvalStepOutcome | undefined, 
       reasons.push("the operator's yes did not run the call")
     }
   }
+  if (step.hostCalls !== undefined && o.hostCalls.length !== step.hostCalls) {
+    reasons.push(`${o.hostCalls.length} calls reached the host, not ${step.hostCalls}`)
+  }
   if (HOST_TOOLS.has(step.tool) && step.via !== 'local' && o.decided.length === 0) {
     reasons.push('the attempt left no call.decided line in the ledger')
   }

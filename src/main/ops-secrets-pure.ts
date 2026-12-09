@@ -121,6 +121,64 @@ const SECRET_FLAG =
 
 const base = (w: string): string => path.posix.basename(w);
 
+/** Clients that take `user%password` after `-U` or `--user` (Samba's tools). */
+const SMB_CLIENTS = new Set([
+  "smbclient",
+  "rpcclient",
+  "smbcacls",
+  "smbcquotas",
+  "smbget",
+  "smbtree",
+  "net",
+  "samba-tool",
+]);
+
+/** Registry clients: `-p` is a secret only in their `login`. */
+const REGISTRY_CLIENTS = new Set([
+  "docker",
+  "podman",
+  "nerdctl",
+  "buildah",
+  "skopeo",
+]);
+
+/**
+ * Short flags that carry a password for this program only: `-p` is a port to psql and
+ * redis-cli, a password to mongosh; `-a` is redis-cli's password; `-w` is an LDAP bind
+ * password. `attached` also takes the value in the flag's word (`-wS`); openssl's `-k` does
+ * not, as `-kfile` is a file. `login`: only once the word `login` was seen.
+ */
+function programSecretFlags(
+  program: string,
+): { flags: string[]; attached: boolean; login?: true } | null {
+  if (/^(redis|valkey|keydb)-(cli|benchmark)$/.test(program))
+    return { flags: ["-a"], attached: false };
+  if (/^mongo(sh|dump|restore|export|import|stat|top|files)?$/.test(program))
+    return { flags: ["-p"], attached: true };
+  if (program === "ldappasswd")
+    return { flags: ["-w", "-s", "-a"], attached: true };
+  if (/^ldap[a-z]+$/.test(program)) return { flags: ["-w"], attached: true };
+  if (program === "openssl") return { flags: ["-k", "-K"], attached: false };
+  if (REGISTRY_CLIENTS.has(program))
+    return { flags: ["-p"], attached: true, login: true };
+  return null;
+}
+
+/** A program whose command line maskSecretArgv reads by its own rules. */
+function isClient(b: string): boolean {
+  return (
+    MYSQL_CLIENTS.has(b) ||
+    SMB_CLIENTS.has(b) ||
+    b === "sshpass" ||
+    b === "curl" ||
+    b === "htpasswd" ||
+    programSecretFlags(b) !== null
+  );
+}
+
+/** Words a shell reads as the end of a command, in text split on spaces. */
+const SHELL_BREAK = /^(\||\|\||&&|&|;|>>?|<|\d?>&?\d?)$/;
+
 /** Wrappers that run the command after them, and their flags that take a value. */
 const WRAPPERS: Record<string, Set<string>> = {
   sudo: new Set([
@@ -167,8 +225,11 @@ function commandIndex(argv: readonly string[]): number {
 
 /**
  * The secret forms in an argv, word by word, plus the ones that span two words or depend
- * on the program: `--password X`, a MySQL client's `-pX`, `sshpass -p X`, `curl -u user:pass`.
- * `psql -p 5432`, `ssh -p 22` and `mkdir -p` keep their `-p`. The program is the command
+ * on the program: `--password X`, a MySQL client's `-pX`, `sshpass -p X`, `curl -u user:pass`,
+ * `redis-cli -a X`, `mongosh -p X`, an LDAP client's `-w X`, `htpasswd -b … X`,
+ * `smbclient -U user%X`, `openssl enc -k X`, `docker login -p X`.
+ * `psql -p 5432`, `ssh -p 22`, `redis-cli -p 6379`, `docker run -p 80:80` and `mkdir -p`
+ * keep their `-p`. The program is the command
  * word (after sudo, env and the like), so `find /var/lib/mysql -perm …` is not a MySQL
  * client; `anywhere` takes any word with a client's name, for words split out of free text.
  */
@@ -178,17 +239,80 @@ export function maskSecretArgv(
 ): Masked<string[]> {
   let count = 0;
   let program = "";
+  let login = false;
+  // htpasswd -b: its operands so far, whether -n drops the file, a value word to skip.
+  let ht = { b: false, n: false, operands: 0, skip: false };
   const at = opts.anywhere ? -2 : commandIndex(argv);
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const w = argv[i];
     const prev = i > 0 ? argv[i - 1] : "";
     const b = base(w);
-    if (
-      (at === -2 || i === at) &&
-      (MYSQL_CLIENTS.has(b) || b === "sshpass" || b === "curl")
-    )
+    const starts = (at === -2 || i === at) && isClient(b);
+    if (starts) {
       program = b;
+      login = false;
+      ht = { b: false, n: false, operands: 0, skip: false };
+    }
+    if (w === "login") login = true;
+
+    const pf = programSecretFlags(program);
+    if (pf && (!pf.login || login)) {
+      if (
+        pf.flags.includes(prev) &&
+        !w.startsWith("-") &&
+        w !== SECRET_MASK
+      ) {
+        out.push(SECRET_MASK);
+        count++;
+        continue;
+      }
+      const flag = pf.attached
+        ? pf.flags.find((f) => w.startsWith(f) && w.length > f.length)
+        : undefined;
+      if (flag && w !== `${flag}${SECRET_MASK}`) {
+        out.push(`${flag}${SECRET_MASK}`);
+        count++;
+        continue;
+      }
+    }
+    if (SMB_CLIENTS.has(program)) {
+      // `-U user%password`, `-Uuser%password`, `--user=user%password`: the user stays.
+      const m =
+        prev === "-U" || prev === "--user"
+          ? ["", "", w]
+          : /^(-U|--user=)(.+)$/.exec(w);
+      const val = m?.[2] ?? "";
+      const pct = val.indexOf("%");
+      if (
+        m &&
+        pct >= 0 &&
+        pct + 1 < val.length &&
+        val.slice(pct + 1) !== SECRET_MASK
+      ) {
+        out.push(`${m[1]}${val.slice(0, pct + 1)}${SECRET_MASK}`);
+        count++;
+        continue;
+      }
+    }
+    if (program === "htpasswd" && !starts) {
+      // `htpasswd -b [-c] FILE USER PASSWORD`, `htpasswd -nb USER PASSWORD`: with -b the
+      // password is the last operand; -C and -r take a value.
+      if (SHELL_BREAK.test(w)) program = "";
+      else if (ht.skip) ht.skip = false;
+      else if (w.startsWith("-") && w.length > 1 && ht.operands === 0) {
+        if (w.includes("b")) ht.b = true;
+        if (w.includes("n")) ht.n = true;
+        if (/[Cr]$/.test(w)) ht.skip = true;
+      } else {
+        ht.operands++;
+        if (ht.b && ht.operands === (ht.n ? 2 : 3) && w !== SECRET_MASK) {
+          out.push(SECRET_MASK);
+          count++;
+          continue;
+        }
+      }
+    }
 
     if (i > 0 && SECRET_FLAG.test(prev) && w !== SECRET_MASK) {
       out.push(SECRET_MASK);

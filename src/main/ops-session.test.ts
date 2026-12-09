@@ -443,7 +443,7 @@ describe('ops session through callOpsTool', () => {
   })
 
   it('a sudo that wants a password tells the model to stop', async () => {
-    const { call } = await start({ exec: () => ({ exitCode: 1, stderr: 'sudo: a password is required' }) }, async () => ({ allow: true }))
+    const { call } = await start({ exec: () => ({ exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) }, async () => ({ allow: true }))
     const res = await call('run', { hostId: 'h1', cmd: 'sudo systemctl reload nginx' })
     expect(res.isError).toBe(true)
     expect(res.text).toContain('sudo: a password is required')
@@ -743,7 +743,7 @@ describe('sudo password per run', () => {
   const RELOAD = { hostId: 'h1', cmd: 'sudo systemctl reload nginx' }
   // sudo -S reads the password: the fake succeeds only for the stdin form.
   const sudoScript: FakeScript = {
-    exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' })
+    exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' })
   }
 
   it('asks once, logs that a password was supplied (never the value), and retries with it on stdin', async () => {
@@ -802,7 +802,7 @@ describe('sudo password per run', () => {
   it('never sends the kept password to a sudo that does not ask for it (NOPASSWD or a cached timestamp)', async () => {
     let needsPassword = true
     const { fake, call } = await start(
-      { exec: (argv) => (argv[1] === '-S' || !needsPassword ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' }) },
+      { exec: (argv) => (argv[1] === '-S' || !needsPassword ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) },
       async () => ({ allow: true }),
       { askSecret: async () => 'hunter2' }
     )
@@ -831,6 +831,26 @@ describe('sudo password per run', () => {
     const res = await call('run', RELOAD)
     expect(res.isError).toBe(true)
     expect(res.text).toContain('password authentication failed')
+    expect(asked).toEqual([])
+    expect(hostCalls(fake)).toHaveLength(1)
+    expect(await kinds()).not.toContain('sudo.password-supplied')
+  })
+
+  it('an approved command that printed its own output runs once, even when sudo password words follow it', async () => {
+    const asked: unknown[] = []
+    const { fake, call } = await start(
+      { exec: () => ({ exitCode: 1, stdout: '', stderr: 'Job for nginx.service failed.\nsudo: a password is required' }) },
+      async () => ({ allow: true }),
+      {
+        askSecret: async (req) => {
+          asked.push(req)
+          return 'hunter2'
+        }
+      }
+    )
+    const res = await call('run', RELOAD)
+    expect(res.isError).toBe(true)
+    expect(res.text).toContain('may already have run')
     expect(asked).toEqual([])
     expect(hostCalls(fake)).toHaveLength(1)
     expect(await kinds()).not.toContain('sudo.password-supplied')
@@ -1224,7 +1244,7 @@ describe("the host's syslog", () => {
   })
 
   it('a sudo retried with the password logs the gate form of the command, never the password', async () => {
-    const sudo = hosted({ cmd: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' }) })
+    const sudo = hosted({ cmd: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) })
     const { fake, call } = await start(sudo, async () => ({ allow: true }), { syslog: SYSLOG, askSecret: async () => 'hunter2' })
     expect((await call('run', { hostId: 'h1', cmd: 'sudo systemctl reload nginx' })).isError).toBe(false)
     const msgs = loggerLines(fake).map((l) => l.msg)
@@ -1301,7 +1321,7 @@ describe('a read-only runbook', () => {
 
   it('a sudo -n that wants a password is not retried with one: the model is sent to ask_operator', async () => {
     const secrets: unknown[] = []
-    const { fake, call } = await start({ exec: () => ({ exitCode: 1, stderr: 'sudo: a password is required' }) }, undefined, {
+    const { fake, call } = await start({ exec: () => ({ exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) }, undefined, {
       plan: false,
       askSecret: async (req) => (secrets.push(req), 'hunter2')
     })
@@ -1637,7 +1657,7 @@ describe('a ledger that fails mid-run (ARCH-16)', () => {
   })
 
   it('a sudo retry whose outcome cannot be recorded is flagged, after it ran with the password', async () => {
-    const sudo: FakeScript = { exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' }) }
+    const sudo: FakeScript = { exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) }
     // Only the retry's call.finished (the second one) fails.
     let finished = 0
     const real = ledger

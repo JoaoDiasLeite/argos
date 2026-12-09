@@ -188,6 +188,105 @@ describe("maskSecretArgv", () => {
   });
 });
 
+describe("maskSecretArgv: flags that are a password for one program only", () => {
+  const S = "S3cr3t-0000";
+  // [command line, the same line masked]
+  const masked: [string[], string[]][] = [
+    [["redis-cli", "-a", S, "ping"], ["redis-cli", "-a", "***", "ping"]],
+    [["redis-cli", "-h", "10.0.0.5", "-p", "6379", "-a", S], ["redis-cli", "-h", "10.0.0.5", "-p", "6379", "-a", "***"]],
+    [["redis-cli", "--pass", S], ["redis-cli", "--pass", "***"]],
+    [["redis-cli", "-u", `redis://app:${S}@10.0.0.5:6379`], ["redis-cli", "-u", "redis://app:***@10.0.0.5:6379"]],
+    [["valkey-cli", "-a", S], ["valkey-cli", "-a", "***"]],
+    [["mongo", "-u", "admin", "-p", S, "app"], ["mongo", "-u", "admin", "-p", "***", "app"]],
+    [["mongosh", "-p", S], ["mongosh", "-p", "***"]],
+    [["mongosh", `-p${S}`], ["mongosh", "-p***"]],
+    [["mongosh", "--password", S], ["mongosh", "--password", "***"]],
+    [["mongosh", `--password=${S}`], ["mongosh", "--password=***"]],
+    [["mongodump", "-u", "backup", "-p", S, "--out", "/tmp/d"], ["mongodump", "-u", "backup", "-p", "***", "--out", "/tmp/d"]],
+    [["ldapsearch", "-x", "-D", "cn=admin,dc=x", "-w", S, "-b", "dc=x"], ["ldapsearch", "-x", "-D", "cn=admin,dc=x", "-w", "***", "-b", "dc=x"]],
+    [["ldapmodify", `-w${S}`, "-f", "x.ldif"], ["ldapmodify", "-w***", "-f", "x.ldif"]],
+    [["ldappasswd", "-w", S, "-s", S, "uid=u"], ["ldappasswd", "-w", "***", "-s", "***", "uid=u"]],
+    [["htpasswd", "-b", "/etc/httpd/.htpasswd", "ops", S], ["htpasswd", "-b", "/etc/httpd/.htpasswd", "ops", "***"]],
+    [["htpasswd", "-bc", "/etc/httpd/.htpasswd", "ops", S], ["htpasswd", "-bc", "/etc/httpd/.htpasswd", "ops", "***"]],
+    [["htpasswd", "-B", "-C", "10", "-b", "/etc/httpd/.htpasswd", "ops", S], ["htpasswd", "-B", "-C", "10", "-b", "/etc/httpd/.htpasswd", "ops", "***"]],
+    [["htpasswd", "-nb", "ops", S], ["htpasswd", "-nb", "ops", "***"]],
+    [["smbclient", "-U", `ops%${S}`, "//fs/share"], ["smbclient", "-U", "ops%***", "//fs/share"]],
+    [["smbclient", `-Uops%${S}`, "//fs/share"], ["smbclient", "-Uops%***", "//fs/share"]],
+    [["smbclient", `--user=ops%${S}`, "//fs/share"], ["smbclient", "--user=ops%***", "//fs/share"]],
+    [["net", "ads", "join", "-U", `admin%${S}`], ["net", "ads", "join", "-U", "admin%***"]],
+    [["openssl", "enc", "-aes-256-cbc", "-k", S, "-in", "a"], ["openssl", "enc", "-aes-256-cbc", "-k", "***", "-in", "a"]],
+    [["openssl", "rsa", "-in", "k.pem", "-passin", `pass:${S}`], ["openssl", "rsa", "-in", "k.pem", "-passin", "pass:***"]],
+    [["openssl", "pkcs12", "-export", "-passout", `pass:${S}`], ["openssl", "pkcs12", "-export", "-passout", "pass:***"]],
+    [["docker", "login", "-u", "ci", "-p", S, "registry.example"], ["docker", "login", "-u", "ci", "-p", "***", "registry.example"]],
+    [["podman", "login", `-p${S}`, "registry.example"], ["podman", "login", "-p***", "registry.example"]],
+    [["sudo", "-u", "redis", "redis-cli", "-a", S], ["sudo", "-u", "redis", "redis-cli", "-a", "***"]],
+  ];
+  it.each(masked)("masks %j", (a, want) => {
+    const m = maskSecretArgv(a);
+    expect(m.value).toEqual(want);
+    expect(m.count).toBeGreaterThan(0);
+    expect(m.value.join(" ")).not.toContain(S);
+    // Stable on its own output.
+    expect(maskSecretArgv(m.value)).toEqual({ value: m.value, count: 0 });
+  });
+
+  it.each([
+    ["redis-cli", "-p", "6379", "ping"],
+    ["psql", "-a", "-p", "5432"],
+    ["mongosh", "-p", "--host", "10.0.0.5"],
+    ["docker", "run", "-p", "80:80", "nginx"],
+    ["docker", "ps", "-a"],
+    ["grep", "-w", "error", "/var/log/messages"],
+    ["htpasswd", "-v", "/etc/httpd/.htpasswd", "ops"],
+    ["htpasswd", "-D", "/etc/httpd/.htpasswd", "ops"],
+    ["smbclient", "-U", "ops", "//fs/share"],
+    ["openssl", "enc", "-kfile", "/etc/pki/k", "-in", "a"],
+    ["ldapsearch", "-x", "-W", "-b", "dc=x"],
+    ["ldapsearch", "-x", "-y", "/root/.ldappw", "-b", "dc=x"],
+  ])("leaves %j alone", (...a) => {
+    expect(maskSecretArgv(a)).toEqual({ value: a, count: 0 });
+  });
+
+  it("masks the same flags in a line the gate will not parse", () => {
+    const lines = [
+      `echo ping | redis-cli -a ${S}`,
+      `mongosh -u admin -p ${S} app < /tmp/q.js`,
+      `ldapsearch -x -w ${S} -b dc=x | grep uid`,
+      `htpasswd -nb ops ${S} > /tmp/h`,
+      `smbclient -U ops%${S} //fs/share -c 'ls'; echo done`,
+      `docker login -p ${S} registry.example && docker pull x`,
+    ];
+    for (const l of lines) {
+      const m = maskSecretCommandLine(l);
+      expect(m.value, l).not.toContain(S);
+      expect(m.count, l).toBeGreaterThan(0);
+    }
+    expect(maskSecretCommandLine(`htpasswd -nb ops ${S} > /tmp/h`).value).toBe(
+      "htpasswd -nb ops *** > /tmp/h",
+    );
+  });
+
+  it("still masks what it masked before: mysql, psql, sshpass, curl, wget, pg_dump", () => {
+    for (const l of [
+      `mysql -u root -p${S} app`,
+      `mysql --password=${S}`,
+      `mysqldump -p${S} app`,
+      `PGPASSWORD=${S} psql -c 'select 1'`,
+      `psql postgres://app:${S}@10.0.0.12/app`,
+      `pg_dump postgresql://app:${S}@10.0.0.12/app`,
+      `pg_dump --dbname=postgresql://app:${S}@10.0.0.12/app`,
+      `sshpass -p ${S} ssh ops@10.0.0.12`,
+      `curl -u admin:${S} https://127.0.0.1/`,
+      `curl --user admin:${S} https://127.0.0.1/`,
+      `wget --password=${S} https://127.0.0.1/`,
+      `wget --http-password ${S} https://127.0.0.1/`,
+      `docker login --password ${S} registry.example`,
+    ]) {
+      expect(maskSecretCommandLine(l).value, l).not.toContain(S);
+    }
+  });
+});
+
 describe("maskSecretText and maskSecretCommandLine", () => {
   it("masks secrets in free text: a plan line, JSON, a private key block", () => {
     expect(
