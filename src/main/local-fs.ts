@@ -20,8 +20,7 @@ function isSafePath(p: unknown): p is string {
 
 /**
  * Read a local file as text for the file editor, with the same size/binary guards sftpRead
- * applies (see sftp.ts) so both results render through the same component. Separate from the
- * older unguarded 'fs:read-file' IPC, whose consumers expect its plain shape.
+ * applies (see sftp.ts) so both results render through the same component.
  */
 export async function readTextFile(
   filePath: string,

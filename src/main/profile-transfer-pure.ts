@@ -3,6 +3,7 @@ import { createGunzip, createGzip } from 'zlib'
 import { once } from 'events'
 import { pipeline } from 'stream/promises'
 import { StringDecoder } from 'string_decoder'
+import { constants as bufferConstants } from 'buffer'
 import type { Readable, Writable } from 'stream'
 import { promisify } from 'util'
 import * as path from 'path'
@@ -194,7 +195,8 @@ export interface SealedItem {
 
 export type BundleLine = ProfileLine | ChatLine | ProjectLine | FileLine | SealedLine
 
-export type DecodeError = 'not-argos' | 'unsupported-version' | 'corrupt'
+/** `too-large`: a line or the whole file decompresses past the bounds below. */
+export type DecodeError = 'not-argos' | 'unsupported-version' | 'corrupt' | 'too-large'
 
 export class BundleError extends Error {
   constructor(
@@ -324,8 +326,22 @@ export class BundleWriter {
   }
 
   async write(line: BundleHeader | BundleLine): Promise<void> {
+    await this.writeText(encodeLine(line))
+  }
+
+  /**
+   * One file line, written as it is read rather than built whole first: the same bytes
+   * `write({ type: 'file', project, ...fileEntry(rel, buf) })` writes, without holding the
+   * file, its text and the line in memory at once. `utf8` comes from measureFileLine, over
+   * the same bytes.
+   */
+  async writeFile(project: number, rel: string, pieces: AsyncIterable<Buffer>, utf8: boolean): Promise<void> {
+    for await (const text of fileLinePieces(project, rel, pieces, utf8)) await this.writeText(text)
+  }
+
+  private async writeText(text: string): Promise<void> {
     if (this.failure) throw this.failure
-    if (!this.gzip.write(encodeLine(line))) {
+    if (!this.gzip.write(text)) {
       await Promise.race([once(this.gzip, 'drain'), this.done])
       if (this.failure) throw this.failure
     }
@@ -342,8 +358,28 @@ export class BundleWriter {
   }
 }
 
-/** The raw lines of a gzip stream, as they decompress. Throws 'not-argos'/'corrupt'. */
-async function* gunzipLines(input: Readable): AsyncGenerator<string> {
+/**
+ * The longest line a bundle may hold, in characters: the longest string the engine can
+ * build. A line has always been one string on both sides, so no file an earlier version
+ * wrote is refused by this, and the export leaves behind a file whose line would not fit.
+ */
+export const MAX_BUNDLE_LINE_CHARS = bufferConstants.MAX_STRING_LENGTH
+/** The most a bundle may decompress to, in bytes, far above any real profile. */
+export const MAX_BUNDLE_BYTES = 32 * 1024 ** 3
+
+export interface BundleLimits {
+  lineChars: number
+  totalBytes: number
+}
+
+const BUNDLE_LIMITS: BundleLimits = { lineChars: MAX_BUNDLE_LINE_CHARS, totalBytes: MAX_BUNDLE_BYTES }
+
+/**
+ * The raw lines of a gzip stream, as they decompress. Throws 'not-argos'/'corrupt', and
+ * 'too-large' as soon as a line or the total passes `limits`: a small file can expand to
+ * far more than memory holds, and nothing is kept past the bound.
+ */
+async function* gunzipLines(input: Readable, limits: BundleLimits = BUNDLE_LIMITS): AsyncGenerator<string> {
   const gunzip = createGunzip()
   const piped = pipeline(input, gunzip)
   piped.catch(() => undefined)
@@ -351,21 +387,31 @@ async function* gunzipLines(input: Readable): AsyncGenerator<string> {
   // A line can be tens of MB (one transcript), so its pieces are collected and joined
   // once, and each chunk is searched only for its own newlines.
   let parts: string[] = []
+  let pending = 0
+  let total = 0
   let first = true
+  const hold = (piece: string): void => {
+    pending += piece.length
+    if (pending > limits.lineChars) throw new BundleError('too-large')
+    parts.push(piece)
+  }
   try {
     for await (const chunk of gunzip) {
       first = false
+      total += (chunk as Buffer).length
+      if (total > limits.totalBytes) throw new BundleError('too-large')
       const text = decoder.write(chunk as Buffer)
       let start = 0
       let nl: number
       while ((nl = text.indexOf('\n', start)) >= 0) {
-        parts.push(text.slice(start, nl))
+        hold(text.slice(start, nl))
         const line = parts.join('')
         parts = []
+        pending = 0
         start = nl + 1
         if (line) yield line
       }
-      if (start < text.length) parts.push(text.slice(start))
+      if (start < text.length) hold(text.slice(start))
     }
   } catch (e) {
     if (e instanceof BundleError) throw e
@@ -374,7 +420,7 @@ async function* gunzipLines(input: Readable): AsyncGenerator<string> {
   } finally {
     gunzip.destroy()
   }
-  parts.push(decoder.end())
+  hold(decoder.end())
   const last = parts.join('')
   if (last) yield last
 }
@@ -389,8 +435,11 @@ export interface OpenedBundle {
  * Read the header (validating format and version) and hand back the rest as a stream.
  * The header is read before this resolves, so a wrong file fails here.
  */
-export async function openBundle(input: Readable, opts: { skipFiles?: boolean } = {}): Promise<OpenedBundle> {
-  const raw = gunzipLines(input)
+export async function openBundle(
+  input: Readable,
+  opts: { skipFiles?: boolean; limits?: BundleLimits } = {}
+): Promise<OpenedBundle> {
+  const raw = gunzipLines(input, opts.limits)
   const first = await raw.next()
   if (first.done) throw new BundleError('not-argos')
   let parsed: unknown
@@ -481,6 +530,96 @@ export function fileEntry(rel: string, buf: Buffer): BundleFile {
   const text = buf.toString('utf8')
   if (Buffer.byteLength(text, 'utf8') === buf.length && Buffer.from(text, 'utf8').equals(buf)) return { rel, text }
   return { rel, text: buf.toString('base64'), encoding: 'base64' }
+}
+
+// ─── File lines, streamed ─────────────────────────────────────────────────────
+//
+// A transcript can run to hundreds of MB. Built whole, its line holds the file, its text,
+// a second copy for the round-trip check and the JSON string at once. Streamed, it is read
+// twice in pieces (once to decide text or base64 and measure, once to write) and the line
+// that comes out is byte for byte the one fileEntry and encodeLine would have built, so
+// every version reads it.
+
+/** How much of a file is read at a time. A multiple of 3, so base64 pieces join cleanly. */
+export const FILE_PIECE_BYTES = 3 * 64 * 1024
+
+/** A decoder that accepts exactly what survives Buffer's UTF-8 round trip, and keeps a BOM. */
+const strictUtf8 = (): TextDecoder => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+/** JSON string escaping of `text`, without the quotes. Pieces from a streaming decoder never
+ *  split a surrogate pair, so escaping piece by piece equals escaping the whole. */
+const escapeJsonPiece = (text: string): string => JSON.stringify(text).slice(1, -1)
+
+/** The start of a file line, up to the opening quote of its text: `type` first (isFileLine). */
+function fileLineHead(project: number, rel: string): string {
+  return JSON.stringify({ type: 'file', project, rel, text: '' }).slice(0, -2)
+}
+
+function fileLineTail(utf8: boolean): string {
+  return utf8 ? '"}\n' : '","encoding":"base64"}\n'
+}
+
+/**
+ * First pass over a file: whether it goes as text (well-formed UTF-8, the test fileEntry
+ * makes) or base64, and how many characters its line will have, newline included.
+ * Throws whatever reading the pieces throws.
+ */
+export async function measureFileLine(
+  project: number,
+  rel: string,
+  pieces: AsyncIterable<Buffer>
+): Promise<{ utf8: boolean; chars: number }> {
+  const decoder = strictUtf8()
+  let utf8 = true
+  let escaped = 0
+  let bytes = 0
+  for await (const piece of pieces) {
+    bytes += piece.length
+    if (!utf8) continue
+    try {
+      escaped += escapeJsonPiece(decoder.decode(piece, { stream: true })).length
+    } catch {
+      utf8 = false
+    }
+  }
+  if (utf8) {
+    try {
+      escaped += escapeJsonPiece(decoder.decode()).length
+    } catch {
+      utf8 = false
+    }
+  }
+  const body = utf8 ? escaped : Math.ceil(bytes / 3) * 4
+  return { utf8, chars: fileLineHead(project, rel).length + body + fileLineTail(utf8).length }
+}
+
+/** Second pass: the line itself, in pieces. Throws if the bytes no longer decode as `utf8` said. */
+export async function* fileLinePieces(
+  project: number,
+  rel: string,
+  pieces: AsyncIterable<Buffer>,
+  utf8: boolean
+): AsyncGenerator<string> {
+  yield fileLineHead(project, rel)
+  if (utf8) {
+    const decoder = strictUtf8()
+    for await (const piece of pieces) {
+      const text = decoder.decode(piece, { stream: true })
+      if (text) yield escapeJsonPiece(text)
+    }
+    const rest = decoder.decode()
+    if (rest) yield escapeJsonPiece(rest)
+  } else {
+    let carry: Buffer = Buffer.alloc(0)
+    for await (const piece of pieces) {
+      const buf = carry.length ? Buffer.concat([carry, piece]) : piece
+      const whole = buf.length - (buf.length % 3)
+      if (whole) yield buf.subarray(0, whole).toString('base64')
+      carry = Buffer.from(buf.subarray(whole))
+    }
+    if (carry.length) yield carry.toString('base64')
+  }
+  yield fileLineTail(utf8)
 }
 
 /** A bundle-relative path that cannot climb out of the directory it is written under. */

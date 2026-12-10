@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CCProject, CCSessionMeta, LifecycleResult, SessionPeek as Peek } from '../types'
 import { TagChips, TagEditor } from './SessionTags'
 import { shortModel } from '../lib/model-id'
-import type { TFunction } from '../../../shared/i18n'
+import { plural, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
 import { formatUsd } from '../lib/number-format-pure'
 import './SessionPeek.css'
@@ -233,7 +233,7 @@ export default function SessionPeek({
 
   const meta = [
     shortModel(session.model),
-    t('sessions.peek.msgs', { n: session.messageCount }),
+    plural(t, 'sessions.peek.msgs', session.messageCount),
     peek ? fmtCost(peek.costUsd, locale) : '',
     fmtWhen(session.updatedAt, t, locale)
   ].filter(Boolean)

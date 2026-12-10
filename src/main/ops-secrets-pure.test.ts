@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   maskAuditEvent,
+  maskedOutputNote,
+  maskOutputText,
+  maskPersonalText,
   maskSecretArgv,
   maskSecretCommandLine,
   maskSecretText,
@@ -442,5 +445,81 @@ describe("maskAuditEvent", () => {
   it("passes other events through untouched", () => {
     const e: OpsAuditEvent = { kind: "call.started", runId: "r", callId: "c" };
     expect(maskAuditEvent(e, KEY)).toBe(e);
+  });
+});
+
+describe("maskOutputText: what a server sends back", () => {
+  const out = (s: string): string => maskOutputText(s).value;
+
+  it("masks secrets in log lines, process command lines and the Redis slow log", () => {
+    // A Rails log line, with Ruby's => between a parameter and its value.
+    expect(out('Parameters: {"user"=>"ana", "password"=>"hunter2"}')).not.toContain("hunter2");
+    // ps -ef: a client's password on another process's command line.
+    const ps = "app  4242  1  0 10:00 ?  00:00:01 mysql -uapp -pS3cretPw app_db";
+    expect(out(ps)).not.toContain("S3cretPw");
+    expect(out(ps)).toContain("4242");
+    // redis-cli slowlog get: the arguments of a slow command, one per line.
+    const slow = '1) 1) (integer) 7\n   4) 1) "AUTH"\n      2) "token=abcdef123456"';
+    expect(out(slow)).not.toContain("abcdef123456");
+    expect(out("GET /api?access_token=zzzz9999 HTTP/1.1")).not.toContain("zzzz9999");
+  });
+
+  it("masks the personal data whose shape gives it away", () => {
+    const line =
+      "contact ana.silva@cm-exemplo.invalid tel +351 912 345 678 nif 123456789 " +
+      "iban PT50000201231234567890154 card 4111 1111 1111 1111";
+    const m = maskOutputText(line);
+    expect(m.value).not.toContain("ana.silva");
+    expect(m.value).toContain("***@cm-exemplo.invalid");
+    expect(m.value).not.toContain("912 345 678");
+    expect(m.value).not.toContain("123456789");
+    expect(m.value).not.toContain("PT50000201231234567890154");
+    expect(m.value).not.toContain("4111 1111 1111 1111");
+    expect(m.count).toBe(5);
+    expect(maskPersonalText("ligar tel: 912345678").value).toBe("ligar tel: ***");
+    expect(maskPersonalText('{"nif":"123456789"}').value).toBe('{"nif":"***"}');
+    expect(maskPersonalText("card=4111111111111111").value).toBe("card=***");
+  });
+
+  it("keeps what a diagnosis reads: PIDs, sizes, times, addresses, unit names", () => {
+    const keep = [
+      "postgres  1234  0.0  1.2 123456 7890 ?  Ss  10:00  0:00 /usr/pgsql-14/bin/postmaster",
+      "10.0.0.12 - - [19/Oct/2026:17:13:02 +0000] \"GET / HTTP/1.1\" 200 5123",
+      "postgresql@14.service - PostgreSQL 14 database server",
+      "MemTotal:       16303412 kB",
+      "uptime 123456780 s",
+      "2026-10-19 17:13:02.123456 UTC",
+      "000000010000000000000003",
+      // A size, a volume and a total that read as a phone or a tax number, in their tables.
+      "-rw-r--r--. 1 app app 250123456 Oct 19 17:13 production.log",
+      "/dev/mapper/data  xfs  912345678  123456789  788888889  14% /data",
+      "923456789\t/var/log",
+      // /proc/N/stat: numbers split by single spaces that a card rule could join.
+      "4242 (nginx) S 1 4242 4242 0 -1 4194560 4111 1111 1111 1111 0 0",
+    ];
+    for (const l of keep) expect(maskOutputText(l), l).toEqual({ value: l, count: 0 });
+  });
+
+  it("leaves an empty output and an already masked one as they are", () => {
+    expect(maskOutputText("")).toEqual({ value: "", count: 0 });
+    expect(maskOutputText("password=***")).toEqual({ value: "password=***", count: 0 });
+  });
+
+  it("tells the model what was masked and not to write it back", () => {
+    expect(maskedOutputNote(1)).toMatch(/1 value that .* was replaced/);
+    expect(maskedOutputNote(3)).toMatch(/never write \*\*\* back/);
+  });
+
+  it("masks a large output in reasonable time", () => {
+    const line = `${"2026-10-19T17:13:02 INFO request id=4242 path=/api/v1/items took 12ms ".repeat(25)}\n`;
+    const big = line.repeat(Math.ceil((1024 * 1024) / line.length));
+    const t0 = Date.now();
+    maskOutputText(big);
+    // One unbroken line, the shapes a pattern could rescan from every start: the server
+    // chooses what it sends, and this runs in the app's main process.
+    for (const unit of ["a-", "a.", "pass.", "x@", "-p", "4 ", "curl a "]) {
+      maskOutputText(unit.repeat(Math.ceil((1024 * 1024) / unit.length)));
+    }
+    expect(Date.now() - t0).toBeLessThan(10_000);
   });
 });

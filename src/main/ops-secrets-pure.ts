@@ -20,6 +20,7 @@
 import { createHmac } from "crypto";
 import path from "path";
 import { canonicalCommand, parseSimpleCommand } from "./ops-gate-pure";
+import type { ExecResult } from "./ops-exec-pure";
 import type { OpsAuditEvent, OpsLoggedPlanStep } from "./ops-types";
 
 export const SECRET_MASK = "***";
@@ -28,15 +29,15 @@ export const SECRET_HASH_HEX = 16;
 
 /** A name that holds a secret: password, passwd, pwd, secret, token, api key and the like. */
 const SECRET_NAME =
-  "[A-Za-z0-9_.-]*?(?:pass(?:word|wd|phrase)?|pwd|secrets?|tokens?|api[_-]?keys?|apikeys?|access[_-]?keys?|secret[_-]?keys?|private[_-]?keys?|credentials?)(?![A-Za-z])[A-Za-z0-9_.-]*";
+  "[A-Za-z0-9_.-]{0,64}?(?:pass(?:word|wd|phrase)?|pwd|secrets?|tokens?|api[_-]?keys?|apikeys?|access[_-]?keys?|secret[_-]?keys?|private[_-]?keys?|credentials?)(?![A-Za-z])[A-Za-z0-9_.-]{0,64}";
 
-/** `name=value` or `name: value`, the name a secret's: env assignments, `--password=…`, query strings, headers, YAML, JSON. */
+/** `name=value` or `name: value`, the name a secret's: env assignments, `--password=…`, query strings, headers, YAML, JSON, Ruby's `=>`. */
 const NAMED_VALUE = new RegExp(
-  `((?:^|[\\s?&;,{("'])-{0,2}(?:${SECRET_NAME}|key)["']?\\s*[=:]\\s*)("[^"]*"|'[^']*'|[^\\s&;,"'})]+)`,
+  `((?:^|[\\s?&;,{("'])-{0,2}(?:${SECRET_NAME}|key)["']?\\s*(?:=>|[=:])\\s*)("[^"]*"|'[^']*'|[^\\s&;,"'})]+)`,
   "gi",
 );
 /** `scheme://user:password@host`: the user stays, the password goes. */
-const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)([^\s/@]+)@/gi;
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s/:@]{0,256}:)([^\s/@]{1,256})@/gi;
 /** An Authorization header: its scheme stays, its credentials go. */
 const AUTH_HEADER =
   /\b((?:proxy-)?authorization\s*:\s*)(?:(bearer|basic|digest|token|negotiate)\s+)?([^\s"']+)/gi;
@@ -232,10 +233,11 @@ function commandIndex(argv: readonly string[]): number {
  * keep their `-p`. The program is the command
  * word (after sudo, env and the like), so `find /var/lib/mysql -perm …` is not a MySQL
  * client; `anywhere` takes any word with a client's name, for words split out of free text.
+ * `textDone`: the text forms (maskSecretText) were already masked over the whole text.
  */
 export function maskSecretArgv(
   argv: readonly string[],
-  opts: { anywhere?: boolean } = {},
+  opts: { anywhere?: boolean; textDone?: boolean } = {},
 ): Masked<string[]> {
   let count = 0;
   let program = "";
@@ -358,12 +360,20 @@ export function maskSecretArgv(
         }
       }
     }
+    if (opts.textDone) {
+      out.push(w);
+      continue;
+    }
     const m = maskSecretText(w);
     out.push(m.value);
     count += m.count;
   }
   return { value: out, count };
 }
+
+/** A line that may hold a command whose secret maskSecretArgv knows by its program or flag. */
+const ARGV_HINT =
+  /(?:^|[\s/])(?:mysql[a-z]*|mariadb[a-z-]*|sshpass|curl|htpasswd|smb[a-z]+|rpcclient|net|samba-tool|(?:redis|valkey|keydb)-(?:cli|benchmark)|mongo[a-z]*|ldap[a-z]+|openssl|docker|podman|nerdctl|buildah|skopeo)(?=\s|$)|(?:^|\s)--?(?!no-)(?:[a-z0-9]+[-_])*(?:password|passwd|pass|pwd|secret|token|api-?key|access-token|auth-token|client-secret)(?=\s|$)/i;
 
 /**
  * Text that may hold whole commands (a plan, a pipeline the gate will not parse): the text
@@ -376,9 +386,12 @@ export function maskSecretFreeText(s: string): Masked<string> {
   const value = first.value
     .split("\n")
     .map((line) => {
+      // Word by word only where a client's name or a secret flag could be: the text forms
+      // were already masked above, and a long output must not cost a pass per word.
+      if (!ARGV_HINT.test(line)) return line;
       const parts = line.split(/(\s+)/);
       const words = parts.filter((_, i) => i % 2 === 0);
-      const m = maskSecretArgv(words, { anywhere: true });
+      const m = maskSecretArgv(words, { anywhere: true, textDone: true });
       if (m.count === 0) return line;
       count += m.count;
       return parts.map((p, i) => (i % 2 === 0 ? m.value[i / 2] : p)).join("");
@@ -541,4 +554,114 @@ export function maskAuditEvent(
     default:
       return event;
   }
+}
+
+// ─── What a server sends back ─────────────────────────────────────────────────
+
+/**
+ * Personal data whose shape gives it away, in a log line, a process's command line or the
+ * Redis slow log: the local part of an e-mail address (the domain stays, it names a
+ * platform rather than a person), a phone number, a Portuguese tax number, an IBAN and a
+ * payment card number. Numbers are only taken when their own check digits hold (IBAN, card)
+ * or, for a bare 9-digit number, when it reads as a tax number or a phone and is labelled
+ * as a value (`nif`, `tel` and the like just before it, or `=` or a quote): a size in an
+ * `ls`, `df` or `du` table, a PID or an inode stays as it is.
+ * IP addresses stay: they are what a diagnosis reads logs for, and mostly the servers'.
+ */
+const EMAIL = /\b([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.([A-Za-z]{2,24}))\b/g;
+/** systemd's instance units (`postgresql@14.service`) read as an e-mail address and are not one. */
+const UNIT_SUFFIX = /^(?:service|socket|timer|mount|automount|target|path|slice|scope|device|swap)$/i;
+/** `+351 912 345 678`, `00351912345678`, any `+` and 8 to 15 digits; a bare Portuguese 9-digit phone is taken with the tax number. */
+const PHONE_INTL = /(?<![\w+])(?:\+\d|00351)(?:[ -]?\d){7,14}(?!\w)/g;
+const NINE_DIGITS = /(?<![\w.,-])\d{9}(?!\w|[.,-]\d)/g;
+const IBAN = /\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/g;
+/** Contiguous digits, or groups of four split by one space or dash, as a card is written. */
+const CARD = /(?<![\w.-])(?:[3-6]\d{12,18}|[3-6]\d{3}(?:([ -])\d{4})(?:\1\d{4}){1,2}(?:\1\d{1,3})?)(?!\w|[ .-]\d)/g;
+/** What labels a bare 9-digit number as a tax number or a phone, just before it. */
+const NUMBER_LABEL = /(?:nif|nipc|vat|contribuinte|tax|tel|telefone|telem[oó]vel|phone|mobile|msisdn|sms|contact[oa]?)\W{0,3}$|["'=]\s?$/i;
+
+/** A Portuguese tax number's check digit (mod 11). */
+function validNif(d: string): boolean {
+  if (!/^[1-35-9]\d{8}$/.test(d)) return false;
+  let sum = 0;
+  for (let i = 0; i < 8; i++) sum += Number(d[i]) * (9 - i);
+  const check = 11 - (sum % 11);
+  return (check >= 10 ? 0 : check) === Number(d[8]);
+}
+
+/** A Portuguese phone number without its country code: mobile 91/92/93/96, landline 2x. */
+const ptPhone = (d: string): boolean => /^(?:9[1236]|2)\d+$/.test(d);
+
+function validIban(s: string): boolean {
+  const v = s.replace(/ /g, "");
+  if (v.length < 15 || v.length > 34) return false;
+  const moved = v.slice(4) + v.slice(0, 4);
+  let rem = 0;
+  for (const ch of moved) {
+    const n = /\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55);
+    for (const digit of n) rem = (rem * 10 + Number(digit)) % 97;
+  }
+  return rem === 1;
+}
+
+function luhn(d: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2 === 1) n = n * 2 > 9 ? n * 2 - 9 : n * 2;
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+/** The personal-data forms above, masked in any text. */
+export function maskPersonalText(s: string): Masked<string> {
+  let count = 0;
+  const hit = (): string => {
+    count++;
+    return SECRET_MASK;
+  };
+  let t = s.replace(EMAIL, (m, local: string, domain: string, tld: string) => {
+    if (local === SECRET_MASK || UNIT_SUFFIX.test(tld)) return m;
+    count++;
+    return `${SECRET_MASK}@${domain}`;
+  });
+  t = t.replace(IBAN, (m) => (validIban(m) ? hit() : m));
+  t = t.replace(CARD, (m) => {
+    const d = m.replace(/[ -]/g, "");
+    return d.length >= 13 && d.length <= 19 && luhn(d) ? hit() : m;
+  });
+  t = t.replace(PHONE_INTL, hit);
+  t = t.replace(NINE_DIGITS, (m, offset: number, all: string) =>
+    (validNif(m) || ptPhone(m)) && NUMBER_LABEL.test(all.slice(Math.max(0, offset - 16), offset)) ? hit() : m,
+  );
+  return { value: t, count };
+}
+
+/**
+ * What a server sends back (a command's streams, a file read), as the model reads it and
+ * the ledger keeps it: the secret forms of maskSecretFreeText, then the personal-data
+ * forms. Masking leans towards too much, as for the command lines: a lost value costs a
+ * second look with the operator, a value sent away cannot be taken back.
+ */
+export function maskOutputText(s: string): Masked<string> {
+  if (s === "") return { value: s, count: 0 };
+  const secrets = maskSecretFreeText(s);
+  const personal = maskPersonalText(secrets.value);
+  return { value: personal.value, count: secrets.count + personal.count };
+}
+
+/** Both streams of an exec through maskOutputText; the byte counts stay those of the real streams. */
+export function maskExecResult(r: ExecResult): Masked<ExecResult> {
+  const out = maskOutputText(r.stdout);
+  const err = maskOutputText(r.stderr);
+  const count = out.count + err.count;
+  return count === 0
+    ? { value: r, count: 0 }
+    : { value: { ...r, stdout: out.value, stderr: err.value }, count };
+}
+
+/** One line after a masked output, for the model: what happened, and never to write `***` back. */
+export function maskedOutputNote(count: number): string {
+  return `[${count} value${count === 1 ? "" : "s"} that looked like a secret or personal data ${count === 1 ? "was" : "were"} replaced with ${SECRET_MASK}. The real values were not shown to you: never write ${SECRET_MASK} back into a file, and ask the operator when you need one.]`;
 }

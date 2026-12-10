@@ -1,0 +1,175 @@
+/**
+ * What each of the app's windows may ask main for, kept free of Electron so it is tested.
+ *
+ * Every window loads the same preload, so the pill, the toast, the pet, the assistant and a
+ * popped-out chat could all reach every channel. None of them needs the ones listed here:
+ * they answer ops prompts, touch files on this computer or a server, store secrets, or change
+ * what an agent CLI runs. Those are served to the main window only (and the toast for the
+ * approvals it shows). The list is closed on purpose: a channel not named here is open to
+ * every window, as before, and a new window gets nothing from this list until it is added.
+ */
+
+/** Which window a call came from, as far as these rules care. */
+export type WindowKind = 'main' | 'toast' | 'other'
+
+const MAIN: readonly WindowKind[] = ['main']
+const MAIN_AND_TOAST: readonly WindowKind[] = ['main', 'toast']
+
+/** Channel -> the windows that may call it. */
+export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new Map<string, readonly WindowKind[]>([
+  // Ops prompts: the toast shows tool approvals while the main window is away, never a
+  // password or an operator ask.
+  ['agent:approval-response', MAIN_AND_TOAST],
+  ['ops:pending', MAIN_AND_TOAST],
+  ['ops:secret-response', MAIN],
+  ['ops:operator-response', MAIN],
+  ['ssh:secret-response', MAIN],
+  // Files on this computer.
+  ['fs:read-dir', MAIN],
+  ['fs:read-text', MAIN],
+  ['fs:write-file', MAIN],
+  ['fs:mkdir', MAIN],
+  ['fs:rename', MAIN],
+  ['fs:delete', MAIN],
+  // Files and shells on a server.
+  ['sftp:upload', MAIN],
+  ['sftp:download', MAIN],
+  ['sftp:read', MAIN],
+  ['sftp:write', MAIN],
+  ['sftp:mkdir', MAIN],
+  ['sftp:rename', MAIN],
+  ['sftp:delete', MAIN],
+  ['remote-shell:write', MAIN],
+  ['remote-shell:send-secret', MAIN],
+  ['remote-shell:elevate', MAIN],
+  // Saved servers, their secrets and keys.
+  ['ssh:save', MAIN],
+  ['ssh:delete', MAIN],
+  ['ssh:credential-save', MAIN],
+  ['ssh:credential-delete', MAIN],
+  ['ssh:keys-generate', MAIN],
+  ['ssh:trust-forget', MAIN],
+  ['vpn:up', MAIN],
+  // What the agent CLIs run and log in with.
+  ['config:set-hooks', MAIN],
+  ['config:set-permissions', MAIN],
+  ['mcp:upsert', MAIN],
+  ['mcp:remove', MAIN],
+  ['notify-hook:install', MAIN],
+  ['auth:set-api-key', MAIN],
+  ['accounts:add', MAIN],
+  ['accounts:remove', MAIN],
+  ['provider-accounts:add', MAIN],
+  ['provider-accounts:remove', MAIN],
+  // The whole profile in or out.
+  ['profile:export', MAIN],
+  ['profile:import', MAIN]
+])
+
+/** Whether a window of `kind` may call `channel`. Channels outside the list stay open. */
+export function senderMayUse(channel: string, kind: WindowKind): boolean {
+  const allowed = GUARDED_CHANNELS.get(channel)
+  return !allowed || allowed.includes(kind)
+}
+
+/** Thrown back to a window that called a channel it may not: its invoke rejects. */
+export const REFUSED_MESSAGE = 'not available in this window'
+
+type Listener = (event: { sender: unknown }, ...args: unknown[]) => unknown
+
+/** The two registration methods of ipcMain this guards (the shape, so a fake can stand in). */
+export interface IpcRegistrar {
+  handle(channel: string, listener: Listener): void
+  on(channel: string, listener: Listener): unknown
+}
+
+/**
+ * Makes every later `handle`/`on` registration of a guarded channel check its caller first:
+ * an invoke from a window that may not use it rejects, a send is dropped. Other channels are
+ * registered untouched (the same listener, so removeListener still finds it). Installed once,
+ * before the handlers register; one place, so the modules that own the handlers keep theirs.
+ */
+export function guardRegistrar(target: IpcRegistrar, kindOf: (sender: unknown) => WindowKind): void {
+  const handle = target.handle.bind(target)
+  const on = target.on.bind(target)
+  target.handle = (channel, listener) => {
+    if (!GUARDED_CHANNELS.has(channel)) return handle(channel, listener)
+    return handle(channel, (event, ...args) => {
+      if (!senderMayUse(channel, kindOf(event.sender))) throw new Error(REFUSED_MESSAGE)
+      return listener(event, ...args)
+    })
+  }
+  target.on = (channel, listener) => {
+    if (!GUARDED_CHANNELS.has(channel)) return on(channel, listener)
+    return on(channel, (event, ...args) => {
+      if (!senderMayUse(channel, kindOf(event.sender))) return
+      return listener(event, ...args)
+    })
+  }
+}
+
+// ─── Ops prompts, per request ──────────────────────────────────────────────────
+
+/** An approval is answered by the main window, or by the toast while the toast shows it. */
+export function approvalAnswerAllowed(kind: WindowKind, shownInToast: boolean): boolean {
+  return kind === 'main' || (kind === 'toast' && shownInToast)
+}
+
+export interface PendingPrompts {
+  approvals: Record<string, unknown>[]
+  secrets: Record<string, unknown>[]
+  hostSecrets: Record<string, unknown>[]
+  operatorAsks: Record<string, unknown>[]
+  toastApprovalIds: string[]
+}
+
+/** What `ops:pending` hands a window: everything to the main one, only the approvals it shows
+ *  to the toast, nothing to any other. */
+export function pendingFor(kind: WindowKind, all: PendingPrompts): PendingPrompts {
+  if (kind === 'main') return all
+  const onToast = kind === 'toast' ? new Set(all.toastApprovalIds) : new Set<string>()
+  return {
+    approvals: all.approvals.filter((a) => typeof a.approvalId === 'string' && onToast.has(a.approvalId)),
+    secrets: [],
+    hostSecrets: [],
+    operatorAsks: [],
+    toastApprovalIds: [...onToast]
+  }
+}
+
+// ─── Web permissions ───────────────────────────────────────────────────────────
+
+/**
+ * The web permissions a page may get without asking anyone, besides the microphone (which has
+ * its own rules, assistant-speech-pure.ts): copying to the clipboard, which the terminals and
+ * every "Copy" button do. Anything else a page asks for is refused.
+ */
+const GRANTED_PERMISSIONS: ReadonlySet<string> = new Set(['clipboard-sanitized-write'])
+
+export function permissionGranted(permission: string): boolean {
+  return GRANTED_PERMISSIONS.has(permission)
+}
+
+// ─── Navigation ────────────────────────────────────────────────────────────────
+
+// Schemes that are safe to hand to the OS. Anything else — file:, smb:, or an
+// arbitrary registered protocol handler (ms-msdt:, search-ms:, …) — can execute
+// code on click, and chat markdown links come straight from model output.
+const SAFE_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
+
+export function isSafeExternalUrl(url: string): boolean {
+  try {
+    return SAFE_EXTERNAL_PROTOCOLS.has(new URL(url).protocol)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether an in-window navigation to `url` stays in the app: only a dev build's reload of its
+ * own dev server. A packaged build loads files and never follows the dev variable, whatever
+ * the environment says.
+ */
+export function navigationStaysInApp(url: string, devUrl: string | undefined, isDev: boolean): boolean {
+  return isDev && !!devUrl && url.startsWith(devUrl)
+}

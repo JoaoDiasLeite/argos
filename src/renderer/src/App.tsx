@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, memo } from 'react'
 import {
   Session,
-  ProviderId
+  ProviderId,
+  SshHostPublic
 } from './types'
 import Sidebar from './components/Sidebar'
 import TitleBar from './components/TitleBar'
@@ -51,6 +52,8 @@ import { useOpsInterventions } from './hooks/useOpsInterventions'
 import { useAssistantBridge } from './hooks/useAssistantBridge'
 import { useHomeData } from './hooks/useHomeData'
 import { useChatActions } from './hooks/useChatActions'
+import { useLatestCallback } from './hooks/useLatestCallback'
+import { interventionPaletteRows, serverPaletteRows } from './lib/palette-rows-pure'
 import { SESSION_DRAG_TYPE, type DropPlan } from './lib/pane-drop'
 // The secondary views below are only ever mounted once the user navigates away
 // from the default 'chat' view, so they're loaded lazily (React.lazy) instead
@@ -65,6 +68,11 @@ import './styles/App.css'
 // Pulled in directly (rather than left to each lazy view) so the `.view-loading`
 // spinner below is styled even before any view chunk has finished loading.
 import './views/views.css'
+
+// The chat list, re-rendered only when one of its props changes: App renders for many
+// things the list does not show (ops events, approvals, server tabs). Its handlers are
+// passed stable (useLatestCallback) for that reason.
+const MemoSidebar = memo(Sidebar)
 
 const ProjectsView = lazy(() => import('./views/ProjectsView'))
 const UsageView = lazy(() => import('./views/UsageView'))
@@ -249,7 +257,14 @@ export default function App() {
     switchProviderDefaultAccount
   } = useAccounts({ resetPanes, setSessions, activeIdRef })
   const { auth, refreshAuth, models, defaultModel, ui, handleSetDefaultModel, handleSetProviderEnabled, updateUi } =
-    useAppConfig({ restore, setSessions, setActiveId, setView, refreshAccounts, refreshProviderAccounts })
+    useAppConfig({
+      restore,
+      setSessions,
+      isPoppedOut: (id) => poppedOutRef.current.has(id),
+      setView,
+      refreshAccounts,
+      refreshProviderAccounts
+    })
   // Remember the view for "open where I left off". Not before the config has loaded:
   // the mount-time 'home' would overwrite the stored view before startup had read it.
   const uiLoaded = ui !== null
@@ -541,6 +556,43 @@ export default function App() {
   goToViewRef.current = goToView
   const switchDefaultAccountRef = useRef(switchDefaultAccount)
   switchDefaultAccountRef.current = switchDefaultAccount
+  const openRemoteSessionRef = useRef(openRemoteSession)
+  openRemoteSessionRef.current = openRemoteSession
+  const selectOpsTabRef = useRef(selectOpsTab)
+  selectOpsTabRef.current = selectOpsTab
+  // The saved servers, read each time the palette opens (Settings and the Servers screen
+  // change them; nothing pushes the list).
+  const [paletteHosts, setPaletteHosts] = useState<SshHostPublic[]>([])
+  useEffect(() => {
+    if (!paletteOpen) return
+    let cancelled = false
+    window.electronAPI
+      .sshList()
+      .then((hosts) => {
+        if (!cancelled) setPaletteHosts(hosts)
+      })
+      .catch(() => {
+        // No server rows this time; the rest of the palette works without them.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [paletteOpen])
+  // The running interventions, as the palette lists them. `opsTabs` is a new array on every
+  // render, so the memo below keys on what its rows show rather than on the array.
+  const paletteInterventions = interventionPaletteRows(
+    opsTabs.map((it) => ({
+      id: opsTerminalIdFor(it.intervention),
+      title: it.label.title,
+      ended: it.ended,
+      waiting: it.waiting,
+      intervention: it.intervention
+    })),
+    t('app.home.waitingForYou')
+  )
+  const paletteInterventionsRef = useRef(paletteInterventions)
+  paletteInterventionsRef.current = paletteInterventions
+  const paletteInterventionsKey = paletteInterventions.map((r) => `${r.id}|${r.title}|${r.subtitle ?? ''}`).join('\n')
 
   const paletteItems: CommandItem[] = useMemo(() => {
     const items: CommandItem[] = []
@@ -599,6 +651,29 @@ export default function App() {
         }
       })
     }
+    for (const row of serverPaletteRows(paletteHosts)) {
+      items.push({
+        id: row.id,
+        title: row.title,
+        subtitle: row.subtitle,
+        group: t(IS_DARWIN ? 'app.views.remoteMac' : 'app.views.remote'),
+        run: () => openRemoteSessionRef.current(row.item)
+      })
+    }
+    for (const row of paletteInterventionsRef.current) {
+      items.push({
+        id: row.id,
+        title: row.title,
+        subtitle: row.subtitle,
+        group: t('app.views.ops'),
+        // Looked up again by id when picked: the rows are memoised on what they show, and the
+        // intervention behind an id can be replaced meanwhile (a handover, a resume).
+        run: () => {
+          const live = paletteInterventionsRef.current.find((r) => r.id === row.id)
+          if (live) selectOpsTabRef.current(live.item.intervention)
+        }
+      })
+    }
     for (const a of accounts) {
       items.push({
         id: `account:${a.id}`,
@@ -609,7 +684,7 @@ export default function App() {
       })
     }
     return items
-  }, [sessions, accounts, t, assistantOn])
+  }, [sessions, accounts, t, assistantOn, paletteHosts, paletteInterventionsKey])
 
   // The group the current view belongs to, if any — drives the sub-nav. Uses
   // groupOwnsView (not `members`) so a group's extra views — a Remote/WSL session under
@@ -705,6 +780,13 @@ export default function App() {
   ])
   // The rail's Settings entry, stable so NavRail (React.memo) is not re-rendered for it.
   const openSettings = useCallback(() => setView('settings'), [])
+  // The chat list's handlers, stable for the same reason (see MemoSidebar).
+  const openAccounts = useCallback(() => setAccountsOpen(true), [])
+  const openProjects = useCallback(() => setView('projects'), [])
+  const sidebarNewSession = useLatestCallback(createSession)
+  const sidebarDeleteSession = useLatestCallback(deleteSession)
+  const sidebarSetProject = useLatestCallback(setSessionProject)
+  const sidebarPickAccount = useLatestCallback(pickAccount)
 
   return (
     <div className={`app-shell ${maximized ? 'maximized' : ''}`}>
@@ -738,6 +820,10 @@ export default function App() {
           order={ui?.navOrder}
         />
 
+      {/* The window's main landmark: whatever view is open, apart from the rail and the
+          dialogs. `display: contents`, so it adds no box and every view keeps laying out
+          against .app as before. */}
+      <main style={{ display: 'contents' }}>
       {view === 'chat' && (
         <>
           {sidebarCollapsed && (
@@ -758,7 +844,7 @@ export default function App() {
             </button>
           )}
           {!sidebarCollapsed && (
-            <Sidebar
+            <MemoSidebar
               onCollapse={toggleSidebar}
               sessions={sessions}
               activeId={activeId}
@@ -768,14 +854,14 @@ export default function App() {
               onTabChange={setSidebarTab}
               onSelectSession={setActiveId}
               onSessionDrag={setDraggingSessionId}
-              onNewSession={createSession}
-              onDeleteSession={deleteSession}
+              onNewSession={sidebarNewSession}
+              onDeleteSession={sidebarDeleteSession}
               onRenameSession={renameSessionById}
               projectPath={activeSession?.projectPath}
-              onSetProject={setSessionProject}
+              onSetProject={sidebarSetProject}
               onOpenFile={setOpenFilePath}
               openFilePath={openFilePath ?? undefined}
-              onOpenSettings={() => setView('settings')}
+              onOpenSettings={openSettings}
               auth={auth}
               accounts={accounts}
               models={models}
@@ -785,12 +871,12 @@ export default function App() {
               geminiAccounts={geminiAccounts}
               codexDefaultAccountId={codexDefaultAccountId}
               geminiDefaultAccountId={geminiDefaultAccountId}
-              onPickAccount={pickAccount}
-              onManageAccounts={() => setAccountsOpen(true)}
+              onPickAccount={sidebarPickAccount}
+              onManageAccounts={openAccounts}
               accountUsage={accountUsage}
               codexAccountUsage={codexAccountUsage}
               geminiAccountUsage={geminiAccountUsage}
-              onExploreProjects={() => setView('projects')}
+              onExploreProjects={openProjects}
               defaultModel={defaultModel}
               defaultAccountId={defaultAccountId}
             />
@@ -1143,6 +1229,7 @@ export default function App() {
           </Suspense>
         </div>
       )}
+      </main>
 
       {ui && !ui.onboarded && (
         <OnboardingModal

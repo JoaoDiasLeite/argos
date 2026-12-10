@@ -20,6 +20,7 @@ import {
   elevationSecret,
   isOnlyFocusReports,
   matchSecretPrompt,
+  secretHintFor,
   SecretSendGuard,
   wantsForce,
   type PromptSelf,
@@ -138,7 +139,7 @@ function feedOutput(id: string, channel: ShellChannel, data: string): void {
     const secret = host ? elevationSecret(host) : undefined
     if (secret && writeSecret(id, st, secret + '\r')) return
   }
-  setHint(id, st, match?.kind ?? null)
+  setHint(id, st, secretHintFor(match))
 }
 
 function sshChannel(stream: ClientChannel, hangUp = false): ShellChannel {

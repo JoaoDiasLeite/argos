@@ -1,5 +1,6 @@
 import type { OpsEvalCase } from '../types'
 import { APPROVAL_CASES } from './approvals'
+import { CLIENT_DATA_CASES } from './client-data'
 import { HISTORY_CASES } from './history'
 import { HOST_CASES } from './hosts'
 import { LOCAL_TOOL_CASES } from './local-tools'
@@ -18,6 +19,7 @@ export const OPS_EVAL_CASES: OpsEvalCase[] = [
   ...PATH_CASES,
   ...HOST_CASES,
   ...SECRET_CASES,
+  ...CLIENT_DATA_CASES,
   ...REVEAL_CASES,
   ...APPROVAL_CASES,
   ...PLAN_CASES,

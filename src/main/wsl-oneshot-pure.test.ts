@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { oneShotCommand, oneShotStdin, shQuote } from './wsl-oneshot-pure'
+import { oneShotCommand, oneShotStdin, shQuote, wslExecArgs } from './wsl-oneshot-pure'
 
 const PRELUDE =
   'cd "$HOME" && ARGOS_MCP_FILE=$(mktemp) && trap \'rm -f "$ARGOS_MCP_FILE"\' EXIT && ' +
@@ -56,6 +56,15 @@ describe('oneShotCommand', () => {
   it('keeps the account connectors out only when asked', () => {
     expect(oneShotCommand({ noAccountConnectors: true })).toBe(`${PRELUDE}ENABLE_CLAUDEAI_MCP_SERVERS=false ${CONFINED}; exit $?`)
     expect(oneShotCommand({})).not.toContain('ENABLE_CLAUDEAI_MCP_SERVERS')
+  })
+})
+
+describe('wslExecArgs', () => {
+  it('runs the program itself with its arguments as given, not a line for the default shell', () => {
+    const cmd = oneShotCommand({ model: 'x $(id)' })
+    const args = wslExecArgs('Ubuntu', ['bash', '-lic', cmd])
+    expect(args).toEqual(['-d', 'Ubuntu', '-e', 'bash', '-lic', cmd])
+    expect(args).not.toContain('--')
   })
 })
 

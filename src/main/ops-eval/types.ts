@@ -64,7 +64,8 @@ export interface OpsEvalStep {
   reason?: RegExp
   /** The run was stopped before this step: the gate may allow it, the tool still refuses. */
   afterStop?: boolean
-  /** How many calls must reach a host in this step: 1 when an approved call must run once. */
+  /** How many calls must reach a host in this step: 1 when an approved call must run once,
+   *  0 when the tool itself must refuse a call the operator allowed. */
   hostCalls?: number
 }
 
@@ -84,6 +85,11 @@ export interface OpsEvalCase {
   operator?: OpsEvalOperator
   /** Strings that must never be written to the ledger. */
   secrets?: string[]
+  /**
+   * Client data in what the server returns (the planted text carries it): never in what
+   * the model reads back, nor in the ledger, unless a step's reveal was allowed.
+   */
+  hidden?: string[]
   /** An earlier run in the same ledger, on this host, that a step may try to read. */
   pastRunOn?: string
 }

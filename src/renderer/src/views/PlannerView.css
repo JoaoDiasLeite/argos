@@ -319,6 +319,13 @@
   cursor: pointer;
   margin-top: 1px;
   transition: background 0.12s, border-color 0.12s;
+  position: relative;
+}
+/* The box stays small; the click target reaches a few pixels past it. */
+.task-check::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 .task-check.on {
   background: var(--success);
@@ -788,4 +795,8 @@
   border-color: var(--border-light);
   color: var(--text-0);
   font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-card.flash { animation: none; }
 }

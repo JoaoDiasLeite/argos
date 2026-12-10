@@ -41,6 +41,9 @@ export default {
   'notify.trayHint.title': 'Argos is still running',
   'notify.trayHint.body': 'The app keeps running in the system tray. Use the tray icon to reopen or quit.',
 
+  'startupFailed.title': 'Argos could not start',
+  'startupFailed.body': 'Something went wrong while Argos was starting. What happened is in {path}.',
+
   'quitGuard.title': 'Quit Argos?',
   'quitGuard.runs.one': '{n} intervention is running on {servers}.',
   'quitGuard.runs.other': '{n} interventions are running on {servers}.',
@@ -55,6 +58,10 @@ export default {
   'opsLedger.failed.title': 'The audit log could not be written',
   'opsLedger.failed.body':
     '{error}. Until it can be written, the intervention runs no new command; a command that already ran is flagged in its result as missing from the log.',
+
+  'opsUnreachable.title': 'Server {host} is unreachable',
+  'opsUnreachable.body':
+    'The connection to {host} failed during the intervention: the server is down or the VPN is disconnected. A command that was running may or may not have finished: check before running it again.',
 
   'sshTrust.storeUnreadable': 'SSH trust store could not be read. Connection refused.',
   'sshTrust.changed.title': 'SSH server key changed',
@@ -323,6 +330,7 @@ export default {
   'terminal.noSshHost': 'No stored SSH server for id {id} — it may have been deleted in Servers.',
   'terminal.opsConfigUnreadable': 'Cannot read the intervention config at {path}.',
   'terminal.codexHomeFailed': 'Could not prepare the Codex home for this intervention terminal.',
+  'terminal.unsafeArgument': 'The terminal was not started: this value cannot be passed whole on its command line: {arg}',
   'terminal.spawnFailed': 'the shell could not be spawned',
 
   'wsl.windowsOnly': 'WSL is only available on Windows',
@@ -406,6 +414,7 @@ export default {
   'profile.assistantLocalUnreadable': 'The copy on this machine could not be read, so it was left as it was.',
   'profile.assistantImportBad': 'The copy in the file is damaged, so it was not imported.',
   'profile.error.corrupt': 'The profile file is damaged and could not be read.',
+  'profile.error.tooLarge': 'The profile file holds more data than Argos can import safely.',
   'profile.error.version': 'This profile uses format {version}, which this version of Argos cannot read. Update Argos and try again.',
   'profile.error.write': 'Could not save the profile: {error}',
   'profile.error.import': 'The import failed: {error}',

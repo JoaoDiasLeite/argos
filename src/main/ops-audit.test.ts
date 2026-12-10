@@ -310,14 +310,28 @@ describe('listRuns', () => {
     expect(one.ok && one.runs.map((r) => r.runId)).toEqual(['open'])
   })
 
-  it('looks through the newest 30 day files only, and an empty ledger has no runs', async () => {
+  it('reads older days until the list is full, so a quiet month does not hide a run, and an empty ledger has no runs', async () => {
     expect(await createLedger(path.join(ldir, 'not-yet')).listRuns()).toEqual({ ok: true, runs: [] })
     const ledger = createLedger(ldir)
     await ledger.append(startOf('ancient'), new Date('2026-01-01T10:00:00.000Z'))
     for (let d = 0; d < 30; d++) {
       await ledger.append(OTHER, new Date(Date.parse('2026-02-01T10:00:00.000Z') + d * 86_400_000))
     }
-    expect(await ledger.listRuns()).toEqual({ ok: true, runs: [] })
+    const r = await ledger.listRuns()
+    expect(r.ok && r.runs.map((x) => x.runId)).toEqual(['ancient'])
+  })
+
+  it('stops at the limit with every listed run whole, even one that crossed midnight', async () => {
+    const ledger = createLedger(ldir)
+    await ledger.append(startOf('older'), new Date('2026-03-01T10:00:00.000Z'))
+    await ledger.append(startOf('crossing'), new Date('2026-03-05T23:59:00.000Z'))
+    await ledger.append({ kind: 'run.end', runId: 'crossing', ok: true, costUsd: 0 }, new Date('2026-03-06T00:00:10.000Z'))
+    await ledger.append(startOf('newest'), new Date('2026-03-06T09:00:00.000Z'))
+    const two = await ledger.listRuns({ limit: 2 })
+    expect(two.ok && two.runs.map((x) => [x.runId, x.endedAt])).toEqual([
+      ['newest', undefined],
+      ['crossing', '2026-03-06T00:00:10.000Z']
+    ])
   })
 })
 
@@ -390,15 +404,33 @@ describe('imported ledger days', () => {
     expect(await ledger.verify(DAY, 'run-1')).toMatchObject({ ok: true, lines: 0, imported: { lines: 2 } })
   })
 
-  it('never overwrites or merges into a day this machine already has', async () => {
+  it("never touches a day this machine already has, and keeps a colleague's day beside it", async () => {
     const ledger = createLedger(dir)
     await ledger.append(START, AT)
     const before = fs.readFileSync(path.join(dir, `${DAY}.jsonl`), 'utf-8')
     // Byte-identical (one's own export re-imported): nothing to report, nothing written.
     expect(await importLedgerDay(dir, DAY, before, 'mine.argos')).toBe('same')
-    expect(await importLedgerDay(dir, DAY, fabricatedDay([OTHER], AT), 'other.argos')).toBe('conflict')
-    expect(fs.readFileSync(path.join(dir, `${DAY}.jsonl`), 'utf-8')).toBe(before)
+    // An older export of this machine's own day: already here, not imported twice.
+    await ledger.append(END, new Date(`${DAY}T10:00:00.000Z`))
+    const grown = fs.readFileSync(path.join(dir, `${DAY}.jsonl`), 'utf-8')
+    expect(await importLedgerDay(dir, DAY, before, 'mine-older.argos')).toBe('same')
+    // A copy of this machine's day that differs from it is reported, not added.
+    const forked = before + fabricatedDay([OTHER], AT).replace(/"prev":"[0-9a-f]+"/, `"prev":"${sha256Hex(before.trim())}"`)
+    expect(await importLedgerDay(dir, DAY, forked, 'forked.argos')).toBe('conflict')
     expect(fs.existsSync(path.join(dir, 'imported', `${DAY}.jsonl`))).toBe(false)
+
+    // A colleague's day for the same date: kept apart, with its own chain, and listed.
+    const theirs = fabricatedDay([{ ...START, runId: 'run-theirs' } as OpsAuditEvent], AT)
+    expect(await importLedgerDay(dir, DAY, theirs, 'colleague.argos', IMPORT_AT)).toBe('imported')
+    expect(fs.readFileSync(path.join(dir, `${DAY}.jsonl`), 'utf-8')).toBe(grown)
+    expect(fs.readFileSync(path.join(dir, 'imported', `${DAY}.jsonl`), 'utf-8')).toBe(theirs)
+    const fresh = createLedger(dir)
+    const listed = await fresh.listRuns()
+    expect(listed.ok && listed.runs.map((r) => r.runId).sort()).toEqual(['run-1', 'run-theirs'])
+    expect(await fresh.verify(DAY)).toMatchObject({ ok: true, lines: 2, imported: { lines: 1, archive: 'colleague.argos' } })
+    // A third machine's day for that date finds the slot taken: reported, nothing replaced.
+    expect(await importLedgerDay(dir, DAY, fabricatedDay([OTHER], AT), 'third.argos')).toBe('conflict')
+    expect(fs.readFileSync(path.join(dir, 'imported', `${DAY}.jsonl`), 'utf-8')).toBe(theirs)
   })
 
   it('a second import of the same day does not replace the first', async () => {

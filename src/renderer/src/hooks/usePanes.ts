@@ -13,6 +13,7 @@ import {
   movePane as movePaneImpl,
   swapPanes as swapPanesImpl,
   openInNewPane as openInNewPaneImpl,
+  restoreOver,
   setFocus as setFocusImpl,
   setLayout as setLayoutImpl,
   setSizes as setSizesImpl,
@@ -75,10 +76,11 @@ export function usePanes() {
   }, [])
 
   // Reads the persisted state and applies it, filtered down to sessions that still
-  // exist. Doesn't depend on the current pane state — it replaces it outright — so
-  // it returns the restored state directly, letting the caller decide what to do
-  // when restoration yields no panes (e.g. first run, or a wiped/invalid entry).
-  const restore = useCallback((knownSessionIds: string[]): PaneState => {
+  // exist. A pane opened while the window was loading is kept instead (see restoreOver);
+  // `fallbackId` is the chat to show when neither left anything open (first run, or a
+  // wiped/invalid entry). Decided inside the updater, against the state as it is then:
+  // a pane opened just before this runs may not have been rendered yet.
+  const restore = useCallback((knownSessionIds: string[], fallbackId?: string): void => {
     restored.current = true
     let raw: unknown = null
     try {
@@ -87,9 +89,8 @@ export function usePanes() {
     } catch {
       raw = null
     }
-    const next = normalize(raw, knownSessionIds)
-    setState(next)
-    return next
+    const saved = normalize(raw, knownSessionIds)
+    setState((prev) => restoreOver(prev, saved, fallbackId))
   }, [])
 
   // Nothing may be written before `restore` has read: the state starts empty, the

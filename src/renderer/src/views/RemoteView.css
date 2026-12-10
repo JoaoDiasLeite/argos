@@ -377,3 +377,7 @@
 .rv-group-toggle { flex: 1; min-width: 0; }
 /* The delete confirm says which servers lose their login: it wraps rather than being cut. */
 .rv-cred-meta.rv-group-confirm { white-space: normal; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-dot.checking { animation: none; }
+}

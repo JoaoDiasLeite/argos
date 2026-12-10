@@ -44,8 +44,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // of "start at login").
   platform: process.platform,
 
-  // Notifications
-  notify: (title: string, body: string) => ipcRenderer.invoke('app:notify', { title, body }),
   setZoom: (factor: number) => ipcRenderer.invoke('app:set-zoom', factor),
 
   // Auto-update
@@ -76,8 +74,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('app:new-chat', fn)
     return () => ipcRenderer.removeListener('app:new-chat', fn)
   },
-  onOverlayPrompt: (cb: (payload: { prompt: string; quick?: boolean }) => void) => {
-    const fn = (_: unknown, payload: { prompt: string; quick?: boolean }) => cb(payload)
+  onOverlayPrompt: (cb: (payload: { prompt: string }) => void) => {
+    const fn = (_: unknown, payload: { prompt: string }) => cb(payload)
     ipcRenderer.on('app:overlay-prompt', fn)
     return () => ipcRenderer.removeListener('app:overlay-prompt', fn)
   },
@@ -272,7 +270,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('assistant:presence', fn)
   },
   assistantGlance: () => ipcRenderer.invoke('assistant:glance'),
-  assistantSummonToggle: () => ipcRenderer.send('assistant:summon-toggle'),
   assistantSummonHide: () => ipcRenderer.send('assistant:summon-hide'),
   assistantOpenMain: () => ipcRenderer.send('assistant:open-main'),
   assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => ipcRenderer.send('assistant:orb-drag', phase),

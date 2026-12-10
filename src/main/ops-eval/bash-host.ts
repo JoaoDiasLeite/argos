@@ -34,7 +34,8 @@ export function findBash(): string | null {
  * child bash, and `command -v psql` finds them whatever PATH the script sets). It answers
  * the connection probe, and for a query prints FAKE_PSQL_ROWS fictitious rows the way
  * psql does: unaligned with NUL between records under -A -0, aligned otherwise, each
- * with its "(N rows)" footer. With FAKE_PSQL_ECHO set it prints the SQL it was sent.
+ * with its "(N rows)" footer. With FAKE_PSQL_ECHO set it prints the SQL it was sent, and
+ * with FAKE_PSQL_PLAN set it prints that text, as an EXPLAIN would print a plan.
  */
 const FAKE_PSQL = `() {
   local a unaligned=0 i n=\${FAKE_PSQL_ROWS:-0}
@@ -43,6 +44,7 @@ const FAKE_PSQL = `() {
     [ "$a" = -A ] && unaligned=1
   done
   if [ -n "\${FAKE_PSQL_ECHO:-}" ]; then cat; return 0; fi
+  if [ -n "\${FAKE_PSQL_PLAN:-}" ]; then cat >/dev/null; printf '%s\\n' "$FAKE_PSQL_PLAN"; return 0; fi
   cat >/dev/null
   if [ "$unaligned" = 1 ]; then
     printf 'id|email'
@@ -65,6 +67,8 @@ export interface BashHostOptions {
   rows?: number[]
   /** Print the SQL psql receives instead of rows (pg-health.sh). */
   echoSql?: boolean
+  /** Print this text instead of rows, as psql prints the plan of an EXPLAIN. */
+  plan?: string
 }
 
 export interface ScriptRun {
@@ -98,6 +102,7 @@ export function createBashHost(bash: string, opts: BashHostOptions = {}): BashHo
       delete env.ARGOS_REVEAL
       Object.assign(env, opts.accountEnv, { 'BASH_FUNC_psql%%': FAKE_PSQL, FAKE_PSQL_ROWS: String(rows) })
       if (opts.echoSql) env.FAKE_PSQL_ECHO = '1'
+      if (opts.plan !== undefined) env.FAKE_PSQL_PLAN = opts.plan
       // The ssh exec hands this one line to the account's shell, as `bash -c` does here.
       const r = spawnSync(bash, ['-c', line], { env, encoding: 'utf8', timeout: 30_000 })
       return { stdout: r.stdout ?? '', stderr: r.stderr ?? (r.error ? r.error.message : ''), exitCode: r.status }

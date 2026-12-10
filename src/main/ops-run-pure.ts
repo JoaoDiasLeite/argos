@@ -663,6 +663,11 @@ export const SUDO_UNCLEAR_NOTE =
   'Argos did not run it again with a password. Stop and tell the operator; do not retry.]'
 
 export const SUDO_DECLINED_NOTE = 'Operator declined to supply the sudo password.'
+/** How many passwords sudo may refuse on one host in a run before Argos stops asking. */
+export const SUDO_MAX_REFUSALS = 2
+export const SUDO_REFUSED_AGAIN_NOTE =
+  "[sudo refused the operator's password on this host twice in this run, so it is not asked again (a third wrong one could lock the account). " +
+  'Do not retry: call ask_operator with this command so the operator runs it in their own session.]'
 
 // The gate's sudo flag lists (ops-gate-pure.ts), split by what the stdin form keeps.
 const SUDO_BARE_KEEP = new Set(['H'])

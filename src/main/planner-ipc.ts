@@ -104,8 +104,8 @@ export function applyPlannerIntent(intent: PlannerIntent): boolean {
   }
 }
 
-/** Why a forge-text task was not run, in one sentence for the user. */
-function forgeTextRefusal(d: Pick<Extract<ForgeTextRunDecision, { run: false }>, 'reason' | 'provider'>, distro?: string): string {
+/** Why a forge-text task (or another run over text a model must not act on) was not run, in one sentence for the user. */
+export function forgeTextRefusal(d: Pick<Extract<ForgeTextRunDecision, { run: false }>, 'reason' | 'provider'>, distro?: string): string {
   return d.reason === 'wsl-cli'
     ? t('main.ipc.ai.forgeText.wslCli', { distro: distro ?? 'WSL' })
     : t('main.ipc.ai.forgeText.noClaude', { provider: providerDisplayName(d.provider) })
