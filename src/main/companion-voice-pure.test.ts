@@ -69,6 +69,15 @@ describe('model folders', () => {
     expect(resolveModelRoot([candidates[1]], emptyVad)).toBeNull()
     expect(resolveModelRoot(candidates, () => -1)).toBeNull()
   })
+
+  it("uses another program's folder only when it is trusted", () => {
+    const all = [...Object.values(modelPaths(MN)), ...Object.values(modelPaths(OWN))]
+    expect(resolveModelRoot(candidates, sizes(all), () => false)).toEqual({ source: 'argos', dir: OWN })
+    expect(resolveModelRoot(candidates, sizes(all), (dir) => dir === MN)).toEqual({ source: 'meeting-notes', dir: MN })
+    const asked: string[] = []
+    resolveModelRoot(candidates, sizes(all), (dir) => (asked.push(dir), false))
+    expect(asked).toEqual([MN])
+  })
 })
 
 describe('install', () => {

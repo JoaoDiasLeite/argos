@@ -39,6 +39,8 @@ import {
 } from './store'
 import { readJsonFile } from './json-file'
 import { StatCache } from './transcript-cache-pure'
+import { ChatTail, chatTail } from './chat-status-pure'
+import { FileSearchResult, SearchDepth, SearchMemo, SearchRun, SearchRuns } from './search-cache-pure'
 import { getAccounts } from './accounts'
 import { getProviderAccounts } from './provider-accounts'
 import { encodeProjectPath } from './codex-data-pure'
@@ -342,6 +344,31 @@ export async function readSessionPeek(
   }
   const full = await safeSessionPath(sourceId, encodedDir, sessionId, archived)
   if (!full) return null
+  return peekFile(full)
+}
+
+// A peek reads the whole transcript (the cost is a sum over every message), and the
+// same row is often clicked again. Kept per file while its mtime and size hold.
+const peekCache = new StatCache<SessionPeek>(256)
+
+/** Exported for the tests. */
+export function clearPeekCache(): void {
+  peekCache.clear()
+}
+
+/** The peek of one transcript file, reused while the file is unchanged. Exported for the tests. */
+export async function peekFile(full: string): Promise<SessionPeek> {
+  // Stat before reading, as readChatFile does: a write landing mid-read leaves a stamp
+  // older than the file, so the next call reads again.
+  let stamp: { mtimeMs: number; size: number } | null = null
+  try {
+    const st = await fs.promises.stat(full)
+    stamp = { mtimeMs: st.mtimeMs, size: st.size }
+    const hit = peekCache.get(full, st.mtimeMs, st.size)
+    if (hit) return hit
+  } catch {
+    // No stamp: read as before and keep nothing.
+  }
 
   let first = ''
   let last = ''
@@ -377,10 +404,13 @@ export async function readSessionPeek(
       lastRole = obj.type
     }
   } catch {
-    // A partial peek is still worth showing.
+    // A partial peek is still worth showing, but not worth keeping.
+    return { first, last, lastRole, costUsd }
   }
 
-  return { first, last, lastRole, costUsd }
+  const peek: SessionPeek = { first, last, lastRole, costUsd }
+  if (stamp) peekCache.set(full, stamp.mtimeMs, stamp.size, peek)
+  return peek
 }
 
 export interface CCTranscriptMessage {
@@ -870,19 +900,30 @@ export interface SearchScope {
   encodedDir: string
 }
 
-/** One transcript, searched. Null when nothing in it matched. */
+/** Snippets kept per transcript, the same number collectMatches keeps by default. */
+const SNIPPETS_PER_SESSION = 3
+
+/**
+ * One transcript, searched. Null when nothing in it matched, undefined when `run` was
+ * cancelled part-way (a partial answer, which nothing may remember).
+ */
 async function searchOneSession(
   full: string,
   query: string,
-  segmentsOf: (obj: any) => Segment[]
-): Promise<{ matches: Matches; title: string; model?: string; updatedAt: number } | null> {
+  segmentsOf: (obj: any) => Segment[],
+  run?: SearchRun
+): Promise<FileSearchResult | null | undefined> {
   const prefilter = rawPrefilterable(query)
   const lower = query.toLowerCase()
-  const segments: Segment[] = []
+  // Matched entry by entry rather than over the whole transcript's segments at the end:
+  // a query that cannot use the prefilter would otherwise hold every segment of the file.
+  let matchCount = 0
+  const snippets: Matches['snippets'] = []
   let title = ''
   let model: string | undefined
   let updatedAt = 0
   for await (const { raw, obj } of iterJsonlEntries(full)) {
+    if (run?.cancelled) return undefined
     if (obj.type === 'ai-title' && obj.aiTitle) title = obj.aiTitle
     if (obj.type === 'custom-title' && obj.customTitle) title = obj.customTitle
     if (obj.type === 'assistant' && obj.message?.model) model = obj.message.model
@@ -892,11 +933,42 @@ async function searchOneSession(
     // every transcript would spend its time on. The test is a superset one — see
     // rawPrefilterable for the queries it is not allowed to be used for.
     if (prefilter && !raw.toLowerCase().includes(lower)) continue
-    segments.push(...segmentsOf(obj))
+    const m = collectMatches(segmentsOf(obj), query, { snippetCap: SNIPPETS_PER_SESSION - snippets.length })
+    matchCount += m.matchCount
+    snippets.push(...m.snippets)
   }
-  const matches = collectMatches(segments, query)
-  if (!matches.matchCount) return null
-  return { matches, title, model, updatedAt }
+  if (!matchCount) return null
+  return { matches: { matchCount, snippets }, title, model, updatedAt }
+}
+
+// Searches remember, per unchanged transcript, what each recent query found or ruled
+// out (see search-cache-pure.ts), and a newer query stops the sweep it replaces.
+const searchMemo = new SearchMemo()
+const searchRuns = new SearchRuns()
+
+/** Exported for the tests. */
+export function clearSearchMemo(): void {
+  searchMemo.clear()
+}
+
+/**
+ * One transcript, searched through the memo. Exported for the tests, which search a
+ * file directly rather than through sources.
+ */
+export async function searchTranscriptFile(
+  full: string,
+  query: string,
+  depth: SearchDepth,
+  st: { mtimeMs: number; size: number } | null,
+  run?: SearchRun
+): Promise<FileSearchResult | null | undefined> {
+  if (st) {
+    const known = searchMemo.lookup(depth, full, st.mtimeMs, st.size, query)
+    if (known.known) return known.result
+  }
+  const found = await searchOneSession(full, query, depth === 'prose' ? proseSegments : searchableSegments, run)
+  if (found !== undefined && st) searchMemo.remember(depth, full, st.mtimeMs, st.size, query, found)
+  return found
 }
 
 /**
@@ -910,11 +982,30 @@ export async function searchSessions(
 ): Promise<SearchHit[]> {
   const q = query.trim()
   if (q.length < 2) return []
-  const segmentsOf = scope ? proseSegments : searchableSegments
+  const depth: SearchDepth = scope ? 'prose' : 'all'
+  // The renderer drops the answer of a query it has moved past; stopping its sweep is
+  // what spares the main process from finishing it anyway. Its partial hits are still
+  // returned, sorted, and nobody reads them.
+  const run = searchRuns.start(scope ? 'project' : 'global', q, !!scope)
+  try {
+    return await sweepSearch(q, limit, depth, run, scope)
+  } finally {
+    searchRuns.end(run)
+  }
+}
+
+async function sweepSearch(
+  q: string,
+  limit: number,
+  depth: SearchDepth,
+  run: SearchRun,
+  scope?: SearchScope
+): Promise<SearchHit[]> {
   const sources = scope ? [await resolveSource(scope.sourceId)] : await getSources()
   const hits: SearchHit[] = []
 
   for (const src of sources) {
+    if (run.cancelled) break
     if (!src || !fs.existsSync(src.projectsDir)) continue
     // Codex's sessions root looks walkable but its subdirectories are dates, not
     // projects — reading it here would produce hits filed under a project called
@@ -936,6 +1027,7 @@ export async function searchSessions(
       }
     }
     for (const encodedDir of dirNames) {
+      if (run.cancelled) break
       const realPath = await resolveRealPath(src, encodedDir, pathMap)
       const projectName = realPath.split(/[\/]/).filter(Boolean).pop() ?? encodedDir
       const dir = path.join(src.projectsDir, encodedDir)
@@ -950,15 +1042,17 @@ export async function searchSessions(
       // would match every session in it and tell you nothing.
       const projectMatch = !scope && projectName.toLowerCase().includes(q.toLowerCase())
       for (const file of files) {
+        if (run.cancelled) break
         const sessionId = file.replace(/\.jsonl$/, '')
         const fullPath = path.join(dir, file)
         const st = safeStat(fullPath)
-        let found: Awaited<ReturnType<typeof searchOneSession>> = null
+        let found: FileSearchResult | null | undefined = null
         try {
-          found = await searchOneSession(fullPath, q, segmentsOf)
+          found = await searchTranscriptFile(fullPath, q, depth, st, run)
         } catch {
           continue
         }
+        if (found === undefined) break
         if (!found && !projectMatch) continue
 
         const snippets = found?.matches.snippets ?? []
@@ -1066,18 +1160,21 @@ export interface ChatTranscript {
   /** The owner's first message, as the Projects list previews it; empty when there is none
    *  yet. The fallback name of a conversation the CLI never titled. */
   preview: string
-  messages: CCTranscriptMessage[]
+  /** How many messages, the last one's time and text: all the sync reads of the
+   *  conversation, rather than the conversation (see chat-status-pure.ts). */
+  messageCount: number
+  lastTimestamp: number
+  lastText: string
   /** False when the read stopped short of the end of the file (see `readSessionChecked`).
-   *  `messages` is then a prefix of the conversation, not all of it, and its length says
+   *  The count and last message then describe a prefix of the conversation, and say
    *  nothing about whether the chat moved. */
   complete: boolean
 }
 
 /** What `readChatTranscript` derives from one transcript file. */
-interface ChatFileRead {
+interface ChatFileRead extends ChatTail {
   title: string
   preview: string
-  messages: CCTranscriptMessage[]
   complete: boolean
 }
 
@@ -1093,7 +1190,7 @@ export function clearChatFileCache(): void {
   chatFileCache.clear()
 }
 
-/** One transcript file's title, preview and messages, reused while the file is unchanged.
+/** One transcript file's title, preview and message tail, reused while the file is unchanged.
  *  Exported for the tests. */
 export async function readChatFile(full: string): Promise<ChatFileRead> {
   // Stat before reading: a write landing mid-read leaves a stamp older than the file, so
@@ -1132,7 +1229,7 @@ export async function readChatFile(full: string): Promise<ChatFileRead> {
   const result: ChatFileRead = {
     title: customTitle || aiTitle || '',
     preview,
-    messages: read.messages,
+    ...chatTail(read.messages),
     complete: read.complete && titleComplete
   }
   if (result.complete && stamp) chatFileCache.set(full, stamp.mtimeMs, stamp.size, result)
@@ -1142,7 +1239,7 @@ export async function readChatFile(full: string): Promise<ChatFileRead> {
 /**
  * The terminal-driven counterpart to `resumeCCSession`'s data source: given the cwd
  * and session id a terminal chat pinned before its CLI even launched, find whatever
- * transcript that produced (if any) and read it whole.
+ * transcript that produced (if any), read it whole and say how far it has got.
  *
  * Never throws — an unreadable or not-yet-existent transcript is exactly the steady
  * state right after a terminal chat starts, so callers see it as `null`, not a
@@ -1161,17 +1258,18 @@ export async function readChatTranscript(
     let title = ''
     let preview = ''
     let complete: boolean
-    let messages: CCTranscriptMessage[]
+    let tail: ChatTail
     if (full) {
       const r = await readChatFile(full)
-      ;({ title, preview, messages, complete } = r)
+      ;({ title, preview, complete } = r)
+      tail = { messageCount: r.messageCount, lastTimestamp: r.lastTimestamp, lastText: r.lastText }
     } else {
       // Read the file resolveChatSource has just found without checking again that it is
       // there: a miss now is the share hiccuping (a `\wsl.localhost` path drops out for a
       // moment), and reading it anyway turns that into a failed, incomplete read instead of
       // the "no file, no messages" a plain readSession would answer.
       const read = await readSessionChecked(sourceId, encodedDir, sessionId)
-      messages = read.messages
+      tail = chatTail(read.messages)
       complete = read.complete
     }
     // Empty, never a fallback to the session id — the caller needs to be able to tell
@@ -1181,7 +1279,7 @@ export async function readChatTranscript(
       encodedDir,
       title,
       preview,
-      messages,
+      ...tail,
       complete
     }
   } catch {

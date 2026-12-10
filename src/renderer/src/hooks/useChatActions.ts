@@ -8,6 +8,7 @@ import type { usePanes } from './usePanes'
 import type { usePopouts } from './usePopouts'
 import { acctOf, isUnstarted, sessionProvider, AccountDefaults } from '../lib/account-scope'
 import { planAfterDelete } from '../lib/delete-plan-pure'
+import { patchById } from '../lib/session-patch-pure'
 import { parseWslUnc } from '../lib/project-key'
 import { chatTerminalId } from '../lib/terminal-id'
 import { installEditingKeys } from '../lib/clipboard-paste'
@@ -514,15 +515,14 @@ export function useChatActions({
    * the chat is renamed here whether or not a transcript exists to carry it.
    */
   const renameSessionById = useCallback((id: string, name: string) => {
-    let patched: Session | undefined
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== id) return s
-        patched = { ...s, name, nameFromPreview: undefined, updatedAt: Date.now() }
-        return patched
-      })
-    )
+    // The save and the transcript title are built from the ref, not from inside the
+    // updater, which React may run after these lines (see patchSession).
+    const updatedAt = Date.now()
+    const rename = (s: Session): Session => ({ ...s, name, nameFromPreview: undefined, updatedAt })
+    const { list, patched } = patchById(sessionsRef.current, id, rename)
     if (!patched) return
+    sessionsRef.current = list
+    setSessions((prev) => prev.map((s) => (s.id === id ? rename(s) : s)))
     window.electronAPI.saveSession(patched)
     if (poppedOutRef.current.has(id)) void window.electronAPI.popoutUpdate(id, { name })
     const ccId = patched.claudeSessionId || patched.terminalSessionId

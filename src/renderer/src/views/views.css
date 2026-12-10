@@ -280,8 +280,8 @@
   padding: 22px 28px 16px;
   border-bottom: 1px solid var(--border);
 }
-.view-header h1 { font-size: 20px; font-weight: 600; }
-.view-sub { font-size: 13px; color: var(--text-1); margin-top: 3px; }
+.view-header h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; }
+.view-sub { font-size: 12px; color: var(--text-2); margin-top: 4px; }
 .view-header button { -webkit-app-region: no-drag; }
 .header-actions { display: flex; gap: 8px; }
 

@@ -136,7 +136,7 @@ export default function NotifyHookModal({ onClose }: Props) {
                     <p className="help">
                       {rich(t('settings.notifyHook.wsl.note'), {
                         path: <code>~/.claude/settings.json</code>,
-                        mnt: <code>/mnt</code>
+                        mnt: <code>wslpath</code>
                       })}
                     </p>
                   </>

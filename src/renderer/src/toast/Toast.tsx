@@ -98,7 +98,7 @@ export default function Toast() {
     // Allow only for what the toast shows in full; anything cut short is answered in the app.
     const review = opsToastNeedsMainWindow(head.ops)
     return (
-      <div className="toast-shell">
+      <div className="toast-shell" role="alert">
         <div className="toast-head">
           <span className="toast-dot" aria-hidden="true" />
           <span className="toast-eyebrow" title={opsToastEyebrow(head.ops, t)}>
@@ -139,7 +139,7 @@ export default function Toast() {
   }
 
   return (
-    <div className="toast-shell">
+    <div className="toast-shell" role="alert">
       <div className="toast-head">
         <span className="toast-title">{t('app.toast.approveToolUse')}</span>
         {queue.length > 1 && <span className="toast-more">{t('app.toast.more', { n: queue.length - 1 })}</span>}

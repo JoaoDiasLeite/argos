@@ -12,6 +12,7 @@ import {
   setLayout,
   setSizes,
   normalize,
+  restoreOver,
   type PaneState
 } from './panes'
 
@@ -730,5 +731,43 @@ describe('movePane / swapPanes', () => {
     expect(next.sizes).toEqual(sized.sizes)
     expect(next.focused).toBe('c')
     expect(swapPanes(three, 'a', 'a')).toBe(three)
+  })
+})
+
+describe('restoreOver', () => {
+  const saved: PaneState = { v: 1, layout: 'cols-2', panes: [{ sessionId: 'a' }, { sessionId: 'b' }], focused: 'b' }
+
+  it('applies the saved layout to a window with nothing open', () => {
+    expect(restoreOver(emptyState(), saved, 'a')).toBe(saved)
+  })
+
+  it('keeps a pane opened while the window was loading, beside the saved ones', () => {
+    const early = openInFocused(emptyState(), 'launched')
+    const out = restoreOver(early, saved, 'a')
+    expect(out.panes.map((p) => p.sessionId)).toEqual(['a', 'b', 'launched'])
+    expect(out.layout).toBe('cols-3')
+    expect(out.focused).toBe('launched')
+  })
+
+  it('keeps the early pane alone when nothing was saved', () => {
+    const early = openInFocused(emptyState(), 'launched')
+    expect(restoreOver(early, emptyState(), 'a')).toBe(early)
+  })
+
+  it('does not open a chat twice when the early one was also saved', () => {
+    const early = openInFocused(emptyState(), 'b')
+    const out = restoreOver(early, saved)
+    expect(out.panes.map((p) => p.sessionId)).toEqual(['a', 'b'])
+    expect(out.focused).toBe('b')
+  })
+
+  it('opens the fallback chat when neither left anything open', () => {
+    const out = restoreOver(emptyState(), emptyState(), 'a')
+    expect(out.panes).toEqual([{ sessionId: 'a' }])
+    expect(out.focused).toBe('a')
+  })
+
+  it('stays empty with no fallback', () => {
+    expect(restoreOver(emptyState(), emptyState()).panes).toEqual([])
   })
 })

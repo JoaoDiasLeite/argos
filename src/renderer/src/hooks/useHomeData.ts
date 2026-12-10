@@ -165,23 +165,19 @@ export function useHomeData({
   // are still in flight and none of them are in the map — so each of them would be asked
   // again, once per answer that lands.
   const homeRepoAsked = useRef<Set<string>>(new Set())
+  // An answer is kept even when the effect has re-run or Home was left before it came: it
+  // is filed under its own key, which is marked asked and so is never asked again — dropping
+  // it left that folder on its basename for the rest of the run.
   useEffect(() => {
     if (view !== 'home') return
-    let cancelled = false
     for (const entry of homeRepoEntries) {
       if (homeRepoAsked.current.has(entry.key)) continue
       homeRepoAsked.current.add(entry.key)
       const key = entry.key
       window.electronAPI
         .gitRepoName(entry.path)
-        .then((repo) => {
-          if (cancelled) return
-          setHomeRepoNames((prev) => ({ ...prev, [key]: repo }))
-        })
+        .then((repo) => setHomeRepoNames((prev) => ({ ...prev, [key]: repo })))
         .catch(() => homeRepoAsked.current.delete(key))
-    }
-    return () => {
-      cancelled = true
     }
   }, [view, homeRepoEntries])
 

@@ -317,6 +317,14 @@ export default function OpsWorkspace({
   const running = !!current && !current.ended
   const now = useNow(running)
   const stateText = current ? runTime(current, now, t, locale) : ''
+  // Stopping closes the CLI and refuses what is pending, so the first click only arms the button
+  // (it disarms by itself after a few seconds); the second one stops.
+  const [stopArmed, setStopArmed] = useState(false)
+  useEffect(() => {
+    if (!stopArmed) return
+    const timer = setTimeout(() => setStopArmed(false), 4000)
+    return () => clearTimeout(timer)
+  }, [stopArmed])
   const stopDisabled = onEnded ? !running && term.kind !== 'ready' : !running
   const okInfo = info?.ok ? info : undefined
   const name = okInfo?.name ?? baseName(runbookPath)
@@ -423,15 +431,24 @@ export default function OpsWorkspace({
           </button>
         ) : (
           <button
-            className="ops-ws-btn stop"
+            className={`ops-ws-btn stop${stopArmed ? ' armed' : ''}`}
             disabled={stopDisabled}
-            onClick={() => (onEnded ? void endIntervention() : void window.electronAPI.opsStop(terminalId))}
+            onClick={() => {
+              if (!stopArmed) {
+                setStopArmed(true)
+                return
+              }
+              setStopArmed(false)
+              if (onEnded) void endIntervention()
+              else void window.electronAPI.opsStop(terminalId)
+            }}
+            onBlur={() => setStopArmed(false)}
             title={onEnded ? t('sessions.activity.run.endTitle') : t('sessions.activity.run.stopTitle')}
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <rect x="5" y="5" width="14" height="14" rx="2" />
             </svg>
-            {t('sessions.activity.run.stop')}
+            {stopArmed ? t('sessions.activity.run.stopConfirm') : t('sessions.activity.run.stop')}
           </button>
         )}
         <button

@@ -151,8 +151,8 @@
   align-items: center;
   gap: 10px;
   padding: 7px 14px;
-  background: rgba(227, 100, 96, 0.15);
-  border-bottom: 1px solid rgba(227, 100, 96, 0.3);
+  background: color-mix(in srgb, var(--error) 15%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--error) 30%, transparent);
   font-size: 12px;
   color: var(--error);
   flex-wrap: wrap;
