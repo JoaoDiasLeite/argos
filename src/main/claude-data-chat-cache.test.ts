@@ -38,10 +38,11 @@ describe('readChatFile cache', () => {
     const f = path.join(dir, 'b.jsonl')
     fs.writeFileSync(f, turn('user', 'hi') + '\n')
     const first = await readChatFile(f)
-    expect(first.messages).toHaveLength(1)
+    expect(first.messageCount).toBe(1)
     fs.appendFileSync(f, turn('assistant', 'hello') + '\n')
     const second = await readChatFile(f)
-    expect(second.messages).toHaveLength(2)
+    expect(second.messageCount).toBe(2)
+    expect(second.lastText).toBe('hello')
   })
 
   it('does not remember a read that failed', async () => {

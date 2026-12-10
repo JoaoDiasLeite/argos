@@ -72,3 +72,16 @@ export function nextFreeColor(existing: string[], palette: string[] = LABEL_PALE
   // instead of everything past the twelfth label sharing one.
   return free ?? palette[existing.length % palette.length]
 }
+
+/**
+ * How many sessions carry each tag, from every session's tag set. A set that names a
+ * tag twice is still one session, the same answer `tags.includes(name)` gives the
+ * per-tag sweep.
+ */
+export function countTags(tagSets: Iterable<readonly string[]>): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const tags of tagSets) {
+    for (const tag of new Set(tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  }
+  return counts
+}

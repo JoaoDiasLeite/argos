@@ -820,9 +820,13 @@ export interface ChatTranscript {
   title: string
   /** The owner's first message, the fallback name of a conversation the CLI never titled. */
   preview: string
-  messages: CCTranscriptMessage[]
-  /** False when main's read stopped short of the end of the file: `messages` is then only
-   *  a prefix, and its length must not be compared with an earlier read's. */
+  /** How many messages the conversation has, and its last one's time (0 when unknown) and
+   *  text on one line, capped: what the terminal sync needs, without the messages. */
+  messageCount: number
+  lastTimestamp: number
+  lastText: string
+  /** False when main's read stopped short of the end of the file: the count is then only
+   *  a prefix's, and must not be compared with an earlier read's. */
   complete: boolean
 }
 

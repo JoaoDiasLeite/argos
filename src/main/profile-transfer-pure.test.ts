@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { gunzipSync, gzipSync } from 'zlib'
+import { constants as bufferConstants } from 'buffer'
 import { generateKeyPairSync } from 'crypto'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
@@ -42,7 +43,10 @@ import {
   defaultExportName,
   encodeLine,
   encryptSecrets,
+  fileLinePieces,
   isFileLine,
+  MAX_BUNDLE_LINE_CHARS,
+  measureFileLine,
   isSafeEncodedDir,
   isTranscriptRel,
   openBundle,
@@ -492,6 +496,85 @@ describe('bundle stream', () => {
     expect((await errorOf(readAll(bad))).code).toBe('corrupt')
     const whole = await writeBundle([HEADER, profile, project, { type: 'file', project: 0, rel: 'a', text: 'x'.repeat(200_000) }])
     expect((await errorOf(readAll(whole.subarray(0, whole.length - 20)))).code).toBe('corrupt')
+  })
+
+  describe('a file line streamed in pieces', () => {
+    async function* piecesOf(buf: Buffer, size: number): AsyncGenerator<Buffer> {
+      for (let i = 0; i < buf.length; i += size) yield buf.subarray(i, i + size)
+    }
+    async function streamed(buf: Buffer, size: number): Promise<{ line: string; chars: number }> {
+      const { utf8, chars } = await measureFileLine(3, 'dir/a.jsonl', piecesOf(buf, size))
+      let line = ''
+      for await (const p of fileLinePieces(3, 'dir/a.jsonl', piecesOf(buf, size), utf8)) line += p
+      return { line, chars }
+    }
+    const samples: [string, Buffer][] = [
+      ['plain text with quotes, backslashes and control characters', Buffer.from('{"a":"b\\c"}\n\t\u0001 end\r\n')],
+      ['multi-byte characters and emoji', Buffer.from('olá ção 😀 日本 \u2028 \ud83d\ude00'.repeat(50))],
+      ['a byte order mark', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('after the mark')])],
+      ['bytes that are not UTF-8', Buffer.from([0x61, 0xff, 0xfe, 0x00, 0x62, 0xc3])],
+      ['a truncated multi-byte character at the end', Buffer.concat([Buffer.from('abc'), Buffer.from('ç').subarray(0, 1)])],
+      ['an empty file', Buffer.alloc(0)]
+    ]
+    for (const [what, buf] of samples) {
+      it(`writes the same bytes as the whole-file line: ${what}`, async () => {
+        const whole = encodeLine({ type: 'file', project: 3, ...fileEntry('dir/a.jsonl', buf) })
+        for (const size of [1, 2, 5, 64, 1 << 16]) {
+          const { line, chars } = await streamed(buf, size)
+          expect(line).toBe(whole)
+          expect(chars).toBe(whole.length)
+        }
+      })
+    }
+
+    it('reads back through a bundle as the file it was', async () => {
+      const buf = Buffer.from('línea ção 😀\n'.repeat(20_000))
+      const out = new PassThrough()
+      const chunks: Buffer[] = []
+      out.on('data', (c: Buffer) => chunks.push(c))
+      const writer = new BundleWriter(out)
+      await writer.write(HEADER)
+      await writer.write(profile)
+      await writer.write(project)
+      const { utf8 } = await measureFileLine(0, 'a.jsonl', piecesOf(buf, 4096))
+      await writer.writeFile(0, 'a.jsonl', piecesOf(buf, 4096), utf8)
+      await writer.end()
+      const { lines } = await readAll(Buffer.concat(chunks))
+      expect(lines[2]).toEqual({ type: 'file', project: 0, ...fileEntry('a.jsonl', buf) })
+    })
+  })
+
+  describe('decompression bounds', () => {
+    const limits = { lineChars: 1024 * 1024, totalBytes: 8 * 1024 * 1024 }
+    async function readLimited(buf: Buffer): Promise<unknown> {
+      const opened = await openBundle(Readable.from([buf]), { limits })
+      for await (const l of opened.lines) void l
+      return opened
+    }
+
+    it('refuses a line longer than the bound, before holding it whole', async () => {
+      // A small file whose one body line decompresses to 64 times the bound.
+      const member = gzipSync(Buffer.alloc(1024 * 1024, 'a'))
+      const oversized = Buffer.concat([gzipSync(encodeLine(HEADER)), ...Array(64).fill(member)])
+      expect((await errorOf(readLimited(oversized))).code).toBe('too-large')
+    })
+
+    it('refuses a file that decompresses past the total bound, even in short lines', async () => {
+      const line = encodeLine({ type: 'chat', record: { id: 'x'.repeat(1000) } })
+      const member = gzipSync(line.repeat(1000))
+      const many = Buffer.concat([gzipSync(encodeLine(HEADER)), ...Array(10).fill(member)])
+      expect((await errorOf(readLimited(many))).code).toBe('too-large')
+    })
+
+    it('reads a file inside the bounds as before', async () => {
+      const buf = await writeBundle([HEADER, profile, project, { type: 'file', project: 0, rel: 'a', text: 'x'.repeat(500_000) }])
+      await expect(readLimited(buf)).resolves.toBeTruthy()
+    })
+
+    it('never refuses a line an earlier version could have written', () => {
+      // Earlier versions built each line as one string, so none was longer than this.
+      expect(MAX_BUNDLE_LINE_CHARS).toBeGreaterThanOrEqual(bufferConstants.MAX_STRING_LENGTH)
+    })
   })
 
   it('validates the fields each line type needs', () => {

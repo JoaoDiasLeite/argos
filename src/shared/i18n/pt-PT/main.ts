@@ -405,6 +405,7 @@ const main: Record<keyof typeof en, string> = {
   'profile.assistantLocalUnreadable': 'Não foi possível ler a cópia deste computador, por isso ficou como estava.',
   'profile.assistantImportBad': 'A cópia no ficheiro está danificada, por isso não foi importada.',
   'profile.error.corrupt': 'O ficheiro do perfil está danificado e não pôde ser lido.',
+  'profile.error.tooLarge': 'O ficheiro do perfil tem mais dados do que o Argos consegue importar em segurança.',
   'profile.error.version': 'Este perfil usa o formato {version}, que esta versão do Argos não consegue ler. Atualiza o Argos e tenta de novo.',
   'profile.error.write': 'Não foi possível guardar o perfil: {error}',
   'profile.error.import': 'A importação falhou: {error}',
