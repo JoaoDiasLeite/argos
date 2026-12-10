@@ -42,7 +42,8 @@ The per-role lists of files read are not published in this version.
 - Confidence: high on the workflow text; the tag ruleset and branch protection are not verified (GitHub settings).
 
 ### SUP-04 · The shipped binaries are built with a floating `npm@11` and without provenance, and nothing ties the published files to the build that made them
-- Status: Open
+- Status: Partly fixed in #192
+- Remaining: npm is still not pinned and the builds carry no provenance attestation; checksums are now published.
 - Team / role: Supply chain / CI
 - Severity: Medium
 - Type: security
@@ -56,13 +57,23 @@ The per-role lists of files read are not published in this version.
 - Status: Open
 - Summary: The opt-in CLI updater relies on trust in the registries and vendors it installs from.
 
+### SUP-06 · The Whisper archive is unpacked before any hash is checked on it; models already on disk are loaded without re-verification
+- Status: Fixed in #192
+- Team / role: Supply chain / Models and binaries fetched at runtime
+- Severity: Low
+- Type: security
+- Evidence: `src/main/companion-voice-pure.ts:36-44` (archive checked by size only: `bytes: 563_790_207`), `:46-62` (`MODEL_SHA256` per extracted file); `src/main/companion-voice.ts:236-241` (`download` of the archive, then `extract`, then `verifyHashes(staging, [...])` at `:246`); `:210-214` (`spawn(systemTar(), tarExtractArgs(archive, dest, members))`, no `-P`, only three named members, destination a fresh `.staging`); `src/main/companion-voice-pure.ts:101-111` (`resolveModelRoot` accepts any non-empty file set from `%LOCALAPPDATA%\meeting-notes\models` before Argos's own copy, `companion-voice.ts:41-43`).
+- Scenario (reduced): A downloaded model archive was unpacked before its hash was checked, and models already on disk were loaded without re-verification; both need a prior compromise of the vendor or of the same user.
+- Proposed fix: hash `meeting-notes` models once (cache the verdict in the companion store) or ignore that directory unless it matches `MODEL_SHA256`; leave the rest as is. Effort: S. Risk of the fix: the 675 MB encoder takes a few seconds to hash on first use.
+- Confidence: high on the code. Not verified: bsdtar's and GNU tar's default symlink handling for the named members (from knowledge, not read here).
+
 ### SUP-07 · `cross-spawn` 7.0.6 ships in the packaged app but its vulnerable path is not reachable; the audit stays red until the lockfile moves
-- Status: Open
+- Status: Fixed in #127
 - Team / role: Supply chain / Dependencies
 - Severity: Low
 - Type: maintenance
 - Evidence: the `npm audit` output (not published) (cross-spawn 7.0.0 - 7.0.6, critical); `npm ls cross-spawn`: `@modelcontextprotocol/sdk@1.32.2 -> cross-spawn@7.0.6` (production) and `electron-builder -> app-builder-lib -> @electron/rebuild -> @malept/cross-spawn-promise` and `builder-util` (build time only); `node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js` is the only file in the SDK that mentions `cross-spawn`; Argos imports only `server/mcp.js` and `server/stdio.js` (`src/main/ops-relay.ts:47-48`, dynamic import) and nothing from `client/`.
-- Scenario: the advisory is command and argument injection when cross-spawn launches `.bat`/`.cmd` on Windows. In the packaged app the package is present (prod dependency of the MCP SDK, unpacked into `app.asar`), but the SDK's server side never calls it; the Claude Agent SDK does not reference it (grep of its package found nothing); Argos's own spawns use Node's `child_process` directly (`MAP.md` section 4). So no Argos path reaches it. The build-time copies run on the maintainer's and CI machines with constant arguments. Residual risk is a future import and a permanently red `npm audit` that hides a real one.
+- Scenario (reduced): The audit flagged a dependency whose vulnerable code path Argos never reaches.
 - Proposed fix: `npm update cross-spawn` (a patched 7.0.7+ if the advisory's "fix available" is real) or an `overrides` entry in `package.json`, then commit the lockfile; add `npm audit --omit=dev --audit-level=high` to CI as a non-blocking job. Effort: S. Risk of the fix: none expected (same semver range as the SDK's `^7.0.5`).
 - Confidence: high that it is unreachable from Argos code; I did not open the Agent SDK's native binary, only its JavaScript package.
 
@@ -71,10 +82,15 @@ The per-role lists of files read are not published in this version.
 - Status: Partly fixed in #182
 - Summary: Several Electron fuses are now set; the remaining ones are open for a stated reason.
 
-### SUP-10 · Release pipeline housekeeping
+### SUP-10 · GitHub Actions pins cannot be confirmed offline, and no Dependabot version-update file exists though the CI comment says Dependabot is in use
+- Status: Fixed in #192
+- Team / role: Supply chain / CI
 - Severity: Low
-- Status: Open
-- Summary: Automated dependency updates and verification of action pins are not yet in place.
+- Type: maintenance
+- Evidence: every `uses:` line is a 40-hex SHA with a version comment (`ci.yml`, `release.yml`: `actions/checkout@11d5960a...  # v4.4.0`, `actions/setup-node@49933ea5... # v4.4.0`, `actions/upload-artifact@ea165f8d... # v4.6.2`, `actions/download-artifact@d3f86a10... # v4.3.0`, `softprops/action-gh-release@3bb12739... # v2.6.2`); `.github/` contains `CODEOWNERS`, `PULL_REQUEST_TEMPLATE.md` and `workflows/` only (no `dependabot.yml`); `ci.yml:7-9` comment ("match the maintainer's machine and Dependabot").
+- Scenario (reduced): Pins of GitHub Actions could not be confirmed offline, and nothing moved them automatically.
+- Proposed fix: verify each pin once with `gh api repos/actions/checkout/git/ref/tags/<tag>` (or `git ls-remote`) and fix wrong comments; add `.github/dependabot.yml` for `github-actions` and `npm` (weekly, grouped) so the pins update with review. Effort: S. Risk of the fix: Dependabot PRs also run CI on the lockfile, which is already the case for fork PRs.
+- Confidence: low-medium that any pin is wrong (it is a comment mismatch I cannot resolve); high that there is no `dependabot.yml`. Not verified: repository-level Dependabot settings.
 
 ### SUP-12 · The Windows installer's missing signature is not disclosed to users, unlike the macOS one
 - Status: Fixed in #137

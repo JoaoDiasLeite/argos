@@ -42,6 +42,30 @@ The per-role lists of files read are not published in this version.
 - Confidence: high on the call chain and absence of dedupe/cache; medium on timings (not
   measured, no real corpus).
 
+### PERF-02 · Every terminal chat re-parses its whole transcript twice, every 12 seconds, and ships all of it over IPC
+- Status: Fixed in #161 and #201
+- Team / role: Performance / performance
+- Severity: Medium (raised as High)
+- Type: performance
+- Evidence: `src/renderer/src/App.tsx:1696-1700` (`setInterval(syncTerminalChats, 12000)`),
+  `:1454` `await window.electronAPI.ccChatTranscript(...)`; main
+  `src/main/claude-data.ts:1078-1129` `readChatTranscript` does `for await (const obj of
+  iterJsonl(full))` (no `match`) for the title and preview, then `readTranscriptFile(full)`
+  (`:1176-1230`), another full `iterJsonl`, building every message with tool inputs and
+  tool results (up to 4000 chars each, `:1195`). The result returns to the renderer, which
+  keeps only `messages.length`, the last message's timestamp and text, `title`, `preview`
+  (`App.tsx:1469-1481`).
+- Scenario (reduced): Every terminal chat re-parsed its whole transcript every 12 seconds and sent all of it over IPC.
+- Proposed fix: add a lightweight main-side call that returns only
+  `{ title, preview, messageCount, lastTimestamp, lastText, complete }`, computed with
+  `tailJsonlEntries` (already exists, 256 KB) plus a `StatCache` check on mtime and size so an
+  unchanged file costs one stat. Skip chats whose terminal is not live and whose file mtime
+  did not move. Add a re-entrancy guard. Effort: M. Risk of the fix: `messageCount`-based
+  "grew" semantics (`transcriptGrowth`) need a count that does not require a full read, for
+  example a cached running count keyed by size.
+- Confidence: high that it re-reads fully (code is explicit); the tick overlap needs a
+  slow read to occur, not measured.
+
 ### PERF-03 · The 6-second live-sessions poll can start stopped WSL distros and does synchronous UNC I/O on the main thread, even with the window in the tray
 - Status: Fixed in #158
 - Team / role: Performance / performance
@@ -80,42 +104,102 @@ The per-role lists of files read are not published in this version.
 
 ### PERF-04 · Cost of search
 - Severity: Medium
-- Status: Open
-- Summary: Search re-reads transcripts for every query, without a persistent cache or cancellation.
+- Status: Partly fixed in #201
+- Summary: Search is cheaper and can be cancelled; it still has no persistent cache.
 
 ### PERF-05 · Cost of opening a project
 - Severity: Medium
-- Status: Open
-- Summary: Opening a project parses uncached transcripts; this is CPU and I/O cost, not a safety issue.
+- Status: Partly fixed in #201
+- Summary: Opening a project is cheaper; transcripts are still parsed without a persistent cache.
 
-### PERF-06 · Cost of the label manager
+### PERF-06 · The label manager triggers one full corpus sweep per label, concurrently
+- Status: Fixed in #201
+- Team / role: Performance / performance
 - Severity: Medium
-- Status: Open
-- Summary: The label manager repeats corpus-wide reads; this is CPU and I/O cost, not a safety issue.
+- Type: performance
+- Evidence: `src/renderer/src/components/LabelManager.tsx:36-40`
+  (`Promise.all(Object.keys(r.labels).map(n => ccLabelUsage(n)))`); main
+  `tags-sweep.ts:79-100` `scanSessionsWithTag` calls `readEffectiveTags` (full stream of the
+  file with a `"custom-tags"` prefilter, `tags.ts:23-30`) for every transcript of every source;
+  `index.ts:3781` `cc:label-usage` has no cache.
+- Scenario (reduced): The label manager started one full sweep per label, all at once.
+- Proposed fix: one sweep that returns a count per tag (`Map<tag, n>`), cached on mtime and
+  size per file; keep `scanSessionsWithTag` only for the destructive verbs. Effort: S-M.
+  Risk of the fix: low.
+- Confidence: high.
 
-### PERF-07 · Memory use of profile export
+### PERF-07 · Profile export holds each transcript in memory three to four times
+- Status: Fixed in #201
+- Team / role: Performance / performance
 - Severity: Medium
-- Status: Open
-- Summary: Exporting a very large transcript can use a lot of memory.
+- Type: performance
+- Evidence: `src/main/profile-transfer.ts:496-503` `buf = await fs.promises.readFile(f.abs)`
+  then `fileEntry(f.rel, buf)` (`profile-transfer-pure.ts:377-381`): `buf.toString('utf8')`,
+  `Buffer.from(text).equals(buf)` (a second copy), then `writer.write` stringifies the whole
+  entry into one NDJSON line (a third string) before gzip.
+- Scenario (reduced): Exporting a very large transcript held it in memory several times and could fail.
+- Proposed fix: chunk transcripts into several `file` lines (`part: n`) at line boundaries,
+  or stream them through the gzip writer. Effort: M. Risk of the fix: bundle format change
+  (version bump; old files must still import).
+- Confidence: medium (the exact heap peak depends on V8; the copies are visible in code).
 
-### PERF-08 · Cost of session previews
+### PERF-08 · `readSessionPeek` parses the full file for a 700-character answer
+- Status: Fixed in #201
+- Team / role: Performance / performance
 - Severity: Low
-- Status: Open
-- Summary: Session previews read more of a file than they need; CPU and I/O cost only.
+- Type: performance
+- Evidence: `claude-data.ts:345-377`: `for await (const obj of iterJsonl(full))` over the
+  whole transcript, no `match`, to compute `costUsd` (dedupe set grows with every message id),
+  `first` and `last`.
+- Scenario (reduced): Peeking a large session parsed the whole file for a short preview.
+- Proposed fix: cache the cost per mtime and size (the same aggregate as PERF-01's per-file
+  result), and read `first` from the head and `last` with `tailJsonlEntries`. Effort: S.
+  Risk of the fix: low.
+- Confidence: high.
 
 ### Group B: startup
 
-### PERF-09 · Saved chats appear after startup checks
+### PERF-09 · Saved chats appear only after three CLI status checks return
+- Status: Fixed in #202
+- Team / role: Performance / performance
 - Severity: Medium
-- Status: Open
-- Summary: Saved chats appear only after the CLI status checks of startup return.
+- Type: performance
+- Evidence: `src/renderer/src/App.tsx:718-754`: after `Promise.all([listSessions, getModels,
+  getConfig])` the init does `await refreshAuth(); await refreshAccounts(); await
+  refreshProviderAccounts()` (`:729`) and only then `setSessions(saved)` (`:754`).
+  `refreshProviderAccounts` (`:682`) calls `provider-accounts:list` for codex and gemini;
+  main `provider-accounts.ts:325-365` runs `checkCodexStatus` per Codex account
+  (`agent-clis.ts:108-124`: `codex login status` with an 8 s timeout, then an
+  `account/read` app-server spawn with a 5 s timeout) and, for Antigravity, `getAgyStatus`
+  (15 s timeout, `agy-usage.ts:18`, but only when the provider is enabled; it is off by default,
+  `shared/providers.ts:18`).
+- Scenario (reduced): Saved chats appeared only after the CLI login checks returned.
+- Proposed fix: set sessions, models, config and panes right after the first `Promise.all`;
+  run the three refreshes afterwards without `await` ordering, then fill accounts in as they
+  return. Effort: S. Risk of the fix: code that assumes accounts are known when panes
+  restore (`markDefaultKnown`, the account-switch layout effect at `:707`) already handles
+  "not known yet".
+- Confidence: high on the ordering; the CLI timings are typical estimates.
 
 ### Group C: polling, timers and leaks
 
-### PERF-11 · Re-render cost of the main view
+### PERF-11 · The App re-renders its whole tree on every 6 s live-sessions tick, and nothing is memoised
+- Status: Fixed in #181 and #202
+- Team / role: Performance / performance
 - Severity: Medium
-- Status: Partly fixed in #181
-- Summary: The heaviest components are now memoised; some avoidable re-renders remain.
+- Type: performance
+- Evidence: `App.tsx:1764` `setLiveSessions(live)` stores a fresh array from IPC every 6 s
+  with no equality check (the `liveBusyIds` set right below does have one, with a comment
+  explaining the re-render cost, `:1765-1770`). `grep` finds no `React.memo` in
+  `src/renderer` (only a comment at `App.tsx:3192`). `paneApi` is rebuilt each render
+  (`:3192-3206`), `Sidebar`/`PaneGrid` take it. `App.tsx` has about 128 hooks and the
+  entire shell is one component.
+- Scenario (reduced): The whole tree re-rendered on every poll tick and busy change.
+- Proposed fix: compare the new list to the previous (`pid`, `status`, `updatedAt`) before
+  `setLiveSessions`; `React.memo` the `Sidebar` row component and `ChatPane` once `paneApi`
+  is stabilised with `useCallback`s. Effort: M. Risk of the fix: stale-closure bugs (the
+  comment at `:3189` already warns); do it incrementally starting with the equality check (S).
+- Confidence: high on the unconditional new array; the render cost is not measured.
 
 ### PERF-12 · Ops event buffers grow without bound, with an O(n) duplicate check and an O(n) copy per event
 - Status: Fixed in #165
@@ -139,10 +223,55 @@ The per-role lists of files read are not published in this version.
   workspace tab is closed (`markOpsEnded`). Effort: S. Risk of the fix: low.
 - Confidence: high on the O(n) per event; the run sizes are an assumption.
 
+### PERF-13 · Terminal output: one IPC message per pty chunk, no backpressure, every window gets every terminal's data
+- Status: Fixed in #165 and #203
+- Team / role: Performance / performance
+- Severity: Medium
+- Type: performance
+- Evidence: `terminal.ts:904-914` `p.onData` calls `onData(id, d)` synchronously for each
+  chunk; `index.ts:3859` `(tid, data) => send('terminal:data', { id: tid, data })`;
+  `index.ts:2883-2888` `send` posts to the main window and to every chat pop-out
+  (`for (const w of chatPopoutWindows()) w.webContents.send(...)`). `remote-shell:data` the
+  same, `index.ts:3980-3990`, straight from `stream.on('data')` (`remote-shell.ts:225-234`).
+  No `pause()`/`resume()`, no ack from `term.write` (`ChatTerminal.tsx:855-870`,
+  `RemoteTerminal.tsx:387-396`).
+- Scenario (reduced): Chatty terminal output produced one IPC message per chunk, and every window received every terminal.
+- Proposed fix: coalesce chunks per terminal for about 8-16 ms before sending (one
+  `setImmediate`/timer flush per id); send a terminal's data only to windows that show it
+  (track the window per terminal id, pop-outs register); keep the replay buffer as a chunk
+  ring (array of strings with a running length) instead of re-slicing. Add an ack-based
+  pause for a flood (pause pty when unacked bytes > ~1 MB). Effort: M. Risk of the fix:
+  ordering with the reattach replay (`terminal:create` returns the buffer, comment at
+  `index.ts:3843-3845`); coalescing must keep chunk order and flush before `exit`.
+- Confidence: high on the unbatched send and the all-windows broadcast; medium on the
+  magnitude of the re-slice (V8 may optimise concatenation, not verified).
+
 ### PERF-15 · Freshness of usage windows
 - Severity: Low
 - Status: Partly fixed in #156
 - Summary: The Usage view now shows when its report was generated; the time windows may still be served from a long-lived cache.
+
+### PERF-17 · The `markdown` manual chunk may be loaded at first paint only for highlight.js
+- Status: Fixed in #201
+- Team / role: Performance / performance
+- Severity: Low
+- Type: performance
+- Evidence: `electron.vite.config.ts:65-100` puts `react-markdown`, `remark-gfm`,
+  `rehype-highlight`, `highlight.js`, `lowlight` and the unified family in one `markdown`
+  chunk, and the comment (`:78-83`) says this stack "is needed on first paint" because of
+  `MessageBubble`, which no longer exists. Today `Markdown.tsx` is imported only from
+  `OpsReportSheet.tsx:6` and `RemoteView.tsx:23`, both reached from lazy views
+  (`ActivityColumn` from `OpsWorkspace`), so the markdown renderer is not needed at first
+  paint. But `DiffView.tsx:4-15` imports `highlight.js/lib/core` and 14 languages, and
+  `ApprovalModal` (eager, `App.tsx:36`) imports `DiffView`. Because `manualChunks` assigns
+  `highlight.js` to the same `markdown` chunk as `react-markdown`, Rollup makes `index`
+  import that whole chunk (the comment says about 1 MB) to get `hljs`.
+- Scenario (reduced): A rendering library chunk was loaded at first paint for a single component.
+- Proposed fix: split `highlight.js` into its own chunk (a second `manualChunks` rule) or
+  lazy-load `ApprovalModal`'s `DiffView`; fix the stale comment. Verify with the visualizer.
+  Effort: S. Risk: low.
+- Confidence: low-medium (derived from the import graph and config; no build output to
+  confirm the chunk layout).
 
 ## Checked and found sound
 

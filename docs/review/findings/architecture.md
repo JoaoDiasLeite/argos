@@ -60,10 +60,23 @@ The per-role lists of files read are not published in this version.
   `appendFile` complete (it often will for one small write); the upload leftover depends on
   a call having failed its own cleanup first. (Found independently by the resilience role.)
 
-### ARCH-03 · Process-level error handling
+### ARCH-03 · No process-wide error net, and the startup chain has no catch
+- Status: Fixed in #203
+- Team / role: Architecture / Main process
 - Severity: Low
-- Status: Open
-- Summary: Process-wide error handling in the main process can be extended.
+- Type: resilience
+- Evidence: `src/main/index.ts:804` `app.whenReady().then(async () => { ... })` with no
+  `.catch`; grep for `process.on(` / `unhandledRejection` / `uncaughtException` in `src/main`
+  returns nothing. Fire-and-forget promises without a catch at `:878` (`runCliUpdates().then`),
+  `:995` (`syncExplorerContextMenu`), `:1026` (`stopOpsBridge`).
+- Scenario (reduced): An error before the first window opened left the app running with no window and nothing in a log, and a crashed renderer stayed blank.
+- Proposed fix: `.catch` on the `whenReady` chain that logs to `userData/logs` (the
+  `updater-log.ts` pattern) and still calls `createWindow()`; a `process.on('unhandledRejection')`
+  and `('uncaughtException')` that log (no exit); `webContents.on('render-process-gone')` →
+  `reload()` with a loop guard. Effort: S. Risk of the fix: an auto-reload loop on a
+  deterministic crash, hence the guard.
+- Confidence: medium; the present loaders are guarded, so today this is a latent hazard.
+  Electron's default handling of an unhandled rejection in main was not verified.
 
 ### ARCH-04 · The whole main module, its 257 handlers and its sink setters load in the hook and relay processes
 - Status: Fixed in #177
@@ -81,6 +94,21 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: part of the split plan below: index.ts calls `registerAllIpc()` only when
   neither mode is set. Effort: S once the split exists. Risk of the fix: none.
 - Confidence: high for what runs; the time cost was not measured.
+
+### ARCH-05 · A second launch that loses the single-instance lock may still run the startup body
+- Status: Fixed in #203
+- Team / role: Architecture / Main process
+- Severity: Low
+- Type: bug
+- Evidence: `src/main/index.ts:416-422` `if (!app.requestSingleInstanceLock()) { ... app.quit() }`
+  but `app.whenReady().then(...)` at `:804` is registered unconditionally and only returns
+  early for `opsMcpMode` / `notifyMode` (`:806-824`).
+- Scenario (reduced): A second launch that lost the single-instance lock could briefly run startup work against the same data folder.
+- Proposed fix: keep the lock result in a `const gotLock` and `if (!gotLock) return` at the
+  top of the `whenReady` body. Effort: S. Risk of the fix: none.
+- Confidence: low: whether Electron fires `ready` after a pre-ready `quit()` was not
+  verified (no run, no docs read in this session); daily use would probably have shown a
+  second window if it did. Found independently by the resilience role.
 
 ### Role 3 · Contracts
 
@@ -120,15 +148,50 @@ The per-role lists of files read are not published in this version.
   to `src/shared` first; main modules must not start importing Electron types into shared.
 - Confidence: high.
 
-### ARCH-08 · Minor drift between main and renderer types
+### ARCH-08 · `OpsRunListItem` in the renderer has drifted from main: follow-ups and unanswered asks never reach the start screen
+- Status: Fixed in #203
+- Team / role: Architecture / Contracts
 - Severity: Low
-- Status: Open
-- Summary: A renderer type does not yet carry two fields that main produces.
+- Type: maintenance
+- Evidence: `src/main/ops-audit-pure.ts:529-532`
+  ```
+  /** Actions the model noted (now or later): what is left to do after it. */
+  followUps?: number
+  /** Operator requests never answered, or declined (a stopped run declines its open ones). */
+  unansweredAsks?: number
+  ```
+  `src/renderer/src/types.ts:1490-1521` declares `OpsRunListItem` ending at `openHypotheses?`,
+  without the two fields. `ops:runs` returns main's items unchanged (`index.ts:2230-2236`).
+- Scenario (reduced): The start screen history could not show follow-ups or unanswered asks that main had already computed.
+- Proposed fix: add the two fields to the renderer type (or, better, move the type to
+  `src/shared` per ARCH-07). Effort: S. Risk of the fix: none.
+- Confidence: high.
 
-### ARCH-09 · Minor declared-versus-actual mismatches on the bridge
+### ARCH-09 · Smaller declared/actual mismatches on the bridge
+- Status: Fixed in #203
+- Team / role: Architecture / Contracts
 - Severity: Low
-- Status: Open
-- Summary: A few declared types on the bridge differ slightly from what main returns.
+- Type: bug
+- Evidence and scenario, one per line:
+  - `types.ts:1990` `providerAccountsAdd: ... => Promise<ProviderAccountStatus>`; main returns
+    `addProviderAccount(...)`: `ProviderAccount` (`provider-accounts.ts:175`), without
+    `loggedIn`/`installed`/`email`/`plan` (`:48-54`). Today the only caller reads `.id`
+    (`AccountsModal.tsx:168-169`); a caller that reads `loggedIn` gets `undefined`.
+  - `types.ts:2694` `saveSession: (session: Session) => Promise<{ success: boolean }>`; main
+    can also answer `{ success: false, reason: 'invalid-id' }` and *throws* on a write error
+    (`index.ts:4703-4709`, no try). Seven of the eight callers in `App.tsx`
+    (`:900, 1200, 1361, 1601, 1662, 1720, 1743`) neither await nor catch, so a full disk gives
+    unhandled rejections; only the periodic saver (`:786-792`) catches and shows `saveError`.
+  - `types.ts:2037` `setDefaultModel: ... => Promise<{ defaultModel: string }>`; main returns
+    the whole `getConfig()` (`index.ts:3341-3344`): harmless superset, but it sends every
+    setting to whoever asks.
+  - `types.ts:2006-2014` `respondApproval` payload is typed, main's handler dereferences
+    `payload.approvalId` with no null check (`index.ts:2947`); a `null` payload rejects with a
+    TypeError instead of `{ ok: false }`.
+- Proposed fix: correct the two types; wrap `session:save` in try/catch returning
+  `{ success: false, reason: 'write-failed' }`; give `setDefaultModel` the narrow answer.
+  Effort: S. Risk of the fix: none.
+- Confidence: high.
 
 ### Role 2 · Renderer state
 
@@ -184,25 +247,60 @@ The per-role lists of files read are not published in this version.
   Effort: S. Risk of the fix: keep `saver.schedule` outside the state updater.
 - Confidence: high on the code path.
 
-### ARCH-19 · Chat creation during application startup
+### ARCH-19 · A folder launch or tray "New chat" that arrives during startup is created, then wiped when init finishes
+- Status: Fixed in #202
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Open
-- Summary: A chat created while the application is still starting can be lost when startup finishes.
+- Type: bug
+- Evidence: `index.ts:489-495, 1044-1050` (sends `app:new-chat` 400 ms after load);
+  `App.tsx:930` subscribes on mount; `App.tsx:1076-1086` `createSession` adds to state without
+  saving; `App.tsx:722-729` init awaits `refreshAuth`, `refreshAccounts`,
+  `refreshProviderAccounts` in series (the last spawns `codex login status` per account, 8 s
+  timeout, `provider-accounts.ts:356-363`); only then `restore(saved.map(...))` and
+  `setSessions(saved)` replace panes and sessions (`App.tsx:752-754`, `usePanes.ts:81-93`).
+- Scenario (reduced): A folder launch or New chat that arrived during startup could be created and then wiped when startup finished.
+- Proposed fix: merge in init (`setSessions(prev => [...prev.filter(p => !savedIds.has(p.id)), ...saved])`)
+  and pass pre-init ids to `restore`; load sessions and config before the account probes
+  (ARCH-20). Effort: S. Risk of the fix: recheck the duplicate-draft rule in `blankDraft`.
+- Confidence: medium-high; that ChatTerminal spawns before init ends is inferred from `Chat.tsx:95`.
 
-### ARCH-20 · Renderer startup: error handling and ordering
+### ARCH-20 · Renderer init has no error handling and gates chats and theme on CLI login probes
+- Status: Fixed in #202
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Open
-- Summary: Renderer startup does not yet handle errors uniformly and waits on account checks before showing saved chats.
+- Type: resilience
+- Evidence: `App.tsx:720-763` `const init = async () => { … await refreshAuth(); await refreshAccounts(); await refreshProviderAccounts(); … setUi(config.ui); applyUi(config.ui) … }`; `init()` has no `.catch`.
+- Scenario (reduced): A rejected startup call left the app without chats and theme, and chats waited on the CLI login checks even when nothing failed.
+- Proposed fix: apply `listSessions`, `getConfig`, `getModels` first; then the account reads
+  with `Promise.allSettled` and a logged catch. Effort: S. Risk of the fix: low.
+- Confidence: medium; which main handlers can reject was not checked one by one.
 
-### ARCH-21 · Home: repeated repository checks
+### ARCH-21 · Home re-runs `git status` for every repo, and loses repo names, on every session change
+- Status: Fixed in #133 and #202
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Partly fixed in #133
-- Summary: The repeated repository checks are gone; a smaller remainder in how repository names load is still open.
+- Type: performance
+- Evidence: `App.tsx:2081-2084, 2106-2133` memos keyed on `sessions`; the effect
+  `[view, homeRepoEntries]` (`:2242-2247`) resets every row to loading and calls `gitStatus`
+  again; `:2150-2159` marks `homeRepoAsked` before the call and drops the result on cancel,
+  never retrying.
+- Scenario (reduced): Home repeated its repository status checks on every session change and could leave repository names unresolved.
+- Proposed fix: key both effects on a string of key+path; on cancel, delete the key from
+  `homeRepoAsked`. Effort: S. Risk of the fix: none.
+- Confidence: high on the renderer side.
 
-### ARCH-22 · Re-render cost of the main view
+### ARCH-22 · A 6-second registry poll and every busy flip re-render the whole tree
+- Status: Fixed in #181 and #202
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Partly fixed in #181
-- Summary: The heaviest components are now memoised; some avoidable re-renders remain.
+- Type: performance
+- Evidence: `App.tsx:1762-1764` `setLiveSessions(live)` every 6 s (`:1777`) without comparing;
+  no `React.memo` anywhere in the renderer (grep); `paneApi` rebuilt every render
+  (`:3193-3207`); server panes get fresh inline callbacks (`:3595-3644`).
+- Scenario (reduced): A six-second poll and every busy change re-rendered the whole tree.
+- Proposed fix: compare `live` before setting (S); memo the big children only after split
+  step 15 stabilises callbacks (M). Risk of the fix: low.
+- Confidence: medium; cost not measured.
 
 ### ARCH-23 · Command-palette actions run with stale closures
 - Status: Fixed in #187
@@ -219,20 +317,50 @@ The per-role lists of files read are not published in this version.
   `createSessionRef` does. Effort: S. Risk of the fix: none.
 - Confidence: high.
 
-### ARCH-24 · Transcript sync and chat renames
+### ARCH-24 · The transcript sync can overwrite a rename the user just made, and its runs overlap
+- Status: Fixed in #161 and #202
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Partly fixed in #161
-- Summary: Overlapping sync passes are gone; a narrow interleaving of a rename and a sync remains.
+- Type: bug
+- Evidence: `App.tsx:1426-1430` snapshot of `sessionsRef`, then sequential awaits (`:1454`);
+  `:1466-1469` `nameFromTitle` decided from the snapshot; `:1491-1498` applied to `cur` without
+  re-checking `cur.name` (the Codex path does, `:1583-1585`); runs on an interval and on every
+  `activeId`/`visibleKey` change (`:1692-1700`) with no in-flight guard.
+- Scenario (reduced): The transcript sync could replace a rename the user had just made, and its passes could overlap.
+- Proposed fix: recompute against `cur` in the updater; an `inFlight` ref. Effort: S. Risk: none.
+- Confidence: high on the code; timing not measured.
 
-### ARCH-25 · Projects deep link and the account filter
+### ARCH-25 · A Projects deep link that has to widen the account filter is dropped
+- Status: Fixed in #202
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Open
-- Summary: Some deep links into Projects are dropped when the account filter has to change first.
+- Type: bug
+- Evidence: `ProjectsView.tsx:881` `const seq = ++listingSeq.current`; `:897-898`
+  `if (!scoped) setAccountFilter('all')` then awaits; the `[accountFilter]` effect (`:779-783`)
+  re-selects the current project, bumping `listingSeq` (`:840`); the deep link then returns at
+  `:909` `if (cancelled || seq !== listingSeq.current) return`.
+- Scenario (reduced): A deep link into Projects that had to widen the account filter was dropped.
+- Proposed fix: a `deepLinkPending` ref the filter effect respects, or set the filter together
+  with `setSelected` after listing. Effort: S. Risk of the fix: low.
+- Confidence: medium-high, from effect order; not run.
 
 ### ARCH-26 · Window reload during an intervention
 - Severity: Medium
 - Status: Open
 - Summary: After a window reload the intervention tab has to be reopened by hand.
+
+### ARCH-27 · `patchSession` and `renameSessionById` assume the state updater runs synchronously
+- Status: Fixed in #202
+- Team / role: Architecture / Renderer state
+- Severity: Low
+- Type: bug
+- Evidence: `App.tsx:1186-1201` and `:1711-1726` assign `patched` inside `setSessions((prev) => …)`
+  and use it on the next line; `:1738-1739` already warns "React may defer the updater past the
+  save line"; `react-dom.development.js:16662` runs it eagerly only with no pending lanes.
+- Scenario (reduced): A rename or a patch made while a state update was queued could skip its side effects.
+- Proposed fix: build `patched` from `sessionsRef.current`, as `adoptSessionId` does
+  (`:1740-1743`). Effort: S. Risk: none.
+- Confidence: medium.
 
 ### ARCH-28 · `deleteSession` acts on `activeId` from before three awaits, and runs side effects inside a state updater
 - Status: Fixed in #187
@@ -263,6 +391,30 @@ The per-role lists of files read are not published in this version.
   mount" set. Effort: S. Risk: none.
 - Confidence: medium; the window is narrow.
 
+### ARCH-30 · RemoteView: the serial load has no error path, and a probe can stay on "checking"
+- Status: Fixed in #162 and #202
+- Team / role: Architecture / Renderer state
+- Severity: Low
+- Type: resilience
+- Evidence: `RemoteView.tsx:371-379` seven sequential awaits, no try, called without catch at
+  `:382`; `:450` `wslList().then(setDistros)` without catch, racing `load`; `:453-467` `probe`
+  without try/finally and a single `probing` slot.
+- Scenario (reduced): A failed list call left the Servers view partly empty without a message, and a probe could stay on "checking".
+- Proposed fix: `Promise.allSettled` per list, try/finally, a set of probing keys. Effort: S.
+- Confidence: high on the code; whether those IPCs reject not verified.
+
+### ARCH-31 · PlannerView applies an assist result to whichever week is on screen when it returns
+- Status: Fixed in #202
+- Team / role: Architecture / Renderer state
+- Severity: Low
+- Type: bug
+- Evidence: `PlannerView.tsx:304-319` `mutate((w) => ({ ...w, reflection: … }))` after
+  `await plannerAssist(...)`, with no week or sequence check; the sheet closes while busy
+  (`:724`, `:1033`); week navigation `:468-479`.
+- Scenario (reduced): An assist result could be saved into a different planner week from the one it was asked for.
+- Proposed fix: capture `weekStart` and a run sequence. Effort: S. Risk: none.
+- Confidence: medium.
+
 ### ARCH-32 · SprintBoard's initial load has no error path
 - Status: Fixed in #162
 - Team / role: Architecture / Renderer state
@@ -289,10 +441,24 @@ The per-role lists of files read are not published in this version.
 
 (ARCH-01 and ARCH-03 above also belong to this role; they are listed once.)
 
-### ARCH-10 · Remote file writes from operations
-- Severity: Medium
-- Status: Partly fixed in #151
-- Summary: Remote writes now take a verified backup first; making an interrupted write fully safe is still open.
+### ARCH-10 · Ops `write` and the Remote Session editor truncate the server file in place; a dropped link can leave it empty
+- Status: Fixed in #151
+- Team / role: Architecture / Resilience
+- Severity: Medium (arguably High: an intervention cut by a VPN blip can leave a client config empty)
+- Type: resilience
+- Evidence: `src/main/ops-exec.ts:294` (read at 2659e19) `await p.writeFile(sftp, filePath, bytes)`,
+  with the backup only `if (backup)` (`:279`); `node_modules/ssh2/lib/protocol/SFTP.js:661`
+  `const flag = options.flag || 'w'` and `:2535` `'w': OPEN_MODE.TRUNC | OPEN_MODE.CREAT | OPEN_MODE.WRITE`.
+  `src/main/sftp.ts:550` (`sftp:write`, the file editor) `res.session.sftp.writeFile(filePath, content, 'utf-8', …)`.
+- Scenario (reduced): A connection dropped during a remote write could leave the file on the server empty or partial.
+- Proposed fix: write to a sibling temp (`<file>.argos-<rand>`) with the original mode, then
+  `posix-rename@openssh.com` (`sftp.ext_openssh_rename`) over the target, unlink the temp on
+  failure; same in `sftpWrite`. Log a failure after OPEN as "target state unknown". Effort: M.
+  Risk of the fix: the rename replaces the inode, so owner, group and ACLs must be copied or the
+  operator told; `posix-rename` availability on the target distros is to be checked.
+- Confidence: medium. Truncation semantics read from ssh2's source (the flag lines verified
+  by me); not tested on a server.
+- Outcome: Checked again in #151: an existing file is still written in place, to keep its SELinux context, ACL and owner; a verified backup is taken first and the error names it, and a new file uses a temporary and a rename. This is the decision taken.
 
 ### ARCH-11 · Ops read, list and write have no timeout and ignore Stop, so one stalled SFTP call blocks the host's queue and the run's end
 - Status: Fixed in #151
@@ -368,10 +534,20 @@ The per-role lists of files read are not published in this version.
   the read was `unreadable`. Effort: S. Risk of the fix: none.
 - Confidence: high (per the resilience role's reading).
 
-### ARCH-15 · Settings and downgrades
+### ARCH-15 · After a downgrade, nested settings a newer build wrote are dropped on load and erased by the next save
+- Status: Fixed in #203
+- Team / role: Architecture / Resilience
 - Severity: Low
-- Status: Open
-- Summary: Opening a newer profile with an older build can drop settings the older build does not know.
+- Type: resilience
+- Evidence: `src/main/config.ts:233-248` (read): top-level keys survive through `...loaded`, but
+  `ops: cleanOpsPrefs(loaded.ops)`, `companion: cleanCompanionPrefs(...)`, `ui: loadUiPrefs(...)`
+  rebuild fixed objects; `ui-prefs-pure.ts:186` deletes a `language` this build does not know
+  (resilience role).
+- Scenario (reduced): After trying a newer build, the first settings change in this one dropped settings the newer build had written.
+- Proposed fix: merge cleaned known keys over the raw object (`{ ...rawOps, ...cleanOpsPrefs(rawOps) }`)
+  so unknown keys pass through untouched. Effort: S. Risk of the fix: unknown values must never
+  be read as valid.
+- Confidence: medium; `cleanAssistantPrefs` and `cleanEnabledProviders` not read.
 
 ### ARCH-16 · Ledger write failures after the decision are ignored: an allowed command can run with no recorded answer or outcome
 - Status: Fixed in #149
