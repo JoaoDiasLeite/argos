@@ -1,22 +1,20 @@
 # Builds the Windows installer, the Linux AppImage and the macOS dmg (Apple
 # Silicon) and publishes them to GitHub Releases whenever a version tag (v0.3.0,
-# v1.0.0, …) is pushed. The tag must match the "version" in package.json —
-# latest.yml, latest-linux.yml and latest-mac.yml (the update feeds) are
-# generated from package.json.
+# v1.0.0, …) is pushed, to the releases of the repository the workflow runs
+# in. The tag must match the "version" in package.json, which the installers
+# carry. Automatic updates are off in this build, so no update feeds are made.
 #
 # The macOS build is ad-hoc signed, not signed with an Apple Developer ID nor
-# notarized: Gatekeeper asks for "Open Anyway" on first launch and the app
-# cannot install its own updates (it only says a new version is out). The mac
+# notarized: Gatekeeper asks for "Open Anyway" on first launch. The mac
 # leg may fail without holding back the Windows and Linux release.
 #
 # Run it by hand (workflow_dispatch) to build every installer as workflow
 # artifacts without publishing anything — the way to check the mac leg before
 # tagging.
 #
-# electron-builder runs with --publish never: its own GitHub publisher races
-# parallel asset uploads and creates duplicate releases. Each OS builds in its
-# own job and hands its files over as a workflow artifact; a single
-# action-gh-release step then uploads everything to one release.
+# electron-builder runs with --publish never. Each OS builds in its own job and
+# hands its files over as a workflow artifact; a single action-gh-release step
+# then uploads everything to one release.
 name: Release
 
 on:
@@ -32,7 +30,7 @@ permissions:
 
 jobs:
   # Fails the run before anything is built when the tag and package.json disagree: the
-  # installer and the update feeds carry package.json's version, the release the tag's.
+  # installers carry package.json's version, the release the tag's.
   check-version:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -63,13 +61,10 @@ jobs:
           - os: windows-latest
             files: |
               release/*.exe
-              release/*.blockmap
-              release/latest.yml
             optional: false
           - os: ubuntu-latest
             files: |
               release/*.AppImage
-              release/latest-linux.yml
             optional: false
           # Apple Silicon only: npm ci installs the native packages
           # (sherpa-onnx, the Claude SDK binary) for the runner's arch alone.
@@ -77,8 +72,6 @@ jobs:
             files: |
               release/*.dmg
               release/*.zip
-              release/*.blockmap
-              release/latest-mac.yml
             optional: true
     runs-on: ${{ matrix.os }}
     steps:

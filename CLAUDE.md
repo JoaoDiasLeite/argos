@@ -35,8 +35,7 @@ Rules:
 
 Releases are cut from `main` by pushing a `vX.Y.Z` tag — `.github/workflows/release.yml`
 then builds the Windows installer and publishes it to GitHub Releases automatically.
-Do not run `npm run release` locally; that uses electron-builder's own GitHub publisher,
-which races the CI workflow and creates duplicate releases.
+There is no local publish step: `npm run package` only builds the installers.
 
 Starting a new in-progress version (right after the previous release):
 1. Bump `version` in `package.json`.

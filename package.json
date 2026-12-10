@@ -22,7 +22,6 @@
     "typecheck:node": "tsc -p tsconfig.node.json --noEmit",
     "typecheck:web": "tsc -p tsconfig.web.json --noEmit",
     "package": "node scripts/gen-icon.mjs && electron-vite build && electron-builder",
-    "release": "node scripts/gen-icon.mjs && electron-vite build && electron-builder --publish always",
     "pin:intervention": "node scripts/pin-intervention.mjs"
   },
   "build": {
@@ -31,14 +30,6 @@
     "copyright": "Copyright © 2026 João Dias Leite",
     "npmRebuild": false,
     "afterPack": "scripts/after-pack.cjs",
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "JoaoDiasLeite",
-        "repo": "argos",
-        "releaseType": "release"
-      }
-    ],
     "directories": {
       "buildResources": "build",
       "output": "release"
