@@ -82,6 +82,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: [MOD, 'C'], action: 'shortcuts.action.copy', note: 'shortcuts.note.selectCopies' },
       { keys: [MOD, 'V'], action: 'shortcuts.action.paste' },
+      { keys: ['Shift', 'Enter'], action: 'shortcuts.action.newline', note: 'shortcuts.note.cliOnly' },
+      { keys: ['Ctrl', 'Z'], action: 'shortcuts.action.undo', note: 'shortcuts.note.cliOnly' },
       { keys: ['Alt', 'V'], action: 'shortcuts.action.pasteImage', note: 'shortcuts.note.cliKey' },
       { keys: ['Shift', 'right-click'], action: 'shortcuts.action.terminalMenu', note: 'shortcuts.note.terminalMenu' }
     ]

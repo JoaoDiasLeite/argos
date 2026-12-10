@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { McpServer } from '../types'
 import './views.css'
 import './McpView.css'
@@ -6,6 +6,8 @@ import { useT } from '../i18n'
 import { rich } from '../lib/t-rich'
 import LoadError from '../components/LoadError'
 import { loadErrorCause } from '../lib/load-error-pure'
+import { useModalA11y } from '../hooks/useModalA11y'
+import { backdropClose } from '../lib/backdrop-close'
 
 export default function McpView() {
   const t = useT()
@@ -17,6 +19,9 @@ export default function McpView() {
   const [changeError, setChangeError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
+  // The card whose Remove was clicked once: removing a server edits the user's config, so it takes a second click.
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   // add-form state
   const [name, setName] = useState('')
@@ -61,6 +66,7 @@ export default function McpView() {
   }
 
   const remove = async (s: McpServer) => {
+    setConfirmRemove(null)
     try {
       setServers(await window.electronAPI.mcpRemove(s.name))
       setChangeError(null)
@@ -68,6 +74,8 @@ export default function McpView() {
       setChangeError(t('mcp.changeFailed', { error: loadErrorCause(e) }))
     }
   }
+
+  useModalA11y(dialogRef, resetForm, { enabled: adding })
 
   return (
     <div className="view">
@@ -113,18 +121,37 @@ export default function McpView() {
                   {s.needsAuth && <span className="chip warn">{t('mcp.chip.authNeeded')}</span>}
                   <div className="mcp-card-spacer" />
                   {s.scope === 'global' && s.source === 'local' && (
-                    <button className="btn-text danger" onClick={(e) => { e.stopPropagation(); remove(s) }}>
-                      {t('mcp.remove')}
-                    </button>
+                    confirmRemove === key ? (
+                      <>
+                        <button className="btn-text" onClick={(e) => { e.stopPropagation(); setConfirmRemove(null) }}>
+                          {t('common.cancel')}
+                        </button>
+                        <button className="btn-text danger" onClick={(e) => { e.stopPropagation(); remove(s) }}>
+                          {t('mcp.removeConfirm')}
+                        </button>
+                      </>
+                    ) : (
+                      <button className="btn-text danger" onClick={(e) => { e.stopPropagation(); setConfirmRemove(key) }}>
+                        {t('mcp.remove')}
+                      </button>
+                    )
                   )}
-                  <svg
-                    width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    strokeWidth="2" strokeLinecap="round"
-                    style={{ transform: expanded === key ? '' : 'rotate(-90deg)', transition: 'transform 0.15s', color: 'var(--text-2)' }}
-                    aria-hidden="true"
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-expanded={expanded === key}
+                    aria-label={`${s.name}: ${t('mcp.details')}`}
+                    onClick={(e) => { e.stopPropagation(); setExpanded(expanded === key ? null : key) }}
                   >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
+                    <svg
+                      width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      strokeWidth="2" strokeLinecap="round"
+                      style={{ transform: expanded === key ? '' : 'rotate(-90deg)', transition: 'transform 0.15s', color: 'var(--text-2)' }}
+                      aria-hidden="true"
+                    >
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
                 </div>
                 <div className="mcp-card-summary">
                   {s.command ? <code>{s.command} {(s.args ?? []).join(' ')}</code> : s.url ? <code>{s.url}</code> : <span className="muted">{t('mcp.noTransport')}</span>}
@@ -141,8 +168,8 @@ export default function McpView() {
       </div>
 
       {adding && (
-        <div className="modal-backdrop" onClick={resetForm}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t('mcp.add.title')} {...backdropClose(resetForm)}>
+          <div className="modal" ref={dialogRef}>
             <div className="modal-header">
               <h3>{t('mcp.add.title')}</h3>
               <button className="icon-btn" onClick={resetForm} aria-label={t('common.close')}>

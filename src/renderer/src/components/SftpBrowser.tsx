@@ -364,7 +364,7 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
         </div>
       )}
 
-      {error && <p className="fb-error">{error}</p>}
+      {error && <p className="fb-error" role="alert">{error}</p>}
       {uploading && <p className="fb-status">{t('remote.sftp.uploading')}</p>}
 
       <div

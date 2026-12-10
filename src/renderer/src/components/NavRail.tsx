@@ -241,7 +241,7 @@ function NavRail({
 }: Props) {
   const t = useT()
   return (
-    <div className="nav-rail">
+    <nav className="nav-rail" aria-label={t('sidebar.nav.label')}>
       <div className="nav-items">
         {[...orderedRail(order).filter((entry) => !hidden?.includes(entry.id)), ...(assistantOn ? [ASSISTANT_ENTRY] : [])].map((entry: ShownEntry) => {
           if (entry.kind === 'single') {
@@ -249,6 +249,7 @@ function NavRail({
               <button
                 key={entry.view}
                 className={`nav-item ${view === entry.view ? 'active' : ''}`}
+                aria-current={view === entry.view ? 'page' : undefined}
                 onClick={() => onChange(entry.view)}
                 title={
                   entry.view === 'chat' && view === 'chat'
@@ -269,7 +270,7 @@ function NavRail({
                   </span>
                 )}
                 {entry.view === 'assistant' && assistantNeedsYou && (
-                  <span className="nav-item-badge warn live" aria-label={t('sidebar.nav.assistantWaiting')}>
+                  <span className="nav-item-badge warn live" role="status" aria-label={t('sidebar.nav.assistantWaiting')}>
                     !
                   </span>
                 )}
@@ -281,6 +282,7 @@ function NavRail({
                 {entry.view === 'home' && attentionCount > 0 && (
                   <span
                     className="nav-item-badge warn"
+                    role="status"
                     aria-label={plural(t, 'sidebar.nav.approvalsWaiting', attentionCount)}
                   >
                     {attentionCount}
@@ -303,6 +305,7 @@ function NavRail({
             <button
               key={group.key}
               className={`nav-item ${active ? 'active' : ''}`}
+              aria-current={active ? 'page' : undefined}
               onClick={onClickGroup}
               title={t(group.label)}
             >
@@ -313,6 +316,7 @@ function NavRail({
               {group.key === 'servers' && (serverSessionCount > 0 || opsRunningCount > 0) && (
                 <span
                   className={`nav-item-badge${opsRunningCount > 0 ? (opsNeedsYou ? ' warn live' : ' live') : ''}`}
+                  role={opsNeedsYou ? 'status' : undefined}
                   aria-label={[
                     serverSessionCount > 0
                       ? plural(t, 'sidebar.nav.openSessions', serverSessionCount)
@@ -341,6 +345,7 @@ function NavRail({
       <div className="nav-bottom">
         <button
           className={`nav-item ${view === 'settings' ? 'active' : ''}`}
+          aria-current={view === 'settings' ? 'page' : undefined}
           onClick={onSettings}
           title={t('sidebar.nav.settings')}
         >
@@ -351,7 +356,7 @@ function NavRail({
           <span className="nav-item-label">{t('sidebar.nav.settings')}</span>
         </button>
       </div>
-    </div>
+    </nav>
   )
 }
 

@@ -66,7 +66,8 @@ const projects: Record<keyof typeof en, string> = {
     'Nada neste projeto contém “{query}”. A pesquisa no topo procura em todo o lado, incluindo chamadas de ferramentas.',
   'sessions.noTagsAll': 'Nenhuma sessão tem todas essas etiquetas.',
   'sessions.noTagsAny': 'Nenhuma sessão tem alguma dessas etiquetas.',
-  'sessions.msgs': '{n} msgs',
+  'sessions.msgs.one': '{n} mensagem',
+  'sessions.msgs.other': '{n} mensagens',
 
   'actions.archive': 'Arquivar projeto',
   'actions.unarchive': 'Desarquivar projeto',
