@@ -88,14 +88,14 @@ export function useTerminalChatSync({
           : undefined
       const nameFromPreview =
         !transcript.title && s.name === NEW_CHAT_NAME && transcript.preview ? transcript.preview : undefined
-      const length = transcript.messages.length
+      const length = transcript.messageCount
       const { grew, mark } = transcriptGrowth(transcriptLengthRef.current.get(s.id), length, true)
       if (mark !== undefined) transcriptLengthRef.current.set(s.id, mark)
-      const lastAt = transcript.messages[length - 1]?.timestamp
+      const lastAt = transcript.lastTimestamp
       const movedAt = lastAt && lastAt > s.updatedAt ? lastAt : undefined
       const sessionIdChanged = s.claudeSessionId !== sessionId
-      // The last turn's text, on one line, for Home's "Pick up" rows.
-      const lastText = (transcript.messages[length - 1]?.text ?? '').replace(/\s+/g, ' ').trim()
+      // The last turn's text, already on one line, for Home's "Pick up" rows.
+      const lastText = transcript.lastText
       const preview = lastText.length > 120 ? `${lastText.slice(0, 119).trimEnd()}…` : lastText
       const previewChanged = preview !== (s.preview ?? '')
       const markUnread = grew && !s.unread && !seenIdsRef.current.has(s.id)

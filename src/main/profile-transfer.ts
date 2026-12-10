@@ -94,11 +94,13 @@ import {
   decryptSecrets,
   defaultExportName,
   encryptSecrets,
-  fileEntry,
+  FILE_PIECE_BYTES,
   importedFolders,
   isRemoteChat,
   isTranscriptRel,
   makePathRemapper,
+  MAX_BUNDLE_LINE_CHARS,
+  measureFileLine,
   mergeAccountGroup,
   mergeAssistantDay,
   mergeAssistantFacts,
@@ -555,13 +557,34 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
         ...(names ? { threadNames: names } : {})
       })
       for (const f of pf.files) {
-        let buf: Buffer
+        let handle: fs.promises.FileHandle
         try {
-          buf = await fs.promises.readFile(f.abs)
+          handle = await fs.promises.open(f.abs, 'r')
         } catch {
           continue // unreadable transcript: left behind rather than failing the export
         }
-        await writer.write({ type: 'file', project: index, ...fileEntry(f.rel, buf) })
+        try {
+          // Both passes read up to the size seen now, through the one handle: a live
+          // transcript keeps growing, and the line must carry the bytes that were measured.
+          let size: number
+          let measured: { utf8: boolean; chars: number }
+          try {
+            size = (await handle.stat()).size
+            measured = await measureFileLine(index, f.rel, filePieces(handle, size))
+          } catch {
+            continue // unreadable: left behind, as above
+          }
+          // A line no version could import is not written (the newline is not part of it).
+          if (measured.chars - 1 > MAX_BUNDLE_LINE_CHARS) {
+            console.warn(`[profile] ${f.rel} is too large for a profile file, left behind`)
+            continue
+          }
+          // Once the line has started, a read failure can no longer leave the file behind:
+          // the export fails instead of writing half a line.
+          await writer.writeFile(index, f.rel, filePieces(handle, size), measured.utf8)
+        } finally {
+          await handle.close().catch(() => undefined)
+        }
       }
     }
 
@@ -591,11 +614,24 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
   }
 }
 
+/** The first `size` bytes of an open file, in pieces, read from the start each time. */
+async function* filePieces(handle: fs.promises.FileHandle, size: number): AsyncGenerator<Buffer> {
+  let pos = 0
+  while (pos < size) {
+    const buf = Buffer.allocUnsafe(Math.min(FILE_PIECE_BYTES, size - pos))
+    const { bytesRead } = await handle.read(buf, 0, buf.length, pos)
+    if (bytesRead === 0) throw new Error('file shrank while it was exported')
+    pos += bytesRead
+    yield bytesRead === buf.length ? buf : buf.subarray(0, bytesRead)
+  }
+}
+
 // ─── Import: reading and planning ─────────────────────────────────────────────
 
 function bundleErrorText(e: unknown, file: string): string {
   if (e instanceof BundleError) {
     if (e.code === 'unsupported-version') return t('main.profile.error.version', { version: String(e.version ?? '?') })
+    if (e.code === 'too-large') return t('main.profile.error.tooLarge')
     return t(e.code === 'not-argos' ? 'main.profile.error.notArgos' : 'main.profile.error.corrupt')
   }
   return t('main.profile.error.read', { path: file, error: errMsg(e) })
