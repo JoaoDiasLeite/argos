@@ -50,6 +50,7 @@ import { isBuiltinRunbookPath, isRunId, parseIntervention, type OpsIntervention 
 import type { requestOpsOperator, requestOpsSecret, requestToolApproval } from './ops-prompts'
 import { currentLanguage, t } from './i18n'
 import { notifyCompanion, send } from './main-window'
+import { writePromptFile } from './prompt-files'
 
 export interface OpsIpcDeps {
   /** The prompts a run waits on (ops-prompts.ts). */
@@ -749,18 +750,15 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
   // A terminal can only be typed into one line at a time (raw "\n" is not bracketed paste
   // on ConPTY), so a long prompt — the standup's board and history — is written to a file
   // under userData/prompts and the terminal is told to read it. One file per session,
-  // overwritten on each use; nothing else reads the folder.
+  // overwritten on each use; nothing else reads the folder, and old files are removed
+  // (prompt-files.ts).
   ipcMain.handle(
     'prompts:write',
     async (_, sessionId: string, text: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> => {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return { ok: false, error: t('main.ipc.prompts.invalidSessionId') }
       if (typeof text !== 'string' || text.length > 512 * 1024) return { ok: false, error: t('main.ipc.prompts.textInvalid') }
       try {
-        const dir = path.join(app.getPath('userData'), 'prompts')
-        await fs.promises.mkdir(dir, { recursive: true })
-        const file = path.join(dir, `${sessionId}.md`)
-        await fs.promises.writeFile(file, text, 'utf8')
-        return { ok: true, path: file }
+        return { ok: true, path: await writePromptFile(sessionId, text) }
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }

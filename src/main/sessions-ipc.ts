@@ -82,13 +82,19 @@ export function registerSessionsIpc(): void {
   })
 
   ipcMain.handle('session:save', (_, session: unknown) => {
-    const s = session as { id: string }
-    if (typeof s.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(s.id) || s.id.length === 0 || s.id.length > 128) {
+    const s = session as { id?: unknown } | null
+    if (!s || typeof s.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(s.id) || s.id.length === 0 || s.id.length > 128) {
       return { success: false, reason: 'invalid-id' }
     }
     const filename = path.join(sessionsDir(), `${s.id}.json`)
-    fs.writeFileSync(`${filename}.tmp`, JSON.stringify(session, null, 2))
-    fs.renameSync(`${filename}.tmp`, filename)
+    // A full disk or a locked file is an answer, not a rejection: most callers do not wait for
+    // it, and the periodic save shows it.
+    try {
+      fs.writeFileSync(`${filename}.tmp`, JSON.stringify(session, null, 2))
+      fs.renameSync(`${filename}.tmp`, filename)
+    } catch {
+      return { success: false, reason: 'write-failed' }
+    }
     // Keep the "Recent projects" Jump List current. Debounced inside refreshJumpList,
     // so a burst of saves only rebuilds once.
     if (process.platform !== 'darwin') refreshJumpList()

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { registersIpc } from './ipc-registration-pure'
+import { registersIpc, startupRole } from './ipc-registration-pure'
 import { NOTIFY_FLAG, NOTIFY_SHOW_FLAG, encodeNotifyPayload, notifyHookMode } from './notify-hook-pure'
 import { OPS_MCP_FLAG } from './ops-relay'
 
@@ -33,5 +33,25 @@ describe('registersIpc', () => {
 
   it('does not register in the ops MCP relay', () => {
     expect(registersFor([EXE, OPS_MCP_FLAG])).toBe(false)
+  })
+})
+
+describe('startupRole', () => {
+  const roleFor = (argv: string[], gotLock: boolean): string => startupRole(notifyHookMode(argv), argv.includes(OPS_MCP_FLAG), gotLock)
+
+  it('runs the startup only in the launch that holds the lock', () => {
+    expect(roleFor([EXE], true)).toBe('app')
+    expect(roleFor([EXE, '--hidden'], true)).toBe('app')
+  })
+
+  it('runs nothing of it in a second launch that lost the lock', () => {
+    expect(roleFor([EXE], false)).toBe('duplicate')
+    expect(roleFor([EXE, '--toggle'], false)).toBe('duplicate')
+  })
+
+  it('keeps the hook roles and the relay to their own job, lock or not', () => {
+    expect(roleFor([EXE, NOTIFY_FLAG], false)).toBe('hook')
+    expect(roleFor([EXE, OPS_MCP_FLAG], false)).toBe('ops-relay')
+    expect(roleFor([EXE, OPS_MCP_FLAG], true)).toBe('ops-relay')
   })
 })

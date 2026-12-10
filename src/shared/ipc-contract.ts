@@ -1546,6 +1546,10 @@ export interface OpsRunListItem {
   hypotheses?: number
   /** Hypotheses still open when the run ended. */
   openHypotheses?: number
+  /** Actions the model noted (now or later): what is left to do after it. */
+  followUps?: number
+  /** Operator requests never answered, or declined (a stopped run declines its open ones). */
+  unansweredAsks?: number
 }
 
 /**
@@ -1954,8 +1958,6 @@ export interface NotifyHookInstallResult extends NotifyHookInfo {
 /** What the preload exposes as `window.electronAPI` (src/preload/index.ts). */
 export interface ElectronAPI {
   platform: string
-  // Notifications
-  notify: (title: string, body: string) => Promise<{ shown: boolean }>
   setZoom: (factor: number) => Promise<number>
 
   // Auto-update
@@ -1980,7 +1982,7 @@ export interface ElectronAPI {
 
   // Tray / quick-launcher overlay — events received by the MAIN window
   onNewChat: (cb: (folderPath?: string) => void) => () => void
-  onOverlayPrompt: (cb: (payload: { prompt: string; quick?: boolean }) => void) => () => void
+  onOverlayPrompt: (cb: (payload: { prompt: string }) => void) => () => void
   onOpenSession: (cb: (sessionId: string) => void) => () => void
   onOpenCcSession: (cb: (target: CcSessionTarget) => void) => () => void
   notifyHookInfo: () => Promise<NotifyHookInfo>
@@ -2028,7 +2030,11 @@ export interface ElectronAPI {
 
   // Provider accounts (multiple Codex / Gemini logins)
   providerAccountsList: (provider: AgentProvider) => Promise<ProviderAccountList>
-  providerAccountsAdd: (provider: AgentProvider, name: string) => Promise<ProviderAccountStatus>
+  /** The account as stored: its login state comes with the next list. */
+  providerAccountsAdd: (
+    provider: AgentProvider,
+    name: string
+  ) => Promise<Pick<ProviderAccountStatus, 'id' | 'name' | 'provider' | 'configDir' | 'isDefault'>>
   providerAccountsRename: (provider: AgentProvider, id: string, name: string) => Promise<ProviderAccountList>
   providerAccountsRemove: (provider: AgentProvider, id: string) => Promise<ProviderAccountList>
   providerAccountsSetDefault: (provider: AgentProvider, id: string) => Promise<ProviderAccountList>
@@ -2138,8 +2144,6 @@ export interface ElectronAPI {
   onAssistantPresence: (cb: (presence: AssistantPresence) => void) => () => void
   /** The counts for the suggested questions and the morning line; null while the gate is off. */
   assistantGlance: () => Promise<AssistantGlance | null>
-  /** Shows the summon window, or hides it when it shows (the orb's click). */
-  assistantSummonToggle: () => void
   /** Hides the summon window (Escape, or after opening the main one). */
   assistantSummonHide: () => void
   /** Hides the summon window and brings the main window up on the assistant view. */
@@ -2743,7 +2747,7 @@ export interface ElectronAPI {
 
   // Sessions
   listSessions: () => Promise<Session[]>
-  saveSession: (session: Session) => Promise<{ success: boolean }>
+  saveSession: (session: Session) => Promise<{ success: boolean; reason?: 'invalid-id' | 'write-failed' }>
   deleteSession: (id: string) => Promise<{ success: boolean }>
   /** What the startup migration of pre-2.0 chats did (null before it ever ran), and
    *  the folder their Markdown transcripts are in. */

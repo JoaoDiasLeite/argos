@@ -39,6 +39,9 @@ const main: Record<keyof typeof en, string> = {
   'notify.trayHint.body':
     'A aplicação continua em execução na área de notificação. Utiliza o ícone para a reabrir ou para sair.',
 
+  'startupFailed.title': 'O Argos não conseguiu arrancar',
+  'startupFailed.body': 'Algo correu mal enquanto o Argos arrancava. O que aconteceu está em {path}.',
+
   'quitGuard.title': 'Sair do Argos?',
   'quitGuard.runs.one': '{n} intervenção está a decorrer em {servers}.',
   'quitGuard.runs.other': '{n} intervenções estão a decorrer em {servers}.',
