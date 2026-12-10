@@ -74,6 +74,9 @@ export default {
   'session.noAnswer': 'No answer within {seconds} s',
   'session.ledgerUnavailable': 'The intervention ledger is unavailable, so the intervention did not start: {error}',
   'session.startFailed': 'Could not start the intervention: {error}',
+  'sudo.prompt': 'sudo on {host} needs a password for: {command}. It is kept in memory for this intervention only and never written to the audit log.',
+  'sudo.promptRefused':
+    'sudo on {host} refused the password given before. Check it and type it again for: {command}. If it is refused once more, it is not asked again in this intervention.',
 
   'plan.noCommand': 'the step names no command, so the gate cannot judge it yet',
   'plan.noHost': 'the step names no server',

@@ -121,7 +121,7 @@ async function start(
   ask?: OpsAskFn,
   extra: { plan?: boolean; askSecret?: OpsAskSecretFn } & Pick<
     OpsSessionOptions,
-    'scope' | 'task' | 'ticket' | 'client' | 'parentRunId' | 'syslog' | 'askOperator' | 'onLedgerError'
+    'scope' | 'task' | 'ticket' | 'client' | 'parentRunId' | 'syslog' | 'askOperator' | 'onLedgerError' | 'onHostUnreachable' | 'by'
   > = {}
 ): Promise<{
   fake: FakeBackend
@@ -147,7 +147,9 @@ async function start(
     ...(extra.parentRunId !== undefined ? { parentRunId: extra.parentRunId } : {}),
     ...(extra.syslog ? { syslog: extra.syslog } : {}),
     ...(extra.askOperator ? { askOperator: extra.askOperator } : {}),
-    ...(extra.onLedgerError ? { onLedgerError: extra.onLedgerError } : {})
+    ...(extra.onLedgerError ? { onLedgerError: extra.onLedgerError } : {}),
+    ...(extra.onHostUnreachable ? { onHostUnreachable: extra.onHostUnreachable } : {}),
+    ...(extra.by ? { by: extra.by } : {})
   })
   if (!r.ok) throw new Error(r.error)
   if (extra.plan !== false) r.ctx.planApproved = true
@@ -854,6 +856,42 @@ describe('sudo password per run', () => {
     expect(asked).toEqual([])
     expect(hostCalls(fake)).toHaveLength(1)
     expect(await kinds()).not.toContain('sudo.password-supplied')
+  })
+
+  it('says the last password was refused when it asks again, and stops asking after two refusals', async () => {
+    const prompts: string[] = []
+    // sudo refuses every password: the -S form fails the way a wrong one does.
+    const { fake, call } = await start(
+      { exec: () => ({ exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) },
+      async () => ({ allow: true }),
+      { askSecret: async (req) => (prompts.push(req.prompt), 'wrong') }
+    )
+    await call('run', RELOAD)
+    await call('run', RELOAD)
+    expect(prompts).toHaveLength(2)
+    expect(prompts[0]).toContain('needs a password')
+    expect(prompts[1]).toContain('refused the password given before')
+    const before = hostCalls(fake).length
+    const third = await call('run', RELOAD)
+    expect(prompts).toHaveLength(2)
+    expect(third.isError).toBe(true)
+    expect(third.text).toContain('it is not asked again')
+    // Only the plain attempt went out: no password to retry with.
+    expect(hostCalls(fake).length - before).toBe(1)
+  })
+
+  it('a password sudo takes clears the count of refused ones', async () => {
+    const prompts: string[] = []
+    let right = false
+    const { call } = await start(
+      { exec: (argv) => (argv[1] === '-S' && right ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) },
+      async () => ({ allow: true }),
+      { askSecret: async (req) => (prompts.push(req.prompt), right ? 'good' : 'wrong') }
+    )
+    await call('run', RELOAD)
+    right = true
+    expect((await call('run', RELOAD)).isError).toBe(false)
+    expect(prompts[1]).toContain('refused the password given before')
   })
 
   it('a declined prompt returns the failure with a note and does not retry', async () => {
@@ -1758,6 +1796,16 @@ describe('ops session: reveal of client data', () => {
     expect(hostCalls(no.fake)).toEqual([])
   })
 
+  it('shows client data as the script printed it only on the approved reveal, masked otherwise', async () => {
+    withMaskingScript()
+    const { call } = await start({ exec: () => ({ stdout: 'ana@cm-exemplo.invalid' }) }, async () => ({ allow: true }))
+    const masked = await call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'] })
+    expect(masked.text).toContain('***@cm-exemplo.invalid')
+    const revealed = await call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })
+    expect(revealed.text).toContain('ana@cm-exemplo.invalid')
+    expect(revealed.text).not.toContain('replaced with')
+  })
+
   it('a reveal that reaches the handler without the operator never runs revealed', async () => {
     withMaskingScript()
     const { fake, session } = await start()
@@ -1765,5 +1813,64 @@ describe('ops session: reveal of client data', () => {
     const direct = await session.tools.script({ hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })
     expect(direct.isError).toBe(true)
     expect(hostCalls(fake)).toEqual([])
+  })
+})
+
+describe('a server that becomes unreachable mid-run', () => {
+  it('tells the operator once per server, and again only after it answered in between', async () => {
+    let down = true
+    const told: string[] = []
+    const { call } = await start(
+      { exec: () => (down ? { ok: false, exitCode: null, stdout: '', stderr: '', error: 'read ECONNRESET' } : { stdout: 'ok' }) },
+      undefined,
+      { onHostUnreachable: (host) => told.push(host) }
+    )
+    const first = await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(first.text).toContain('server is down or unreachable')
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(told).toEqual(['web-01'])
+    down = false
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    down = true
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(told).toEqual(['web-01', 'web-01'])
+  })
+
+  it('a command that fails on its own is not a connection failure', async () => {
+    const told: string[] = []
+    const { call } = await start({ exec: () => ({ exitCode: 1, stderr: 'No such file or directory' }) }, undefined, { onHostUnreachable: (h) => told.push(h) })
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(told).toEqual([])
+  })
+})
+
+describe('who ran an intervention', () => {
+  it('is recorded on run.start when given, and absent otherwise', async () => {
+    const by = { operator: 'ops-user', machine: 'laptop-01', app: '9.9.9' }
+    await start({}, undefined, { by })
+    const l = await lines()
+    expect(l[0].event).toMatchObject({ kind: 'run.start', by })
+  })
+})
+
+describe('what a server returns, as the model reads it', () => {
+  it('masks secrets and personal data in a command output and in the ledger, and says so', async () => {
+    const out = 'user=ana@cm-exemplo.invalid password=FAKE-out-0001'
+    const { call } = await start({ exec: () => ({ stdout: out }) })
+    const res = await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(res.text).not.toContain('FAKE-out-0001')
+    expect(res.text).not.toContain('ana@')
+    expect(res.text).toContain('***@cm-exemplo.invalid')
+    expect(res.text).toContain('replaced with ***')
+    const raw = fs.readdirSync(ledgerDir).map((f) => fs.readFileSync(path.join(ledgerDir, f), 'utf-8')).join('')
+    expect(raw).not.toContain('FAKE-out-0001')
+    expect(raw).not.toContain('ana@')
+  })
+
+  it('leaves an output with nothing to mask as it was, with no note', async () => {
+    const { call } = await start({ exec: () => ({ stdout: ' 10:00:00 up 3 days,  load average: 0.10' }) })
+    const res = await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(res.text).toContain('load average: 0.10')
+    expect(res.text).not.toContain('replaced with')
   })
 })

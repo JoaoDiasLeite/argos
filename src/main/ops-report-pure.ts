@@ -169,6 +169,7 @@ export function renderInternalReport(summary: OpsRunSummary): string {
   out.push(`- Started: ${s.startedAt}`)
   out.push(`- Ended: ${s.endedAt ?? 'not recorded'}`)
   out.push(`- Model: ${s.model}`)
+  out.push(`- Run by: ${s.by ? `${s.by.operator} on ${s.by.machine}, Argos ${s.by.app}` : 'not recorded'}`)
   out.push(`- Cost: ${s.costUsd === undefined ? 'not recorded' : `$${s.costUsd.toFixed(4)}`}`)
   const outcome =
     s.ok === undefined ? 'unknown (no run.end)' : s.aborted ? 'aborted' : s.ok ? 'ok' : 'failed'

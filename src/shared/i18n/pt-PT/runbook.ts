@@ -70,6 +70,9 @@ const runbook: Record<keyof typeof en, string> = {
   'session.unreachable': '{host} não está acessível. A VPN está ligada? {error}',
   'session.noAnswer': 'Sem resposta em {seconds} s',
   'session.ledgerUnavailable': 'O registo de auditoria de intervenções não está disponível, por isso a intervenção não começou: {error}',
+  'sudo.prompt': 'O sudo em {host} precisa de uma palavra-passe para: {command}. Fica só em memória durante esta intervenção e nunca é escrita no registo de auditoria.',
+  'sudo.promptRefused':
+    'O sudo em {host} recusou a palavra-passe dada antes. Confirma-a e escreve-a de novo para: {command}. Se for recusada outra vez, não é pedida de novo nesta intervenção.',
   'session.startFailed': 'Não foi possível iniciar a intervenção: {error}',
 
   'plan.noCommand': 'o passo não indica nenhum comando, por isso a gate ainda não o pode avaliar',

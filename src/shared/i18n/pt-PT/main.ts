@@ -54,6 +54,10 @@ const main: Record<keyof typeof en, string> = {
   'opsLedger.failed.body':
     '{error}. Enquanto não for possível escrever, a intervenção não corre nenhum comando novo; um comando que já correu fica assinalado no resultado como ausente do registo.',
 
+  'opsUnreachable.title': 'O servidor {host} não está acessível',
+  'opsUnreachable.body':
+    'A ligação a {host} falhou durante a intervenção: o servidor está em baixo ou a VPN está desligada. Um comando que estava a correr pode ou não ter terminado: confirma antes de o correres de novo.',
+
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
   'sshTrust.changed.title': 'A chave SSH do servidor foi alterada',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) apresentou uma chave do servidor diferente. Por agora, a ligação fica recusada.',

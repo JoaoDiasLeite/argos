@@ -112,6 +112,30 @@ describe.skipIf(!bash)('built-in masking scripts, run by bash', () => {
         expect(out).not.toContain('argos-reveal')
       }
     })
+
+    it("gives a plan's row estimates only as their order of magnitude, hides its costs, in every format, and is exact with reveal", { timeout: 60_000 }, () => {
+      const plan = (n: number): string =>
+        [
+          `Seq Scan on users  (cost=0.00..${n / 100 + 35} rows=${n} width=36)`,
+          `  "Plan Rows": ${n},`,
+          `  "Total Cost": ${n / 100 + 35},`,
+          `  Plan Rows: ${n}`,
+          `<Plan-Rows>${n}</Plan-Rows>`
+        ].join('\n')
+      const explain = (n: number, reveal = false): string =>
+        runScript(host({ plan: plan(n) }), 'pg-query.sh', read('pg-query.sh'), ['smile', 'explain select * from users'], reveal)
+      const a = explain(23)
+      // The costs go too: the gap between two of them gives the estimate back.
+      expect(a).toContain('(cost=? rows=[11 to 100] width=36)')
+      expect(a).toContain('"Total Cost": ?,')
+      expect(a).toContain('"Plan Rows": [11 to 100],')
+      expect(a).toContain('Plan Rows: [11 to 100]')
+      expect(a).toContain('<Plan-Rows>[11 to 100]</Plan-Rows>')
+      expect(a).not.toMatch(/\b23\b/)
+      // Within a band the whole output is the same.
+      expect(explain(57)).toBe(a)
+      expect(explain(23, true)).toContain('rows=23 width=36')
+    })
   })
 
   describe('env-get.sh', () => {

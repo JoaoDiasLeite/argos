@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
+import * as path from 'path'
 import {
   buildExplainPrompt,
   cleanExplanation,
@@ -58,5 +60,21 @@ describe('cleanExplanation', () => {
     expect(cleanExplanation('a\n\n\n\nb')).toBe('a\n\nb')
     expect(cleanExplanation('- `-u nginx` filtra')).toBe('- -u nginx filtra')
     expect(cleanExplanation('x'.repeat(OPS_EXPLAIN_MAX_TEXT + 10))).toHaveLength(OPS_EXPLAIN_MAX_TEXT)
+  })
+})
+
+describe('the explanation run', () => {
+  // The words explained come from the model and the server. The run that explains them is
+  // decided the way the standup's is: on Claude Code, which can be held to no tool, no
+  // settings file and no server, or not at all.
+  const source = readFileSync(path.join(__dirname, 'ops-ipc.ts'), 'utf8')
+  const body = source.slice(source.indexOf('async function explainOpsCommand'), source.indexOf('// ─── Ops from the terminal'))
+
+  it('is decided by decideForgeTextRun and runs only on Claude Code', () => {
+    expect(body).toContain('decideForgeTextRun(')
+    expect(body).toContain("profile: 'headless-reasoning'")
+    expect(body).toMatch(/providerFor\(policy\.model\) !== 'claude'\) return/)
+    expect(body).toContain("getEngine('claude')")
+    expect(body).not.toMatch(/getEngine\((?!'claude')/)
   })
 })

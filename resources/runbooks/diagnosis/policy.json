@@ -727,7 +727,7 @@
     },
     {
       "name": "pg-query.sh",
-      "sha256": "c38573d9621ea7d29233e39389ff05755874a03e1b9934794cc910777af4895f",
+      "sha256": "6bda967574d11ad03495f9012cb478490c9f67d3aeaf3e2cdd8905d0d1d53641",
       "hosts": [
         "todos"
       ],
