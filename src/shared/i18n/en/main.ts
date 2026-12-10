@@ -41,6 +41,9 @@ export default {
   'notify.trayHint.title': 'Argos is still running',
   'notify.trayHint.body': 'The app keeps running in the system tray. Use the tray icon to reopen or quit.',
 
+  'startupFailed.title': 'Argos could not start',
+  'startupFailed.body': 'Something went wrong while Argos was starting. What happened is in {path}.',
+
   'quitGuard.title': 'Quit Argos?',
   'quitGuard.runs.one': '{n} intervention is running on {servers}.',
   'quitGuard.runs.other': '{n} interventions are running on {servers}.',

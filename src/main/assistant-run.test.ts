@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { FOREIGN_TOOLS_ERROR, runAssistantQuestion, type AssistantRunInput } from './assistant-run'
 import { ASSISTANT_TOOL_IDS, assistantToolId } from './assistant-tools-pure'
 import { assistantAllowedToolIds, proposalToolId } from './assistant-proposals-pure'
@@ -156,7 +156,7 @@ describe('runAssistantQuestion', () => {
   })
 
   it('gives up at the abort even when the engine never yields again', async () => {
-    let release: () => void = () => {}
+    let release: (() => void) | null = null
     const hung: AiEngine = {
       id: 'hung',
       run() {
@@ -172,13 +172,14 @@ describe('runAssistantQuestion', () => {
     }
     const i = input(hung)
     const pending = runAssistantQuestion(i)
-    await new Promise((r) => setTimeout(r, 10))
+    // Abort once the engine is really stuck, not after a guess at how long that takes.
+    await vi.waitFor(() => expect(release).not.toBeNull())
     i.abort.abort('stopped')
     const out = await pending
     expect(out.aborted).toBe(true)
     expect(out.error).toBeUndefined()
     expect(out.foreign).toBeUndefined()
-    release()
+    release!()
   })
 
   it('does not start waiting on an abort that already happened', async () => {

@@ -211,6 +211,12 @@ export function wantsForce(opts: unknown): boolean {
  *  `user@host's password:` check. */
 export type SendSecretHost = SecretSource & PromptSelf
 
+/** What lights "Send password" as asked for: a prompt that says what it wants. A bare
+ *  `Password:` does not (decideSecretSend asks before typing into it). */
+export function secretHintFor(match: SecretPromptMatch | null): SecretPromptKind | null {
+  return match && !match.ambiguous ? match.kind : null
+}
+
 export type SecretSendDecision =
   /** Write exactly this to the terminal (the secret, with Enter when a prompt was seen). */
   | { write: string }
@@ -221,7 +227,8 @@ export type SecretSendDecision =
  * remote chats' ssh terminals (terminal.ts) so both apply the same guard:
  *  - one write per terminal per second;
  *  - a prompt on the last line gets the secret it asks for, followed by Enter;
- *  - no prompt: refuse with `no-prompt` and open the force window;
+ *  - no prompt, or a bare `Password:` (which says neither who asks nor for what): refuse with
+ *    `no-prompt` and open the force window;
  *  - a forced send only inside that window, typing the elevation or login password WITHOUT
  *    Enter so a mistake can be erased with Ctrl+U.
  * The caller writes `write` and then calls `guard.noteSent`; nothing here touches a terminal.
@@ -238,8 +245,11 @@ export function decideSecretSend(
   if (!host) return { reason: 'no-secret' }
   // A nested ssh's `user@host's password:` that is not this host is no prompt, so it answers
   // no-prompt and only a confirmed forced send can type into it.
+  // A bare `Password:` is answered only after a confirm, and without Enter: a program, a file
+  // being shown or a model's answer can end on that line as well as su can, and Enter would
+  // run the secret as a command there (into the server's history).
   const match = matchSecretPrompt(tail, { username: host.username, host: host.host })
-  if (match) {
+  if (match && !match.ambiguous) {
     const secret = secretForPrompt(match, host)
     return secret ? { write: secret + '\r' } : { reason: 'no-secret' }
   }

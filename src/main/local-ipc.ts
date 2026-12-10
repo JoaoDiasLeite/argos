@@ -156,12 +156,12 @@ export function registerLocalIpc(): void {
     return result.filePaths[0]
   })
 
-  // Size/binary-guarded text read (same result shape as sftp:read), used by the file editor —
-  // unlike fs:read-file above it never hands back a multi-megabyte or binary blob.
+  // Size/binary-guarded text read (same result shape as sftp:read), used by the file editor:
+  // it never hands back a multi-megabyte or binary blob.
   ipcMain.handle('fs:read-text', (_, filePath: string) => readTextFile(filePath))
 
   // Guarded local-fs mutation IPC — backs the WSL "Connect" file browser (LocalBrowser),
-  // which reads via the existing fs:read-dir/fs:read-file above and writes via these. See
+  // which lists via fs:read-dir and reads via fs:read-text above, and writes via these. See
   // local-fs.ts for the empty-path / filesystem-root guards.
   ipcMain.handle('fs:write-file', (_, filePath: string, content: string) => fsWriteFile(filePath, content))
   ipcMain.handle('fs:mkdir', (_, dirPath: string) => fsMkdir(dirPath))

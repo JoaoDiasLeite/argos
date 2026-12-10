@@ -7,8 +7,10 @@
  * registerOpsPromptsIpc.
  */
 import { ipcMain } from 'electron'
+import { randomUUID } from 'crypto'
 import { hideToast, sendToToast, showToast } from './toast'
-import { flagAttention, mainWindowInactive, send, sendToMainWindow } from './main-window'
+import { flagAttention, mainWindowInactive, send, senderWindowKind, sendToMainWindow } from './main-window'
+import { approvalAnswerAllowed, pendingFor } from './window-trust-pure'
 import type { ApprovalOpsContext } from './ops-session'
 
 export interface OpsPromptsDeps {
@@ -57,10 +59,9 @@ export interface ApprovalDecision {
 // it back (`ops:pending`) instead of leaving the run waiting on a prompt nobody sees.
 export const pendingApprovals = new Map<string, { req: Record<string, unknown>; finish: (d: ApprovalDecision) => void }>()
 
-let approvalSeq = 0
+// Request ids are random: an answer has to name a request the window was actually shown.
 function nextApprovalId(): string {
-  approvalSeq += 1
-  return `appr_${approvalSeq}_${approvalSeq * 2654435761 % 1000000}`
+  return `appr_${randomUUID()}`
 }
 
 export function requestToolApproval(
@@ -97,7 +98,6 @@ export function requestToolApproval(
 // request id. Main window only: a password never goes to the toast. The value lives in
 // the run's memory and is never logged.
 const pendingSecrets = new Map<string, { req: Record<string, unknown>; finish: (value: string | null) => void }>()
-let secretSeq = 0
 
 export function requestOpsSecret(
   appSessionId: string,
@@ -105,8 +105,7 @@ export function requestOpsSecret(
   signal: AbortSignal
 ): Promise<string | null> {
   if (signal.aborted) return Promise.resolve(null)
-  secretSeq += 1
-  const requestId = `secret_${secretSeq}_${Date.now().toString(36)}`
+  const requestId = `secret_${randomUUID()}`
   return new Promise((resolve) => {
     const finish = (value: string | null) => {
       signal.removeEventListener('abort', onAbort)
@@ -128,7 +127,6 @@ export function requestOpsSecret(
 // request id; `askId` is the ledger's id for the same ask. Main window only: the answer
 // is a paste. A stopped run or a closed terminal resolves it as declined.
 export const pendingOperatorAsks = new Map<string, { req: Record<string, unknown>; finish: (output: string | null) => void }>()
-let operatorAskSeq = 0
 
 export function requestOpsOperator(
   appSessionId: string,
@@ -136,8 +134,7 @@ export function requestOpsOperator(
   signal: AbortSignal
 ): Promise<string | null> {
   if (signal.aborted) return Promise.resolve(null)
-  operatorAskSeq += 1
-  const requestId = `operator_${operatorAskSeq}_${Date.now().toString(36)}`
+  const requestId = `operator_${randomUUID()}`
   return new Promise((resolve) => {
     const finish = (output: string | null) => {
       signal.removeEventListener('abort', onAbort)
@@ -168,39 +165,42 @@ export function requestOpsOperator(
 export function registerOpsPromptsIpc(d: OpsPromptsDeps): void {
   deps = d
 
-  ipcMain.handle(
-    'agent:approval-response',
-    (
-      _,
-      payload: { approvalId: string; allow: boolean; updatedInput?: Record<string, unknown>; stop?: boolean; skipSteps?: unknown }
-    ) => {
-      const resolver = pendingApprovals.get(payload.approvalId)?.finish
-      if (resolver) {
-        pendingApprovals.delete(payload.approvalId)
-        resolver({
-          allow: payload.allow,
-          updatedInput: payload.updatedInput,
-          // Only whole numbers get through; the session drops any that name no skippable step.
-          ...(payload.allow === true && Array.isArray(payload.skipSteps)
-            ? { skipSteps: payload.skipSteps.filter((i): i is number => Number.isInteger(i)) }
-            : {}),
-          // A stop is always a deny, whatever else the payload says.
-          ...(payload.stop === true ? { stop: true, allow: false } : {})
-        })
-      }
-      // Whoever answered (main-window modal OR toast), tell both UIs to drop it.
-      resolveApprovalEverywhere(payload.approvalId)
-      return { ok: true }
+  // Answered by the main window, or by the toast for an approval it is showing. Anything else
+  // (a malformed payload, another window) changes nothing, not even the other UIs' queues.
+  ipcMain.handle('agent:approval-response', (e, raw: unknown) => {
+    const payload = raw as { approvalId?: unknown; allow?: unknown; updatedInput?: Record<string, unknown>; stop?: unknown; skipSteps?: unknown } | null
+    if (!payload || typeof payload !== 'object' || typeof payload.approvalId !== 'string') return { ok: false }
+    if (!approvalAnswerAllowed(senderWindowKind(e.sender), toastApprovals.has(payload.approvalId))) return { ok: false }
+    const resolver = pendingApprovals.get(payload.approvalId)?.finish
+    if (resolver) {
+      pendingApprovals.delete(payload.approvalId)
+      resolver({
+        // Only a real true allows.
+        allow: payload.allow === true,
+        updatedInput: payload.updatedInput,
+        // Only whole numbers get through; the session drops any that name no skippable step.
+        ...(payload.allow === true && Array.isArray(payload.skipSteps)
+          ? { skipSteps: payload.skipSteps.filter((i): i is number => Number.isInteger(i)) }
+          : {}),
+        // A stop is always a deny, whatever else the payload says.
+        ...(payload.stop === true ? { stop: true, allow: false } : {})
+      })
     }
-  )
+    // Whoever answered (main-window modal OR toast), tell both UIs to drop it.
+    resolveApprovalEverywhere(payload.approvalId)
+    return { ok: true }
+  })
 
-  ipcMain.handle('ops:secret-response', (_, payload: { requestId: string; value: string | null }) => {
+  // The main window only: the request never goes anywhere else.
+  ipcMain.handle('ops:secret-response', (e, payload: { requestId: string; value: string | null }) => {
+    if (senderWindowKind(e.sender) !== 'main') return { ok: false }
     const resolver = payload && typeof payload.requestId === 'string' ? pendingSecrets.get(payload.requestId)?.finish : undefined
     if (resolver) resolver(typeof payload.value === 'string' ? payload.value : null)
     return { ok: true }
   })
 
-  ipcMain.handle('ops:operator-response', (_, payload: { requestId: string; output: string | null }) => {
+  ipcMain.handle('ops:operator-response', (e, payload: { requestId: string; output: string | null }) => {
+    if (senderWindowKind(e.sender) !== 'main') return { ok: false }
     const resolver = payload && typeof payload.requestId === 'string' ? pendingOperatorAsks.get(payload.requestId)?.finish : undefined
     if (resolver) resolver(typeof payload.output === 'string' ? payload.output : null)
     return { ok: true }
@@ -208,12 +208,15 @@ export function registerOpsPromptsIpc(d: OpsPromptsDeps): void {
 
   // Every ops prompt still waiting, each exactly as it was sent on its channel. A renderer
   // that reloads (Ctrl+R, a crash, an HMR remount) lost its queues; it pulls them back from
-  // here on mount. `toastApprovalIds` says which approvals the toast window is showing.
-  ipcMain.handle('ops:pending', () => ({
-    approvals: [...pendingApprovals.values()].map((p) => p.req),
-    secrets: [...pendingSecrets.values()].map((p) => p.req),
-    hostSecrets: deps.pendingHostSecretRequests(),
-    operatorAsks: [...pendingOperatorAsks.values()].map((p) => p.req),
-    toastApprovalIds: [...toastApprovals]
-  }))
+  // here on mount. `toastApprovalIds` says which approvals the toast window is showing; the
+  // toast itself gets only those.
+  ipcMain.handle('ops:pending', (e) =>
+    pendingFor(senderWindowKind(e.sender), {
+      approvals: [...pendingApprovals.values()].map((p) => p.req),
+      secrets: [...pendingSecrets.values()].map((p) => p.req),
+      hostSecrets: deps.pendingHostSecretRequests(),
+      operatorAsks: [...pendingOperatorAsks.values()].map((p) => p.req),
+      toastApprovalIds: [...toastApprovals]
+    })
+  )
 }

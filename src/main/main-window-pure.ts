@@ -81,3 +81,31 @@ export function microphoneSettingsUrl(platform: NodeJS.Platform): string | null 
   if (platform === 'win32') return 'ms-settings:privacy-microphone'
   return null
 }
+
+/** Renderer crashes a window reloads from by itself inside CRASH_RELOAD_WINDOW_MS; past that
+ *  it stays as it is, so a page that crashes on load does not reload in a loop. */
+export const CRASH_RELOADS_MAX = 3
+export const CRASH_RELOAD_WINDOW_MS = 60_000
+
+/**
+ * Whether a window whose renderer just went away (Electron's render-process-gone `reason`) is
+ * reloaded, and the reload times to keep. A clean exit is the page closing, not a crash. The
+ * reload matters most to the main window: an ops run may be waiting on an approval only it
+ * shows, and a reloaded page pulls the pending prompts back.
+ */
+export function crashReload(reason: string, earlier: readonly number[], now: number): { reload: boolean; times: number[] } {
+  const recent = earlier.filter((t) => now - t >= 0 && now - t < CRASH_RELOAD_WINDOW_MS)
+  if (reason === 'clean-exit' || recent.length >= CRASH_RELOADS_MAX) return { reload: false, times: recent }
+  return { reload: true, times: [...recent, now] }
+}
+
+/**
+ * Which pop-outs a `terminal:*` event goes to: the terminal it names, or every pop-out when it
+ * names none (`all`). A pop-out shows one chat's terminal, so another terminal's output would
+ * only be cloned into it and dropped there. Null for any other channel: not for pop-outs.
+ */
+export function popoutTerminalTarget(channel: string, payload: unknown): string | 'all' | null {
+  if (!channel.startsWith('terminal:')) return null
+  const id = typeof payload === 'object' && payload !== null ? (payload as { id?: unknown }).id : undefined
+  return typeof id === 'string' && id !== '' ? id : 'all'
+}

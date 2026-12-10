@@ -809,11 +809,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps): AssistantIpcHandle
     })
   })
 
-  // The summon window: shown or hidden (the orb's click, the shortcut), hidden (Escape,
-  // blur), and the way back to the main window on the assistant view.
-  ipcMain.on('assistant:summon-toggle', () => {
-    if (assistantOn()) deps.windows.toggleSummon()
-  })
+  // The summon window hidden (Escape, blur; the orb's click and the shortcut toggle it in
+  // main), and the way back to the main window on the assistant view.
   ipcMain.on('assistant:summon-hide', () => {
     if (assistantOn()) deps.windows.hideSummon()
   })

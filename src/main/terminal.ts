@@ -25,6 +25,7 @@ import {
   LoginHold,
   LOGIN_WINDOW_MS,
   matchSecretPrompt,
+  secretHintFor,
   type HeldWriteSource,
   type LoginStep,
   SecretSendGuard,
@@ -345,7 +346,7 @@ function feedSshOutput(id: string, st: SshSecretState, data: string): void {
   }
   if (st.hold) flushHeld(st, st.hold.output(data, prompt !== null))
   // The hint lights "Send password", which sends this host's own secret: only its prompts.
-  setSecretHint(id, st, matchSecretPrompt(st.tail, st.self)?.kind ?? null)
+  setSecretHint(id, st, secretHintFor(matchSecretPrompt(st.tail, st.self)))
 }
 
 /**
@@ -976,6 +977,7 @@ export async function createTerminal(
       launched.delete(id)
       outputBuffers.delete(id)
       configs.delete(id)
+      terminalInfo.delete(id)
       const t = pendingKills.get(id)
       if (t) {
         clearTimeout(t)
