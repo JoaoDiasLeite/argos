@@ -399,6 +399,23 @@ export function setSizes(
   return { ...state, sizes: next }
 }
 
+/**
+ * The layout once the saved one has been read at startup. A chat opened while the window
+ * was still loading (a folder launch, a New chat) is on screen already: it stays, added
+ * beside the saved panes as "open in a new pane" would add it, and keeps the focus. With
+ * nothing open and nothing saved, `fallbackId` (when given) gets the one pane.
+ */
+export function restoreOver(current: PaneState, saved: PaneState, fallbackId?: string): PaneState {
+  if (current.panes.length > 0) {
+    if (saved.panes.length === 0) return current
+    let next = saved
+    for (const p of current.panes) next = openInNewPane(next, p.sessionId)
+    return current.focused ? setFocus(next, current.focused) : next
+  }
+  if (saved.panes.length > 0 || !fallbackId) return saved
+  return openInFocused(saved, fallbackId)
+}
+
 export function normalize(state: unknown, knownSessionIds: string[]): PaneState {
   // Comes from localStorage: treat everything as potentially hostile and never throw.
   if (typeof state !== 'object' || state === null) {

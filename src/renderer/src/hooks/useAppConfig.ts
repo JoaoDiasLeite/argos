@@ -4,6 +4,7 @@ import { startViewFor, type View } from '../components/NavRail'
 import { setEnabledProviders } from '../lib/cli-providers'
 import { applyTheme, zoomFor } from '../lib/theme'
 import { isUnstarted, provOf, sessionProvider } from '../lib/account-scope'
+import { mergeSavedSessions, runStartup } from '../lib/startup-pure'
 import type { usePanes } from './usePanes'
 
 /** The view the app was on, for "open where I left off" (ui.startView === 'last'). */
@@ -28,21 +29,21 @@ function applyUi(ui: UiPrefs) {
 /**
  * The app's configuration as the main window holds it: login status, the model list and
  * default model, and the UI prefs (applied to this window as they change). Also the
- * mount-time load: saved sessions, auth, accounts, models and config, then the start view
- * and the pane layout, which is why it takes App's session, pane and view setters and the
- * account refreshers.
+ * mount-time load: saved sessions, models and config and the start view, then auth and
+ * accounts, then the pane layout, which is why it takes App's session, pane and view
+ * setters and the account refreshers.
  */
 export function useAppConfig({
   restore,
   setSessions,
-  setActiveId,
+  isPoppedOut,
   setView,
   refreshAccounts,
   refreshProviderAccounts
 }: {
   restore: ReturnType<typeof usePanes>['restore']
   setSessions: Dispatch<SetStateAction<Session[]>>
-  setActiveId: (sessionId: string) => void
+  isPoppedOut: (sessionId: string) => boolean
   setView: Dispatch<SetStateAction<View>>
   refreshAccounts: () => Promise<unknown>
   refreshProviderAccounts: () => Promise<void>
@@ -58,50 +59,56 @@ export function useAppConfig({
     return status
   }, [])
 
-  // Mount: load sessions, auth, models, config
+  // Mount: the saved chats, models and config first, then the login and account reads,
+  // then the pane layout. The chat list and the theme show as soon as the first three are
+  // in (see runStartup): the reads spawn the agent CLIs and can take seconds, and a failed or
+  // slow one must not hold them back or leave them half applied. The panes wait for the
+  // account reads, as they always did, because a restored pane starts its CLI on the
+  // account its chat is bound to, or on that provider's default.
   useEffect(() => {
-    const init = async () => {
-      const [saved, models, config] = await Promise.all([
-        window.electronAPI.listSessions(),
-        window.electronAPI.getModels(),
-        window.electronAPI.getConfig()
-      ])
-      await refreshAuth()
-      await refreshAccounts()
-      await refreshProviderAccounts()
-      setModels(models)
-      setDefaultModel(config.defaultModel)
-      setEnabledProviders(config.providers)
-      setUi(config.ui)
-      applyUi(config.ui)
-      // Where the app opens (Settings → General): Home, Chat or where it was last, and
-      // never a Home the rail no longer shows. Functional, so a deep link that already
-      // moved the view is left alone.
-      let last: string | null = null
-      try {
-        last = localStorage.getItem(LAST_VIEW_KEY)
-      } catch {
-        // Storage unavailable: open as if nothing was remembered.
-      }
-      const start = startViewFor(config.ui.startView, config.ui.hiddenNavItems, config.ui.navOrder, last)
-      if (start !== 'home') setView((v) => (v === 'home' ? start : v))
-      // No auto-created blank draft: with no saved chats the main area shows the
-      // welcome pane until the user explicitly starts one.
-      // Restore whatever pane layout was persisted, filtered to sessions that still
-      // exist. Unconditionally, even with nothing saved: restoring is also what arms
-      // persistence, so skipping it on a first run would leave the layout unsaved for
-      // the whole session.
-      const restored = restore(saved.map((s) => s.id))
-      if (saved.length > 0) {
-        setSessions(saved)
-        // No panes came back (first run, or a wiped/invalid entry) — fall back to the
-        // pre-panes behaviour of just focusing the first saved session.
-        if (restored.panes.length === 0) {
-          setActiveId(saved[0].id)
+    void runStartup({
+      loadSessions: () => window.electronAPI.listSessions(),
+      loadModels: () => window.electronAPI.getModels(),
+      loadConfig: () => window.electronAPI.getConfig(),
+      applyModels: setModels,
+      applyConfig: (config) => {
+        setDefaultModel(config.defaultModel)
+        setEnabledProviders(config.providers)
+        setUi(config.ui)
+        applyUi(config.ui)
+        // Where the app opens (Settings → General): Home, Chat or where it was last, and
+        // never a Home the rail no longer shows. Functional, so a deep link that already
+        // moved the view is left alone.
+        let last: string | null = null
+        try {
+          last = localStorage.getItem(LAST_VIEW_KEY)
+        } catch {
+          // Storage unavailable: open as if nothing was remembered.
         }
-      }
-    }
-    init()
+        const start = startViewFor(config.ui.startView, config.ui.hiddenNavItems, config.ui.navOrder, last)
+        if (start !== 'home') setView((v) => (v === 'home' ? start : v))
+      },
+      // Merged, not replaced: a chat opened while this was loading stays.
+      applySessions: (saved) => setSessions((prev) => mergeSavedSessions(prev, saved)),
+      applyLayout: (saved) => {
+        // No auto-created blank draft: with no saved chats the main area shows the
+        // welcome pane until the user explicitly starts one.
+        // Restore whatever pane layout was persisted, filtered to sessions that still
+        // exist. Unconditionally, even with nothing saved: restoring is also what arms
+        // persistence, so skipping it on a first run would leave the layout unsaved for
+        // the whole session. No panes coming back (first run, or a wiped/invalid entry)
+        // falls back to the first saved chat, unless it is out in a window of its own.
+        const first = saved[0]?.id
+        restore(
+          saved.map((s) => s.id),
+          first && !isPoppedOut(first) ? first : undefined
+        )
+      },
+      accountProbes: [refreshAccounts, refreshProviderAccounts],
+      probes: [refreshAuth],
+      accountWaitMs: 30_000,
+      onError: (step, error) => console.warn(`[startup] ${step} failed:`, error)
+    })
   }, [refreshAuth, refreshAccounts, restore])
 
   // The main process pushes resolved prefs whenever they change — which includes the

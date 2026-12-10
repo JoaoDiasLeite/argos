@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import type { ApprovalRequest, LiveSession, Session } from '../types'
 import { chatTerminalId, sessionIdFromTerminalId } from '../lib/terminal-id'
 import { seedIdSet } from '../lib/seed-merge-pure'
+import { sameLiveSessions } from '../lib/live-sessions-pure'
 import { agyLinkDirty, codexLinkDirty } from '../lib/thread-link-dirty'
 
 /**
@@ -63,13 +64,20 @@ export function useTerminalActivity({
   // CLI sessions by name/source rather than just gating a busy id — same poll, no
   // second timer.
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([])
+  // The last list stored, for the comparison below (the poll closes over the first render).
+  const liveSessionsRef = useRef(liveSessions)
+  liveSessionsRef.current = liveSessions
   useEffect(() => {
     let alive = true
     const poll = async () => {
       try {
         const live = await window.electronAPI.ccLiveSessions()
         if (!alive) return
-        setLiveSessions(live)
+        // Nearly every read repeats the last one, and a new array each time would render the
+        // whole window every few seconds for nothing. An unchanged read still gets its
+        // adoption attempt, which the effect below only makes when the list changes.
+        if (sameLiveSessions(liveSessionsRef.current, live)) tryAdoptRef.current(liveSessionsRef.current)
+        else setLiveSessions(live)
         setLiveBusyIds((prev) => {
           const next = new Set(live.filter((l) => l.status === 'busy').map((l) => l.sessionId))
           // Same-contents check: a fresh Set every few seconds would re-render the whole
@@ -82,10 +90,18 @@ export function useTerminalActivity({
       }
     }
     poll()
+    // Kept running while the window is hidden: what it feeds also reaches other windows (the
+    // assistant's notices of a chat that finished). Chromium already slows a hidden window's
+    // timers, so coming back into view reads at once rather than on the next, late, tick.
     const timer = setInterval(poll, 6000)
+    const onVisible = () => {
+      if (!document.hidden) void poll()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
 
@@ -185,7 +201,9 @@ export function useTerminalActivity({
    * pointing it at someone else's transcript to fix a missing dot.
    */
   const adoptTriedRef = useRef<Map<string, number>>(new Map())
-  useEffect(() => {
+  // Assigned during render so the poll above, registered once, always runs the latest.
+  const tryAdoptRef = useRef<(liveSessions: LiveSession[]) => void>(() => {})
+  tryAdoptRef.current = (liveSessions: LiveSession[]) => {
     if (!liveSessions.length) return
     const claimedBy = (ccId: string | undefined): boolean =>
       !!ccId &&
@@ -222,6 +240,9 @@ export function useTerminalActivity({
     }).catch(() => {
       // Nothing adopted this round; the throttle above decides when to try again.
     })
+  }
+  useEffect(() => {
+    tryAdoptRef.current(liveSessions)
   }, [liveSessions, adoptSessionId])
 
   /**
