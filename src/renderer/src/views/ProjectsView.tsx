@@ -490,6 +490,9 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
    * user was sent to with a list they never asked for.
    */
   const listingSeq = useRef(0)
+  // Set when a deep link widens the account filter, for the filter's effect to leave the
+  // listing to that link (see the effect on `accountFilter`).
+  const deepLinkWidened = useRef(false)
   // Read inside `load`, which captured its closure at mount — by the time the
   // project list arrives, a deep link may have chosen for us.
   const targetRef = useRef(target)
@@ -776,7 +779,13 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
   // group without making it disappear outright — that case is the effect above's job.
   // Here, re-list so the sessions pane (and the header's own count) follow the new
   // scope instead of quietly continuing to show a stale, wider set of sessions.
+  // Not when a deep link widened the filter itself: that link is reading the project it
+  // points at, and a re-list started here would supersede its read (listingSeq) and drop it.
   useEffect(() => {
+    if (deepLinkWidened.current) {
+      deepLinkWidened.current = false
+      return
+    }
     if (!selected) return
     const match = projectGroups.find((g) => g.key === selected.key)
     if (match) selectProject(match)
@@ -895,7 +904,10 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
       // not be able to silently swallow it. Widen back to All when the filtered view
       // would otherwise hide every member of the project it points at.
       const scoped = scopeGroup(group, accountFilter, codexAccounts)
-      if (!scoped) setAccountFilter('all')
+      if (!scoped && accountFilter !== 'all') {
+        deepLinkWidened.current = true
+        setAccountFilter('all')
+      }
       const useGroup = scoped ?? group
       let found = await listGroupSessions(useGroup, false)
       let archived = false

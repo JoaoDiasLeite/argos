@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import type { Session } from '../types'
 import type { useT } from '../i18n'
 import { hasHistory } from '../lib/account-scope'
+import { patchById } from '../lib/session-patch-pure'
 
 /**
  * The chat list: every session, a ref mirroring it for listeners registered once (assigned
@@ -56,14 +57,12 @@ export function useChatSessions(tRef: MutableRefObject<ReturnType<typeof useT>>,
   // Patch a session from the setup pane's config bar (folder, environment) or from the
   // terminal's own activity.
   const patchSession = useCallback((sid: string, patch: Partial<Session>) => {
-    let patched: Session | undefined
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== sid) return s
-        patched = { ...s, ...patch }
-        return patched
-      })
-    )
+    // What is saved below is built from the ref, not from inside the updater, which React
+    // may run after the save line. The ref is moved on at once so a second patch before the
+    // next render builds on this one; the render then sets it to the same state.
+    const { list, patched } = patchById(sessionsRef.current, sid, (s) => ({ ...s, ...patch }))
+    sessionsRef.current = list
+    setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, ...patch } : s)))
     // Saved at once rather than on the next autosave tick: without this a chat could vanish
     // on a restart right after hasTerminalActivity made it visible in the sidebar. The
     // terminal's session id has to survive the same way and for a sharper reason: it is

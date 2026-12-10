@@ -8,6 +8,7 @@ import AccountPicker from '../components/AccountPicker'
 import Sheet from '../components/Sheet'
 import LoadError from '../components/LoadError'
 import { loadErrorCause } from '../lib/load-error-pure'
+import { withReflection } from '../lib/planner-assist-pure'
 import { useDebouncedSaver } from '../hooks/useDebouncedSaver'
 import { cleanPlannerTitle, withPlannerTask } from '../../../shared/assistant-planner'
 import { TODO_TITLE_MAX } from '../../../shared/assistant-todo'
@@ -145,7 +146,12 @@ export default function PlannerView({
     localStorage.setItem('planner.mode', m)
   }
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()))
+  // Which assist run is the latest: an earlier one answering late shows nothing.
+  const assistSeqRef = useRef(0)
   const [week, setWeek] = useState<WeekPlan>(() => emptyWeek(mondayOf(new Date())))
+  // Read when an assist run answers, which can be after the planner has moved to another week.
+  const weekRef = useRef(week)
+  weekRef.current = week
   const [loading, setLoading] = useState(true)
   // Why the week could not be read (null: it could). While set, nothing on screen is the
   // week, so nothing is shown or edited: a save would replace the file that could not be read.
@@ -320,6 +326,11 @@ export default function PlannerView({
     setNeedNotes(false)
     setNeedImage(false)
     setAssistBusy(true)
+    // The run takes seconds, and the drawer can be closed and the planner moved to another
+    // week, or another run started, before it answers. Its result is shown only while it is
+    // still the latest run, and a reflection goes to the week it read, wherever that is now.
+    const seq = ++assistSeqRef.current
+    const forWeek = week.weekStart
     const res = await window.electronAPI.plannerAssist({
       mode,
       week,
@@ -328,14 +339,29 @@ export default function PlannerView({
       model: runModel ?? defaultModel,
       accountId: runAccountId ?? defaultAccountId
     })
-    setAssistBusy(false)
+    const latest = seq === assistSeqRef.current
+    if (latest) setAssistBusy(false)
     if (!res.ok) {
-      setAssistError(res.error || t('planner.assist.error.generic'))
+      if (latest) setAssistError(res.error || t('planner.assist.error.generic'))
       return
     }
-    setAssistResult(res.data)
+    if (latest) setAssistResult(res.data)
     if (mode === 'reflect' && res.data && typeof (res.data as any).summary === 'string') {
-      mutate((w) => ({ ...w, reflection: (res.data as any).summary }))
+      const summary: string = (res.data as any).summary
+      if (weekRef.current.weekStart === forWeek) {
+        mutate((w) => withReflection(w, forWeek, summary) ?? w)
+      } else {
+        // That week is no longer on screen: read it again (after any edit still waiting to
+        // be saved) and save it with the reflection, rather than write it into this one.
+        saver.flush(forWeek)
+        void window.electronAPI
+          .plannerGet(forWeek)
+          .then((w) => {
+            const next = withReflection(w ?? emptyWeek(forWeek), forWeek, summary)
+            return next ? window.electronAPI.plannerSave(next) : undefined
+          })
+          .catch(() => setSaveError(true))
+      }
     }
   }
 
