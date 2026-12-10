@@ -52,6 +52,7 @@ const CHANGELOG: Entry[] = [
           'Server groups and the PROD marker are no longer experimental: group your servers per client and mark production ones.',
           'Port forwards are no longer experimental: start a tunnel from a server’s session, and the ones set to start automatically open when it connects.',
           'Container logs, live CPU and memory, and start, stop and restart (one container or a compose project) are no longer experimental.',
+          'A server’s session has a Status pane beside Files, History and Containers: load and uptime, memory and swap, disks with a warning from 80% and an alert from 90%, failed systemd units and the services you watch. It reads when opened and on Refresh, and a section the server could not answer says so. The server form has the list of services to watch.',
           'A gateway can be a Windows VM (experimental): a VPN of the new type “Custom commands (Windows, PowerShell)” runs your own up, down and status lines in Windows PowerShell on the gateway, with no sh and no sudo.',
           'A server whose key changed can now be dealt with in Argos: the dialog shows the trusted and the presented fingerprint side by side, refuses by default, and can replace the key. The SSH keys screen lists every trusted server key and can forget one.',
           'A server’s SSH connection stays up while anything still uses it, such as an intervention running a command after you close the last Remote Session tab.',

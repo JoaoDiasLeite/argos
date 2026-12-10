@@ -48,6 +48,12 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] View the grouped server list and the PROD pill, with the experimental switch on and off. Expected: both show in either state (#172).
 - [ ] Read the container stats after each listing. Expected: CPU and memory show for everyone, without the switch (#174).
 - [ ] Open container logs on a server where `sudo` asks for a password, with the switch off. Expected: logs fail cleanly, since there is no Send password (#174).
+- [ ] Open the Status pane on a CentOS 7 server and on a Rocky server. Expected: load, memory, disks, failed units and watched services read correctly, and Refresh reads again (#134).
+- [ ] Open the Status pane on a server without systemd, and on one without `timeout`. Expected: the sections that cannot be read say so, and the rest shows (#134).
+- [ ] Give a server a list of services to watch, some of which it does not have. Expected: the ones it has show their state, the others are left out (#134).
+- [ ] On a Windows gateway, run up, down and status of a PowerShell VPN through its sshd, with each default shell (cmd, PowerShell, bash). Expected: each reports up, down or failed correctly (#193).
+- [ ] On that gateway, use a status line with a command that does not exist. Expected: it reads as a missing command, not as a VPN that is down (#193).
+- [ ] Connect through a gateway whose `sudo` asks for a password. Expected: the password is asked for as before (#193).
 - [ ] Trigger each common SSH failure: refused, server not found, timeout, unreachable, reset, authentication failed, unreadable key or wrong passphrase, no common algorithm. Expected: each gets its sentence and next step with the raw text as detail, and the exact ssh2 error strings are recognised (#163).
 - [ ] Answer SSH secret prompts (password, passphrase). Expected: they appear and are accepted as before the main split (#176).
 
