@@ -286,7 +286,7 @@ const settings: Record<keyof typeof en, string> = {
   // About
   'about.checkUpdates': 'Procurar atualizações',
   'about.downloadUpdate': 'Transferir',
-  'about.updater.disabled': 'As atualizações são geridas manualmente nas versões de desenvolvimento.',
+  'about.updater.disabled': 'As atualizações automáticas estão desligadas nesta versão.',
   'about.updater.downloading': 'A transferir a v{version}.',
   'about.updater.availableManual': 'Saiu a v{version}. Transfere-a e substitui a aplicação.',
   'about.updater.downloaded': 'Atualização v{version} transferida. Reinicia para aplicar.',
@@ -296,7 +296,7 @@ const settings: Record<keyof typeof en, string> = {
   'about.status.checking': 'A procurar…',
   'about.status.downloading': 'A transferir a v{version}',
   'about.status.failed': 'A procura falhou',
-  'about.status.devBuild': 'Versão dev',
+  'about.status.updatesOff': 'Atualizações desligadas',
   'about.restart': 'Reiniciar',
   'about.retry': 'Tentar de novo',
   'about.author': 'Criado por João Dias Leite',

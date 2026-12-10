@@ -44,7 +44,7 @@ export default function SettingsVersionBar({ onShowChangelog }: { onShowChangelo
     if (checking || updater.state === 'checking') return { text: t('settings.about.status.checking') }
     switch (updater.state) {
       case 'disabled':
-        return { text: t('settings.about.status.devBuild'), title: t('settings.about.updater.disabled') }
+        return { text: t('settings.about.status.updatesOff'), title: t('settings.about.updater.disabled') }
       case 'available':
         return updater.manual
           ? { text: `v${version}`, title: t('settings.about.updater.availableManual', { version }), dot: 'warn' }

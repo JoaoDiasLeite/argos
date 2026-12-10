@@ -286,7 +286,7 @@ export default {
   // About
   'about.checkUpdates': 'Check for updates',
   'about.downloadUpdate': 'Download',
-  'about.updater.disabled': 'Updates are managed manually in dev builds.',
+  'about.updater.disabled': 'Automatic updates are turned off in this build.',
   'about.updater.downloading': 'Downloading v{version}.',
   'about.updater.availableManual': 'v{version} is out. Download it and replace the app.',
   'about.updater.downloaded': 'Update v{version} downloaded. Restart to apply.',
@@ -296,7 +296,7 @@ export default {
   'about.status.checking': 'Checking…',
   'about.status.downloading': 'Downloading v{version}',
   'about.status.failed': 'Check failed',
-  'about.status.devBuild': 'Dev build',
+  'about.status.updatesOff': 'Updates off',
   'about.restart': 'Restart',
   'about.retry': 'Try again',
   'about.author': 'Made by João Dias Leite',

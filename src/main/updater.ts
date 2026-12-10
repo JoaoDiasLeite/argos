@@ -13,8 +13,13 @@ import { updaterLogger } from './updater-log'
 // and the person installs the dmg by hand.
 const manualInstall = process.platform === 'darwin'
 
-autoUpdater.autoDownload = !manualInstall
-autoUpdater.autoInstallOnAppQuit = !manualInstall
+// Automatic updates are off in this build: the app never checks a release feed,
+// downloads or installs a new version. Set to true, and point "publish" in
+// package.json at the repository that publishes the releases, to turn them back on.
+const AUTO_UPDATES = false
+
+autoUpdater.autoDownload = AUTO_UPDATES && !manualInstall
+autoUpdater.autoInstallOnAppQuit = AUTO_UPDATES && !manualInstall
 
 const RELEASES_URL = 'https://github.com/JoaoDiasLeite/argos/releases'
 
@@ -56,7 +61,7 @@ function emit(): void {
 export function initUpdater(notifyFn: (channel: string, payload: unknown) => void): void {
   notify = notifyFn
 
-  if (is.dev) {
+  if (is.dev || !AUTO_UPDATES) {
     state.state = 'disabled'
     return
   }
@@ -173,6 +178,7 @@ export function checkNow(): UpdaterState & { currentVersion: string } {
  * `isForceRunAfter = true` relaunches the app once the install finishes.
  */
 export function quitAndInstall(): void {
+  if (state.state === 'disabled') return
   if (manualInstall) {
     const url = state.version ? `${RELEASES_URL}/tag/v${state.version}` : RELEASES_URL
     void shell.openExternal(url)
