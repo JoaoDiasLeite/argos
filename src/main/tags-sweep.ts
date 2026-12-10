@@ -2,8 +2,10 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { getSources, resolveCodexFor, safeSessionPath, ClaudeSource } from './claude-data'
 import { readEffectiveTags, writeSessionTags } from './tags'
-import { normalizeTags } from './tags-pure'
+import { countTags, normalizeTags } from './tags-pure'
 import { getCodexSessionTags, setCodexSessionTags } from './store'
+import { StatCache } from './transcript-cache-pure'
+import { InFlight } from './usage-pure'
 
 /**
  * Cross-source tag operations — everything that has to look at more than one
@@ -103,9 +105,64 @@ export async function scanSessionsWithTag(name: string): Promise<TaggedSession[]
   return [...hits, ...codexSessionsWithTag(name)]
 }
 
-/** How many sessions carry `name`. Feeds the destructive confirmations. */
+/** How many sessions carry `name`, read fresh. Guards the destructive verbs. */
 export async function countSessionsWithTag(name: string): Promise<number> {
   return (await scanSessionsWithTag(name)).length
+}
+
+// The label manager asks for the count of every label at once. One sweep answers all
+// of them, a request made while it runs joins it, and a transcript whose mtime and size
+// have not moved is not read again on the next one. Same reader and the same "the set
+// carries it" rule as scanSessionsWithTag, so the count shown before a destructive verb
+// is the one that verb then finds.
+const tagSetCache = new StatCache<string[]>(5000)
+const countSweep = new InFlight<Map<string, number>>()
+
+/** Exported for the tests. */
+export function clearTagCounts(): void {
+  tagSetCache.clear()
+  countSweep.invalidate()
+}
+
+async function cachedEffectiveTags(file: string): Promise<string[]> {
+  // Stat first: a write landing mid-read leaves an older stamp, so the next sweep reads again.
+  const st = await fs.promises.stat(file)
+  const hit = tagSetCache.get(file, st.mtimeMs, st.size)
+  if (hit) return hit
+  const tags = await readEffectiveTags(file)
+  tagSetCache.set(file, st.mtimeMs, st.size, tags)
+  return tags
+}
+
+async function sweepTagCounts(): Promise<Map<string, number>> {
+  const sets: string[][] = []
+  for (const { dir } of await allSessionDirs()) {
+    let files: string[]
+    try {
+      files = (await fs.promises.readdir(dir)).filter((f) => f.endsWith('.jsonl'))
+    } catch {
+      continue
+    }
+    for (const f of files) {
+      try {
+        sets.push(await cachedEffectiveTags(path.join(dir, f)))
+      } catch {
+        // Unreadable now: it counts for nothing, as in scanSessionsWithTag.
+      }
+    }
+  }
+  sets.push(...Object.values(getCodexSessionTags()))
+  return countTags(sets)
+}
+
+/** How many sessions carry each tag, from one sweep shared by concurrent callers. */
+export function sessionTagCounts(): Promise<Map<string, number>> {
+  return countSweep.run(sweepTagCounts)
+}
+
+/** After any tag write: a count read before it must not be handed to anyone new. */
+function tagsWritten(): void {
+  countSweep.invalidate()
 }
 
 /**
@@ -128,6 +185,8 @@ export async function rewriteTagAcrossSessions(
       changed++
     } catch {
       failed++
+    } finally {
+      tagsWritten()
     }
   }
   return { changed, failed }
@@ -147,12 +206,16 @@ export async function writeTagsForSession(
   sessionId: string,
   tags: unknown
 ): Promise<string[] | null> {
-  if (await resolveCodexFor(sourceId)) {
-    const clean = normalizeTags(tags)
-    setCodexSessionTags(sourceId, sessionId, clean)
-    return clean
+  try {
+    if (await resolveCodexFor(sourceId)) {
+      const clean = normalizeTags(tags)
+      setCodexSessionTags(sourceId, sessionId, clean)
+      return clean
+    }
+    const file = await safeSessionPath(sourceId, encodedDir, sessionId)
+    if (!file) return null
+    return await writeSessionTags(file, sessionId, tags)
+  } finally {
+    tagsWritten()
   }
-  const file = await safeSessionPath(sourceId, encodedDir, sessionId)
-  if (!file) return null
-  return writeSessionTags(file, sessionId, tags)
 }

@@ -300,7 +300,7 @@ export async function loginAccount(id: string): Promise<{ launched: boolean; com
         env: { ...process.env, CLAUDE_CONFIG_DIR: dir, CLAUDE_BIN: claudeBin }
       })
     } else {
-      command = `CLAUDE_CONFIG_DIR='${dir}' '${claudeBin}'`
+      command = shownCommand(shQuote(claudeBin), { CLAUDE_CONFIG_DIR: dir })
       if (!openLinuxTerminal(command)) return { launched: false, command }
     }
     child?.on('error', () => {
@@ -312,7 +312,7 @@ export async function loginAccount(id: string): Promise<{ launched: boolean; com
     const fallback =
       process.platform === 'win32'
         ? `set "CLAUDE_CONFIG_DIR=${dir}" && "${claudeBin}"`
-        : `CLAUDE_CONFIG_DIR='${dir}' '${claudeBin}'`
+        : shownCommand(shQuote(claudeBin), { CLAUDE_CONFIG_DIR: dir })
     return { launched: false, command: fallback }
   }
 }

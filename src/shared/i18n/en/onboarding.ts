@@ -2,6 +2,7 @@
 export default {
   'welcome.title': 'Welcome to Argos',
   'welcome.body': 'A desktop workspace for Claude Code, Codex and Antigravity: their terminals, your projects, usage, and servers and WSL distros, all in one place.',
+  'welcome.more': 'Under Servers, Interventions let an agent investigate a server for you, read-only and with every command recorded. The language and the look are in Settings.',
   'welcome.getStarted': 'Get started',
   'connect.title': 'Connect your account',
   'connect.detected': 'Claude Code login detected on this machine.',

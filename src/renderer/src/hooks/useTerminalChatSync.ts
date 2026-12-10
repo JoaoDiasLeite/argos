@@ -79,16 +79,16 @@ export function useTerminalChatSync({
       // unread. Nothing this tick; the next one reads it again.
       if (transcript.complete === false) continue
 
-      const length = transcript.messages.length
+      const length = transcript.messageCount
       const { grew, mark } = transcriptGrowth(transcriptLengthRef.current.get(s.id), length, true)
       if (mark !== undefined) transcriptLengthRef.current.set(s.id, mark)
-      // The last turn's text, on one line, for Home's "Pick up" rows.
-      const lastText = (transcript.messages[length - 1]?.text ?? '').replace(/\s+/g, ' ').trim()
+      // The last turn's text, already on one line, for Home's "Pick up" rows.
+      const lastText = transcript.lastText
       const read: TranscriptRead = {
         sessionId,
         title: transcript.title,
         firstMessage: transcript.preview,
-        lastAt: transcript.messages[length - 1]?.timestamp,
+        lastAt: transcript.lastTimestamp,
         preview: lastText.length > 120 ? `${lastText.slice(0, 119).trimEnd()}…` : lastText,
         grew
       }

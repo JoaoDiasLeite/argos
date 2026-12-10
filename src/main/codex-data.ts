@@ -3,6 +3,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { StringDecoder } from 'string_decoder'
 import { iterJsonlEntries } from './jsonl'
+import { StatCache } from './transcript-cache-pure'
 import { boilerplateKeys, previewKey, previewRestatesTitle } from './transcript-text'
 import {
   CodexRolloutFacts,
@@ -359,7 +360,27 @@ interface SessionBody {
  * those to throw them away is most of what an unfiltered read would spend its time
  * on — the same reasoning as the usage sweep's `"usage"` prefilter.
  */
-async function readSessionBody(file: string): Promise<SessionBody> {
+/** Exported for the tests. */
+export async function readSessionBody(file: string): Promise<SessionBody> {
+  // Listing a project reads each of its rollouts whole, and re-opening it would read
+  // them all again: an unchanged file is answered from here. The stat comes first, so a
+  // write landing mid-read leaves an older stamp and the next listing reads again.
+  const st = await fs.promises.stat(file)
+  const hit = sessionBodyCache.get(file, st.mtimeMs, st.size)
+  if (hit) return hit
+  const body = await parseSessionBody(file)
+  sessionBodyCache.set(file, st.mtimeMs, st.size, body)
+  return body
+}
+
+const sessionBodyCache = new StatCache<SessionBody>(3000)
+
+/** Exported for the tests. */
+export function clearSessionBodyCache(): void {
+  sessionBodyCache.clear()
+}
+
+async function parseSessionBody(file: string): Promise<SessionBody> {
   let preview = ''
   let messageCount = 0
   let model: string | undefined

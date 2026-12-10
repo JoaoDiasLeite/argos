@@ -126,6 +126,8 @@
   border-color: color-mix(in srgb, var(--error) 50%, transparent);
 }
 .ops-ws-btn.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error); }
+.ops-ws-btn.stop.armed,
+.ops-ws-btn.stop.armed:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 24%, transparent); border-color: var(--error); font-weight: 600; }
 .ops-ws-btn.resume {
   display: inline-flex;
   align-items: center;
@@ -191,3 +193,7 @@
   white-space: pre-wrap;
 }
 .ops-ws-state.bad { color: var(--error); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ops-ws-dot.checking { animation: none; }
+}

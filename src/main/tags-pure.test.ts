@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   InvalidTagError,
   LABEL_PALETTE,
+  countTags,
   MAX_TAGS,
   nextFreeColor,
   normalizeTags
@@ -79,5 +80,12 @@ describe('nextFreeColor', () => {
     const all = [...LABEL_PALETTE]
     expect(nextFreeColor(all)).toBe(LABEL_PALETTE[all.length % LABEL_PALETTE.length])
     expect(nextFreeColor([...all, 'x'])).toBe(LABEL_PALETTE[(all.length + 1) % LABEL_PALETTE.length])
+  })
+})
+
+describe('countTags', () => {
+  it('counts each session once per tag', () => {
+    const counts = countTags([['a', 'b'], ['a'], ['b', 'b'], []])
+    expect(Object.fromEntries(counts)).toEqual({ a: 2, b: 2 })
   })
 })

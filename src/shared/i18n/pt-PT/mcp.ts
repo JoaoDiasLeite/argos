@@ -12,6 +12,8 @@ const mcp: Record<keyof typeof en, string> = {
   'status.ready': 'Pronto',
   'chip.authNeeded': 'requer autenticação',
   'remove': 'Remover',
+  'removeConfirm': 'Remover mesmo',
+  'details': 'Mostrar detalhes',
   'noTransport': 'sem detalhes de transporte',
   'project': 'projeto: {path}',
   'add.title': 'Adicionar servidor MCP',

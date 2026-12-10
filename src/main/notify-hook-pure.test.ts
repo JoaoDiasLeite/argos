@@ -202,10 +202,11 @@ describe('the pasted block', () => {
     )
   })
 
-  it('translates the executable for a session inside a distro', () => {
+  it('lets the distro name the executable, wherever it mounts the drive', () => {
     expect(wslHookCommand('C:\\Users\\jdl\\AppData\\Local\\Argos\\Argos.exe')).toBe(
-      '"/mnt/c/Users/jdl/AppData/Local/Argos/Argos.exe" --notify-hook'
+      `"$(wslpath -u 'C:\\Users\\jdl\\AppData\\Local\\Argos\\Argos.exe')" --notify-hook`
     )
+    expect(wslHookCommand("D:\\Jo\u00e3o's apps\\Argos.exe")).toBe(`"$(wslpath -u 'D:\\Jo\u00e3o'\\''s apps\\Argos.exe')" --notify-hook`)
     expect(wslHookCommand('/usr/lib/argos/argos')).toBeNull()
   })
 

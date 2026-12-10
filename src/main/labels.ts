@@ -1,6 +1,6 @@
 import { storeGet, storeSet } from './store'
 import { LABEL_PALETTE, nextFreeColor, normalizeTags } from './tags-pure'
-import { countSessionsWithTag, rewriteTagAcrossSessions } from './tags-sweep'
+import { countSessionsWithTag, rewriteTagAcrossSessions, sessionTagCounts } from './tags-sweep'
 
 /**
  * The label colour registry.
@@ -64,7 +64,8 @@ export interface LabelUsage {
 }
 
 export async function labelUsage(name: string): Promise<LabelUsage> {
-  return { count: await countSessionsWithTag(name) }
+  // The manager asks for every label at once: these calls share one sweep.
+  return { count: (await sessionTagCounts()).get(name) ?? 0 }
 }
 
 export type RenameResult =

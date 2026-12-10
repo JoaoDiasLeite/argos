@@ -4,7 +4,7 @@ import * as fs from 'fs'
 import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
-import { oneShotCommand, oneShotStdin, type OneShotOptions } from './wsl-oneshot-pure'
+import { oneShotCommand, oneShotStdin, wslExecArgs, type OneShotOptions } from './wsl-oneshot-pure'
 import { claudeHelpConfinesRun } from './forge-text-run-pure'
 import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, resolveRunning } from './wsl-list-pure'
 
@@ -81,9 +81,10 @@ const SKIP_DISTROS = new Set(['docker-desktop', 'docker-desktop-data'])
  * assorted startup noise. With no tty attached, `sudo` blocks on a password prompt that
  * never resolves, so the probe hangs/fails, `wslHome` returns null, and the caller drops
  * the ENTIRE distro (its projects/sessions vanish, or its credentials path is skipped).
- * `printenv` is coreutils (always present) and runs with no shell at all — no rc files,
- * no sudo, no noise — so this stays fast and reliable regardless of what a given distro's
- * shell init does.
+ * `printenv` is coreutils (always present) and reads the variable itself; `--` hands it to
+ * the distro's default shell, but nothing asks that shell for a login or an interactive
+ * session — no rc files, no sudo, no noise — so this stays fast and reliable regardless of
+ * what a given distro's shell init does.
  */
 export function wslHome(distro: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -455,7 +456,7 @@ export function runWslOneShot(
   if (!isWindows) return Promise.resolve({ ok: false, text: '', error: t('main.wsl.windowsOnly') })
   return new Promise((resolve) => {
     const cmd = oneShotCommand(opts)
-    const child = spawn(systemExe('wsl.exe'), ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, cmd], {
+    const child = spawn(systemExe('wsl.exe'), wslExecArgs(distro, ['bash', CLAUDE_SHELL_FLAG, cmd]), {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
@@ -527,7 +528,7 @@ export async function wslHistory(distro: string): Promise<{ ok: boolean; command
     const raw = await new Promise<string | null>((resolve) => {
       execFile(
         systemExe('wsl.exe'),
-        ['-d', distro, '--', 'cat', filePath],
+        wslExecArgs(distro, ['cat', '--', filePath]),
         { encoding: 'utf8', windowsHide: true, timeout: 8000 },
         (err, stdout) => resolve(err ? null : stdout)
       )
@@ -545,7 +546,7 @@ export async function wslHistory(distro: string): Promise<{ ok: boolean; command
  * The distro's own `wslpath` answers rather than a `/mnt/<letter>` rule of ours, because
  * where drives are mounted is the distro's choice: `[automount] root` in its wsl.conf
  * moves them, and only the distro knows. One spawn for every path, and `-e` rather than
- * `--`, which hands the command line to the login shell and loses the quoting.
+ * `--`, which hands the command line to the default shell and loses the quoting.
  */
 export function wslToLinuxPaths(distro: string, paths: string[]): Promise<(string | null)[] | null> {
   if (!isWindows || !paths.length) return Promise.resolve(null)
