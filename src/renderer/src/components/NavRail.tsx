@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type JSX } from 'react'
 import { plural, type MessageKey } from '../../../shared/i18n'
 import { orderNavItems, type NavItemId, type StartView } from '../../../shared/nav-items'
 import { useT } from '../i18n'

@@ -264,7 +264,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   const awaitingClearRef = useRef(false)
   // Debounced "output went quiet" timer, (re)armed by every data chunk while awaiting
   // reveal; fires setStarting(false) once REVEAL_QUIET_MS passes with no further output.
-  const quietTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const quietTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // The seeded prompt and its one-shot latch. Refs, not props read directly: the terminal's
   // setup effect runs once per mount and cannot close over a prop that arrives later.
   const promptRef = useRef(initialPrompt)
@@ -272,7 +272,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   const onPromptSentRef = useRef(onInitialPromptSent)
   onPromptSentRef.current = onInitialPromptSent
   const sentPromptRef = useRef(false)
-  const promptTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const promptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // The seeded prompt is waiting for a folder-trust question to be answered (TRUST_PROMPT_RE).
   const holdingPromptRef = useRef(false)
   // A pty outlives this component (see the effect cleanup below), so remounting reattaches to
