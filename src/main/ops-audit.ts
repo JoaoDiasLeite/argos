@@ -71,8 +71,9 @@ export interface OpsLedger {
    */
   readSession(appSessionId: string): Promise<{ ok: true; lines: OpsAuditLine[] } | { ok: false; error: string }>
   /**
-   * Run summaries for the history list, newest first: every run that starts in the newest
-   * SESSION_SCAN_FILES day files, only those about `hostId` when given, at most `limit`.
+   * Run summaries for the history list, newest first: only those about `hostId` when
+   * given, at most `limit`. Day files are read newest first until `limit` runs are found,
+   * up to LIST_SCAN_MAX_FILES of them, so a quiet month does not hide an older run.
    */
   listRuns(opts?: { hostId?: string; limit?: number }): Promise<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string }>
   report(
@@ -101,8 +102,10 @@ export interface OpsLedger {
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TAIL_CHUNK = 64 * 1024
-/** How many day files readSession and listRuns look through, newest first. */
+/** How many day files readSession and closeInterruptedRuns look through, newest first. */
 export const SESSION_SCAN_FILES = 30
+/** The most day files listRuns reads to fill its list: a year of days with interventions. */
+export const LIST_SCAN_MAX_FILES = 366
 /** listRuns' default and ceiling for `limit`. */
 export const RUN_LIST_DEFAULT = 50
 export const RUN_LIST_MAX = 500
@@ -122,11 +125,18 @@ async function readIfExists(file: string): Promise<string | null> {
   }
 }
 
+/** The first non-blank line of a day file: its genesis line, which no other ledger shares. */
+const firstLine = (text: string): string | undefined => text.split('\n').find((l) => l.trim() !== '')
+
 /**
  * Put one day file from a profile archive into `<dir>/imported/` and note it in the
- * manifest. Never overwrites or merges: a day this machine already has (locally or from an
- * earlier import) is left as it is. 'same' when the existing file is byte-identical, so a
- * re-import of one's own export is not reported; 'conflict' when it differs.
+ * manifest. Never overwrites or merges: the local day file is never touched, and an
+ * imported one already there is left as it is. Another machine's day goes to `imported/`
+ * even when this machine has its own file for that date: each keeps its own chain, and
+ * the history reads both. A copy of this machine's own day (the same first line) is
+ * not imported again: 'same' when the local file holds it whole, so a re-import of one's
+ * own export is not reported; 'conflict' when it differs, as when the imported slot for
+ * that date already holds a different file.
  */
 export async function importLedgerDay(
   dir: string,
@@ -137,7 +147,7 @@ export async function importLedgerDay(
 ): Promise<'imported' | 'same' | 'conflict'> {
   if (!DATE.test(date)) throw new Error(`not a ledger day: ${date}`)
   const local = await readIfExists(path.join(dir, `${date}.jsonl`))
-  if (local !== null) return local === text ? 'same' : 'conflict'
+  if (local !== null && (local === text || firstLine(local) === firstLine(text))) return local.startsWith(text) ? 'same' : 'conflict'
   const importedDir = path.join(dir, IMPORTED_DIR)
   await fsp.mkdir(importedDir, { recursive: true, mode: SECRET_DIR_MODE })
   try {
@@ -431,27 +441,34 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
             typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0
               ? Math.min(Math.floor(opts.limit), RUN_LIST_MAX)
               : RUN_LIST_DEFAULT
-          const files = (await dayFiles()).reverse().slice(0, SESSION_SCAN_FILES).reverse()
-          // One pass groups the lines by run, so each run is folded from its own lines only.
+          // Newest day first. A run's later lines sit in newer files, read before its start,
+          // so once a day is read every run that starts in it is whole, and every run in a
+          // day not yet read started earlier than all of these: the list can stop there.
+          const files = (await dayFiles()).reverse().slice(0, LIST_SCAN_MAX_FILES)
+          // Lines grouped by run, in file order, so each run is folded from its own lines only.
           const byRun = new Map<string, OpsAuditLine[]>()
-          const starts: { runId: string; appSessionId: string }[] = []
-          for (const f of files) {
-            for (const l of await readDay(f.slice(0, 10))) {
+          const runs: OpsRunListItem[] = []
+          for (const file of files) {
+            if (runs.length >= limit) break
+            const dayByRun = new Map<string, OpsAuditLine[]>()
+            const starts: { runId: string; appSessionId: string }[] = []
+            for (const l of await readDay(file.slice(0, 10))) {
               const id = l.event.runId
-              let group = byRun.get(id)
-              if (!group) byRun.set(id, (group = []))
+              let group = dayByRun.get(id)
+              if (!group) dayByRun.set(id, (group = []))
               group.push(l)
               if (l.event.kind === 'run.start') starts.push({ runId: id, appSessionId: l.event.appSessionId })
             }
-          }
-          const runs: OpsRunListItem[] = []
-          for (const { runId, appSessionId } of starts) {
-            const s = summarizeRun(byRun.get(runId) ?? [], runId)
-            if (!s) continue
-            if (opts.hostId !== undefined && !runTouchesHost(s, opts.hostId)) continue
-            const f = foldNotes(byRun.get(runId) ?? [], runId)
-            const headline = runHeadline(f)
-            runs.push(runListItem(s, appSessionId, { ...(headline ? { headline } : {}), findings: f.findings.length, hypotheses: f.hypotheses.length, openHypotheses: f.hypotheses.filter((h) => h.status === 'open').length, followUps: f.actions.length, unansweredAsks: unansweredAskCount(f) }))
+            // An older day's lines go before the newer ones already read.
+            for (const [id, lines] of dayByRun) byRun.set(id, [...lines, ...(byRun.get(id) ?? [])])
+            for (const { runId, appSessionId } of starts) {
+              const s = summarizeRun(byRun.get(runId) ?? [], runId)
+              if (!s) continue
+              if (opts.hostId !== undefined && !runTouchesHost(s, opts.hostId)) continue
+              const f = foldNotes(byRun.get(runId) ?? [], runId)
+              const headline = runHeadline(f)
+              runs.push(runListItem(s, appSessionId, { ...(headline ? { headline } : {}), findings: f.findings.length, hypotheses: f.hypotheses.length, openHypotheses: f.hypotheses.filter((h) => h.status === 'open').length, followUps: f.actions.length, unansweredAsks: unansweredAskCount(f) }))
+            }
           }
           runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0))
           return { ok: true as const, runs: runs.slice(0, limit) }

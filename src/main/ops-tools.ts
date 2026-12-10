@@ -21,6 +21,7 @@ import { effectiveLimits } from './ops-policy-pure'
 import {
   execIsError,
   finishedEventFrom,
+  isConnectionFailure,
   listResultText,
   mcpInputToOpsInput,
   callKey,
@@ -36,7 +37,9 @@ import {
   refusedFinishedEvent,
   SUDO_ASK_OPERATOR_NOTE,
   SUDO_DECLINED_NOTE,
+  SUDO_MAX_REFUSALS,
   SUDO_PASSWORD_NOTE,
+  SUDO_REFUSED_AGAIN_NOTE,
   SUDO_UNCLEAR_NOTE,
   sudoNeedsPassword,
   sudoNonInteractive,
@@ -49,6 +52,7 @@ import {
 } from './ops-run-pure'
 import { anySignal, failedExec, type ExecOpts, type ExecResult } from './ops-exec-pure'
 import { sha256Hex, type OpsRunListItem } from './ops-audit-pure'
+import { maskedOutputNote, maskExecResult, maskOutputText, SECRET_MASK } from './ops-secrets-pure'
 import { RUN_LIST_MAX } from './ops-audit'
 import {
   BRIEFING_MAX_ANCESTORS,
@@ -74,6 +78,7 @@ import {
 import type { OpsRunContext } from './ops-session'
 import type { OpsToolHost } from './ops-tool-defs-pure'
 import type { OpsAuditEvent, OpsAuditLine, OpsGateResult, OpsToolInput, OpsToolName } from './ops-types'
+import { makeT } from '../shared/i18n'
 
 /** The MCP tool result shape, kept local so this file needs no @modelcontextprotocol import. */
 export interface OpsToolResult {
@@ -110,6 +115,22 @@ const LOGGER_TIMEOUT_MS = 10_000
 const loggerOpts = (): ExecOpts => ({ timeoutMs: LOGGER_TIMEOUT_MS, maxOutputBytes: 4096, signal: new AbortController().signal })
 
 const text = (t: string, isError = false): OpsToolResult => ({ content: [{ type: 'text', text: t }], isError })
+
+/**
+ * An exec as the model reads it and the ledger keeps it: secrets and personal data masked
+ * (ops-secrets-pure.ts), unless the operator approved a reveal for this exact call. `note`
+ * tells the model when something was masked. Whatever reads the real streams (the sudo
+ * checks) reads them before this.
+ */
+function shownExec(r: ExecResult, reveal?: boolean): { result: ExecResult; note: string } {
+  if (reveal) return { result: r, note: '' }
+  const m = maskExecResult(r)
+  return { result: m.value, note: m.count > 0 ? `\n${maskedOutputNote(m.count)}` : '' }
+}
+
+/** A write that would put back the mask of a file this run only saw masked. */
+export const MASKED_WRITE_REFUSED =
+  `the file was shown to you with values replaced by ${SECRET_MASK}, and this content still holds ${SECRET_MASK}: writing it would replace the real values. Ask the operator to make this change in their own session`
 
 /**
  * Added to the result of a call that ran but whose outcome (call.finished, write.backup)
@@ -161,6 +182,28 @@ export async function earlierRunsInScope(
 export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
   const { runId } = ctx
   const limits = effectiveLimits(ctx.runbook.policy)
+
+  const t = ctx.t ?? makeT('en')
+
+  /**
+   * After every call that tried to reach a host: a connection failure tells the operator
+   * (onHostUnreachable), once per host until a later call reaches it again. The model is
+   * told in the result itself (HOST_UNREACHABLE_NOTE).
+   */
+  function reachability(hostId: string, hostName: string, error: string | undefined): void {
+    const down = (ctx.unreachableHosts ??= new Set())
+    if (!isConnectionFailure(error)) {
+      down.delete(hostId)
+      return
+    }
+    if (down.has(hostId)) return
+    down.add(hostId)
+    try {
+      ctx.onHostUnreachable?.(hostName)
+    } catch {
+      // A notice that cannot be shown must not change the call's own outcome.
+    }
+  }
 
   /** Log what a call that already ran did: '' when written, else a line for its result. */
   async function logOutcome(event: OpsAuditEvent): Promise<string> {
@@ -322,18 +365,22 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
       // `sudo -n` runs as sent, never with a password: one that sudo refuses goes to the
       // operator's own session through ask_operator instead.
       const r = await loggedExec(input.hostId, hostName, call, () => backend.exec(input.hostId, argv, opts))
-      const lost = await logOutcome(finishedEventFrom(r, runId, callId))
+      reachability(input.hostId, hostName, r.error)
+      const shown = shownExec(r)
+      const lost = await logOutcome(finishedEventFrom(shown.result, runId, callId))
       const note = sudoNonInteractiveRefused(argv, r) ? `\n${SUDO_ASK_OPERATOR_NOTE}` : ''
-      return text(toolResultText(r) + note + lost, execIsError(r))
+      return text(toolResultText(shown.result) + shown.note + note + lost, execIsError(r))
     }
     // Always the plain attempt first, even with the host's password already kept: when
     // sudo needs none (NOPASSWD, or a cached timestamp), a password sent on stdin would be
     // read by the command itself. Only once sudo has said it wants one does the password
     // go out, and then with -k (withSudoStdin), so sudo reads it rather than skip the prompt.
     const first = await loggedExec(input.hostId, hostName, call, () => backend.exec(input.hostId, argv, opts))
-    const lostFirst = await logOutcome(finishedEventFrom(first, runId, callId))
+    reachability(input.hostId, hostName, first.error)
+    const firstShown = shownExec(first)
+    const lostFirst = await logOutcome(finishedEventFrom(firstShown.result, runId, callId))
     // The first attempt's text, with the warning when its outcome went unrecorded.
-    const firstText = (): string => toolResultText(first) + lostFirst
+    const firstText = (): string => toolResultText(firstShown.result) + firstShown.note + lostFirst
     // An approved call runs once: only a sudo that refused before the command started is
     // tried again with a password. sudo's words amid other output are not that refusal.
     if (!sudoRefusedBeforeRunning(argv, first)) {
@@ -342,14 +389,20 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
     }
 
     let password = ctx.sudoPasswords.get(input.hostId)
+    // How many passwords sudo refused on this host in this run: the next prompt says so,
+    // and after SUDO_MAX_REFUSALS none is asked, so a typo cannot lock the account.
+    const refusals = (ctx.sudoRefusals ??= new Map())
     if (password === undefined) {
       if (!ctx.askSecret) return text(`${firstText()}\n${SUDO_PASSWORD_NOTE}`, true)
+      const refused = refusals.get(input.hostId) ?? 0
+      if (refused >= SUDO_MAX_REFUSALS) return text(`${firstText()}\n${SUDO_REFUSED_AGAIN_NOTE}`, true)
+      const words = { host: hostName, command: argv.join(' ') }
       const given = ctx.abort.signal.aborted
         ? null
         : await ctx.askSecret({
             hostId: input.hostId,
             hostName,
-            prompt: `sudo on ${hostName} needs a password for: ${argv.join(' ')}. It is kept in memory for this run only and never written to the ledger.`
+            prompt: refused > 0 ? t('runbook.sudo.promptRefused', words) : t('runbook.sudo.prompt', words)
           })
       if (given === null || ctx.abort.signal.aborted) {
         return text(`${firstText()}\n${SUDO_DECLINED_NOTE}`, true)
@@ -372,10 +425,18 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
     const retry = await loggedExec(input.hostId, hostName, { ...call, callId: retryId }, () =>
       backend.exec(input.hostId, withSudoStdin(argv), { ...opts, stdin: `${password}\n` })
     )
-    const lostRetry = await logOutcome(finishedEventFrom(retry, runId, retryId))
-    // Refused again: the password is wrong (or was changed), so the next sudo asks anew.
-    if (sudoNeedsPassword(argv, retry)) ctx.sudoPasswords.delete(input.hostId)
-    return text(toolResultText(retry) + lostFirst + lostRetry, execIsError(retry))
+    reachability(input.hostId, hostName, retry.error)
+    const retryShown = shownExec(retry)
+    const lostRetry = await logOutcome(finishedEventFrom(retryShown.result, runId, retryId))
+    // Refused again: the password is wrong (or was changed), so the next sudo asks anew,
+    // saying the last one was refused.
+    if (sudoNeedsPassword(argv, retry)) {
+      ctx.sudoPasswords.delete(input.hostId)
+      refusals.set(input.hostId, (refusals.get(input.hostId) ?? 0) + 1)
+    } else {
+      refusals.delete(input.hostId)
+    }
+    return text(toolResultText(retryShown.result) + retryShown.note + lostFirst + lostRetry, execIsError(retry))
   }
 
   /** The `call.decided` canUseTool logged for this call, rebuilt from the same gate result. */
@@ -479,16 +540,25 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
             })
             if (!ended) await hostLog(input.hostId, hostName, call, { event: 'end', result })
           }
-          const lost = await logOutcome(finishedEventFrom(result, runId, callId))
+          reachability(input.hostId, hostName, result.error)
+          const shown = shownExec(result, gate.reveal)
+          const lost = await logOutcome(finishedEventFrom(shown.result, runId, callId))
           // A script that runs sudo inside gets no password: the model gets the stderr and
           // a plain instruction to stop.
           const note = sudoNeedsPassword(gate.argv, result) ? `\n${SUDO_PASSWORD_NOTE}` : ''
-          return text(toolResultText(result) + note + lost, execIsError(result))
+          return text(toolResultText(shown.result) + shown.note + note + lost, execIsError(result))
         }
 
         case 'read': {
-          const r = await backend.read(input.hostId, gate.path ?? input.path, limits.readMaxBytes, opts.signal)
-          const shown = readResultText(r)
+          const p = gate.path ?? input.path
+          const r = await backend.read(input.hostId, p, limits.readMaxBytes, opts.signal)
+          reachability(input.hostId, hostName, r.ok ? undefined : r.error)
+          const raw = readResultText(r)
+          const masked = raw.isError ? { value: raw.text, count: 0 } : maskOutputText(raw.text)
+          // Remembered, so a write of this file that still holds the mask is refused.
+          if (masked.count > 0) (ctx.maskedReads ??= new Set()).add(`${input.hostId}\0${p}`)
+          const shown = { text: masked.value, isError: raw.isError }
+          const note = masked.count > 0 ? `\n${maskedOutputNote(masked.count)}` : ''
           const lost = await logOutcome(
             finishedEventFrom(
               shown.isError ? fileExec(false, '', shown.text, Date.now() - t0) : fileExec(true, shown.text, '', Date.now() - t0),
@@ -496,11 +566,12 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
               callId
             )
           )
-          return text(shown.text + lost, shown.isError)
+          return text(shown.text + note + lost, shown.isError)
         }
 
         case 'list': {
           const r = await backend.list(input.hostId, gate.path ?? input.path, opts.signal)
+          reachability(input.hostId, hostName, r.ok ? undefined : r.error)
           const shown = listResultText(r)
           const lost = await logOutcome(
             finishedEventFrom(
@@ -514,10 +585,15 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
 
         case 'write': {
           const p = gate.path ?? input.path
+          if (input.content.includes(SECRET_MASK) && ctx.maskedReads?.has(`${input.hostId}\0${p}`)) {
+            await ctx.log(refusedFinishedEvent(runId, callId, `refused at execution: ${MASKED_WRITE_REFUSED}`))
+            return text(`Refused: ${MASKED_WRITE_REFUSED}.`, true)
+          }
           const backup = ctx.runbook.policy.write?.backup === true
           const call = syslogCall(input, gate, callId)
           await hostLog(input.hostId, hostName, call, { event: 'start' })
           const r = await backend.write(input.hostId, p, input.content, backup, opts.signal)
+          reachability(input.hostId, hostName, r.ok ? undefined : r.error)
           await hostLog(input.hostId, hostName, call, {
             event: 'end',
             result: { ok: r.ok, exitCode: r.ok ? 0 : 1, timedOut: false, durationMs: Date.now() - t0, ...(r.ok ? {} : { error: r.error }) }

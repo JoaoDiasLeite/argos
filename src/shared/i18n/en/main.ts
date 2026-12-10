@@ -59,6 +59,10 @@ export default {
   'opsLedger.failed.body':
     '{error}. Until it can be written, the intervention runs no new command; a command that already ran is flagged in its result as missing from the log.',
 
+  'opsUnreachable.title': 'Server {host} is unreachable',
+  'opsUnreachable.body':
+    'The connection to {host} failed during the intervention: the server is down or the VPN is disconnected. A command that was running may or may not have finished: check before running it again.',
+
   'sshTrust.storeUnreadable': 'SSH trust store could not be read. Connection refused.',
   'sshTrust.changed.title': 'SSH server key changed',
   'sshTrust.changed.messageNamed': '{name} ({endpoint}) presented a different server key. The connection is refused for now.',
