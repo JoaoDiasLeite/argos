@@ -58,20 +58,30 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: a vitest `globalSetup` (or `test.env.TZ`) that runs the suite twice-by-design: default `Europe/Lisbon` for the whole suite, plus one `describe` that sets `process.env.TZ = 'America/Sao_Paulo'`/`'Pacific/Auckland'` in a subprocess for the companion/assistant date files. Simplest: `test: { env: { TZ: 'Europe/Lisbon' } }` in a new `vitest.config.ts`, so CI and the maintainer agree. Effort: S. Risk of the fix: tests that quietly assumed UTC on CI will fail once and get fixed.
 - Confidence: medium (I did not read every date test; CI's TZ default is from knowledge of GitHub runners, not from the repo).
 
-### TEST-07 · Resource bounds on import
+### TEST-07 · A hostile `.argos` file can exhaust memory: `gunzipLines` has no line or total-size bound, and no test sends one
+- Status: Fixed in #147 and #201
+- Team / role: Tests and Platforms / Tests (cross-check for AppSec)
 - Severity: Medium
-- Status: Partly fixed in #147
-- Summary: Some resource bounds on import are done; others remain open.
+- Type: resilience
+- Evidence: `src/main/profile-transfer-pure.ts:284-312`: `parts.push(text.slice(start, nl))` / `const line = parts.join('')` with a comment "A line can be tens of MB (one transcript)"; no limit on `parts`, on a line without a newline (`if (start < text.length) parts.push(text.slice(start))`), or on total decompressed bytes. `profile-transfer-pure.test.ts:403-408` tests a damaged line and a truncated file only; "a line larger than a chunk" (`:366`) is the largest case.
+- Scenario (reduced): A crafted `.argos` file could exhaust memory on import.
+- Proposed fix: cap a single line (say 256 MB) and the total decompressed size (say 8 GB) in `gunzipLines`, throwing `BundleError('corrupt')`; test with a gzip of 300 MB of `a` with no newline using `zlib.gzipSync` on a repeated buffer (compresses to about 300 KB). Effort: S. Risk of the fix: a real profile above the cap would refuse to import; pick the cap from the largest real transcript.
+- Confidence: high on the code; medium that the main process has no other limit (I did not read `profile-transfer.ts` import in full).
 
 ### TEST-08 · Assistant eval scoring and coverage
 - Severity: Medium
 - Status: Partly fixed in #180
 - Summary: The scoring gap was closed; the eval still runs outside CI and some risk classes are not covered.
 
-### TEST-09 · CI coverage beyond Windows
+### TEST-09 · CI never runs the suite or a build of the app on macOS or Linux, and the mac release leg is allowed to fail
+- Status: Fixed in #154 and #192
+- Team / role: Tests and Platforms / Tests
 - Severity: Medium
-- Status: Partly fixed in #154
-- Summary: A Linux test job now exists; there is no macOS leg in CI.
+- Type: maintenance
+- Evidence: `.github/workflows/ci.yml:36-48` "Windows is the primary platform and some tests assert Windows path semantics (project-move-pure.test.ts), so the suite runs there": `test` on `windows-latest` only; typecheck and build on `ubuntu-latest`. `.github/workflows/release.yml:76-82` mac leg `optional: true` and `continue-on-error: ${{ matrix.optional }}`; `:107` publish runs `if: !failure() && !cancelled()`. `grep skipIf|runIf|it.skip` in tests: no hits except `it.todo` at `ops-despiste-runbook.test.ts:302` and `describe`-level `process.platform` checks in `json-load-pure.test.ts:49` and `ops-bridge.test.ts:148`.
+- Scenario (reduced): The suite and a build did not run on macOS or Linux in CI, and a failing mac release leg did not block a release.
+- Proposed fix: add an `ubuntu-latest` job (or a matrix on `test`) running `npm test` and let the Windows-only assertions use `describe.skipIf(process.platform !== 'win32')` explicitly; run the mac `npm run package -- --publish never` leg on pull requests that touch `package.json`, `scripts/`, `build/`, `src/main/companion-darwin*`, `shell-env*` (as `workflow_dispatch` already allows by hand). Effort: S for the matrix, M to fix whatever the first Linux run finds. Risk of the fix: first run will probably be red.
+- Confidence: high on the CI files; I did not run the suite on Linux, so the claim that Windows-only assertions would fail there is based on the CI comment.
 
 ### TEST-10 · The wsl.ts distro-list parser is inline in an `execFile` callback, so none of its cases can be tested
 - Status: Fixed in #158
@@ -105,10 +115,15 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: add `timeout: 10_000` to the list call (an empty list on timeout is the existing failure path); in `wslShareRoot` stat asynchronously or cache a failure for longer. Effort: S. Risk of the fix: a slow cold WSL gets an empty list once.
 - Confidence: medium (blocking behaviour of `existsSync` on a UNC share is from knowledge, not tested).
 
-### PLAT-04 · Argument quoting for Windows terminals
+### PLAT-04 · `quotePwsh` does not treat typographic single quotes as quotes, and `quoteCmd` escapes nothing
+- Status: Fixed in #200
+- Team / role: Tests and Platforms / Windows-WSL
 - Severity: Low
-- Status: Open
-- Summary: Quoting for Windows terminals can be made more robust; only values built by Argos reach it.
+- Type: bug
+- Evidence: `src/main/terminal-ops-pure.ts:88-90` `quotePwsh`: `'${token.replace(/'/g, "''")}'`; `terminal-ops-pure.test.ts:51-54` tests only the ASCII `'`. The quoted tokens include `claudeOpsFlags` paths under `userData` (`terminal-ops-pure.ts:50-67`) and the resolved CLI paths. `quoteCmd` (`:93-95`) is `"${token}"` with no escaping of `"` or `%`; `pickShell` only returns `pwsh`/`powershell` on Windows (`terminal.ts:627-630`), so `cmd` is reached only through the fallback at `terminal.ts:885-886`.
+- Scenario (reduced): A Windows path with a typographic apostrophe could end a quoted string early in a launch command.
+- Proposed fix: in `quotePwsh`, double every one of the four characters (`/['‘’‚‛]/g`) and add the test; do the same for `%` and `"` in `quoteCmd` or refuse such tokens. Effort: S. Risk of the fix: none.
+- Confidence: medium (the PowerShell rule is from knowledge; code read).
 
 ### PLAT-05 · Jump List "Recent projects" is fed by a folder nothing writes any more
 - Status: Discarded in verification (false positive)
@@ -120,12 +135,22 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: feed it from the Claude Code / Codex project list (`getAllProjects`, sorted by last activity) or remove the category. Effort: S. Risk of the fix: the list scan is async and costs a disk walk; reuse the cached sources.
 - Confidence: medium-high (grep shows no renderer caller; I did not check `refreshJumpList` callers beyond `index.ts:1001,3388,4712`).
 
+### PLAT-06 · `--folder "%V"` from Explorer breaks on a drive root, and `wslHookCommand` hard-codes `/mnt/<drive>`
+- Status: Fixed in #200
+- Team / role: Tests and Platforms / Windows-WSL
+- Severity: Low
+- Type: bug
+- Evidence: `src/main/shell-integration.ts:21-25` `launchCommand('--folder "%V"')` (used at `:50`); `explorer-menu-reg.ts:43-48` writes it as the `command` value; `extractLaunchAction` takes `argv[folderIdx + 1]` (`shell-integration.ts:36-41`). `notify-hook-pure.ts:270-275` `wslHookCommand` builds `"/mnt/${drive}/${rest}"` while `wsl.ts:529` (`wslToLinuxPaths`) exists precisely because "where drives are mounted is the distro's choice".
+- Scenario (reduced): Right-clicking empty space on a drive root passed a mangled folder, and the WSL hook assumed one mount root.
+- Proposed fix: in `extractLaunchAction`, strip a trailing `"` from the path; in `wslHookCommand`, take the path from `wslpath` for the distro (the call exists) with the `/mnt` form as fallback. Effort: S. Risk of the fix: none.
+- Confidence: medium (the argv parsing rule is from knowledge; the code is read).
+
 ### Role 3: macOS / Linux
 
 ### PLAT-08 · AppImage on distributions that restrict user namespaces
 - Severity: Medium
-- Status: Open
-- Summary: The Linux AppImage may not start on distributions that restrict unprivileged user namespaces; nothing documents or handles it yet.
+- Status: Partly fixed in #192
+- Summary: The behaviour is now documented in the README; nothing handles it in the app yet.
 
 ### PLAT-09 · Linux: non-login `-c` launch and no login-shell PATH read, so nvm/fnm/volta/asdf-installed CLIs are not found
 - Status: Fixed in #153
@@ -146,6 +171,16 @@ The per-role lists of files read are not published in this version.
 - Scenario: on macOS and Linux the files are created with the process umask (typically 0644) inside `~/Library/Application Support/Argos` or `~/.config/Argos`, whose own mode is usually 0755 on Linux (0700 only on some macOS versions; not verified). The `.bin` files are encrypted (safeStorage), so on macOS this is defence in depth. On Linux with `basic_text` (no keyring) they are decryptable by anyone who can read the file with the hard-coded key, and the `plain:` API key is readable as is; another local user (not a different process of the same user) can then read the host list with its saved passwords and the Anthropic API key. The Settings warning covers hosts and credentials but the API key path never says it is stored in plain text. Windows ACLs give a per-user profile, so this is Linux/mac only.
 - Proposed fix: write secret files with `{ mode: 0o600 }` (and `fs.chmodSync` after the rename, as `ssh-trust.ts:127` does), create `userData` with 0700 on POSIX, and surface `secretStorageState()` in the API-key row too. Effort: S. Risk of the fix: none for new files; existing files keep their old mode until rewritten, so also chmod on startup.
 - Confidence: medium-high (modes read in code; the actual umask and parent-directory mode are not verified).
+
+### PLAT-11 · Explorer context-menu sync runs on Linux on every launch and on every toggle
+- Status: Fixed in #192
+- Team / role: Tests and Platforms / macOS-Linux
+- Severity: Nit
+- Type: bug
+- Evidence: `src/main/index.ts:994-998` `if (!is.dev && process.platform !== 'darwin') { void syncExplorerContextMenu(…) }` and `:3479`; `shell-integration.ts:56-76` writes a `.reg` file into `tmpdir()` and runs `reg.exe`, no platform check inside; the comment at `index.ts:993` says "Windows only (reg.exe)". Jump List calls are guarded the same way (`!== 'darwin'`), where `app.setJumpList` is a documented no-op elsewhere (from knowledge).
+- Scenario (reduced): Linux ran the Explorer context-menu sync at every start and every toggle, and it failed harmlessly.
+- Proposed fix: guard with `process.platform === 'win32'` at both call sites (or inside `syncExplorerContextMenu`). Effort: S. Risk of the fix: none.
+- Confidence: high.
 
 ### PLAT-12 · macOS behaviour verified from code only
 - Severity: Medium

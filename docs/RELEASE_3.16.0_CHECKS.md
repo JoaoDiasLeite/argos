@@ -1,6 +1,6 @@
 # Release 3.16.0: manual checks
 
-Status: a checklist of what the pull requests of 3.16.0 (#133, #135 to #185) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request; this list covers what only a real server, an installed build or a real machine can confirm.
+Status: a checklist of what the pull requests of 3.16.0 (#133, #135 to #204) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request; this list covers what only a real server, an installed build or a real machine can confirm.
 
 Each box gives the action, the expected result and the pull request. Sections run from the highest risk (client servers, data loss) to the lowest. Within a section the riskiest item comes first.
 
@@ -19,12 +19,20 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Run a command with a password argument, then read `journalctl -t argos` on the server. Expected: the line shows `***` and a `cmd_hash`, and the same hash is in the ledger's `call.decided` (#160, #183).
 - [ ] Request a reveal and approve it in a real intervention, end to end. Expected: the approval says allowing shows real client data to the model, the toast offers no Allow for it, and `call.decided` carries `reveal: true` (#170).
 - [ ] Run `pg-query.sh`, `env-get.sh` and `pg-health.sh` against a real PostgreSQL. Expected: client data is masked by default, the real `psql` output and error formats are handled, the masking regex matches real output, and `env` is on the remote PATH (#170).
+- [ ] Run `tail`, `journalctl`, `ps -ef` and `redis-cli slowlog get` on a real server. Expected: what reaches the model is masked and still legible (#204).
+- [ ] Run `pg-query.sh` with `EXPLAIN`, in text and in `FORMAT json`. Expected: estimates show as bands and costs are hidden, and the masking runs on the server's `awk` (#204).
 - [ ] Run a command that needs `sudo` on Rocky and CentOS. Expected: a refusal with nothing else in the output still leads to the password prompt. A login file that prints on remote commands turns the prompt off there and shows the "may already have run, do not retry" note instead (#183).
 - [ ] Close a real intervention that changed something. Expected: `<date>-<runId>-cliente.md` appears in the reports folder and converts as before (#152).
 - [ ] Close a diagnosis. Expected: no client report file (#152).
 - [ ] Open an approval of each kind: modal, plan review sheet, toast, activity column. Expected: Allow is disabled for the first 400 ms and then arms; the disabled look is right; focus returns to the plan sheet's approve button once armed; refusing is never delayed (#157).
 - [ ] Open Interventions with several saved servers. Expected: no login reaches any of them until one is chosen or Check is pressed (#150).
 - [ ] Run an intervention long enough to pass 4000 events. Expected: the list trims in one step and nothing visible is lost (#165).
+- [ ] Cut the VPN in the middle of an intervention. Expected: one system notification appears, once (#204).
+- [ ] Give a wrong sudo password. Expected: the second prompt says the password was refused, and the third time Argos does not ask (#204).
+- [ ] Open the "?" explanation of a command with Codex or Antigravity as the default provider. Expected: it runs on Claude Code or explains why it cannot (#204).
+- [ ] Open the internal report of an intervention. Expected: it shows "Run by" (#204).
+- [ ] Let the toast ask for an approval of an intervention while the app is minimised, then focus the main window. Expected: the toast approves while the app is minimised and no longer accepts once the main window is focused (#203).
+- [ ] Press Stop on an intervention. Expected: the first click arms it and it disarms by itself (#194).
 
 ## 2. SSH and servers
 
@@ -52,6 +60,13 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Start a second instance with `--toggle`. Expected: it toggles the running window and exits (#176).
 - [ ] Use every way out: tray Quit, close with the tray, close without the tray, install an update, the relaunch after a profile import, and a system shutdown. Expected: each behaves as before the split, and shutdown ends runs without asking (#176, #142).
 - [ ] Use the companion and assistant shortcuts, voice, and watch the terminal's busy state. Expected: all work as before the split (#177).
+- [ ] Copy from the terminal, dictate to the companion and use push-to-talk. Expected: all still work (#203).
+- [ ] Open the exe while Argos is running. Expected: it focuses the window and does not start a second instance (#203).
+- [ ] Let the notification hook and the ops relay run. Expected: both keep working and show no dialogs (#203).
+- [ ] Put an unknown key in `config.json`, then change a setting. Expected: the key is still there afterwards (#203).
+- [ ] Right-click empty space at the root of a drive and choose "Open with Argos". Expected: a chat opens at that root (#200).
+- [ ] In the packaged build, open the approval diff and the editor. Expected: syntax colours show (#201).
+- [ ] On Windows with voice models in another folder, start voice. Expected: the models are used only after they are verified (#192).
 
 ## 4. Chats and the app window
 
@@ -75,6 +90,17 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Read "Servers" and "Intervenções" on the tab and the page, in both languages. Expected: one term per thing, no retired term (#167).
 - [ ] Read the cost sentences in pt-PT. Expected: "US$" reads well inside them (#167).
 - [ ] Check dollars, compact counts and byte sizes in Usage, the session peek, the assistant views, the profile export, the SFTP browser and the file editor, in both languages. Expected: they follow the app's language (#167).
+- [ ] Kill the main window's renderer. Expected: the window reloads and a pending approval shows again (#203).
+- [ ] Use "Send password" at a `su -` prompt. Expected: it asks for confirmation and sends the secret without Enter (#203).
+- [ ] Open two detached windows. Expected: each shows only the output of its own terminal (#203).
+- [ ] Cold start with a slow or missing CLI. Expected: the chats show at once, with the theme (#202).
+- [ ] Use "Open with Argos" on a cold start. Expected: the chat stays, beside the saved layout (#202).
+- [ ] Rename a chat during the sync. Expected: the name is kept, in the detached window too (#202).
+- [ ] Open a Projects deep link while the account filter excludes the project. Expected: the conversation opens (#202).
+- [ ] Press Ctrl+K. Expected: it lists Servers and running Interventions and opens the right target (#194, #202).
+- [ ] Start a local Claude chat with a prompt that ends in a backslash. Expected: the prompt is typed and submitted (#200).
+- [ ] In the light theme, look at the file-type colours in the chat Files tab and at the budget banner. Expected: both are readable (#194).
+- [ ] Turn reduced motion on and open the Servers and Interventions views. Expected: no pulses (#194).
 
 ## 5. Profile export and import
 
@@ -82,6 +108,8 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Open the export and import sheets. Expected: they read and look right (who the file is for, nothing ticked, the counted refusals) (#164).
 - [ ] Export with and without a passphrase, and import each file back. Expected: the ledger arrives only from the one with a passphrase, and the sheet says so when it is left out (#148).
 - [ ] Import a `.argos` file exported before the import changes. Expected: servers, chats and settings arrive, and the preview lists every folder the file carries (#147).
+- [ ] Import a colleague's `.argos` that has a day this machine already has. Expected: their interventions appear in the history (#204).
+- [ ] Export a profile with a large transcript and import it into a previous version, and import an old `.argos`. Expected: both work (#201).
 
 ## 6. Planner, usage, WSL, performance
 
@@ -96,6 +124,12 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Open Usage with a large transcript set. Expected: the stored report shows at once with its time, and only the refresh button starts a sweep (#156).
 - [ ] Open many chats, including transcripts inside a stopped WSL distro, and watch sync. Expected: unread marks and names behave as before, with no repeated parsing (#161).
 - [ ] Open Home with the app running while tests run in several chats. Expected: no console windows appear, the list refreshes about once a minute, and a row keeps its last answer while the new one is read (#133).
+- [ ] Type fast in the global search. Expected: the results are those of the last query (#201).
+- [ ] Rename, merge and delete labels. Expected: the label manager counts stay right (#201).
+- [ ] Paste the WSL hook block into a distro. Expected: the notification is delivered (#200).
+- [ ] Run Sprint backfill and the command history in a WSL distro. Expected: both still work (#200).
+- [ ] In the MCP view, press Remove, then open the form. Expected: Remove asks for confirmation, and the form closes with Esc and keeps focus inside (#194).
+- [ ] In the Planner, press Tab. Expected: it reaches the cards, and the header lines up with the other views (#194).
 
 ## 7. Linux
 
@@ -105,6 +139,7 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Repeat from an autostart entry and from the AppImage. Expected: the same (#153).
 - [ ] Repeat with fish as the login shell. Expected: the same (#153).
 - [ ] Start with a slow rc file. Expected: startup waits at most 4 s for the environment read, which is not retried (#153).
+- [ ] Log in to an account on Linux with an apostrophe in the home path. Expected: the login starts (#200).
 
 ## 8. macOS
 
@@ -118,32 +153,31 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] After that tag, look at the release. Expected: it is a draft the updater cannot see until it is published by hand (step 5 of the release process) (#137).
 - [ ] Read the README. Expected: it says the Windows installer is not code-signed (#137).
 - [ ] Read the first `test-linux` run. Expected: the suite runs on Linux for the first time, with the Europe/Lisbon time zone pinned (#154).
+- [ ] Cut a real release. Expected: it publishes `SHA256SUMS` and `sha256sum -c` passes (#192).
 
 ## Known limits, not checks
 
 What the pull requests declare as not covered.
 
-- Command output is recorded as it came: a verbose client can echo a header. A written file's content is kept as is, and older ledger days are not rewritten (#160).
-- Logs (`tail`, `grep`, `journalctl`, container logs, file reads) still reach the model unmasked. Process command lines, the Redis slow log and what the operator pastes are not masked. A masked query can still be used to infer values through counts and plan estimates (#170).
+- Command output is masked before it is recorded, unless a reveal was approved (#204). A written file's content is kept as is, and older ledger days are not rewritten (#160).
+- What the operator pastes is not masked. A masked query can still be used to infer values through counts, although plan estimates now come in bands (#170, #204).
 - Masking and the operator-request check do not read inline interpreter code or script contents. Some harmless lines are refused, such as an unknown wrapper or a command word that is an expansion. A quoted password with spaces in free text is masked up to the first space (#183).
 - The injection eval is deterministic and calls no model, so it does not show whether a real model obeys injected text. One of its `todo` cases is still open after #183 (#180).
-- Gemini and Codex have no per-tool gate in the backfill, and the WSL run still loads the distro's own settings and servers (#140).
 - An existing remote file written in place can still be left empty or incomplete if the link drops mid-write. The editor takes no backup and tells the user to save again (#151).
 - The ledger detects accidents, not a rewrite by whoever owns the folder (#149).
 - A reveal is refused for any script whose policy entry does not declare `"reveal": true` (#170).
 - The IPC contract test does not cover payload shapes, return types, or whether main really sends each event (#178).
-- Terminal output is not routed only to the window that shows the terminal: every window still receives every terminal's output (#165).
 - Contrast: the accent as small body text stays at 3:1, input and toggle borders are not raised, and about twelve components still use `var(--bg-0)` on accent fills instead of `--on-accent` (#159).
 - Sidebar and server panes are not memoised. Known defects seen during the App split (stale callbacks in the command palette, missing translation dependencies on Home, a fixed English label) are left for their own pull requests (#181, #179).
-- The chat sync still reads each transcript in full, and an active chat is read in full on each change (#161).
+- A transcript that changed is still read in full; the sync then receives only a small status (#161, #201).
 - `mcp.ts`, `cli-updates.ts`, `tags-sweep.ts` and the profile transfer still list WSL distros in the waking way (#158).
-- Onboarding does not detect whether a CLI is installed, and a Codex-only user cannot finish onboarding without skipping (#163).
+- Onboarding does not detect whether a CLI is installed (#163).
 - Team export choices taken on the cautious side: a server that logs in through a credential arrives with no user, notes, tunnels, VPNs, sprints and the planner stay out, and ticked chats travel unencrypted. A build that knows only versions 2 and 3 refuses team files, as intended (#164).
 - Version 3 personal exports are refused by older builds (#148).
 - `approval.modal.verbRemoteRun` keeps "remote run", old changelog entries keep their wording, and percentages and the container stats line are unchanged (#167).
 - Home's uncommitted-work list refreshes once a minute, and Usage no longer refreshes by itself on a report over a minute old (#133, #156).
 - The assistant's `week_plan` tool and the planner card now fail on a damaged week instead of treating it as new (#162).
 - Asar integrity validation, cookie encryption and the file protocol fuse were left as they were (#182).
-- The `test-linux` job is not a required check yet (#154).
+- The `test-linux` job and the macOS leg are not required checks yet (#154, #192).
 - The launch lines typed into the user's shells are unchanged by the absolute-path change (#146).
 - With the experimental switch off, credentials, gateways, VPNs, favourites, tags and notes stay hidden, and main refuses VPN up and down, Send password and Elevate (#172, #173, #174).

@@ -11,10 +11,25 @@ The per-role lists of files read are not published in this version.
 
 ### Role 1: Visual system
 
-### UX-01 · Colours that only work in dark
+### UX-01 · Hard-coded colours that only work in dark, or not at all in light
+- Status: Fixed in #159 and #194
+- Team / role: Design / Visual system
 - Severity: Low
-- Status: Partly fixed in #159
-- Summary: A few hard-coded colours remain that only suit the dark theme.
+- Type: visual
+- Evidence: `components/FileTree.css:50-59` (`.color-js { color: #fff176; }`, `.color-py { color: #a5d6a7; }` ...), no light override; `styles/App.css:154-155` (`background: rgba(227, 100, 96, 0.15); border-bottom: 1px solid rgba(227, 100, 96, 0.3);` the dark `--error` literal); `components/Markdown.css:126-162` and `components/FileEditor.css:244-298` (the same 16 + 16 hljs hex values twice); `views/OpsWorkspace.css:135` and `components/PaneGrid.css:111` (`color: #fff` on `var(--accent)`). Count of hex/rgb literals outside `global.css`: Markdown.css 16, FileEditor.css 16, FileTree.css 9, ChatTerminal.css 4 (the terminal's fixed `#17140f`, documented), shared.css 3 (scrim/shadow), the remaining ~25 files 1-3 each, nearly all `box-shadow: rgba(0,0,0,..)`.
+- Scenario (reduced): In the light theme some colours were unreadable or ignored the palette.
+- Proposed fix: give FileTree a light variant or move to `color-mix` of tokens; banner uses `color-mix(in srgb, var(--error) 15%, transparent)`; hljs literals in one shared file. Effort: S. Risk of the fix: low, visual only.
+- Confidence: high; seen in code, FileTree in light not captured (chat Files tab not in the captures).
+
+### UX-02 · Page title, header and empty-state patterns differ between views
+- Status: Fixed in #194
+- Team / role: Design / Visual system
+- Severity: Low
+- Type: visual
+- Evidence: `views/views.css:283` `.view-header h1 { font-size: 20px; font-weight: 600; }` (used by `McpView.tsx`, `PlannerView.tsx` header) versus `HomeView.css:18`, `ProjectsView.css:18`, `RemoteView.css:18`, `UsageView.css:35`, `SettingsView.css:113`: `font-size: 22px; font-weight: 650; letter-spacing: -0.01em` (SYSTEM-DESIGN §4). Captures (not published): a capture (not published) (title 20px at x=95, with a bottom rule, centred icon empty state) against a capture (not published) (22px at x=91) and a capture (not published); empty states: Remote "No targets yet." is a left-aligned grey line, MCP a centred icon + paragraph, Ops "No interventions yet." a left-aligned grey line.
+- Scenario (reduced): Title size, offset and empty-state style changed between neighbouring views.
+- Proposed fix: move MCP to the shared head markup and 22/650; pick one empty-state pattern (the `.help` line per §9 or the icon block). Effort: S. Risk of the fix: low.
+- Confidence: high.
 
 ### Role 2: Interaction
 
@@ -58,10 +73,15 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: one `useArmedAfter` in ApprovalModal/PlanReviewSheet (disable buttons, ignore `e.repeat`); keep the key as the doc says. Effort: S. Risk of the fix: low.
 - Confidence: high; wrong-approval likelihood is low (needs a click inside 400 ms), hence Low.
 
-### UX-11 · MCP view states and dialog
+### UX-11 · MCP view: failed load looks like "no servers", remove has no confirmation, and the add form is a scrim-dismissed modal without focus handling
+- Status: Fixed in #162 and #194
+- Team / role: Design / Interaction
 - Severity: Low
-- Status: Partly fixed in #162
-- Summary: Load errors are now shown with a retry; the remove confirmation and dialog behaviour are still open.
+- Type: resilience
+- Evidence: `views/McpView.tsx:18-25` `try { setServers(await ...mcpList()) } finally { setLoading(false) }` (no catch; falls through to the "No MCP servers found" empty state at line ~66); `:41-43` `remove` calls `mcpRemove` with no confirm and no error path (the `btn-text danger` at line ~92); `:121` `<div className="modal-backdrop" onClick={resetForm}>` with no `useModalA11y`, no `role="dialog"`, no Esc; the form, 5 fields, is lost on a stray click on the scrim. Rule: sheets, not modals (§2). Placeholders `my-server`, `npx` are hard-coded (`:134,147`).
+- Scenario (reduced): A failed read looked like an empty list, and a mis-click removed an entry without a question.
+- Proposed fix: catch → error block with retry; inline confirm on remove; move the form to `Sheet`. Effort: S-M. Risk of the fix: low.
+- Confidence: high.
 
 ### UX-12 · Sheets close on a scrim click, contradicting SYSTEM-DESIGN §2
 - Status: Fixed in #169
@@ -71,6 +91,25 @@ The per-role lists of files read are not published in this version.
 - Evidence: `components/Sheet.tsx:25-26` "Its close control, Esc and a click on the scrim all close it", `:51` `<div className="sheet-scrim" {...backdropClose(...)}>`, `lib/backdrop-close.ts` (only a click that starts and ends on the scrim); `docs/SYSTEM-DESIGN.md:38-39` "is never dismissed by clicking the scrim". 26 `<Sheet>` usages (credentials, groups, handover, report...).
 - Scenario: typing a password or notes in `CredentialsSheet`, a click outside discards it. The drag guard softens but does not remove this.
 - Proposed fix: decide which is right (see Questions); either remove the scrim handler or update §2 and have sheets with dirty state guard `onClose`. Effort: S. Risk of the fix: low.
+- Confidence: high.
+
+### UX-13 · Stopping an intervention and stopping a tunnel are one click
+- Status: Fixed in #194
+- Team / role: Design / Interaction
+- Severity: Low
+- Type: UX
+- Evidence: `views/OpsWorkspace.tsx:428` `onClick={() => (onEnded ? void endIntervention() : void window.electronAPI.opsStop(terminalId))}`; `components/ActiveTunnels.tsx:58` `forwardStop(...)` direct. Compare: server delete, SFTP delete, label/account removal, container actions all have confirm states (grep: confirm-ish counts 8-37 in those files).
+- Scenario (reduced): Stopping an intervention or a tunnel took one click and could not be undone.
+- Proposed fix: the inline two-step used elsewhere ("Stop? Yes / No") for a run with steps pending. Effort: S. Risk of the fix: low.
+- Confidence: medium (not seen running; whether main refuses stop in dangerous states not checked).
+
+### UX-14 · The shortcuts sheet and the real bindings have drifted
+- Status: Fixed in #194
+- Team / role: Design / Interaction
+- Severity: Nit
+- Type: UX
+- Evidence: `lib/shortcuts.ts:57` `{ keys: [MOD, '1'] ... note: restPanes }` (App binds 1..3, `App.tsx:3005`); unlisted bindings: Home's Ctrl+Enter (`HomeView.tsx:589`, and the hint under the box on screen), Shift+Enter and Ctrl+Z remaps in `ChatTerminal.tsx:464-483`. The file itself says "nothing here is wired to anything" (`shortcuts.ts:5-8`). macOS: `MOD` = command, handlers accept `metaKey || ctrlKey`, so Ctrl+K also fires on Mac and eats readline's Ctrl+K there.
+- Proposed fix: add the three entries; on mac accept only `metaKey` for the app chords. Effort: S. Risk of the fix: low.
 - Confidence: high.
 
 ### Role 3: Accessibility
@@ -109,22 +148,51 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: one global `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }` in `global.css`, inputs keep `outline:none` only if they set a 2 px `--accent` border/ring on focus; remove the per-component `outline: none` on rows. Effort: S. Risk of the fix: low.
 - Confidence: high on the CSS; not run with a real Tab walk.
 
-### UX-18 · Clickable elements without keyboard support
+### UX-18 · Clickable `div`/`span` without role, tabindex or key handler
+- Status: Fixed in #166 and #194
+- Team / role: Design / Accessibility
 - Severity: Low
-- Status: Partly fixed in #166
-- Summary: The chat list is now keyboard-accessible; a few other clickable elements are not yet.
+- Type: accessibility
+- Evidence: script over all `.tsx` (opening tags with `onClick|onMouseDown|onDoubleClick` and not all of role+tabIndex+key): 24 real hits in 16 files (33 including `stopPropagation` wrappers and backdrops): Sidebar 4 (`:648` the chat row, `:669` and `:1001` double-click rename), PlannerView 3 (`:874` `task-card` draggable + `onClick={props.onOpen}`; `:1087` `import-zone`; `:1415` `review-card-head`), McpView 2 (`:84` `mcp-card-head onClick` toggles the expansion; its chevron is decorative so there is no button to expand), TitleBar 2, CommandPalette 2 (`:113` `.cmd-item` is mouse-hover driven; the palette has its own arrow handling), `ProjectsView.tsx:1393`, `SftpBrowser.tsx:420` and `LocalBrowser.tsx:257` (double-click to open rows), `FileTree.tsx:38` (`.file-node onClick={toggle}`, the file/folder tree in the Chat Files tab), `PaneGrid.tsx:397`, `SettingsVersionBar.tsx:225` (7 taps unlock the labs flag: undiscoverable for keyboard, by design), `ShortcutsModal.tsx:50`. Others carry `role` but not the whole set (`CompanionView.tsx:289`, `RunbookPicker.tsx:187`, `PaneSplitter.tsx:127`).
+- Scenario (reduced): A keyboard user could not expand some cards or folders.
+- Proposed fix: use `<button>` for card heads, tree nodes and task cards, or add role/tabIndex/Enter-Space. Effort: M. Risk of the fix: low.
+- Confidence: high on the script; some hits are false positives (backdrops).
 
-### UX-19 · Landmarks and live regions
+### UX-19 · Landmarks, current-page and live regions for the "needs you" signals
+- Status: Fixed in #194 and #202
+- Team / role: Design / Accessibility
 - Severity: Low
-- Status: Open
-- Summary: Navigation landmarks and live regions for attention signals are still to be added.
+- Type: accessibility
+- Evidence: `components/NavRail.tsx` (render at ~L236-290): `<div className="nav-rail">` (no `<nav>`), active item has a CSS class only (no `aria-current="page"`), the count badges are `<span aria-label=...>` which a screen reader ignores on a generic element (`:262-268,277-282`); `toast/Toast.tsx` has no `role`/`aria-live` (grep: only `armed`/`disabled`), so the approval toast, which exists exactly when the window is hidden, is silent for assistive tech; `ActivityColumn.tsx` waiting block (`:706-790`) has no live region. Good coverage elsewhere: ~70 `role="alert"|"status"` sites (errors, terminal exit, assistant caption `AssistantView.tsx:289`).
+- Scenario (reduced): An approval that arrived while the user was in another view was not announced to assistive technology.
+- Proposed fix: `<nav aria-label>`, `aria-current`, use `title`+visually hidden text inside the badges; `role="alertdialog"` or `role="status"` for the toast and a polite live region for the waiting block. Effort: S. Risk of the fix: low.
+- Confidence: medium (toast read via grep).
 
 ### UX-20 · Screen-reader mode of terminals
 - Severity: Low
 - Status: Open
 - Summary: Terminals do not yet enable a screen-reader mode.
 
+### UX-21 · Reduced motion, target sizes and drag-only moves
+- Status: Fixed in #194
+- Team / role: Design / Accessibility
+- Severity: Nit
+- Type: accessibility
+- Evidence: reduced-motion media queries exist in 19 files, but infinite pulses have none: `OpsWorkspace.css:93` (`ops-ws-pulse`), `RemoteSessionView.css:52`, `RemoteView.css:153`, `ChangesViewer.css:128`, `PlannerView.css:679` (`review-flash 2.6s`). Sizes: `PlannerView.css:313-314` `.task-check` 17x17, `Sidebar.css:333` 8px dot, `NavRail.css:50-51` badge 16 px tall, `sidebar-icon-btn` 22x22 (`Sidebar.css:184-185`), below the 24x24 minimum of WCAG 2.5.8 (the 28 px `.icon-btn` is fine). Drag-only: moving a pane (`PaneGrid.tsx:371` `draggable: true`; only Ctrl+1..3 to focus), reordering the side-menu chips (`NavRailSettings.tsx`, not read in full); sprint cards do have a key handler (`SprintBoard.tsx:1028-1029`).
+- Proposed fix: add the five pulses to a reduced-motion block; give the 17 px check a 24 px hit area. Effort: S. Risk of the fix: low.
+- Confidence: medium (nav chips keyboard path not verified).
+
 ### Role 4: Copy and i18n
+
+### UX-22 · Number and currency formats ignore the UI language; one time format ignores it too
+- Status: Fixed in #167 and #194
+- Team / role: Design / Copy and i18n
+- Severity: Low
+- Type: UX
+- Evidence: `views/UsageView.tsx:21` `const fmtUsd = (n) => `$${n.toFixed(2)}``, `:24` axis; `components/SessionPeek.tsx:31` `'<$0.01'` / `$${usd.toFixed(2)}`; `views/AssistantView.tsx:226` `` `$${spentUsd.t...` ``; `views/AssistantSettings.tsx:349` `.toFixed(2)`; `views/UsageView.tsx:13` `fmtNum` ("69 k", "1.2 M"). `components/CliUpdatesSettings.tsx:86` `new Date(state.at).toLocaleTimeString()` (OS locale), `views/assistant/AssistantNoticeList.tsx:21` `toLocaleTimeString([], ...)`. Dates elsewhere correctly pass the UI locale (about 30 call sites).
+- Scenario (reduced): Numbers, currency and one time format followed the system locale instead of the app language.
+- Proposed fix: one `fmtMoney(locale)`/`fmtCompact(locale)` built on `Intl.NumberFormat`, used everywhere; pass the locale in the two time sites. Effort: S. Risk of the fix: low; tests with fixed strings will need updates.
+- Confidence: high.
 
 ### UX-23 · Terminology drifts between files and inside one screen
 - Status: Fixed in #167
@@ -135,6 +203,16 @@ The per-role lists of files read are not published in this version.
 - Scenario: a new colleague cannot tell whether "Operations", "Interventions" and "Ops" are one thing; "anfitrião" and "servidor" are used for one object within a screen.
 - Proposed fix: a short glossary in `docs/` and a sweep: pick Servers, Interventions (tab renamed from Operations), and either anfitrião or servidor; "Ops" in Settings becomes "Interventions". Effort: M. Risk of the fix: low, but touches 2 dictionaries and tests with fixed strings.
 - Confidence: high on the strings; the choice is the maintainer's (see Questions).
+
+### UX-24 · "Argos" names three things on screen
+- Status: Fixed in #194
+- Team / role: Design / Copy and i18n
+- Severity: Low
+- Type: UX
+- Evidence: a capture (not published): header "Argos, the companion on your desktop...", "Shortcut to summon Argos" (the dog) in the same Settings as "Update them when Argos opens" (the app, a capture (not published)); a capture (not published) header line concatenates "Next up: today, Write the intervention report for demo-web-01 · Argos has no summon shortcut right now. Pick one in Settings." (two unrelated messages in one subtitle; truncated at 960 px in a capture (not published)); a capture (not published): the labs assistant is also "Argos" ("Ask Argos...", sender label "Argos"). Plans: dog and assistant are separate features (`docs/COMPANION_PLAN.md`, `docs/ASSISTANT_PLAN.md`).
+- Scenario (reduced): The name Argos was ambiguous on first use of either feature.
+- Proposed fix: give the dog a visible name in strings ("your companion, Argos") or use "the dog"/"o cão" in Settings; split the shortcut notice from the "Next up" line. Effort: S. Risk of the fix: low.
+- Confidence: medium (assistant is behind labs; owner may want the shared name).
 
 ## Checked and found sound
 

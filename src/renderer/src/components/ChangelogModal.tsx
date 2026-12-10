@@ -38,7 +38,12 @@ const CHANGELOG: Entry[] = [
           'The ledger keeps a per-day manifest, reports interrupted writes, and refuses to run a command whose decision could not be recorded.',
           'Files written to a server are safer: a new file appears only when complete, an existing one is written in place and keeps its owner, mode and SELinux label, a failed write names the backup to restore, and every SFTP call has a timeout and ends on Stop.',
           'The Interventions start screen no longer logs in to every saved server when it opens. A server is checked when you choose it or press Check, and the result is remembered for a short time.',
-          'If Argos is closed, updated or quit while an intervention is running, it asks first; a confirmed quit ends the runs cleanly, and runs left open by a previous session are closed in the ledger as interrupted.'
+          'If Argos is closed, updated or quit while an intervention is running, it asks first; a confirmed quit ends the runs cleanly, and runs left open by a previous session are closed in the ledger as interrupted.',
+          'What a server returns (command and script output, files read) is masked before the model and the ledger see it, unless you approved a reveal. Plan estimates in a masked query come in bands.',
+          'A colleague’s ledger for a day you already have is kept beside yours on import. A run records who ran it. A server that stops answering notifies you, and a refused sudo password is asked again in other words, but not a third time.',
+          'The “?” explanation of a command runs with no tools, or says why it cannot.',
+          'Stopping an intervention and removing an MCP server ask for a second click.',
+          '“Send password” asks before typing a secret at a generic prompt.'
         ]
       },
       {
@@ -60,7 +65,8 @@ const CHANGELOG: Entry[] = [
           'The command palette, deleting a chat and closing server tabs act on what is on screen now, and an approval already answered no longer comes back after a reload.',
           'When the CLI a chat needs is not installed, the terminal names it and shows the command that installs it.',
           'Antigravity asks before running its installer, showing the exact command, and remembers your answer if you agree.',
-          'Opening Home no longer piles up git processes or blank console windows on Windows.'
+          'Opening Home no longer piles up git processes or blank console windows on Windows.',
+          'A prompt or folder with unusual characters reaches the CLI as written, or the launch is refused.'
         ]
       },
       {
@@ -68,7 +74,8 @@ const CHANGELOG: Entry[] = [
         items: [
           'The export sheet asks who the file is for. A team file carries the servers and groups and the chats you tick, with no keys, secrets, credentials, accounts, settings or ledger, and needs no passphrase.',
           'In a personal export the ledger now travels only inside the passphrase-protected part; without a passphrase it is left out, and the sheet says so.',
-          'Importing a file is stricter: settings are merged one by one, folders on network paths are refused and listed, and servers, server keys and chat ids the file could not have earned are left out and counted in the result.'
+          'Importing a file is stricter: settings are merged one by one, folders on network paths are refused and listed, and servers, server keys and chat ids the file could not have earned are left out and counted in the result.',
+          'An import that would decompress past a limit is refused.'
         ]
       },
       {
@@ -76,7 +83,8 @@ const CHANGELOG: Entry[] = [
         items: [
           'Secondary text and, in the light theme, the status colours and the primary button now reach WCAG AA contrast in every palette, and keyboard focus is visible everywhere.',
           'Each thing has one name across the app: Servers and Interventions in English, Servidores and Intervenções in Portuguese. Money, counts and file sizes follow the app’s language.',
-          'A planner, sprint, MCP or servers list that cannot be read now says so, with the cause and a retry, and Argos never saves over a file it could not read. A damaged sprint file is skipped and named while the others load.'
+          'A planner, sprint, MCP or servers list that cannot be read now says so, with the cause and a retry, and Argos never saves over a file it could not read. A damaged sprint file is skipped and named while the others load.',
+          'Keyboard and screen readers: a navigation landmark, announced badges and toasts, cards and the file tree operable by keyboard, and motion reduced when the system asks.'
         ]
       },
       {
@@ -85,7 +93,9 @@ const CHANGELOG: Entry[] = [
           'Terminal output reaches the window in batches, so a busy terminal is smoother.',
           'Chat syncing reuses an unchanged transcript and runs one pass at a time.',
           'Usage shows the stored report with the time it was made, and only the refresh button starts a new sweep.',
-          'Background checks never wake a stopped WSL distro and do nothing while no window is on screen.'
+          'Background checks never wake a stopped WSL distro and do nothing while no window is on screen.',
+          'Startup shows your saved chats at once, without waiting for the CLI login checks.',
+          'Search cancels the one before it, the label manager counts in one pass, and exporting a large profile uses far less memory.'
         ]
       },
       {
@@ -95,7 +105,10 @@ const CHANGELOG: Entry[] = [
           'Saved servers, credentials, keys and the ledger are stored with private file modes, and Linux without a keyring is reported as not encrypted, with the keyring to install.',
           'Git, the agent CLIs and other programs Argos starts are resolved from PATH or System32 only, never from the current folder.',
           'Sprint backfill and the standup run with only the forge’s read tools on every provider and in WSL. With Codex or Antigravity as the provider they run on Claude Code and say so, or are refused when that is not possible. The Planner’s assist, standup and backfill give up after a timeout.',
-          'Terminals on SSH servers ignore clipboard writes sent by the server.'
+          'Terminals on SSH servers ignore clipboard writes sent by the server.',
+          'Approvals, sudo passwords and operator answers are accepted only from the window that shows them.',
+          'Errors in the main process are written to logs/main.log, and settings written by a newer version survive being opened by this one.',
+          'Releases carry a SHA256SUMS file.'
         ]
       }
     ]
