@@ -6,8 +6,7 @@ Please do not open a public issue for a security problem.
 
 Report it privately through the repository's private vulnerability reporting
 (Security → Report a vulnerability). Only the
-maintainer sees the report. If that form is not available to you, email
-<joaofilipe.diasleite@gmail.com> with "argos security" in the subject.
+maintainer sees the report.
 
 Include what you can: the version (the installer name or Settings → About),
 the steps to reproduce, and what an attacker gains. You will get an
