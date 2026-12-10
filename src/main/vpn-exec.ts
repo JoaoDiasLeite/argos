@@ -183,10 +183,10 @@ export async function runVpnAction(conn: Client, gateway: VpnGatewayRef, vpn: Vp
   const timedOut = (): VpnRunResult => fail('timeout', t('main.vpn.timedOut', { name: vpn.name, seconds: Math.round(timeout / 1000) }))
 
   if (!vpnUsesSudo(vpn, action)) {
-    const r = await execOnce(conn, plainLine(cmd), timeout)
+    const r = await execOnce(conn, plainLine(cmd, vpn.kind), timeout)
     if (r.error) return fail('connect', t('main.vpn.execFailed', { gateway: gateway.name, error: r.error }))
     if (r.timedOut) return timedOut()
-    const step = plainStep(r)
+    const step = plainStep(r, vpn.kind)
     const output = scrubOutput(step.output)
     if (!step.ran) return fail('failed', t('main.vpn.shellFailed', { gateway: gateway.name }), output)
     return interpret(action, step.code, output, vpn)

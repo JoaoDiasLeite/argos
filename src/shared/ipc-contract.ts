@@ -1152,18 +1152,18 @@ export interface SshGroupInput {
 }
 
 /** A VPN that runs on a gateway host (see src/main/vpn-pure.ts). Not secret. */
-export type VpnKind = 'openvpn' | 'wireguard' | 'nmcli' | 'openfortivpn' | 'custom'
+export type VpnKind = 'openvpn' | 'wireguard' | 'nmcli' | 'openfortivpn' | 'custom' | 'powershell'
 export interface VpnProfile {
   id: string
   name: string
   kind: VpnKind
   /** The presets' unit, config or connection name. */
   target?: string
-  /** `custom` only. */
+  /** `custom` and `powershell` only. */
   up?: string
   down?: string
   status?: string
-  /** Unset: sudo for the presets, not for custom. */
+  /** Unset: sudo for the presets, not for custom. Never for powershell. */
   sudo?: boolean
 }
 export type VpnState = 'up' | 'down' | 'busy' | 'unknown'

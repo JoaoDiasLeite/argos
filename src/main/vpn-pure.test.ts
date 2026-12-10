@@ -6,6 +6,7 @@ import {
   groupVpnProblem,
   isSafeVpnTarget,
   plainLine,
+  powershellLine,
   plainStep,
   readStatus,
   resolveVpn,
@@ -280,6 +281,17 @@ describe('sudoStep', () => {
     const asked = { code: 1, stdout: '', stderr: 'sudo: a password is required\n' }
     expect(sudoStep('probe', asked, true)).toEqual({ kind: 'retry-with-secret' })
     expect(sudoStep('probe', asked, false)).toEqual({ kind: 'needs-password' })
+    const noTty = { code: 1, stdout: '', stderr: 'sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\n' }
+    expect(sudoStep('probe', noTty, true)).toEqual({ kind: 'retry-with-secret' })
+    const older = { code: 1, stdout: '', stderr: 'sudo: sorry, a password is required to run sudo\n' }
+    expect(sudoStep('probe', older, true)).toEqual({ kind: 'retry-with-secret' })
+  })
+
+  it('the secret is offered only on sudo\'s own line, never on the phrase inside another stderr line', () => {
+    const elsewhere = { code: 1, stdout: '', stderr: 'motd: note that a password is required for the backup share\nsudo: unable to resolve host gw\n' }
+    expect(sudoStep('probe', elsewhere, true)).toMatchObject({ kind: 'sudo-error' })
+    const afterNoise = { code: 1, stdout: '', stderr: 'bash: warning: setlocale: LC_ALL: cannot change locale\r\nsudo: a password is required\r\n' }
+    expect(sudoStep('probe', afterNoise, true)).toEqual({ kind: 'retry-with-secret' })
   })
 
   it('a refused password, with the same exit code 1, is never "down"', () => {
@@ -345,5 +357,104 @@ describe('VPN fields on hosts and groups', () => {
     expect(cleanHostFields({ ...base, vpnId: '' })).toMatchObject({ vpnId: '' })
     expect(cleanHostFields({ ...base, vpnId: 3 })).not.toHaveProperty('vpnId')
     expect(cleanHostFields({ ...base, vpnId: 'v1', vpnAutoUp: 'yes' })).not.toHaveProperty('vpnAutoUp')
+  })
+})
+
+describe('powershell: a Windows gateway', () => {
+  const ps: VpnProfile = { id: 'p', name: 'P', kind: 'powershell', up: ' rasdial "Cliente X" ', down: 'rasdial "Cliente X" /disconnect', status: 'rasdial | findstr /c:"Cliente X"' }
+  const decode = (line: string): string => Buffer.from(line.split(' ').pop() ?? '', 'base64').toString('utf16le')
+
+  it('runs the user lines as written, trimmed, and never through sudo', () => {
+    expect(vpnCommand(ps, 'up')).toBe('rasdial "Cliente X"')
+    expect(vpnUsesSudo({ kind: 'powershell', sudo: true }, 'up')).toBe(false)
+    expect(vpnUsesSudo({ kind: 'powershell', sudo: true }, 'status')).toBe(false)
+  })
+
+  it('is saved with its three lines and without sudo or a target', () => {
+    expect(checkVpns([{ ...ps, sudo: true, target: 'wg0' }])).toEqual({
+      ok: true,
+      vpns: [{ id: 'p', name: 'P', kind: 'powershell', up: 'rasdial "Cliente X"', down: ps.down, status: ps.status }]
+    })
+    expect(checkVpns([{ id: 'p', name: 'P', kind: 'powershell', up: 'u', down: 'd' }])).toEqual({ ok: false, problem: 'status', index: 0 })
+  })
+
+  const SAFE_LINE = /^powershell\.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand [A-Za-z0-9+/]+=*$/
+
+  it('goes as an encoded command: no sh, and nothing of the line for the default shell to read', () => {
+    const line = plainLine(`echo "a" & 'b' | $c`, 'powershell')
+    expect(line).toBe(powershellLine(`echo "a" & 'b' | $c`))
+    expect(line).toMatch(SAFE_LINE)
+    expect(line).not.toContain('sh -c')
+    expect(line).not.toContain('sudo')
+    const script = decode(line).split('\n')
+    expect(script).toContain(`echo "a" & 'b' | $c`)
+    expect(script.indexOf(`Write-Output '${RAN_MARKER}'`)).toBeLessThan(script.indexOf(`echo "a" & 'b' | $c`))
+  })
+
+  it('keeps the command line to base64 letters whatever the user typed, non-ASCII and shell syntax included', () => {
+    for (const cmd of [`rasdial "Câmara de Évora"`, `a; b && c || d > e < f ^ % ! \` " ' $(g) %PATH% \\\\srv\\share`, '  ×']) {
+      const line = powershellLine(cmd)
+      expect(line).toMatch(SAFE_LINE)
+      expect(decode(line).split('\n')).toContain(cmd)
+    }
+  })
+
+  it('stays far under the cmd.exe command-line limit with the longest line allowed', () => {
+    // 8191 characters is cmd.exe's limit, the shortest of the default shells OpenSSH on Windows runs.
+    expect(powershellLine('é'.repeat(MAX_VPN_COMMAND)).length).toBeLessThan(4096)
+  })
+
+  it('takes the exit code from the line, the last program, a missing command, or else 1', () => {
+    const script = decode(powershellLine('rasdial X')).split('\n')
+    const at = script.indexOf('rasdial X')
+    // The state the verdict reads is reset after the wrapper's own lines, just before the user's.
+    expect(script.slice(at - 2, at)).toEqual(['$global:LASTEXITCODE = 0', '$Error.Clear()'])
+    // An empty line ends the user's line even when it closes with a backtick.
+    expect(script[at + 1]).toBe('')
+    expect(script.slice(at + 2)).toEqual([
+      'if ($?) { exit 0 }',
+      'if ($LASTEXITCODE) { exit $LASTEXITCODE }',
+      'if ($Error.Count -and $Error[0].Exception -is [System.Management.Automation.CommandNotFoundException]) { exit 127 }',
+      'exit 1'
+    ])
+  })
+
+  it('reads the answer like any plain run, CRLF included', () => {
+    expect(plainStep({ code: 1, stdout: `${RAN_MARKER}\r\n`, stderr: '' }, 'powershell')).toMatchObject({ ran: true, code: 1 })
+    expect(readStatus(ps, 0, '')).toBe('up')
+    expect(readStatus(ps, 1, '')).toBe('down')
+    // A status command PowerShell cannot find is an error, never "down".
+    expect(readStatus(ps, 127, '')).toBe('missing')
+  })
+
+  it('a gateway that is not Windows never runs the line: no marker, so the shell did not start it', () => {
+    const notWindows = { code: 127, stdout: '', stderr: 'sh: 1: powershell.exe: not found\n' }
+    expect(plainStep(notWindows, 'powershell')).toMatchObject({ ran: false, code: 127 })
+  })
+
+  it('reads PowerShell errors written as CLIXML back to text', () => {
+    const stderr =
+      '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T></TN><MS><S N="Activity">Preparing</S></MS></Obj>' +
+      `<S S="Error">rasdail : The term 'rasdail' is not recognized as the name of a cmdlet_x000D__x000A_</S>` +
+      '<S S="Error">    + FullyQualifiedErrorId : CommandNotFoundException_x000D__x000A_</S>' +
+      `<S S="Error">The terminator '#&gt;' is missing &amp; _x005F_x0041_ stays_x000D__x000A_</S></Objs>`
+    const step = plainStep({ code: 127, stdout: `${RAN_MARKER}\r\n`, stderr }, 'powershell')
+    expect(step.output).toBe(
+      "rasdail : The term 'rasdail' is not recognized as the name of a cmdlet\r\n    + FullyQualifiedErrorId : CommandNotFoundException\r\nThe terminator '#>' is missing & _x0041_ stays\r\n"
+    )
+    expect(step.output).not.toContain('Preparing')
+  })
+
+  it('keeps stderr as it came when it is not a whole CLIXML document, or not a powershell run', () => {
+    const cut = '#< CLIXML\r\n<Objs Version="1.1.0.1"><S S="Error">half'
+    expect(plainStep({ code: 1, stdout: RAN_MARKER, stderr: cut }, 'powershell').output).toBe(cut)
+    expect(plainStep({ code: 1, stdout: RAN_MARKER, stderr: 'rasdial: error 623' }, 'powershell').output).toBe('rasdial: error 623')
+    const doc = '#< CLIXML\n<Objs><S S="Error">x</S></Objs>'
+    expect(plainStep({ code: 1, stdout: RAN_MARKER, stderr: doc }, 'custom').output).toBe(doc)
+  })
+
+  it('leaves the sh kinds as they were', () => {
+    expect(plainLine('true', 'custom')).toBe(plainLine('true'))
+    expect(plainLine('true', 'custom')).toMatch(/^sh -c /)
   })
 })
