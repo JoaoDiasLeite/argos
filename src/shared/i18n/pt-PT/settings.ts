@@ -358,7 +358,7 @@ const settings: Record<keyof typeof en, string> = {
   'notifyHook.merge': 'Junta-o ao objeto {hooks} que já tens.',
   'notifyHook.wsl.show': 'Mostrar a variante WSL',
   'notifyHook.wsl.hide': 'Ocultar a variante WSL',
-  'notifyHook.wsl.note': 'Uma sessão em execução dentro de uma distro tem o seu próprio {path} e chega a este executável através de {mnt}. A transcrição não é legível do lado do Windows, por isso essas notificações indicam o projeto em vez da conversa.',
+  'notifyHook.wsl.note': 'Uma sessão em execução dentro de uma distro tem o seu próprio {path} e encontra este executável através do seu próprio {mnt}. A transcrição não é legível do lado do Windows, por isso essas notificações indicam o projeto em vez da conversa.',
 
   // Permissions sheet
   'permissions.saveFailed': 'Erro desconhecido ao guardar as permissões',

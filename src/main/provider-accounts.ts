@@ -297,26 +297,17 @@ async function launchLoginTerminal(
         env: { ...process.env, ...envOverride }
       })
     } else {
-      const prefix = Object.entries(envOverride)
-        .map(([k, v]) => `${k}='${v}' `)
-        .join('')
-      if (!openLinuxTerminal(`${prefix}${script?.sh ?? command}`)) {
-        return { launched: false, command: `${prefix}${command}` }
+      if (!openLinuxTerminal(shownCommand(script?.sh ?? command, envOverride))) {
+        return { launched: false, command: shownCommand(command, envOverride) }
       }
     }
     child?.on('error', () => {
       /* swallow — caller falls back to showing the command */
     })
     child?.unref()
-    const shown = Object.entries(envOverride)
-      .map(([k, v]) => `${k}='${v}' `)
-      .join('')
-    return { launched: true, command: `${shown}${command}` }
+    return { launched: true, command: shownCommand(command, envOverride) }
   } catch {
-    const shown = Object.entries(envOverride)
-      .map(([k, v]) => `${k}='${v}' `)
-      .join('')
-    return { launched: false, command: `${shown}${command}` }
+    return { launched: false, command: shownCommand(command, envOverride) }
   }
 }
 

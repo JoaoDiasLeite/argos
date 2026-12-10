@@ -12,13 +12,16 @@ import {
   initialPromptArg,
   initialPromptValue,
   isOpsLaunch,
+  nativeArgProblem,
   OPS_LOCAL_ONLY_ERROR,
   OPS_NO_ANTIGRAVITY_ERROR,
   opsLaunchRefusal,
   opsPluginSettings,
   quoteArgs,
+  quotePwsh,
   safeResumeId,
   typedLaunchLine,
+  UnsafeShellArgError,
   withOpsEnvPrefix
 } from './terminal-ops-pure'
 
@@ -222,6 +225,19 @@ describe('agyLoginBat', () => {
   })
 })
 
+describe('the install folder on PATH, in every mode', () => {
+  it('names %LOCALAPPDATA%\\agy\\bin with real backslashes', () => {
+    for (const mode of ['install', 'launch', 'declined'] as const) {
+      expect(agyEnsured('pwsh', 'agy', mode)).toContain(`$env:LOCALAPPDATA + '\\agy\\bin;'`)
+      expect(agyEnsured('cmd', 'agy', mode)).toContain('set PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%&')
+      expect(agyLoginBat(mode)).toContain('set "PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%"')
+      for (const s of [agyEnsured('pwsh', 'agy', mode), agyEnsured('cmd', 'agy', mode), agyLoginBat(mode)]) {
+        expect(/[\x00-\x09\x0b\x0c\x0e-\x1f]/.test(s)).toBe(false)
+      }
+    }
+  })
+})
+
 describe('claudeChain', () => {
   const count = (s: string, sub: string): number => s.split(sub).length - 1
 
@@ -352,6 +368,86 @@ describe('initialPromptValue', () => {
     expect(initialPromptValue('unix', '--help me')).toBeNull()
     expect(initialPromptValue('wsl', 'hello')).toBeNull()
     expect(initialPromptValue('ssh', 'hello')).toBeNull()
+  })
+
+  it('on Windows types in a prompt ending in a backslash, which the command line cannot carry as written', () => {
+    for (const kind of ['pwsh', 'powershell', 'cmd'] as const) {
+      expect(initialPromptValue(kind, 'check the backups in D:\\backups\\')).toBeNull()
+      expect(initialPromptValue(kind, 'check D:\\\\')).toBeNull()
+      // A backslash anywhere else is only a character.
+      expect(initialPromptValue(kind, 'check D:\\backups\\ now')).toBe('check D:\\backups\\ now')
+    }
+    expect(initialPromptValue('unix', 'check /srv/x\\')).toBe('check /srv/x\\')
+  })
+
+  it("on Windows types in what a batch file's cmd.exe would expand or split on", () => {
+    for (const kind of ['pwsh', 'powershell'] as const) {
+      expect(initialPromptValue(kind, 'use %PATH% here')).toBeNull()
+      expect(initialPromptValue(kind, 'R&D')).toBeNull()
+      expect(initialPromptValue(kind, 'stop at 80% disk')).toBe('stop at 80% disk')
+      expect(initialPromptValue(kind, 'build & test, Jo\u00e3o\u2019s branch')).toBe('build & test, Jo\u00e3o\u2019s branch')
+    }
+  })
+})
+
+describe('nativeArgProblem: what a token may hold to arrive whole', () => {
+  const ok = (kind: Parameters<typeof nativeArgProblem>[0], v: string, batch = true): boolean => !nativeArgProblem(kind, v, batch)
+
+  it('POSIX shells carry anything but NUL', () => {
+    for (const kind of ['unix', 'wsl', 'ssh'] as const) {
+      for (const v of ['', 'a b\\', `it's "x" $(y) \`z\``, 'Jo\u00e3o\n%PATH%&|<>^', 'C:\\']) expect(ok(kind, v)).toBe(true)
+      expect(ok(kind, 'a\0b')).toBe(false)
+    }
+  })
+
+  it('PowerShell: refuses a double quote, a line break, an empty token, and a final backslash it would wrap', () => {
+    for (const kind of ['pwsh', 'powershell'] as const) {
+      expect(ok(kind, 'C:\\Users\\Jo\u00e3o Leite\\AppData\\Roaming\\argos\\ops.json')).toBe(true)
+      expect(ok(kind, 'C:\\O\u2019Brien\\x \u2018y\u2019')).toBe(true)
+      expect(ok(kind, 'C:\\')).toBe(true)
+      expect(ok(kind, 'C:\\ab\\')).toBe(true)
+      expect(ok(kind, 'C:\\a b\\')).toBe(false)
+      expect(ok(kind, 'a"b')).toBe(false)
+      expect(ok(kind, 'a\nb')).toBe(false)
+      expect(ok(kind, '')).toBe(false)
+    }
+  })
+
+  it('PowerShell to a batch file: refuses a possible %NAME%, and & | < > ^ in an argument it leaves bare', () => {
+    for (const v of ['50%PATH%', 'a %x% b', 'R&D', 'a|b', 'a<b', 'a>b', 'a^b']) {
+      expect(ok('pwsh', v)).toBe(false)
+      expect(ok('pwsh', v, false)).toBe(true)
+    }
+    expect(ok('pwsh', 'R & D')).toBe(true)
+    expect(ok('pwsh', 'a ^ b')).toBe(true)
+    expect(ok('pwsh', '80%')).toBe(true)
+  })
+
+  it('cmd: refuses a double quote, a possible %NAME%, and a final backslash', () => {
+    expect(ok('cmd', 'C:\\R&D dir\\x.json')).toBe(true)
+    expect(ok('cmd', 'C:\\80% dir\\x.json')).toBe(true)
+    for (const v of ['a"b', '50%x%', 'C:\\', 'C:\\a b\\', '']) expect(ok('cmd', v)).toBe(false)
+  })
+
+  it('quoteArgs refuses a line rather than build one on which a token would not arrive whole', () => {
+    expect(() => quoteArgs('pwsh', ['--add-dir', 'C:\\a b\\'])).toThrow(UnsafeShellArgError)
+    expect(() => quoteArgs('cmd', ['--mcp-config', 'C:\\%x%\\c.json'])).toThrow(UnsafeShellArgError)
+    let caught: unknown
+    try {
+      quoteArgs('powershell', ['ok', 'a"b'])
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(UnsafeShellArgError)
+    expect((caught as UnsafeShellArgError).arg).toBe('a"b')
+    expect(quoteArgs('pwsh', ['R&D'], false)).toBe(`'R&D'`)
+  })
+})
+
+describe('quotePwsh', () => {
+  it('doubles every quote PowerShell ends a single-quoted string on', () => {
+    expect(quotePwsh('a\'b\u2018c\u2019d\u201Ae\u201Bf')).toBe("'a''b\u2018\u2018c\u2019\u2019d\u201A\u201Ae\u201B\u201Bf'")
+    expect(quotePwsh('Jo\u00e3o "x" $y `z')).toBe("'Jo\u00e3o \"x\" $y `z'")
   })
 })
 

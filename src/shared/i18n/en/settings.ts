@@ -358,7 +358,7 @@ export default {
   'notifyHook.merge': 'Merge it into the {hooks} object you already have.',
   'notifyHook.wsl.show': 'Show the WSL variant',
   'notifyHook.wsl.hide': 'Hide the WSL variant',
-  'notifyHook.wsl.note': 'A session running inside a distro has its own {path} and reaches this executable through {mnt}. Its transcript is not readable from the Windows side, so those notifications name the project rather than the conversation.',
+  'notifyHook.wsl.note': 'A session running inside a distro has its own {path} and finds this executable through its own {mnt}. Its transcript is not readable from the Windows side, so those notifications name the project rather than the conversation.',
 
   // Permissions sheet
   'permissions.saveFailed': 'Unknown error saving permissions',

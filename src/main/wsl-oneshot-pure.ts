@@ -10,6 +10,15 @@ export function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
+/**
+ * wsl.exe's arguments to run `argv` in `distro` exactly as given. `-e` hands the program its
+ * arguments one by one. `--` would not: it passes the rest of the line to the distro's
+ * default shell, which reads it once more before the program it names sees it.
+ */
+export function wslExecArgs(distro: string, argv: string[]): string[] {
+  return ['-d', distro, '-e', ...argv]
+}
+
 export interface OneShotOptions {
   model?: string
   /** The MCP tools approved, by full name. Every other tool is denied. */
