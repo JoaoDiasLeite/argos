@@ -38,4 +38,13 @@ export class InFlight<T> {
     this.current = p
     return p
   }
+
+  /**
+   * Let the next caller start a fresh run instead of joining the one in progress. For
+   * when the data changed under that run: it keeps going for whoever already holds it,
+   * but nobody new is handed an answer read before the change.
+   */
+  invalidate(): void {
+    this.current = null
+  }
 }

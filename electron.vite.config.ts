@@ -75,20 +75,20 @@ export default defineConfig({
           //     Mcp/Projects + SprintBoard): ~265 kB combined, but each only needed once
           //     the user navigates there — also moved to React.lazy, see App.tsx.
           // Lazy-loading the views and ChatTerminal already lets Rollup split them into
-          // their own on-demand chunks automatically. What's left eagerly bundled into
-          // `index` is the markdown/highlighting stack, because it's used by every chat
-          // message (MessageBubble → Markdown) and so is needed on first paint — it
-          // can't be deferred the same way. Pulling it into its own named chunk here
-          // doesn't reduce total bytes shipped, but keeps the entry chunk itself under
-          // the 500 kB warning threshold and gives the browser/Electron a stable,
-          // separately-cacheable vendor file.
+          // their own on-demand chunks automatically. The markdown renderer is now only
+          // reached from lazy views (OpsReportSheet, RemoteView), so its chunk can load on
+          // demand. highlight.js is different: the diff view (ApprovalModal) and the file
+          // editor are eager and import it directly. It gets a chunk of its own so that
+          // pulling it in at first paint does not drag the whole markdown stack with it,
+          // which is what sharing one chunk did.
           //
           // This only affects the `index` entry: overlay/toast/companion never import
           // Markdown or highlight.js, so `manualChunks` (keyed off module id) simply
-          // never assigns any of their modules to this chunk for those builds.
+          // never assigns any of their modules to these chunks for those builds.
           manualChunks(id) {
+            if (/node_modules[\\/]highlight\.js[\\/]/.test(id)) return 'highlight'
             if (
-              /node_modules[\\/](react-markdown|remark-gfm|rehype-highlight|highlight\.js|lowlight|micromark|mdast-util-|hast-util-|unist-util-|unified|vfile|property-information|markdown-table|space-separated-tokens|comma-separated-tokens|zwitch|longest-streak|ccount|escape-string-regexp|trim-lines|bail|is-plain-obj|trough|devlop)/.test(
+              /node_modules[\\/](react-markdown|remark-gfm|rehype-highlight|lowlight|micromark|mdast-util-|hast-util-|unist-util-|unified|vfile|property-information|markdown-table|space-separated-tokens|comma-separated-tokens|zwitch|longest-streak|ccount|escape-string-regexp|trim-lines|bail|is-plain-obj|trough|devlop)/.test(
                 id
               )
             ) {

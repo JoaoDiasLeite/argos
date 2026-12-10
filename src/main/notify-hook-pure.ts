@@ -264,14 +264,16 @@ export function notifyHookCommand(exePath: string, appPath = ''): string {
  * The same command as a WSL session can reach it.
  *
  * A hook that fires inside a distro runs under that distro's shell, where the
- * Windows path means nothing but `/mnt/<drive>/…` reaches the same executable.
+ * Windows path means nothing. Where the distro mounts the drive is its own choice
+ * (`[automount] root` in its wsl.conf), and one block is pasted into any distro, so
+ * the distro's own `wslpath` names the executable when the hook runs. The Windows
+ * path goes in single quotes, whole, whatever it holds.
  * Returns null for anything that isn't a drive-letter path.
  */
 export function wslHookCommand(exePath: string): string | null {
-  const m = /^([A-Za-z]):[\\/](.*)$/.exec(exePath)
-  if (!m) return null
-  const rest = m[2].replace(/\\/g, '/')
-  return `"/mnt/${m[1].toLowerCase()}/${rest}" ${NOTIFY_FLAG}`
+  if (!/^[A-Za-z]:[\\/]/.test(exePath)) return null
+  const quoted = `'${exePath.replace(/'/g, `'\\''`)}'`
+  return `"$(wslpath -u ${quoted})" ${NOTIFY_FLAG}`
 }
 
 /**

@@ -471,17 +471,25 @@ export default function RemoteView({
     const key = keyOf(sel)
     setProbing(key)
     const started = Date.now()
-    const res =
-      sel.kind === 'wsl'
-        ? which === 'conn'
-          ? await window.electronAPI.wslTest(sel.name)
-          : await window.electronAPI.wslTestClaude(sel.name)
-        : which === 'conn'
-          ? await window.electronAPI.sshTest(sel.id, true)
-          : await window.electronAPI.sshTestClaude(sel.id, true)
+    let res: { ok: boolean; message: string }
+    try {
+      res =
+        sel.kind === 'wsl'
+          ? which === 'conn'
+            ? await window.electronAPI.wslTest(sel.name)
+            : await window.electronAPI.wslTestClaude(sel.name)
+          : which === 'conn'
+            ? await window.electronAPI.sshTest(sel.id, true)
+            : await window.electronAPI.sshTestClaude(sel.id, true)
+    } catch (e) {
+      // A test that could not run at all is a failed test, not one still checking.
+      res = { ok: false, message: loadErrorCause(e) }
+    } finally {
+      // Only this probe's own mark: another started meanwhile is still checking.
+      setProbing((cur) => (cur === key ? null : cur))
+    }
     const p: Probe = { ok: res.ok, message: res.message, at: Date.now(), ms: Date.now() - started }
     setProbes((prev) => ({ ...prev, [key]: { ...prev[key], [which]: p } }))
-    setProbing(null)
     // Either probe succeeding on a distro means it booted, so its dot goes live without
     // waiting for the next full reload.
     if (res.ok && sel.kind === 'wsl') {

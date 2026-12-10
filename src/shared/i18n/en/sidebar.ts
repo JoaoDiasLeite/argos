@@ -23,6 +23,7 @@ export default {
   'nav.assistantNotices.other': '{n} things to tell you',
   'nav.usage': 'Usage',
   'nav.settings': 'Settings',
+  'nav.label': 'Main navigation',
   'nav.showChatList': 'Show the chat list',
   'nav.hideChatList': 'Hide the chat list',
   'nav.chatsRunning.one': '{n} chat running',

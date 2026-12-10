@@ -325,6 +325,7 @@ export default {
   'terminal.noSshHost': 'No stored SSH server for id {id} — it may have been deleted in Servers.',
   'terminal.opsConfigUnreadable': 'Cannot read the intervention config at {path}.',
   'terminal.codexHomeFailed': 'Could not prepare the Codex home for this intervention terminal.',
+  'terminal.unsafeArgument': 'The terminal was not started: this value cannot be passed whole on its command line: {arg}',
   'terminal.spawnFailed': 'the shell could not be spawned',
 
   'wsl.windowsOnly': 'WSL is only available on Windows',
@@ -408,6 +409,7 @@ export default {
   'profile.assistantLocalUnreadable': 'The copy on this machine could not be read, so it was left as it was.',
   'profile.assistantImportBad': 'The copy in the file is damaged, so it was not imported.',
   'profile.error.corrupt': 'The profile file is damaged and could not be read.',
+  'profile.error.tooLarge': 'The profile file holds more data than Argos can import safely.',
   'profile.error.version': 'This profile uses format {version}, which this version of Argos cannot read. Update Argos and try again.',
   'profile.error.write': 'Could not save the profile: {error}',
   'profile.error.import': 'The import failed: {error}',

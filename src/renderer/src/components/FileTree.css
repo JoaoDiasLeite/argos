@@ -57,3 +57,13 @@
 .color-md { color: var(--text-1); }
 .color-css { color: #80cbc4; }
 .color-html { color: #ff8a65; }
+/* The pastels above are for dark surfaces; on a light theme they fade into the panel. */
+:root[data-theme='light'] .color-ts { color: #0b6fa4; }
+:root[data-theme='light'] .color-js { color: #8a6d00; }
+:root[data-theme='light'] .color-py { color: #2e7d32; }
+:root[data-theme='light'] .color-rb { color: #b3261e; }
+:root[data-theme='light'] .color-go { color: #00838f; }
+:root[data-theme='light'] .color-rs { color: #b35900; }
+:root[data-theme='light'] .color-json { color: #6a4fb3; }
+:root[data-theme='light'] .color-css { color: #00695c; }
+:root[data-theme='light'] .color-html { color: #c2410c; }

@@ -38,7 +38,16 @@ function TreeNode({ node, depth, onOpenFile, selectedPath }: TreeNodeProps) {
       <div
         className={`file-node ${isDir ? 'dir' : 'file'} ${active ? 'active' : ''}`}
         style={{ paddingLeft: `${8 + depth * 14}px` }}
+        role="button"
+        tabIndex={0}
+        aria-expanded={isDir ? open : undefined}
         onClick={toggle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            void toggle()
+          }
+        }}
         title={node.path}
       >
         <span className="file-icon">
