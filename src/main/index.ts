@@ -131,7 +131,7 @@ import { createExecutor, createSshBackend, type OpsExecutor } from './ops-exec'
 import { createFakeBackend } from './ops-backend-fake'
 import { loadRunbook, loadRunbookOnBase, readScript, scanRunbookLibrary } from './ops-runbook'
 import { builtinRunbookDir } from './ops-builtin'
-import { baseProposal, issueUrl, type BaseProposal } from './ops-proposal-pure'
+import { baseProposal, proposalText, type BaseProposal } from './ops-proposal-pure'
 import { summarizePolicy } from './ops-policy-pure'
 import { interventionPrompt, referenceLine } from './ops-scope-pure'
 import type { OpsScope } from './ops-types'
@@ -2188,18 +2188,15 @@ ipcMain.handle('ops:base-proposal', async (_, runId: string) => {
   }
 })
 
-// Opens the prefilled GitHub issue in the browser. The URL is built here from the ledger,
-// never taken from the renderer; a body too long for a URL goes to the clipboard.
-ipcMain.handle('ops:open-base-issue', async (_, runId: string) => {
+// Copies the proposal to the clipboard, built here from the ledger, never taken from the renderer.
+ipcMain.handle('ops:copy-base-proposal', async (_, runId: string) => {
   if (!isRunId(runId)) return { ok: false, error: t('main.ipc.ops.invalidRunId') }
   const r = await baseProposalFor(runId)
   if (!r.ok) return r
   if (!r.proposal) return { ok: false, error: t('main.ipc.ops.nothingToPropose') }
-  // The issue is in English like the rest of its body, whatever the UI language.
-  const { url, viaClipboard } = issueUrl(r.proposal, 'The proposal was too long for the link: Argos copied it to the clipboard, paste it here.')
-  if (viaClipboard) clipboard.writeText(r.proposal.body)
-  await shell.openExternal(url)
-  return { ok: true, viaClipboard }
+  // In English like the rest of its body, whatever the UI language.
+  clipboard.writeText(proposalText(r.proposal))
+  return { ok: true }
 })
 
 const isReportKind = (k: unknown): k is OpsReportKind => k === 'internal' || k === 'client' || k === 'handover'

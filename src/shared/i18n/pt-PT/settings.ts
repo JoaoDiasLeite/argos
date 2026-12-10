@@ -300,7 +300,7 @@ const settings: Record<keyof typeof en, string> = {
   'about.restart': 'Reiniciar',
   'about.retry': 'Tentar de novo',
   'about.author': 'Criado por João Dias Leite',
-  'about.license': '© 2026 · Licença MIT · github.com/JoaoDiasLeite/argos',
+  'about.license': '© 2026 · Licença MIT',
 
   // Hooks sheet
   'hooks.title': 'Hooks',

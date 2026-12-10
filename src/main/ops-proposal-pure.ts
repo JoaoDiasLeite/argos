@@ -1,18 +1,14 @@
 /**
  * "Add to Argos" (docs/BASE_INTERVENTION_PLAN.md §6): after a run with a runbook of the
- * operator's, what that runbook allows that the base intervention does not, as a GitHub
- * issue on the Argos repo proposing it for the base. Pure: main hands in the two policies,
- * the rules the run matched and the stored hosts, and opens the URL itself.
+ * operator's, what that runbook allows that the base intervention does not, as a Markdown
+ * proposal for the base that the operator copies and files where it is discussed. Pure: main
+ * hands in the two policies, the rules the run matched and the stored hosts.
  *
- * The Argos repo is public, so the issue carries policy shapes and nothing about where they
- * ran: no host group contents, no server, client, ticket or task, no RUNBOOK.md, no command
+ * The proposal may be shared outside the team, so it carries policy shapes and nothing about
+ * where they ran: no host group contents, no server, client, ticket or task, no RUNBOOK.md, no command
  * output. Any stored host's name or address that a rule happens to spell out is replaced.
  */
 import type { OpsAllowRule, OpsPolicy, OpsScriptRule } from './ops-types'
-
-export const ARGOS_ISSUES_URL = 'https://github.com/JoaoDiasLeite/argos/issues/new'
-/** Past this, the body goes to the clipboard and the URL carries only a pointer to it. */
-export const ISSUE_URL_MAX = 7000
 
 export interface BaseProposalInput {
   base: OpsPolicy
@@ -108,12 +104,7 @@ export function baseProposal(input: BaseProposalInput): BaseProposal | null {
   return { rules, scripts, readPaths, readDeny, writePaths, title, body }
 }
 
-/**
- * The new-issue URL. A body that would make it too long is left out: the caller copies it
- * to the clipboard and the URL says so.
- */
-export function issueUrl(p: Pick<BaseProposal, 'title' | 'body'>, clipboardNote: string): { url: string; viaClipboard: boolean } {
-  const full = `${ARGOS_ISSUES_URL}?title=${encodeURIComponent(p.title)}&body=${encodeURIComponent(p.body)}`
-  if (full.length <= ISSUE_URL_MAX) return { url: full, viaClipboard: false }
-  return { url: `${ARGOS_ISSUES_URL}?title=${encodeURIComponent(p.title)}&body=${encodeURIComponent(clipboardNote)}`, viaClipboard: true }
+/** The proposal as one Markdown text: the title as its heading, then the body. */
+export function proposalText(p: Pick<BaseProposal, 'title' | 'body'>): string {
+  return `# ${p.title}\n\n${p.body}\n`
 }

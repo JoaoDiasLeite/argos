@@ -1849,8 +1849,8 @@ declare global {
       opsBaseProposal: (
         runId: string
       ) => Promise<{ ok: true; proposal: { rules: number; scripts: number; used: number } | null } | { ok: false; error: string }>
-      /** Opens the prefilled GitHub issue; `viaClipboard` when the body was too long for the link. */
-      opsOpenBaseIssue: (runId: string) => Promise<{ ok: true; viaClipboard: boolean } | { ok: false; error: string }>
+      /** Copies the proposal, in Markdown, to the clipboard. */
+      opsCopyBaseProposal: (runId: string) => Promise<{ ok: true } | { ok: false; error: string }>
       /** internal: English, everything; client: the sanitised Relatório Técnico; handover: the pt-PT incident file. */
       opsReport: (
         runId: string,

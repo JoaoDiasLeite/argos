@@ -460,7 +460,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   opsExplainCommand: (argv: string[]) => ipcRenderer.invoke('ops:explain-command', argv),
   // "Add to Argos": what an ended run's runbook adds to the base, and the issue proposing it.
   opsBaseProposal: (runId: string) => ipcRenderer.invoke('ops:base-proposal', runId),
-  opsOpenBaseIssue: (runId: string) => ipcRenderer.invoke('ops:open-base-issue', runId),
+  opsCopyBaseProposal: (runId: string) => ipcRenderer.invoke('ops:copy-base-proposal', runId),
   opsReport: (runId: string, kind: 'internal' | 'client' | 'handover', runbookPath?: string) =>
     ipcRenderer.invoke('ops:report', runId, kind, runbookPath),
   opsSaveReport: (runId: string, kind: 'internal' | 'client' | 'handover', runbookPath?: string) =>

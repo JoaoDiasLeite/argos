@@ -5,8 +5,8 @@ import { useT } from '../i18n'
 /**
  * "Add to Argos" (docs/BASE_INTERVENTION_PLAN.md §6), at the foot of an ended run whose
  * runbook is the operator's own: when it allows something the base intervention does not,
- * ask whether it should join the base, and open a prefilled GitHub issue if so. Main
- * decides whether there is anything to propose and builds the issue from the ledger;
+ * ask whether it should join the base, and copy the proposal if so. Main decides
+ * whether there is anything to propose and builds the proposal from the ledger;
  * this only names the run. "Nunca para este runbook" is remembered in localStorage.
  */
 
@@ -26,7 +26,7 @@ const key = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerC
 export default function OpsBaseProposal({ runId, runbookPath }: { runId: string; runbookPath: string }) {
   const t = useT()
   const [counts, setCounts] = useState<{ rules: number; scripts: number; used: number } | null>(null)
-  const [state, setState] = useState<'ask' | 'opening' | 'opened' | 'dismissed'>('ask')
+  const [state, setState] = useState<'ask' | 'copying' | 'copied' | 'dismissed'>('ask')
   const [note, setNote] = useState<string | null>(null)
 
   useEffect(() => {
@@ -46,16 +46,16 @@ export default function OpsBaseProposal({ runId, runbookPath }: { runId: string;
 
   if (!counts || state === 'dismissed') return null
 
-  const open = async () => {
-    setState('opening')
-    const r = await window.electronAPI.opsOpenBaseIssue(runId).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+  const copy = async () => {
+    setState('copying')
+    const r = await window.electronAPI.opsCopyBaseProposal(runId).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     if (!r.ok) {
       setNote(r.error)
       setState('ask')
       return
     }
-    setNote(r.viaClipboard ? t('ops.proposal.onClipboard') : null)
-    setState('opened')
+    setNote(null)
+    setState('copied')
   }
   const never = () => {
     try {
@@ -78,11 +78,11 @@ export default function OpsBaseProposal({ runId, runbookPath }: { runId: string;
       <p className="ac-proposal-text">
         <strong>{t('ops.proposal.title')}</strong> {t('ops.proposal.body', { what, used: counts.used })}
       </p>
-      {state === 'opened' ? (
-        <p className="ac-proposal-note">{note ?? t('ops.proposal.opened')}</p>
+      {state === 'copied' ? (
+        <p className="ac-proposal-note">{t('ops.proposal.copied')}</p>
       ) : (
         <div className="ac-proposal-actions">
-          <button type="button" className="ac-foot-btn" disabled={state === 'opening'} onClick={() => void open()}>
+          <button type="button" className="ac-foot-btn" disabled={state === 'copying'} onClick={() => void copy()}>
             {t('ops.proposal.create')}
           </button>
           <button type="button" className="ac-foot-btn" onClick={() => setState('dismissed')}>
@@ -93,7 +93,7 @@ export default function OpsBaseProposal({ runId, runbookPath }: { runId: string;
           </button>
         </div>
       )}
-      {state !== 'opened' && note && (
+      {state !== 'copied' && note && (
         <p className="ac-proposal-note" role="alert">
           {note}
         </p>

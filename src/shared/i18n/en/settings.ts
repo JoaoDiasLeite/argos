@@ -300,7 +300,7 @@ export default {
   'about.restart': 'Restart',
   'about.retry': 'Try again',
   'about.author': 'Made by João Dias Leite',
-  'about.license': '© 2026 · MIT License · github.com/JoaoDiasLeite/argos',
+  'about.license': '© 2026 · MIT License',
 
   // Hooks sheet
   'hooks.title': 'Hooks',

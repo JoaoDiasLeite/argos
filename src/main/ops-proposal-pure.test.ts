@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import * as path from 'path'
-import { baseProposal, issueUrl, ARGOS_ISSUES_URL, ISSUE_URL_MAX } from './ops-proposal-pure'
+import { baseProposal, proposalText } from './ops-proposal-pure'
 import type { OpsPolicy } from './ops-types'
 
 const base = JSON.parse(readFileSync(path.resolve(__dirname, '../../resources/runbooks/intervention/policy.json'), 'utf8')) as OpsPolicy
@@ -65,16 +65,8 @@ describe('baseProposal', () => {
   })
 })
 
-describe('issueUrl', () => {
-  it('carries title and body in the URL when they fit', () => {
-    const { url, viaClipboard } = issueUrl({ title: 't', body: 'b c' }, 'note')
-    expect(viaClipboard).toBe(false)
-    expect(url).toBe(`${ARGOS_ISSUES_URL}?title=t&body=b%20c`)
-  })
-
-  it('points to the clipboard when the body is too long', () => {
-    const { url, viaClipboard } = issueUrl({ title: 't', body: 'x'.repeat(ISSUE_URL_MAX) }, 'The body is on the clipboard.')
-    expect(viaClipboard).toBe(true)
-    expect(url).toBe(`${ARGOS_ISSUES_URL}?title=t&body=The%20body%20is%20on%20the%20clipboard.`)
+describe('proposalText', () => {
+  it('puts the title as the heading, then the body', () => {
+    expect(proposalText({ title: 't', body: 'b c' })).toBe('# t\n\nb c\n')
   })
 })
