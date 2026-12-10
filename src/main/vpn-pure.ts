@@ -5,12 +5,18 @@ import { cleanHostText, hasControlChars, quotePosix } from './ssh-host-pure'
  * VPNs that run on a gateway VM (a saved SSH host other servers go through, ssh-jump-pure.ts).
  * Each profile says how to bring one client's VPN up and down and how to tell whether it is
  * up. For the presets Argos builds the command from a validated name; a `custom` profile holds
- * the user's own shell lines for their own VM, run as written. Not secret: `vpns` is on the
- * host's public allowlist.
+ * the user's own shell lines for their own VM, run as written. A `powershell` profile is the
+ * same for a Windows gateway: the lines run in Windows PowerShell, with no `sh` and no sudo.
+ * Not secret: `vpns` is on the host's public allowlist.
  */
 
-export type VpnKind = 'openvpn' | 'wireguard' | 'nmcli' | 'openfortivpn' | 'custom'
-export const VPN_KINDS: readonly VpnKind[] = ['openvpn', 'wireguard', 'nmcli', 'openfortivpn', 'custom']
+export type VpnKind = 'openvpn' | 'wireguard' | 'nmcli' | 'openfortivpn' | 'custom' | 'powershell'
+export const VPN_KINDS: readonly VpnKind[] = ['openvpn', 'wireguard', 'nmcli', 'openfortivpn', 'custom', 'powershell']
+
+/** The kinds that hold the user's own up, down and status lines instead of a target. */
+export function hasOwnCommands(kind: VpnKind): boolean {
+  return kind === 'custom' || kind === 'powershell'
+}
 
 export interface VpnProfile {
   id: string
@@ -19,12 +25,12 @@ export interface VpnProfile {
   kind: VpnKind
   /** The presets' unit, config or connection name. */
   target?: string
-  /** `custom` only: the user's own shell lines. Exit 0 from `status` means up. */
+  /** `custom` and `powershell` only: the user's own lines. Exit 0 from `status` means up. */
   up?: string
   down?: string
   status?: string
   /** Run up and down (and a custom status) through sudo. Unset: on for the presets, off for
-   *  `custom`. */
+   *  `custom`. Never for `powershell`: Windows has no sudo to hand a password to. */
   sudo?: boolean
 }
 
@@ -64,6 +70,7 @@ export function isUsableCustomCommand(v: unknown): v is string {
 /** Whether `action` on `vpn` runs through sudo. A preset's status never does: systemctl
  *  is-active, ip link and nmcli all answer an unprivileged user. */
 export function vpnUsesSudo(vpn: Pick<VpnProfile, 'kind' | 'sudo'>, action: VpnAction): boolean {
+  if (vpn.kind === 'powershell') return false
   if (vpn.kind !== 'custom' && action === 'status') return false
   return vpn.sudo ?? vpn.kind !== 'custom'
 }
@@ -78,7 +85,7 @@ export function vpnUsesSudo(vpn: Pick<VpnProfile, 'kind' | 'sudo'>, action: VpnA
  * package ships on some distributions only.
  */
 export function vpnCommand(vpn: VpnProfile, action: VpnAction): string | null {
-  if (vpn.kind === 'custom') {
+  if (hasOwnCommands(vpn.kind)) {
     const line = action === 'up' ? vpn.up : action === 'down' ? vpn.down : vpn.status
     return isUsableCustomCommand(line) ? line.trim() : null
   }
@@ -133,7 +140,7 @@ function cleanVpn(raw: unknown): VpnProfile | Exclude<VpnProblem, 'tooMany'> {
   if (!name || hasControlChars(name)) return 'name'
   if (!isVpnKind(v.kind)) return 'kind'
   const out: VpnProfile = { id: v.id, name, kind: v.kind }
-  if (v.kind === 'custom') {
+  if (hasOwnCommands(v.kind)) {
     for (const k of ['up', 'down', 'status'] as const) {
       const line = typeof v[k] === 'string' ? (v[k] as string).trim() : ''
       if (!isUsableCustomCommand(line)) return k
@@ -144,7 +151,7 @@ function cleanVpn(raw: unknown): VpnProfile | Exclude<VpnProblem, 'tooMany'> {
     if (!isSafeVpnTarget(target)) return 'target'
     out.target = target
   }
-  if (typeof v.sudo === 'boolean') out.sudo = v.sudo
+  if (typeof v.sudo === 'boolean' && v.kind !== 'powershell') out.sudo = v.sudo
   return out
 }
 
@@ -283,10 +290,38 @@ export function sudoStdinLine(cmd: string): string {
   return `env LC_ALL=C sudo -S -p '' -k -- ${wrapped(cmd)}`
 }
 
+/**
+ * A `powershell` profile's line for a Windows gateway. The script goes as -EncodedCommand
+ * (base64 of UTF-16LE), so nothing in the user's line is read by the gateway's default shell,
+ * whether that is cmd.exe or PowerShell. The marker comes first, as in `wrapped`. The exit
+ * code is the line's own `exit` when it has one; otherwise 0 when its last statement
+ * succeeded, the last program's exit code when it did not, 127 when the command was not
+ * found (so a mistyped status reads as an error, as sh's 127 does, never as "down"), and 1
+ * for any other failure. The empty line after the user's line ends it even when it closes
+ * with a backtick, which would otherwise join the exit checks to it as arguments. Progress
+ * records are silenced: without a console PowerShell writes them to stderr as CLIXML.
+ */
+export function powershellLine(cmd: string): string {
+  const script = [
+    `$ProgressPreference = 'SilentlyContinue'`,
+    `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
+    `Write-Output '${RAN_MARKER}'`,
+    `$global:LASTEXITCODE = 0`,
+    `$Error.Clear()`,
+    cmd,
+    '',
+    `if ($?) { exit 0 }`,
+    `if ($LASTEXITCODE) { exit $LASTEXITCODE }`,
+    `if ($Error.Count -and $Error[0].Exception -is [System.Management.Automation.CommandNotFoundException]) { exit 127 }`,
+    `exit 1`
+  ].join('\n')
+  return `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`
+}
+
 /** A command that needs no sudo, still wrapped so a custom line runs in sh whatever the
- *  login shell is. */
-export function plainLine(cmd: string): string {
-  return wrapped(cmd)
+ *  login shell is, and a `powershell` one in PowerShell. */
+export function plainLine(cmd: string, kind?: VpnKind): string {
+  return kind === 'powershell' ? powershellLine(cmd) : wrapped(cmd)
 }
 
 export interface ExecOutcome {
@@ -307,7 +342,11 @@ export type SudoStep =
   /** sudo refused for another reason (not in sudoers, needs a tty). */
   | { kind: 'sudo-error'; output: string }
 
-const NEEDS_PASSWORD = /a password is required|a terminal is required/i
+// Read only when the marker is missing (sudo did not run the command). NEEDS_PASSWORD decides
+// whether the gateway's secret is written to a second exec, so it takes sudo's own line only,
+// never the phrase inside some other line on stderr. WRONG_PASSWORD stays broad on purpose: a
+// miss there would retry a refused password on every poll and could lock the account.
+const NEEDS_PASSWORD = /^sudo: [^\r\n]*\ba (?:password|terminal) is required\b/im
 const WRONG_PASSWORD = /incorrect password|sorry, try again|no password was provided|authentication failure|password attempts?/i
 
 /** Where the marker sits in stdout, and the output without it. */
@@ -340,11 +379,35 @@ export function sudoStep(phase: 'probe' | 'stdin', res: ExecOutcome, hasSecret: 
   return { kind: 'sudo-error', output: text }
 }
 
+const XML_ENTITY: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
+
+/**
+ * Windows PowerShell run with -EncodedCommand and no console writes its error stream as
+ * CLIXML: a `#< CLIXML` line, then an `<Objs>` document. Each such document becomes the text
+ * of its string records (`<S S="Error">` and the like; progress records are left out), XML
+ * entities first and then PowerShell's `_xHHHH_` escapes, so the output shown reads as the
+ * errors did. Anything else, a document cut short included, is kept as it came.
+ */
+export function readClixml(text: string): string {
+  return text.replace(/#< CLIXML\r?\n(<Objs\b[\s\S]*?<\/Objs>)/g, (_all, doc: string) => {
+    let out = ''
+    for (const m of doc.matchAll(/<S S="[^"]*">([\s\S]*?)<\/S>/g)) {
+      out += m[1]
+        .replace(/&(lt|gt|quot|apos|amp|#\d+|#x[0-9A-Fa-f]+);/g, (e, name: string) =>
+          name.startsWith('#x') ? String.fromCharCode(parseInt(name.slice(2), 16)) : name.startsWith('#') ? String.fromCharCode(Number(name.slice(1))) : (XML_ENTITY[name] ?? e)
+        )
+        .replace(/_x([0-9A-Fa-f]{4})_/g, (_e, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    }
+    return out
+  })
+}
+
 /** A run without sudo: the marker taken out, the command's code kept. Without the marker the
- *  shell itself did not start. */
-export function plainStep(res: ExecOutcome): { ran: boolean; code: number | null; output: string } {
+ *  shell itself did not start. A `powershell` run's CLIXML errors are read back to text. */
+export function plainStep(res: ExecOutcome, kind?: VpnKind): { ran: boolean; code: number | null; output: string } {
   const m = splitMarker(res.stdout)
-  return { ran: m.ran, code: res.code, output: joined(m.rest, res.stderr) }
+  const stderr = kind === 'powershell' ? readClixml(res.stderr) : res.stderr
+  return { ran: m.ran, code: res.code, output: joined(m.rest, stderr) }
 }
 
 // ─── Output ─────────────────────────────────────────────────────────────────

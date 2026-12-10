@@ -16,15 +16,16 @@ import './GatewayVpns.css'
 /** Kept in step with MAX_VPNS and the target pattern in src/main/vpn-pure.ts, which enforce them. */
 const MAX_VPNS = 20
 const TARGET = /^[A-Za-z0-9_.@][A-Za-z0-9_.@-]{0,63}$/
-const KINDS: VpnKind[] = ['openvpn', 'wireguard', 'nmcli', 'openfortivpn', 'custom']
+const KINDS: VpnKind[] = ['openvpn', 'wireguard', 'nmcli', 'openfortivpn', 'custom', 'powershell']
 const KIND_LABEL: Record<VpnKind, MessageKey> = {
   openvpn: 'remote.vpn.kind.openvpn',
   wireguard: 'remote.vpn.kind.wireguard',
   nmcli: 'remote.vpn.kind.nmcli',
   openfortivpn: 'remote.vpn.kind.openfortivpn',
-  custom: 'remote.vpn.kind.custom'
+  custom: 'remote.vpn.kind.custom',
+  powershell: 'remote.vpn.kind.powershell'
 }
-const TARGET_HELP: Record<Exclude<VpnKind, 'custom'>, MessageKey> = {
+const TARGET_HELP: Record<Exclude<VpnKind, 'custom' | 'powershell'>, MessageKey> = {
   openvpn: 'remote.vpn.target.openvpn',
   wireguard: 'remote.vpn.target.wireguard',
   nmcli: 'remote.vpn.target.nmcli',
@@ -32,7 +33,7 @@ const TARGET_HELP: Record<Exclude<VpnKind, 'custom'>, MessageKey> = {
 }
 
 /** Whether a profile runs through sudo, as main decides it (unset: presets yes, custom no). */
-const usesSudo = (v: VpnProfile): boolean => v.sudo ?? v.kind !== 'custom'
+const usesSudo = (v: VpnProfile): boolean => v.kind !== 'powershell' && (v.sudo ?? v.kind !== 'custom')
 
 // ─── The dot ────────────────────────────────────────────────────────────────
 
@@ -191,7 +192,8 @@ export function VpnProfilesEditor({ value, onChange }: { value: VpnProfile[] | u
       </label>
       <p className="help">{t('remote.vpn.help')}</p>
       {list.map((v, i) => {
-        const custom = v.kind === 'custom'
+        const powershell = v.kind === 'powershell'
+        const custom = v.kind === 'custom' || powershell
         const badTarget = !custom && !!v.target && !TARGET.test(v.target)
         return (
           <div className="pf-row" key={v.id}>
@@ -241,7 +243,7 @@ export function VpnProfilesEditor({ value, onChange }: { value: VpnProfile[] | u
                     />
                   </label>
                 ))}
-                <span className="help">{t('remote.vpn.customHelp')}</span>
+                <span className="help">{t(powershell ? 'remote.vpn.powershellHelp' : 'remote.vpn.customHelp')}</span>
               </>
             ) : (
               <>
@@ -266,10 +268,12 @@ export function VpnProfilesEditor({ value, onChange }: { value: VpnProfile[] | u
                 )}
               </>
             )}
-            <label className="pf-auto" title={t('remote.vpn.sudoHelp')}>
-              <input type="checkbox" checked={usesSudo(v)} onChange={(e) => set(i, { sudo: e.target.checked })} />
-              {t('remote.vpn.sudo')}
-            </label>
+            {!powershell && (
+              <label className="pf-auto" title={t('remote.vpn.sudoHelp')}>
+                <input type="checkbox" checked={usesSudo(v)} onChange={(e) => set(i, { sudo: e.target.checked })} />
+                {t('remote.vpn.sudo')}
+              </label>
+            )}
           </div>
         )
       })}
@@ -279,7 +283,7 @@ export function VpnProfilesEditor({ value, onChange }: { value: VpnProfile[] | u
         </button>
         {list.length >= MAX_VPNS && <span className="help">{t('remote.vpn.max', { n: MAX_VPNS })}</span>}
       </div>
-      {list.length > 0 && <span className="help">{t('remote.vpn.sudoHelp')}</span>}
+      {list.some((v) => v.kind !== 'powershell') && <span className="help">{t('remote.vpn.sudoHelp')}</span>}
     </div>
   )
 }
