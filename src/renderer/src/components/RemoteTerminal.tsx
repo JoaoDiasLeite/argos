@@ -142,7 +142,7 @@ export default function RemoteTerminal({
   // Where the Shift+right-click menu is open, in viewport coords; null when closed.
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const awaitingRevealRef = useRef(false)
-  const quietTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const quietTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Main's hint that the shell sits at a password prompt: it only lights the key button up.
   const [secretHint, setSecretHint] = useState<RemoteShellSecretHintEvent['kind']>(null)
   // The "send anyway?" confirmation after a no-prompt answer, or a short note on a refusal.

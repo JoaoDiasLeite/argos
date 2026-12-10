@@ -36,7 +36,7 @@ export function useCopyAddress(): [string | null, (port: number) => void] {
 }
 
 /** Closes a popover on a click outside `ref` or on Escape. */
-export function useDismiss(open: boolean, close: () => void): RefObject<HTMLDivElement> {
+export function useDismiss(open: boolean, close: () => void): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return

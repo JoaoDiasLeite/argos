@@ -15,7 +15,7 @@
 // controls at the end of the row (`.srow-end`, 28 px tall, selects 220 px wide), the
 // explanation behind the "i", the state on the label line.
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
   CCAccountStatus,
   CompanionCharacter,
