@@ -4,8 +4,8 @@
 
 Please do not open a public issue for a security problem.
 
-Report it privately through GitHub's private vulnerability reporting:
-<https://github.com/JoaoDiasLeite/argos/security/advisories/new>. Only the
+Report it privately through the repository's private vulnerability reporting
+(Security → Report a vulnerability). Only the
 maintainer sees the report. If that form is not available to you, email
 <joaofilipe.diasleite@gmail.com> with "argos security" in the subject.
 

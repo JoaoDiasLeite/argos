@@ -67,16 +67,15 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
   passphrase.
 - English and European Portuguese, switched live in Settings → General → Language.
 - Command palette (Ctrl/Cmd+K), desktop notifications when a chat needs you, tray icon,
-  light and dark themes, auto-update from GitHub Releases. Launching Argos with
+  light and dark themes. Launching Argos with
   `--toggle` (from a hotkey, say) hides the window if it is in front and brings it
   forward otherwise.
 
 ## Install
 
-Download the latest installer from
-[Releases](https://github.com/JoaoDiasLeite/argos/releases): `Argos-Setup-x.y.z.exe` for
+Download the latest installer from the repository's Releases: `Argos-Setup-x.y.z.exe` for
 Windows, the `.AppImage` for Linux or `Argos-x.y.z-arm64.dmg` for macOS on Apple Silicon.
-Windows and Linux builds update themselves.
+Automatic updates are off: install a new version over the old one.
 
 The macOS build is not signed with an Apple Developer ID nor notarized. Drag Argos to
 Applications, open it once, then allow it in System Settings → Privacy & Security →
@@ -115,12 +114,12 @@ Windows, Linux and macOS installers and publishes them. See `CLAUDE.md` for the 
 
 ## Maintainer and contributors
 
-Argos was created and is maintained by [João Dias Leite](https://github.com/JoaoDiasLeite),
+Argos was created and is maintained by João Dias Leite,
 who reviews and merges every change and cuts the releases.
 
 Contributions arrive by fork and pull request; see [CONTRIBUTING.md](CONTRIBUTING.md).
 Everyone whose work is merged keeps authorship of their commits and appears on the
-[contributors page](https://github.com/JoaoDiasLeite/argos/graphs/contributors).
+repository's contributors page.
 Security problems go through [SECURITY.md](SECURITY.md), not the issue tracker.
 
 ## License

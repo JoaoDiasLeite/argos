@@ -200,9 +200,8 @@ When a run with a folder runbook ends (any outcome but `cancelled` before the fi
 and that runbook has at least one rule or script the base does not have:
 
 1. The end-of-run sheet asks: "Este runbook deve passar às permissões base do Argos?"
-   with "Criar issue" and "Agora não". "Nunca para este runbook" is remembered.
-2. "Criar issue" opens, through `shell.openExternal`, a prefilled
-   `https://github.com/JoaoDiasLeite/argos/issues/new?title=…&body=…`, no token needed:
+   with "Copiar proposta" and "Agora não". "Nunca para este runbook" is remembered.
+2. "Copiar proposta" puts the proposal on the clipboard as Markdown, a heading and a body:
    - title: `runbook: add <name> to the base intervention`;
    - body: the rules and scripts missing from the base, each marked **used in this run**
      (from the ledger's matched rule ids) or not, as JSON; script names and sha256 only,

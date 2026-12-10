@@ -1,4 +1,4 @@
-import { app, Notification, shell } from 'electron'
+import { app, Notification } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
 import { t } from './i18n'
@@ -9,8 +9,8 @@ import { updaterLogger } from './updater-log'
 
 // macOS builds are ad-hoc signed, not signed with an Apple Developer ID, and
 // Squirrel.Mac refuses to install an update whose signature it cannot verify. There
-// the updater only checks: a new version is announced and the release page opened,
-// and the person installs the dmg by hand.
+// the updater only checks: a new version is announced and the person installs the
+// dmg by hand.
 const manualInstall = process.platform === 'darwin'
 
 // Automatic updates are off in this build: the app never checks a release feed,
@@ -20,8 +20,6 @@ const AUTO_UPDATES = false
 
 autoUpdater.autoDownload = AUTO_UPDATES && !manualInstall
 autoUpdater.autoInstallOnAppQuit = AUTO_UPDATES && !manualInstall
-
-const RELEASES_URL = 'https://github.com/JoaoDiasLeite/argos/releases'
 
 export type UpdaterStateKind =
   | 'disabled'
@@ -37,7 +35,7 @@ interface UpdaterState {
   version?: string
   error?: string
   /** True where updates are installed by hand (macOS): 'available' then means "out",
-   *  not "downloading", and quitAndInstall opens the release page. */
+   *  not "downloading", and quitAndInstall does nothing. */
   manual?: boolean
 }
 
@@ -178,11 +176,7 @@ export function checkNow(): UpdaterState & { currentVersion: string } {
  * `isForceRunAfter = true` relaunches the app once the install finishes.
  */
 export function quitAndInstall(): void {
-  if (state.state === 'disabled') return
-  if (manualInstall) {
-    const url = state.version ? `${RELEASES_URL}/tag/v${state.version}` : RELEASES_URL
-    void shell.openExternal(url)
-    return
-  }
+  // On macOS there is nothing downloaded to install, and no release page to open.
+  if (state.state === 'disabled' || manualInstall) return
   autoUpdater.quitAndInstall(true, true)
 }

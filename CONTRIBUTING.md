@@ -75,4 +75,4 @@ code, tests, fixtures or screenshots.
 ## Credit
 
 Contributors keep authorship of their commits on `main` and are listed on the
-repository's [contributors page](https://github.com/JoaoDiasLeite/argos/graphs/contributors).
+repository's contributors page.
