@@ -941,7 +941,7 @@
     },
     {
       "name": "proc-inspect.sh",
-      "sha256": "e7ba782e7190894990b425b22378cce80fe836bc4765c444cc1642c9de8a97fa",
+      "sha256": "e19841db38520ef6b24f360a157ad68ee1327f61e0a2729470de67307d4cd4fe",
       "hosts": [
         "todos"
       ],

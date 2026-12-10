@@ -102,14 +102,18 @@ export interface ModelCandidate {
 
 /**
  * The first candidate whose four files are all there and non-empty: meeting-notes' copy
- * before Argos's own. `size` returns -1 for a missing file.
+ * before Argos's own. `size` returns -1 for a missing file. Another program's folder is
+ * only used once `trusted` says its files passed the pinned hashes; Argos's own copy was
+ * verified when it was installed.
  */
 export function resolveModelRoot(
   candidates: ModelCandidate[],
-  size: (path: string) => number
+  size: (path: string) => number,
+  trusted: (dir: string) => boolean = () => true
 ): { source: 'meeting-notes' | 'argos'; dir: string } | null {
   for (const c of candidates) {
     if (!c.dir) continue
+    if (c.source === 'meeting-notes' && !trusted(c.dir)) continue
     const paths = Object.values(modelPaths(c.dir))
     if (paths.every((p) => size(p) > 0)) return { source: c.source, dir: c.dir }
   }
