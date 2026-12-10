@@ -9,6 +9,7 @@ import { isCompanionCharacter, type CompanionPrefs } from './companion-types'
 import { cleanSubfolder, DEFAULT_OBSIDIAN_FOLDER } from './companion-obsidian-pure'
 import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
 import { devModeFromConfig } from './labs-pure'
+import { carriedKeys, forgetCarried, withCarried, type Carried } from './config-carry-pure'
 // i18n.ts reads getConfig() from here: a cycle, but both sides only call each other at
 // run time, never while the modules load.
 import { t } from './i18n'
@@ -227,6 +228,10 @@ function loadUiPrefs(defaults: UiPrefs, loaded: Partial<UiPrefs> | undefined): U
  *  replace it with defaults, so saveConfig stays off for the session. */
 let configUnreadable = false
 
+/** What config.json held that this build does not keep (a newer build's settings): written
+ *  back on every save, never read (config-carry-pure.ts). */
+let carried: Carried = {}
+
 export function loadConfig(): void {
   const result = loadJsonFileGuarded<Partial<AppConfig>>(configPath, isPlainObject)
   // `corrupt` was copied aside by the loader; `missing` is a fresh install. Both continue on defaults.
@@ -252,6 +257,7 @@ export function loadConfig(): void {
         assistant: loaded.assistant === true,
         assistantPrefs: cleanAssistantPrefs(ASSISTANT_PREFS_DEFAULTS, loaded.assistantPrefs)
       }
+      carried = carriedKeys(loaded as Record<string, unknown>, config as unknown as Record<string, unknown>)
       return
     } catch {
       // keep defaults
@@ -267,7 +273,7 @@ function saveConfig(): void {
     console.warn('[argos] config.json was unreadable at startup; not overwriting it with defaults')
     return
   }
-  writeJsonFileAtomic(configPath, config)
+  writeJsonFileAtomic(configPath, withCarried(config as unknown as Record<string, unknown>, carried))
 }
 
 export function getConfig(): AppConfig {
@@ -303,6 +309,7 @@ export function setLimits(limits: Partial<UsageLimits>): UsageLimits {
 
 export function setUiPrefs(prefs: UiPrefsPatch): UiPrefs {
   config.ui = applyUiPatch(config.ui, prefs, nativeTheme.shouldUseDarkColors)
+  carried = forgetCarried(carried, 'ui', Object.keys(prefs ?? {}))
   saveConfig()
   return config.ui
 }
@@ -500,6 +507,7 @@ export function setOpsPrefs(patch: OpsPrefsPatch): { ok: true; ops: OpsPrefs } |
     else next[key] = v.trim()
   }
   config.ops = cleanOpsPrefs(next)
+  carried = forgetCarried(carried, 'ops', Object.keys(p))
   saveConfig()
   return { ok: true, ops: config.ops }
 }

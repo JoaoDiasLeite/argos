@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CRASH_RELOAD_WINDOW_MS,
   TITLE_BAR_HEIGHT,
+  crashReload,
+  popoutTerminalTarget,
   mainWindowCloseAction,
   microphoneAccessFromStatus,
   microphoneSettingsUrl,
@@ -64,5 +67,38 @@ describe('microphone access', () => {
     expect(microphoneSettingsUrl('darwin')).toContain('Privacy_Microphone')
     expect(microphoneSettingsUrl('win32')).toBe('ms-settings:privacy-microphone')
     expect(microphoneSettingsUrl('linux')).toBeNull()
+  })
+})
+
+describe('crashReload', () => {
+  it('reloads a crashed page and remembers when', () => {
+    expect(crashReload('crashed', [], 1000)).toEqual({ reload: true, times: [1000] })
+    expect(crashReload('oom', [1000], 2000)).toEqual({ reload: true, times: [1000, 2000] })
+  })
+
+  it('does not reload a page that closed on its own', () => {
+    expect(crashReload('clean-exit', [], 1000).reload).toBe(false)
+  })
+
+  it('stops after a few crashes in a short time, and reloads again once they are old', () => {
+    const times = [0, 1000, 2000]
+    expect(crashReload('crashed', times, 3000)).toEqual({ reload: false, times })
+    expect(crashReload('crashed', times, CRASH_RELOAD_WINDOW_MS + 1500)).toEqual({ reload: true, times: [2000, CRASH_RELOAD_WINDOW_MS + 1500] })
+  })
+})
+
+describe('popoutTerminalTarget', () => {
+  it('sends a terminal event only to the pop-out of the terminal it names', () => {
+    expect(popoutTerminalTarget('terminal:data', { id: 't1', data: 'x' })).toBe('t1')
+    expect(popoutTerminalTarget('terminal:exit', { id: 't2', exitCode: 0 })).toBe('t2')
+  })
+
+  it('falls back to every pop-out when the event names no terminal', () => {
+    expect(popoutTerminalTarget('terminal:data', { data: 'x' })).toBe('all')
+    expect(popoutTerminalTarget('terminal:data', null)).toBe('all')
+  })
+
+  it('sends nothing else to the pop-outs', () => {
+    expect(popoutTerminalTarget('agent:approval-request', { id: 't1' })).toBeNull()
   })
 })
