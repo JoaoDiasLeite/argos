@@ -212,7 +212,8 @@ describe('host secrets allowlist', () => {
     jumpHostId: 'ssh_gw',
     vpns: [{ id: 'v1', name: 'Client', kind: 'wireguard', target: 'wg0' }],
     vpnId: 'v1',
-    vpnAutoUp: true
+    vpnAutoUp: true,
+    statusServices: ['nginx']
   }
 
   it('keeps the public and secret field lists disjoint and covering every host field', () => {
@@ -416,10 +417,18 @@ describe('cleanHostFields, organisation fields', () => {
     expect('notes' in empty).toBe(false)
   })
 
+  it('keeps only plain unit names in the watched services, and drops an empty list', () => {
+    const out = cleanHostFields({ ...base, statusServices: [' nginx ', 'nginx', 'a; id', '$(id)', 'php-fpm'] })
+    expect(out.statusServices).toEqual(['nginx', 'php-fpm'])
+    expect('statusServices' in cleanHostFields({ ...base, statusServices: ['-x', ''] })).toBe(false)
+    expect('statusServices' in cleanHostFields({ ...base, statusServices: 'nginx' })).toBe(false)
+    expect('statusServices' in cleanHostFields(base)).toBe(false)
+  })
+
   it('reaches the renderer through toPublicHost', () => {
     const pub = toPublicHost({
-      id: 'i', ...base, port: 22, authType: 'agent', favorite: true, production: true, tags: ['a'], notes: 'n'
+      id: 'i', ...base, port: 22, authType: 'agent', favorite: true, production: true, tags: ['a'], notes: 'n', statusServices: ['nginx']
     })
-    expect(pub).toMatchObject({ favorite: true, production: true, tags: ['a'], notes: 'n' })
+    expect(pub).toMatchObject({ favorite: true, production: true, tags: ['a'], notes: 'n', statusServices: ['nginx'] })
   })
 })

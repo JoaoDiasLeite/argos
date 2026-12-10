@@ -1243,7 +1243,8 @@ export const TEAM_HOST_FIELDS = ['id', 'name', 'host', 'port', 'username', 'auth
  * The server fields a team file never carries, secrets aside: a login or a link to one, a key
  * path on this disk, what makes a machine run something (tunnels that start on their own, VPN
  * up and down lines run through sudo, the remote CLI path and folder), the user's own notes and
- * favourites, and elevation, which is about this user's rights on the server.
+ * favourites, elevation, which is about this user's rights on the server, and the services
+ * this user's Status pane watches there.
  */
 export const TEAM_HOST_LEFT_OUT = [
   'authSource',
@@ -1258,7 +1259,8 @@ export const TEAM_HOST_LEFT_OUT = [
   'forwards',
   'vpns',
   'vpnId',
-  'vpnAutoUp'
+  'vpnAutoUp',
+  'statusServices'
 ] as const
 
 // Every server field is classified for team files too: one added later fails the typecheck

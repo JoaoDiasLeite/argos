@@ -1,6 +1,7 @@
 /**
  * A Remote Session once it is connected: its file browser (SFTP), the containers on the
- * host or on this computer with their actions and figures, and its SSH shell. No state of
+ * host or on this computer with their actions and figures, the host's status, and its SSH
+ * shell. No state of
  * its own; the shell's secret-hint sink is set in registerRemoteSessionIpc, which index.ts
  * calls as it loads.
  */
@@ -22,6 +23,7 @@ import {
 } from './sftp'
 import { stopHostForwards } from './port-forwards'
 import { remoteContainers } from './remote-containers'
+import { remoteStatus } from './remote-status'
 import { localContainers } from './local-containers'
 import { composeAction, containerAction, containerStats } from './container-actions'
 import {
@@ -63,6 +65,8 @@ export function registerRemoteSessionIpc(): void {
   )
   ipcMain.handle('sftp:history', (_, hostId: string) => sftpHistory(hostId))
   ipcMain.handle('remote:containers', (_, hostId: string) => remoteContainers(hostId))
+  // Read-only, so not behind labs; remoteStatus refuses a hostId that is not a string.
+  ipcMain.handle('remote:status', (_, hostId: string) => remoteStatus(hostId))
   ipcMain.handle('local:containers', () => localContainers())
   // Start / stop / restart a container or a compose project, and the running ones' CPU and
   // memory. The source is a host id or null for this computer; main takes the runtime and
