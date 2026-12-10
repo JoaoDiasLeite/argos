@@ -52,11 +52,10 @@ import {
   opsLaunchRefusal,
   parseWslUnc,
   quoteArgs,
-  quoteCmd,
-  quotePwsh,
   quoteUnix,
   safeResumeId,
   typedLaunchLine,
+  UnsafeShellArgError,
   withOpsEnvPrefix,
   type AgyLineMode,
   type OpsTerminalLaunch,
@@ -1005,6 +1004,8 @@ export async function createTerminal(
     // The spawn failed after the Codex overlay (if any) was made, and no exit will come
     // to remove it — do it here.
     forgetOps(id)
+    // A value the launch line could not carry whole: refused before anything was spawned.
+    if (err instanceof UnsafeShellArgError) return { ok: false, error: t('main.terminal.unsafeArgument', { arg: err.arg }) }
     const msg = err instanceof Error ? err.message.trim() : String(err)
     const reason = msg.replace(/:$/, '') || t('main.terminal.spawnFailed')
     return { ok: false, error: attempted ? `${reason} (${attempted})` : reason }
@@ -1097,7 +1098,7 @@ export function killTerminal(id: string): { ok: boolean } {
   return { ok: true }
 }
 
-// quotePwsh / quoteCmd / quoteUnix live in terminal-ops-pure.ts, beside their tests.
+// quoteArgs / quoteUnix live in terminal-ops-pure.ts, beside their tests.
 
 // Build the command line to run the provider CLI directly as the pty's own process (local
 // shell kinds only — pwsh/powershell/cmd/unix). Unlike claudeLaunchCommand below, there's no
@@ -1165,13 +1166,9 @@ function buildCliInvocation(
   // with the interactive path (sshMeta-style per-terminal lookups would key off it).
   void id
   const argv = [command, ...prefixArgs, ...CODEX_NOTIFY_ARGS]
-  if (kind === 'pwsh' || kind === 'powershell') {
-    return `& ${argv.map(quotePwsh).join(' ')}`
-  }
-  if (kind === 'cmd') {
-    return argv.map(quoteCmd).join(' ')
-  }
-  return argv.map(quoteUnix).join(' ')
+  // A bare `codex` may be npm's codex.cmd; `node` is node.exe, which reads its arguments once.
+  const line = quoteArgs(kind, argv, command !== 'node')
+  return kind === 'pwsh' || kind === 'powershell' ? `& ${line}` : line
 }
 
 // Build the shell-specific command line that launches claude, clearing the shell's
@@ -1306,12 +1303,13 @@ export function startCliInTerminal(
       p.write(`\r\n\x1b[33mcodex not found on PATH — install with: npm i -g @openai/codex\x1b[0m\r\n`)
     }
     const argv = [command, ...prefixArgs, ...CODEX_NOTIFY_ARGS]
+    const line = quoteArgs(kind, argv, command !== 'node')
     if (kind === 'pwsh' || kind === 'powershell') {
-      p.write(`${clear}& ${argv.map(quotePwsh).join(' ')}\r`)
+      p.write(`${clear}& ${line}\r`)
     } else if (kind === 'cmd') {
-      p.write(`${clear}${argv.map(quoteCmd).join(' ')}\r`)
+      p.write(`${clear}${line}\r`)
     } else {
-      p.write(`${clear}${argv.map(quoteUnix).join(' ')}\n`)
+      p.write(`${clear}${line}\n`)
     }
     return { ok: true }
   } catch {

@@ -322,6 +322,7 @@ const main: Record<keyof typeof en, string> = {
   'terminal.noSshHost': 'Não há nenhum servidor SSH guardado com o id {id}; pode ter sido eliminado em Servidores.',
   'terminal.opsConfigUnreadable': 'Não é possível ler a configuração de intervenção em {path}.',
   'terminal.codexHomeFailed': 'Não foi possível preparar a pasta do Codex para este terminal de intervenção.',
+  'terminal.unsafeArgument': 'O terminal não foi iniciado: este valor não pode ser passado inteiro na linha de comandos: {arg}',
   'terminal.spawnFailed': 'não foi possível iniciar a shell',
 
   'wsl.windowsOnly': 'O WSL só está disponível no Windows',

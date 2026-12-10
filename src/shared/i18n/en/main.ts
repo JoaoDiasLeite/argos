@@ -321,6 +321,7 @@ export default {
   'terminal.noSshHost': 'No stored SSH server for id {id} — it may have been deleted in Servers.',
   'terminal.opsConfigUnreadable': 'Cannot read the intervention config at {path}.',
   'terminal.codexHomeFailed': 'Could not prepare the Codex home for this intervention terminal.',
+  'terminal.unsafeArgument': 'The terminal was not started: this value cannot be passed whole on its command line: {arg}',
   'terminal.spawnFailed': 'the shell could not be spawned',
 
   'wsl.windowsOnly': 'WSL is only available on Windows',

@@ -28,6 +28,12 @@ describe('shownCommand', () => {
     expect(shownCommand('codex login', { CODEX_HOME: '/a b' })).toBe(`CODEX_HOME='/a b' codex login`)
     expect(shownCommand('agy', {})).toBe('agy')
   })
+
+  it('keeps a value with an apostrophe inside its quotes', () => {
+    expect(shownCommand(shQuote("/home/o'brien/claude"), { CLAUDE_CONFIG_DIR: "/home/o'brien/cc" })).toBe(
+      "CLAUDE_CONFIG_DIR='/home/o'\\''brien/cc' '/home/o'\\''brien/claude'"
+    )
+  })
 })
 
 describe('shQuote', () => {

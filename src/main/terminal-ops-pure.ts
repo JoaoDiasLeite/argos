@@ -140,12 +140,16 @@ export function opsPluginSettings(userSettings: unknown): { enabledPlugins: Reco
   return Object.keys(off).length ? { enabledPlugins: off } : null
 }
 
-/** One token for a PowerShell command line: single quotes, embedded ones doubled. */
+/**
+ * One token for a PowerShell command line: single quotes, embedded ones doubled. PowerShell
+ * also ends a single-quoted string on the typographic ones (‘ ’ ‚ ‛), so those are doubled
+ * too: a profile path with a ’ in it must stay one string.
+ */
 export function quotePwsh(token: string): string {
-  return `'${token.replace(/'/g, "''")}'`
+  return `'${token.replace(/['‘’‚‛]/g, (c) => c + c)}'`
 }
 
-/** One token for a cmd.exe command line. */
+/** One token for a cmd.exe command line. Only safe for a token nativeArgProblem lets through. */
 export function quoteCmd(token: string): string {
   return `"${token}"`
 }
@@ -155,9 +159,50 @@ export function quoteUnix(token: string): string {
   return `'${token.replace(/'/g, `'\\''`)}'`
 }
 
-/** Quote every token for `kind`'s shell and join them with spaces. wsl and ssh end in a
- *  POSIX shell on the far side, so they quote as unix. */
-export function quoteArgs(kind: ShellKind, args: string[]): string {
+/**
+ * Whether `token` may not reach a program whole as one argument through `kind`'s shell.
+ * Quoting for the shell is only the first step on Windows; the program then splits its own
+ * command line again, and there is no spelling that survives every path:
+ * - Windows PowerShell 5.1 hands a native program each argument wrapped in `"…"` when it
+ *   holds whitespace, and bare otherwise, escaping nothing. So an embedded `"`, or a `\` at
+ *   the end of a wrapped argument, does not survive as written. An empty argument is dropped.
+ * - `batchTarget`: the program may be a batch file (npm's claude.cmd), which cmd.exe
+ *   reads once more. It expands a defined `%NAME%` anywhere, and takes `& | < > ^` in a
+ *   bare argument as its own syntax.
+ * - cmd.exe (quoteCmd) wraps every argument in `"…"`, and expands a defined `%NAME%` in it.
+ * A control character other than a tab never belongs on a command line. POSIX quoting holds any byte but
+ * NUL, so the unix kinds only refuse that.
+ */
+export function nativeArgProblem(kind: ShellKind, token: string, batchTarget = true): boolean {
+  if (kind !== 'pwsh' && kind !== 'powershell' && kind !== 'cmd') return token.includes('\0')
+  if (!token || /["\x00-\x08\x0a-\x1f\x7f]/.test(token)) return true
+  if (kind === 'cmd') return mayExpand(token) || token.endsWith('\\')
+  if (/\s/.test(token) && token.endsWith('\\')) return true
+  return batchTarget && (mayExpand(token) || (!/[ \t]/.test(token) && /[&|<>^]/.test(token)))
+}
+
+/** Whether cmd.exe could read part of `token` as a `%NAME%` to expand: it takes two `%`.
+ *  A lone one ("80%") stays as it is. */
+function mayExpand(token: string): boolean {
+  return token.indexOf('%') !== token.lastIndexOf('%')
+}
+
+/** Thrown by quoteArgs for a token that cannot be passed whole (nativeArgProblem). */
+export class UnsafeShellArgError extends Error {
+  constructor(readonly arg: string) {
+    super(`This value cannot be passed safely on a command line: ${arg}`)
+    this.name = 'UnsafeShellArgError'
+  }
+}
+
+/**
+ * Quote every token for `kind`'s shell and join them with spaces. wsl and ssh end in a
+ * POSIX shell on the far side, so they quote as unix. Throws UnsafeShellArgError rather
+ * than build a line on which a token would not arrive as it is (see nativeArgProblem).
+ */
+export function quoteArgs(kind: ShellKind, args: string[], batchTarget = true): string {
+  const bad = args.find((a) => nativeArgProblem(kind, a, batchTarget))
+  if (bad !== undefined) throw new UnsafeShellArgError(bad)
   const q = kind === 'pwsh' || kind === 'powershell' ? quotePwsh : kind === 'cmd' ? quoteCmd : quoteUnix
   return args.map(q).join(' ')
 }
@@ -297,9 +342,9 @@ export function agyEnsured(
     // process started is there, and not yet on the PATH the shell inherited.
     const note = mode === 'declined' ? AGY_DECLINED : ''
     if (kind === 'pwsh' || kind === 'powershell') {
-      return `$env:Path = $env:LOCALAPPDATA + '\agy\bin;' + $env:Path; ${note ? `Write-Host '${note}'; ` : ''}${launch}`
+      return `$env:Path = $env:LOCALAPPDATA + '\\agy\\bin;' + $env:Path; ${note ? `Write-Host '${note}'; ` : ''}${launch}`
     }
-    if (kind === 'cmd') return `set PATH=%LOCALAPPDATA%\agy\bin;%PATH%& ${note ? `echo ${note}& ` : ''}${launch}`
+    if (kind === 'cmd') return `set PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%& ${note ? `echo ${note}& ` : ''}${launch}`
     return `PATH="$HOME/.local/bin:$PATH"; export PATH; ${note ? `echo '${note}'; ` : ''}${launch}`
   }
   if (kind === 'pwsh' || kind === 'powershell') {
@@ -334,7 +379,7 @@ export function agyLoginBat(mode: AgyLineMode = 'install'): string {
   if (mode !== 'install') {
     return [
       '@echo off',
-      'set "PATH=%LOCALAPPDATA%\agy\bin;%PATH%"',
+      'set "PATH=%LOCALAPPDATA%\\agy\\bin;%PATH%"',
       ...(mode === 'declined' ? [`echo ${AGY_DECLINED}`] : []),
       'call agy',
       ''
@@ -397,14 +442,16 @@ export function initialPromptArg(kind: ShellKind, name: string = INITIAL_PROMPT_
  * break ends the command (the rest of the prompt is lost) and an embedded `"` closes the
  * argument early — and Windows PowerShell 5.1 does not escape one for a native command
  * either. So there line breaks become spaces and double quotes single ones: the model
- * reads the same request and the argument stays whole. A prompt that starts with `-`
- * would be read as a flag, so that one is typed in too.
+ * reads the same request and the argument stays whole. Anything else that would not reach
+ * the CLI as one argument, exactly as written (nativeArgProblem), is typed in instead, as
+ * is a prompt that starts with `-`, which would be read as a flag.
  */
 export function initialPromptValue(kind: ShellKind, prompt: string | undefined): string | null {
   if (!prompt || !initialPromptArg(kind)) return null
   let v = prompt.trim()
   if (kind !== 'unix') v = v.replace(/\s*[\r\n]+\s*/g, ' ').replace(/"/g, "'")
   if (!v || v.startsWith('-')) return null
+  if (kind !== 'unix' && nativeArgProblem(kind, v)) return null
   return v
 }
 
