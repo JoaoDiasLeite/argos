@@ -13,6 +13,7 @@ import {
   badMembers,
   hashMismatches,
   meetingNotesModelsDir,
+  modelPaths,
   resolveModelRoot,
   tarExtractArgs,
   whisperLanguage
@@ -41,6 +42,17 @@ function fileSize(path: string): number {
   }
 }
 
+/**
+ * What the hash check said about meeting-notes' folder, keyed by the sizes of its files so
+ * that a replaced file (a different size) is checked again. The folder belongs to another
+ * program, so it is used only after it passed; a bad one is skipped, never deleted.
+ */
+const foreignVerdict = new Map<string, boolean>()
+let foreignChecking: Promise<void> | null = null
+
+const foreignKey = (dir: string): string =>
+  `${dir}|${Object.values(modelPaths(dir)).map(fileSize).join(',')}`
+
 /** meeting-notes' copy first (read-only, never written), then Argos's own. */
 function modelRoot(): ReturnType<typeof resolveModelRoot> {
   return resolveModelRoot(
@@ -48,8 +60,26 @@ function modelRoot(): ReturnType<typeof resolveModelRoot> {
       { source: 'meeting-notes', dir: meetingNotesModelsDir(process.platform, process.env) },
       { source: 'argos', dir: ownModelsDir() }
     ],
-    fileSize
+    fileSize,
+    (dir) => foreignVerdict.get(foreignKey(dir)) === true
   )
+}
+
+/** Hash meeting-notes' models once (per set of file sizes) so modelRoot() can trust them. */
+function verifyForeignModels(): Promise<void> {
+  const dir = meetingNotesModelsDir(process.platform, process.env)
+  if (!dir || foreignVerdict.has(foreignKey(dir))) return Promise.resolve()
+  if (Object.values(modelPaths(dir)).some((p) => fileSize(p) <= 0)) return Promise.resolve()
+  foreignChecking ??= (async () => {
+    const key = foreignKey(dir)
+    const files = Object.keys(MODEL_FILES) as (keyof typeof MODEL_FILES)[]
+    const actual = new Map<string, string | null>()
+    for (const f of files) actual.set(f, await sha256File(join(dir, MODEL_FILES[f])))
+    foreignVerdict.set(key, hashMismatches(files, (f) => actual.get(f) ?? null).length === 0)
+  })().finally(() => {
+    foreignChecking = null
+  })
+  return foreignChecking
 }
 
 
@@ -70,13 +100,16 @@ const voiceOptions = (): { language: string } => ({ language: whisperLanguage(cu
 
 /** Load the recognizer ahead of need — the bubble asks when recording starts. */
 export function prepareVoice(): void {
-  const root = modelRoot()
-  if (!root || install || engine.engineOk === false) return
-  engine.prepare(root.dir, voiceOptions()).catch((e) => console.error('[companion] the speech recognizer did not load:', e))
+  void verifyForeignModels().then(() => {
+    const root = modelRoot()
+    if (!root || install || engine.engineOk === false) return
+    engine.prepare(root.dir, voiceOptions()).catch((e) => console.error('[companion] the speech recognizer did not load:', e))
+  })
 }
 
 /** A WAV from the bubble → text; empty (noSpeech) when VAD heard none, and Whisper is not asked. */
 export async function transcribe(bytes: Uint8Array): Promise<CompanionVoiceResult> {
+  await verifyForeignModels()
   const root = modelRoot()
   if (!root || install || !(await engine.probe())) return { ok: false, error: 'unavailable' }
   const r = await engine.transcribe(bytes, root.dir, voiceOptions())
@@ -113,6 +146,7 @@ export function setVoiceProgressListener(fn: (status: CompanionVoiceStatus) => v
 /** The status, once the engine has been tried (a worker loading the addon, the first time only). */
 export async function voiceStatus(): Promise<CompanionVoiceStatus> {
   await engine.probe()
+  await verifyForeignModels()
   return currentStatus()
 }
 

@@ -176,6 +176,16 @@ jobs:
           path: release
           merge-multiple: true
 
+      # SHA256SUMS lists every file attached to the release, for checking a download
+      # with `sha256sum -c SHA256SUMS`. It is made by the same workflow that built the
+      # files, so it guards against a corrupted or swapped download, not against a
+      # compromised build.
+      - name: Write SHA256SUMS
+        working-directory: release
+        run: |
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Publish release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:

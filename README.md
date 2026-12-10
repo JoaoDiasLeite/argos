@@ -88,7 +88,7 @@ its own login, its own `/model` and its own tool prompts. Argos adds the workspa
 Download the latest installer from
 [Releases](https://github.com/JoaoDiasLeite/argos/releases): `Argos-Setup-x.y.z.exe` for
 Windows, the `.AppImage` for Linux or `Argos-x.y.z-arm64.dmg` for macOS on Apple Silicon.
-Windows and Linux builds update themselves. The test suite runs on Windows and Linux in CI; the
+Windows and Linux builds update themselves. The test suite runs on Windows and Linux in CI, and on macOS as a non-blocking check; the
 macOS build is for Apple Silicon (arm64) only.
 
 The macOS build is not signed with an Apple Developer ID nor notarized. Drag Argos to
@@ -99,6 +99,15 @@ own updates: when a new version is out it says so and opens the download page.
 The Windows installer is not code-signed either, so SmartScreen may warn on first run
 (More info → Run anyway). Updates are downloaded over HTTPS from GitHub Releases and
 checked against the sha512 in `latest.yml`, not against a publisher signature.
+Each release also lists a `SHA256SUMS` file; check a download with `sha256sum -c SHA256SUMS`.
+
+**Linux.** Make the AppImage executable (`chmod +x Argos-*.AppImage`) and run it. Some
+distributions (Ubuntu 23.10 and later, for one) restrict unprivileged user namespaces, and
+then Chromium's sandbox cannot start: the AppImage exits at launch with a message about the
+SUID sandbox helper or a namespace error. Argos does not turn the sandbox off for you. Either
+allow the AppImage in the distribution's policy (for Ubuntu, an AppArmor profile for the
+file that grants `userns`), or, knowing it weakens Argos's isolation, start it once with
+`--no-sandbox` to confirm that is the cause.
 
 Argos needs the CLIs it drives: install [Claude Code](https://claude.com/claude-code),
 Codex and/or Antigravity (follow Google's instructions for Antigravity) and log in once

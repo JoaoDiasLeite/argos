@@ -58,6 +58,8 @@ export async function syncExplorerContextMenu(
   enabled: boolean | undefined,
   opts: { removeLegacy?: boolean } = {}
 ): Promise<void> {
+  // The context menu is Windows-only; elsewhere there is no reg.exe to run.
+  if (process.platform !== 'win32') return
   const script = buildExplorerMenuReg({
     enabled,
     removeLegacy: opts.removeLegacy,
