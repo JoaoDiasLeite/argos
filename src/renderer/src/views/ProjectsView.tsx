@@ -1547,7 +1547,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                                 {hit && <Snippet snippet={hit} />}
                               </div>
                               {model && <span className="chip pv-model">{model}</span>}
-                              <span className="pv-sess-msgs">{t('projects.sessions.msgs', { n: s.messageCount })}</span>
+                              <span className="pv-sess-msgs">{plural(t, 'projects.sessions.msgs', s.messageCount)}</span>
                               <span className="pv-sess-time">{timeAgo(s.updatedAt, t, locale)}</span>
                             </div>
                           )

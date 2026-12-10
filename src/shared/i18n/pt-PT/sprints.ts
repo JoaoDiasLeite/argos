@@ -52,7 +52,7 @@ const sprints: Record<keyof typeof en, string> = {
   'mode.week': 'Semana',
   'mode.sprint': 'Sprint',
 
-  'header.summary': '{start} – {end} · {done} / {total} pts · {items} · {left}',
+  'header.summary': '{start} a {end} · {done} / {total} pts · {items} · {left}',
   'header.empty': 'Planeia trabalho num quadro, regista standups diários e acompanha um burndown.',
   'menu.more': 'Mais',
   'menu.reopen': 'Reabrir sprint',

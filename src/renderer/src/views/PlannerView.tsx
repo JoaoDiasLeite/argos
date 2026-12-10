@@ -900,7 +900,17 @@ function TaskCard(props: {
         props.onDragStart()
       }}
       onDragEnd={props.onDragEnd}
+      role="group"
+      aria-label={task.title}
+      tabIndex={0}
       onClick={props.onOpen}
+      onKeyDown={(e) => {
+        // Only the card itself: Enter or Space on its inner buttons keep their own meaning.
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          props.onOpen()
+        }
+      }}
       title={t('planner.card.hint')}
     >
       <div className="task-main">
@@ -1453,13 +1463,24 @@ function ReviewCard({ review, flash, onDelete }: { review: SavedReview; flash?: 
         >
           <XIcon size={13} />
         </button>
-        <svg
-          className={`review-card-chev ${open ? 'open' : ''}`}
-          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-          aria-hidden="true"
+        <button
+          type="button"
+          className="icon-btn"
+          aria-expanded={open}
+          aria-label={title}
+          onClick={(e) => {
+            e.stopPropagation()
+            setOpen((v) => !v)
+          }}
         >
-          <path d="M9 18l6-6-6-6" />
-        </svg>
+          <svg
+            className={`review-card-chev ${open ? 'open' : ''}`}
+            width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
       </div>
       {review.summary && <p className="review-card-summary">{review.summary}</p>}
       {open && (

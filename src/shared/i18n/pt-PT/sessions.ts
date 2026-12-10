@@ -22,7 +22,8 @@ const sessions: Record<keyof typeof en, string> = {
   'peek.today': 'hoje às {time}',
   'peek.yesterday': 'ontem às {time}',
   'peek.dateTime': '{date} {time}',
-  'peek.msgs': '{n} msgs',
+  'peek.msgs.one': '{n} mensagem',
+  'peek.msgs.other': '{n} mensagens',
   'peek.notFound': 'Esta conversa já não está no disco.',
   'peek.exists': 'Já existe uma conversa com o mesmo id.',
   'peek.addTag': '+ etiqueta',
@@ -72,6 +73,7 @@ const sessions: Record<keyof typeof en, string> = {
   'activity.run.steps.one': '{done} de {n} passo',
   'activity.run.steps.other': '{done} de {n} passos',
   'activity.run.stop': 'Parar',
+  'activity.run.stopConfirm': 'Confirmar paragem',
   'activity.run.endTitle':
     'Terminar esta intervenção: as chamadas pendentes são recusadas, a CLI é fechada e regressas a Intervenções',
   'activity.run.stopTitle':

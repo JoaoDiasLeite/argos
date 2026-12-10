@@ -75,6 +75,7 @@ export default function OnboardingModal({ onFinish }: Props) {
             </div>
             <h2 id="onboarding-modal-title">{t('onboarding.welcome.title')}</h2>
             <p>{t('onboarding.welcome.body')}</p>
+            <p>{t('onboarding.welcome.more')}</p>
             <button className="btn-primary" onClick={() => setStep(1)}>{t('onboarding.welcome.getStarted')}</button>
           </div>
         )}

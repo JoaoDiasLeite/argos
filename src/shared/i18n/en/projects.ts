@@ -64,7 +64,8 @@ export default {
   'sessions.noMatch': 'Nothing in this project says “{query}”. The search at the top looks everywhere, tool calls included.',
   'sessions.noTagsAll': 'No sessions carry all of those tags.',
   'sessions.noTagsAny': 'No sessions carry any of those tags.',
-  'sessions.msgs': '{n} msgs',
+  'sessions.msgs.one': '{n} msg',
+  'sessions.msgs.other': '{n} msgs',
 
   'actions.archive': 'Archive project',
   'actions.unarchive': 'Unarchive project',
