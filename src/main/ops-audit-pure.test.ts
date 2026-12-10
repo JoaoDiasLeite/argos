@@ -1,9 +1,18 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildLine,
+  checkManifest,
+  dayHead,
   DECIDED_MISSING,
+  ledgerEntries,
+  parseLedgerManifest,
+  serializeLedgerManifest,
+  tornMarker,
+  type OpsLedgerManifest,
   GENESIS,
   importedLedgerDate,
+  INTERRUPTED_RUN_ERROR,
+  interruptedRunIds,
   interventionOutcome,
   outcomeOf,
   parseImportManifest,
@@ -155,15 +164,163 @@ describe('verifyChain', () => {
     })
   })
 
-  it('a truncated last line leaves the chain ok up to it', () => {
+  it('a truncated last line leaves the chain ok up to it, and says where the write was cut', () => {
     const { text } = ledger(three)
-    expect(verifyChain(text.slice(0, text.length - 20))).toEqual({ ok: true, lines: 2 })
+    expect(verifyChain(text.slice(0, text.length - 20))).toEqual({ ok: true, lines: 2, interrupted: [3] })
   })
 
   it('an unparseable line in the middle is a broken link', () => {
     const { raws } = ledger(three)
     const text = [raws[0], 'garbage', raws[1]].map((x) => x + '\n').join('')
     expect(verifyChain(text)).toMatchObject({ ok: false, brokenAt: 2 })
+  })
+})
+
+/** Lines as a file, each ending in `\n`. */
+const file = (lines: string[]): string => lines.map((l) => l + '\n').join('')
+
+describe('torn writes (ARCH-12)', () => {
+  /** The three events with a cut-off line after the first, marked the way the writer does. */
+  function withTornLine(fragments: string[]): string[] {
+    const first = buildLine(null, three[0], at(0)).raw
+    const marker = buildLine(first, tornMarker(fragments), at(1)).raw
+    const next = buildLine(marker, three[1], at(2)).raw
+    const last = buildLine(next, three[2], at(3)).raw
+    return [first, ...fragments, marker, next, last]
+  }
+
+  it('a marked torn line is reported where it is, and the lines after it are still checked', () => {
+    const lines = withTornLine(['{"at":"2026-03-05T10:00:01.000Z","prev":"ab'])
+    expect(verifyChain(file(lines))).toEqual({ ok: true, lines: 4, interrupted: [2] })
+    // An edit to a line after the torn one is still found.
+    lines[3] = lines[3].replace('"by":"user"', '"by":"usex"')
+    expect(verifyChain(file(lines))).toMatchObject({ ok: false, brokenAt: 5 })
+  })
+
+  it('a second crash while recovering leaves two fragments, which one marker names', () => {
+    const lines = withTornLine(['{"at":"cut', '{"at":"2026-03-05T10:00:01.000Z","prev":"x'])
+    expect(verifyChain(file(lines))).toEqual({ ok: true, lines: 4, interrupted: [2, 3] })
+  })
+
+  it('a marker that names other text, or a bad line with no marker, is still broken', () => {
+    const lines = withTornLine(['{"at":"cut'])
+    lines[1] = '{"at":"cuT'
+    expect(verifyChain(file(lines))).toMatchObject({ ok: false, brokenAt: 2 })
+  })
+
+  it('a torn tail of more than one line, with nothing after it, is ok', () => {
+    const { raws } = ledger(three)
+    expect(verifyChain(file([...raws, 'not json']) + '{"at":')).toEqual({ ok: true, lines: 3, interrupted: [4, 5] })
+  })
+
+  it('a last line that is JSON but does not chain is corrupt, not torn', () => {
+    const { raws } = ledger(three)
+    const forged = buildLine(raws[0], three[2], at(9)).raw
+    expect(verifyChain(file([raws[0], raws[1]]) + forged)).toMatchObject({ ok: false, brokenAt: 3 })
+    // JSON of the wrong shape is never torn either.
+    expect(verifyChain(file([...raws, '{"at":"x"}']))).toMatchObject({ ok: false, brokenAt: 4 })
+  })
+
+  it('a whole last line that lost only its newline is an entry', () => {
+    const { text, raws } = ledger(three)
+    const cut = text.slice(0, -1)
+    expect(verifyChain(cut)).toEqual({ ok: true, lines: 3 })
+    expect(ledgerEntries(cut)).toEqual(raws)
+    expect(parseLedger(cut).lines).toHaveLength(3)
+  })
+
+  it('a fragment is never an entry; its marker is', () => {
+    const lines = withTornLine(['{"at":"cut'])
+    expect(ledgerEntries(file(lines))).toEqual([lines[0], lines[2], lines[3], lines[4]])
+    expect(parseLedger(file(lines)).errors.map((e) => e.line)).toEqual([2])
+  })
+})
+
+describe('the manifest (SEC-25, TEST-01)', () => {
+  const DAY = '2026-03-05'
+  const recorded = (text: string): OpsLedgerManifest => ({ [DAY]: dayHead(text)! })
+  const check = (text: string | null, m: OpsLedgerManifest | null) => verifyDay(text, null, undefined, { manifest: m, date: DAY })
+
+  it('records the entry count and the hash of the last entry', () => {
+    const { text, raws } = ledger(three)
+    expect(dayHead(text)).toEqual({ lines: 3, head: sha256Hex(raws[2]) })
+    expect(dayHead('')).toBeNull()
+    expect(check(text, recorded(text))).toEqual({ ok: true, lines: 3 })
+  })
+
+  it('a cut tail verifies by the chain alone, and the manifest catches it', () => {
+    const { text, raws } = ledger(three)
+    const cut = file(raws.slice(0, 1))
+    expect(verifyChain(cut)).toEqual({ ok: true, lines: 1 })
+    expect(check(cut, recorded(text))).toMatchObject({ ok: false, manifest: { kind: 'shorter', recorded: 3, lines: 1 } })
+  })
+
+  it('a last line edited along with its hash verifies by the chain alone, and the manifest catches it', () => {
+    const { text, raws } = ledger(three)
+    const edited = buildLine(raws[1], { kind: 'run.end', runId: 'r1', ok: true, costUsd: 0 }, at(2)).raw
+    const forged = file([raws[0], raws[1], edited])
+    expect(verifyChain(forged)).toEqual({ ok: true, lines: 3 })
+    expect(check(forged, recorded(text))).toMatchObject({ ok: false, manifest: { kind: 'head-differs', recorded: 3, lines: 3 } })
+  })
+
+  it('a whole day re-hashed verifies by the chain alone, and the manifest catches it', () => {
+    const { text } = ledger(three)
+    const rehashed = ledger([start(), { kind: 'plan.rejected', runId: 'r1', by: 'user' }, three[2]]).text
+    expect(verifyChain(rehashed)).toEqual({ ok: true, lines: 3 })
+    expect(check(rehashed, recorded(text))).toMatchObject({ ok: false, manifest: { kind: 'head-differs' } })
+    // Lines added after a rewritten end do not hide it.
+    const longer = ledger([start(), { kind: 'plan.rejected', runId: 'r1', by: 'user' }, three[2], three[2]]).text
+    expect(check(longer, recorded(text))).toMatchObject({ ok: false, manifest: { kind: 'head-differs', recorded: 3, lines: 4 } })
+  })
+
+  it('one entry behind, as after a crash between the append and the manifest write, is a note', () => {
+    const { text, raws } = ledger(three)
+    expect(check(text, recorded(file(raws.slice(0, 2))))).toEqual({ ok: true, lines: 3, manifest: { kind: 'behind', recorded: 2, lines: 3 } })
+    // The crash on a day's first line: the manifest has no entry for it yet.
+    expect(check(file(raws.slice(0, 1)), {})).toEqual({ ok: true, lines: 1, manifest: { kind: 'behind', recorded: 0, lines: 1 } })
+  })
+
+  it('a recorded day whose file is gone is missing; a day file it never recorded is reported', () => {
+    const { text } = ledger(three)
+    expect(check(null, recorded(text))).toMatchObject({ ok: false, manifest: { kind: 'missing', recorded: 3 } })
+    expect(check(text, {})).toMatchObject({ ok: false, manifest: { kind: 'unrecorded', lines: 3 } })
+    // No file and no entry is a day with no entries, as before.
+    expect(check(null, {})).toEqual({ ok: true, lines: 0 })
+  })
+
+  it('without a manifest a day verifies as before, with a note that its end cannot be checked', () => {
+    const { text } = ledger(three)
+    expect(check(text, null)).toEqual({ ok: true, lines: 3, manifest: { kind: 'none' } })
+    expect(check(null, null)).toEqual({ ok: true, lines: 0 })
+    // Not asked: as before.
+    expect(verifyDay(text, null)).toEqual({ ok: true, lines: 3 })
+  })
+
+  it('a torn tail tells an interrupted write from a damaged last entry', () => {
+    const { text, raws } = ledger(three)
+    // Cut before the manifest recorded the line: the count matches, an interrupted write.
+    const torn = file(raws.slice(0, 2)) + raws[2].slice(0, 30)
+    expect(check(torn, recorded(file(raws.slice(0, 2))))).toEqual({ ok: true, lines: 2, interrupted: [3] })
+    // The manifest had recorded it: the last entry was damaged, the file is short of it.
+    expect(check(torn, recorded(text))).toMatchObject({ ok: false, manifest: { kind: 'shorter', recorded: 3, lines: 2 } })
+  })
+
+  it('does not see an edit that rewrites the manifest too (the stated limit)', () => {
+    const { raws } = ledger(three)
+    const cut = file(raws.slice(0, 2))
+    expect(check(cut, recorded(cut))).toEqual({ ok: true, lines: 2 })
+  })
+
+  it('reads back its own text and refuses one that does not parse', () => {
+    const { text } = ledger(three)
+    const m = recorded(text)
+    expect(parseLedgerManifest(serializeLedgerManifest(m))).toEqual(m)
+    expect(parseLedgerManifest(null)).toBeNull()
+    expect(parseLedgerManifest('{"version":1,"days":{"2026-03-0')).toBeNull()
+    expect(parseLedgerManifest('{"days":{"bad":{"lines":1,"head":"x"},"2026-03-05":{"lines":0,"head":"x"},"2026-03-06":{"lines":2,"head":"h"}}}')).toEqual({
+      '2026-03-06': { lines: 2, head: 'h' }
+    })
+    expect(checkManifest(ledgerEntries(text), m, DAY)).toBeNull()
   })
 })
 
@@ -239,6 +396,39 @@ describe('runEvents', () => {
     expect(r1[0].event.kind).toBe('run.start')
     expect(r1[r1.length - 1].event.kind).toBe('run.end')
     expect(r1.every((l) => l.event.runId === 'r1')).toBe(true)
+  })
+})
+
+describe('interruptedRunIds', () => {
+  const lines = (events: OpsAuditEvent[]): OpsAuditLine[] => parseLedger(ledger(events).text).lines
+  const none = (): boolean => false
+
+  it('picks a run that started and never ended, in start order', () => {
+    const l = lines([
+      start('r1'),
+      start('r2'),
+      { kind: 'plan.approved', runId: 'r2', by: 'user' },
+      start('r3'),
+      { kind: 'run.end', runId: 'r1', ok: true, costUsd: 0 }
+    ])
+    expect(interruptedRunIds(l, none)).toEqual(['r2', 'r3'])
+  })
+
+  it('never picks a run that is live in this process', () => {
+    const l = lines([start('r1'), start('r2')])
+    expect(interruptedRunIds(l, (id) => id === 'r2')).toEqual(['r1'])
+  })
+
+  it('ignores lines of a run whose start is not in view, and finds nothing twice', () => {
+    // r9 started in a day file outside the scan: its lines alone are not a run to close.
+    const before = lines([{ kind: 'plan.approved', runId: 'r9', by: 'user' }, start('r1')])
+    expect(interruptedRunIds(before, none)).toEqual(['r1'])
+    const after = lines([
+      { kind: 'plan.approved', runId: 'r9', by: 'user' },
+      start('r1'),
+      { kind: 'run.end', runId: 'r1', ok: false, costUsd: 0, aborted: true, error: INTERRUPTED_RUN_ERROR }
+    ])
+    expect(interruptedRunIds(after, none)).toEqual([])
   })
 })
 

@@ -16,6 +16,7 @@
 import * as path from 'path'
 import type { OpsApproval, OpsClass, OpsGateResult, OpsHostRef, OpsPolicy, OpsToolInput } from './ops-types'
 import { isSafeRemotePath } from './sftp-pure'
+import { OPS_REVEAL_ARG_PREFIX } from './ops-exec-pure'
 
 /** Longest command line the parser will look at; a 10 KB "command" is not a command. */
 export const OPS_MAX_COMMAND_LENGTH = 4096
@@ -61,7 +62,7 @@ export function badCharReason(s: string, what: string): string | null {
  * Commands that run another command (or a shell). Composition is a runbook script's job;
  * a wrapper would let a narrow-looking rule front for anything.
  */
-const WRAPPERS: ReadonlySet<string> = new Set([
+export const WRAPPERS: ReadonlySet<string> = new Set([
   'eval', 'exec', 'source', '.', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'csh', 'tcsh', 'fish',
   'ash', 'mksh', 'rbash', 'busybox', 'pwsh', 'env', 'nohup', 'xargs', 'time', 'command',
   'builtin', 'nice', 'ionice', 'timeout', 'watch', 'script', 'ssh', 'scp', 'sftp', 'rsync',
@@ -638,7 +639,7 @@ function classifyUnsafe(input: OpsToolInput, policy: OpsPolicy, host: OpsHostRef
     case 'run':
       return classifyRun(input.cmd, policy, strict, g)
     case 'script':
-      return classifyScript(input.name, input.args, policy, strict, g)
+      return classifyScript(input.name, input.args, input.reveal, policy, strict, g)
     case 'read':
     case 'list':
     case 'write':
@@ -694,7 +695,17 @@ function classifyRun(cmd: unknown, policy: OpsPolicy, strict: boolean, groups: s
     : { decision: 'ask', class: 'mutate', reason: 'no allow rule matched; asking', argv }
 }
 
-function classifyScript(name: unknown, args: unknown, policy: OpsPolicy, strict: boolean, groups: string[]): OpsGateResult {
+/**
+ * A script call that asks to see the client data the script masks by default. A fixed rule
+ * of the gate, not of the runbook: such a call always asks the operator, whatever the
+ * script's `approval` or the runbook's strictness say, so no policy can let the model see
+ * real client data on its own. The runbook only declares that the script understands the
+ * request (`reveal: true`); a script that does not is refused, not run unmasked-by-accident.
+ */
+const REVEAL_REASON = 'reveal shows the real client data the script masks by default to the model; the operator must approve'
+
+function classifyScript(name: unknown, args: unknown, reveal: unknown, policy: OpsPolicy, strict: boolean, groups: string[]): OpsGateResult {
+  if (reveal !== undefined && typeof reveal !== 'boolean') return deny('script reveal must be true or false', 'read')
   if (typeof name !== 'string' || name === '') return deny('script needs a name')
   if (name.includes('/') || name.includes('\\') || name === '.' || name === '..') return deny(`script name '${name}' must be a bare file name`)
   const scripts = Array.isArray(policy.scripts) ? policy.scripts : []
@@ -706,7 +717,12 @@ function classifyScript(name: unknown, args: unknown, policy: OpsPolicy, strict:
     return deny(`script '${name}' has no valid pinned sha256`, cls)
   }
   if (!Array.isArray(args)) return deny('script args must be an array of strings', cls)
-  const max = typeof entry.args?.max === 'number' && Number.isInteger(entry.args.max) && entry.args.max > 0 ? entry.args.max : 0
+  // Checked before the count and the pattern, in every position, so no runbook's pattern
+  // can let it through: only Argos's own exec puts the reserved argument (scriptExecArgv).
+  if (args.some((a) => typeof a === 'string' && a.toLowerCase().startsWith(OPS_REVEAL_ARG_PREFIX))) {
+    return deny(`script arguments may not start with ${OPS_REVEAL_ARG_PREFIX}: it is reserved for Argos's own reveal request`, cls)
+  }
+  const max =typeof entry.args?.max === 'number' && Number.isInteger(entry.args.max) && entry.args.max > 0 ? entry.args.max : 0
   if (args.length > max) return deny(`script '${name}' takes at most ${max} argument(s); got ${args.length}`, cls)
   for (const a of args) {
     if (typeof a !== 'string') return deny('script args must be an array of strings', cls)
@@ -717,11 +733,20 @@ function classifyScript(name: unknown, args: unknown, policy: OpsPolicy, strict:
     if (named) return deny(`script argument '${a}' names a path in this runbook's read.deny (${named.pattern})`, cls)
     if (!fullMatch(entry.args?.pattern, a)) return deny(`script argument '${a}' does not match the script's pattern`, cls)
   }
-  const decision = decide(cls, entry.approval, strict)
+  if (reveal === true && entry.reveal !== true) {
+    return deny(`script '${name}' does not mask client data, so reveal does not apply to it`, cls)
+  }
+  // Decided after every other check, so it can only turn an allow into an ask, never a
+  // deny into anything else.
+  const decision = reveal === true ? 'ask' : decide(cls, entry.approval, strict)
   return {
     decision,
     class: cls,
-    reason: `runbook script ${name} (${cls}, ${decision === 'allow' ? 'auto' : 'ask'})`,
+    reason:
+      reveal === true
+        ? `runbook script ${name} (${cls}, ask: ${REVEAL_REASON})`
+        : `runbook script ${name} (${cls}, ${decision === 'allow' ? 'auto' : 'ask'})`,
+    ...(reveal === true ? { reveal: true as const } : {}),
     rule: `script:${name}`,
     ...(typeof entry.title === 'string' ? { title: entry.title } : {}),
     argv: [name, ...(args as string[])],

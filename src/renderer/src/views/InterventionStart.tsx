@@ -13,6 +13,7 @@ import { IvsDropdown, RunbookField, runbookHostProblem, useRunbookPicker, type I
 import { plural, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
 import { IS_DARWIN } from '../lib/platform'
+import { useHostProbes } from '../lib/use-host-probes'
 import './InterventionStart.css'
 
 /**
@@ -29,17 +30,12 @@ import './InterventionStart.css'
  * default and is not remembered; an intervention with a runbook is chosen on purpose.
  */
 
-const LAST_CLIENT_KEY = 'ops.lastClient'
 /** Every run is fetched once; the rail groups them by server, the history shows the newest. */
 const RUNS_FETCHED = 200
 const HISTORY_LIMIT = 15
 /** Rows of the Recent table on the start screen when no server is picked. */
 /** Recent shows this many chains until "Show more" is pressed. */
 const RECENT_LIMIT = 6
-
-/** Task, ticket and client are hidden for now (2026-11-03): the operator says what is wrong
- *  in the terminal. Flip to bring the three fields back; everything behind them still works. */
-const SHOW_DETAILS = false
 
 // The history row's actions, as 14 px line icons (their names are in the tooltips).
 const ICON_RESUME = ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5']
@@ -58,7 +54,7 @@ function RunIcon({ d }: { d: string[] }) {
 /** The most earlier interventions a new one can be related to. */
 const MAX_RELATED = 5
 
-type DotState = 'checking' | 'ok' | 'error'
+type DotState = 'idle' | 'checking' | 'ok' | 'error'
 /** A stored host's id, or `null` until one is chosen. Every new intervention is on one
  *  server: the open scope ("any server this runbook allows") was taken off the screen
  *  (2026-11-03); resuming an older open run still works through main. */
@@ -81,21 +77,6 @@ const OLD_BUILTIN_PATH_RE = /[\\/]resources[\\/]runbooks[\\/]despiste[\\/]?$/i
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const hostAddress = (h: SshHostPublic) => `${h.username}@${h.host}${h.port === 22 ? '' : `:${h.port}`}`
-
-function readLastClient(): string {
-  try {
-    return localStorage.getItem(LAST_CLIENT_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-function writeLastClient(client: string) {
-  try {
-    if (client) localStorage.setItem(LAST_CLIENT_KEY, client)
-  } catch {
-    /* storage unavailable: the client just isn't remembered */
-  }
-}
 
 /** "a", "a and b", "a, b and c". */
 function joinAnd(items: ReactNode[], t: TFunction): ReactNode[] {
@@ -213,7 +194,10 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
   const t = useT()
   const { locale } = useLanguage()
   const [hosts, setHosts] = useState<SshHostPublic[] | null>(null)
-  const [dots, setDots] = useState<Record<string, DotState>>({})
+  // A server's connection is probed on demand (choosing it, or its Check button), never all at
+  // once on mount: each probe is a full SSH login on a client server.
+  const { entries: probes, request: probe } = useHostProbes()
+  const dots: Record<string, DotState> = Object.fromEntries(Object.entries(probes).map(([id, e]) => [id, e.state]))
   const [server, setServer] = useState<ServerChoice>(initialHostId ?? null)
 
   /** Despiste on every mount, by decision: an intervention with a runbook is picked on purpose. */
@@ -260,10 +244,6 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
     // ownInfo: the picker re-read the runbook, so the merge is read again too.
   }, [onBase, runbookPath, ownInfo])
 
-  const [task, setTask] = useState('')
-  const [ticket, setTicket] = useState('')
-  const [client, setClient] = useState(readLastClient)
-
   const [runs, setRuns] = useState<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string } | 'loading'>('loading')
   /** Earlier runs toggled with Refer: they go into onStart as relatedRunIds. */
   const [related, setRelated] = useState<OpsRunListItem[]>([])
@@ -271,31 +251,24 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
 
   const runbookLabelId = useId()
   const allowsId = useId()
-  const taskId = useId()
-  const ticketId = useId()
-  const clientId = useId()
 
-  // Hosts, then a connection test of each so the list carries a live dot.
+  // The saved servers. No connection is tried here.
   useEffect(() => {
     let cancelled = false
     window.electronAPI
       .sshList()
-      .then((list) => {
-        if (cancelled) return
-        setHosts(list)
-        setDots(Object.fromEntries(list.map((h) => [h.id, 'checking' as const])))
-        for (const h of list) {
-          window.electronAPI
-            .sshTest(h.id)
-            .then((res) => !cancelled && setDots((prev) => ({ ...prev, [h.id]: res.ok ? 'ok' : 'error' })))
-            .catch(() => !cancelled && setDots((prev) => ({ ...prev, [h.id]: 'error' })))
-        }
-      })
+      .then((list) => !cancelled && setHosts(list))
       .catch(() => !cancelled && setHosts([]))
     return () => {
       cancelled = true
     }
   }, [])
+
+  // Choosing a server is the moment its connection matters: probe it (a recent answer is
+  // reused). Starting does not wait for this; the run's own connection is the real check.
+  useEffect(() => {
+    if (server && hosts?.some((h) => h.id === server)) probe(server, 'select')
+  }, [server, hosts, probe])
 
   useEffect(() => {
     if (builtin) void loadRunbook(builtin)
@@ -397,18 +370,12 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
     if (!canStart || !scope || !activePath) {
       return
     }
-    // Hidden fields send nothing, not even the client remembered from the last start.
-    const c = SHOW_DETAILS ? client.trim() : ''
-    const tk = SHOW_DETAILS ? ticket.trim() : ''
-    if (SHOW_DETAILS) writeLastClient(c)
     // The built-in runbooks are always one click away as the mode, so they are not remembered.
     if (mode === 'runbook' && !samePath(activePath, builtin) && !samePath(activePath, baseDir)) writeLastRunbook(activePath)
     onStart({
       runbookPath: activePath,
       scope,
-      task: SHOW_DETAILS ? task.trim() : '',
-      ...(tk ? { ticket: tk } : {}),
-      ...(c ? { client: c } : {}),
+      task: '',
       ...(related.length ? { relatedRunIds: related.map((r) => r.runId) } : {}),
       ...(onBase ? { onBase: true } : {})
     })
@@ -487,17 +454,26 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
 
   /** The rail dot's tooltip: it is the connection, not how the last intervention ended. */
   const dotTitle = (d: DotState | undefined): string =>
-    d === 'ok' ? t('ops.start.conn.ok') : d === 'error' ? t('ops.start.conn.error') : t('ops.start.conn.checking')
+    d === 'ok' ? t('ops.start.conn.ok') : d === 'error' ? t('ops.start.conn.error') : d === 'checking' ? t('ops.start.conn.checking') : t('ops.start.conn.idle')
 
   // ── Header ─────────────────────────────────────────────────────────────────
-  const connState: DotState | undefined = selectedHost ? (dots[selectedHost.id] ?? 'checking') : undefined
-  const connText = connState === 'ok' ? t('ops.start.conn.ok') : connState === 'error' ? t('ops.start.conn.error') : t('ops.start.conn.checking')
+  const connState: DotState | undefined = selectedHost ? (dots[selectedHost.id] ?? 'idle') : undefined
+  const connText = connState === 'ok' ? t('ops.start.conn.ok') : connState === 'error' ? t('ops.start.conn.error') : connState === 'checking' ? t('ops.start.conn.checking') : t('ops.start.conn.idle')
   const headTitle =
     selectedHost ? selectedHost.name : server && hosts ? t('ops.start.unknownServer') : t('ops.start.title')
   const headSub = selectedHost ? (
     <>
       <span className={`ivs-dot ${connState}`} aria-hidden="true" />
       {hostAddress(selectedHost)} · {connText}
+      <button
+        type="button"
+        className="ivs-link"
+        disabled={connState === 'checking'}
+        aria-label={t('ops.start.conn.checkLabel', { name: selectedHost.name })}
+        onClick={() => probe(selectedHost.id, 'check')}
+      >
+        {t('ops.start.conn.check')}
+      </button>
     </>
   ) : server ? null : (
     t('ops.start.pickServer')
@@ -567,7 +543,7 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
                 onClick={() => setServer(h.id)}
               >
                 <span className="ivs-srv-top">
-                  <span className={`ivs-dot ${dots[h.id] ?? 'checking'}`} aria-hidden="true" title={dotTitle(dots[h.id])} />
+                  <span className={`ivs-dot ${dots[h.id] ?? 'idle'}`} aria-hidden="true" title={dotTitle(dots[h.id])} />
                   <span className="ivs-srv-name">{h.name}</span>
                   {isLive && <span className="ivs-live">{t('ops.start.live')}</span>}
                 </span>
@@ -828,44 +804,6 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
                 </label>
               )}
             </div>
-          )}
-
-          {SHOW_DETAILS && (
-            <>
-              <div className="ivs-field">
-                <label className="ivs-label" htmlFor={taskId}>
-                  {t('ops.start.task')} <span className="ivs-optional">{t('ops.start.optional')}</span>
-                </label>
-                <textarea
-                  id={taskId}
-                  className="ivs-control ivs-textarea"
-                  value={task}
-                  placeholder={t('ops.start.taskPlaceholder')}
-                  onChange={(e) => setTask(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                      e.preventDefault()
-                      start()
-                    }
-                  }}
-                />
-              </div>
-
-              <div className="ivs-pair">
-                <div className="ivs-field">
-                  <label className="ivs-label" htmlFor={ticketId}>
-                    {t('ops.start.ticket')} <span className="ivs-optional">{t('ops.start.optional')}</span>
-                  </label>
-                  <input id={ticketId} className="ivs-control ivs-input" value={ticket} onChange={(e) => setTicket(e.target.value)} spellCheck={false} />
-                </div>
-                <div className="ivs-field">
-                  <label className="ivs-label" htmlFor={clientId}>
-                    {t('ops.start.client')} <span className="ivs-optional">{t('ops.start.optional')}</span>
-                  </label>
-                  <input id={clientId} className="ivs-control ivs-input" value={client} onChange={(e) => setClient(e.target.value)} />
-                </div>
-              </div>
-            </>
           )}
 
           <section className="ivs-allows" aria-label={allowsTitle}>

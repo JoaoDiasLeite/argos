@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupHosts, parseFolded, serializeFolded } from './host-groups'
+import { groupGatewayRiders, groupHosts, groupRouteChange, groupToSave, mayDeleteGroup, parseFolded, serializeFolded } from './host-groups'
 import { filterHosts } from './host-filter'
 
 const groups = [
@@ -50,5 +50,78 @@ describe('folded groups in storage', () => {
     expect(parseFolded('{not json').size).toBe(0)
     expect(parseFolded('{"a":1}').size).toBe(0)
     expect([...parseFolded('["x", 3, null]')]).toEqual(['x'])
+  })
+})
+
+describe('groupRouteChange', () => {
+  const gw = { jumpHostId: 'gw', vpnId: 'v1' }
+
+  it('says a server joining a group with a gateway goes through it, with its VPN', () => {
+    expect(groupRouteChange(undefined, {}, gw)).toEqual({ kind: 'through', jumpHostId: 'gw', vpnId: 'v1' })
+    expect(groupRouteChange('', {}, { jumpHostId: 'gw' })).toEqual({ kind: 'through', jumpHostId: 'gw' })
+  })
+
+  it("leaves the group's VPN out when the server sets its own, or none", () => {
+    expect(groupRouteChange('', { vpnId: '' }, gw)).toEqual({ kind: 'through', jumpHostId: 'gw' })
+  })
+
+  it('says a server leaving its gateway group connects directly again', () => {
+    expect(groupRouteChange('gw', {}, undefined)).toEqual({ kind: 'direct', jumpHostId: 'gw' })
+    expect(groupRouteChange('gw', {}, { jumpHostId: undefined })).toEqual({ kind: 'direct', jumpHostId: 'gw' })
+  })
+
+  it('stays quiet when the route does not move', () => {
+    expect(groupRouteChange(undefined, {}, undefined)).toBeNull()
+    expect(groupRouteChange('gw', {}, gw)).toBeNull()
+    // A gateway of its own (or Direct, '') wins over the group's.
+    expect(groupRouteChange('own', { jumpHostId: 'own' }, gw)).toBeNull()
+    expect(groupRouteChange('', { jumpHostId: '' }, gw)).toBeNull()
+  })
+
+  it('names the new gateway when a server moves between two gateway groups', () => {
+    expect(groupRouteChange('gw', {}, { jumpHostId: 'gw2' })).toEqual({ kind: 'through', jumpHostId: 'gw2' })
+  })
+})
+
+describe('groupToSave', () => {
+  it('keeps the credential, gateway and VPN a form left untouched (the experimental features off)', () => {
+    const editing = { id: 'g1', name: 'Client', credentialId: 'c1', jumpHostId: 'gw', vpnId: 'v1', vpnAutoUp: true }
+    expect(groupToSave(editing)).toEqual(editing)
+  })
+
+  it('sends empty choices as absent, and no VPN without a gateway', () => {
+    expect(groupToSave({ name: 'x', credentialId: '', jumpHostId: '', vpnId: 'v1', vpnAutoUp: true })).toEqual({
+      name: 'x',
+      credentialId: undefined,
+      jumpHostId: undefined,
+      vpnId: undefined,
+      vpnAutoUp: undefined
+    })
+  })
+})
+
+describe('mayDeleteGroup', () => {
+  it('deletes any group with the experimental features on', () => {
+    expect(mayDeleteGroup(true, 0)).toBe(true)
+    expect(mayDeleteGroup(true, 3)).toBe(true)
+  })
+
+  it('with them off, deletes a group only when no server inherits its credential', () => {
+    expect(mayDeleteGroup(false, 0)).toBe(true)
+    expect(mayDeleteGroup(false, 1)).toBe(false)
+  })
+})
+
+describe('groupGatewayRiders', () => {
+  it("counts the group's servers that go through its gateway, not those with their own", () => {
+    const hosts = [
+      { groupId: 'g', jumpSource: 'group' },
+      { groupId: 'g', jumpSource: 'host' },
+      { groupId: 'g', jumpSource: 'none' },
+      { groupId: 'other', jumpSource: 'group' },
+      {}
+    ]
+    expect(groupGatewayRiders(hosts, 'g')).toBe(1)
+    expect(groupGatewayRiders(hosts, 'none')).toBe(0)
   })
 })

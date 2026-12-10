@@ -6,6 +6,8 @@ import { WeekPlan, PlannerTask, WeeklyPriority, Effort, PlannerAssistMode, CCAcc
 import ModelPicker from '../components/ModelPicker'
 import AccountPicker from '../components/AccountPicker'
 import Sheet from '../components/Sheet'
+import LoadError from '../components/LoadError'
+import { loadErrorCause } from '../lib/load-error-pure'
 import { useDebouncedSaver } from '../hooks/useDebouncedSaver'
 import { cleanPlannerTitle, withPlannerTask } from '../../../shared/assistant-planner'
 import { TODO_TITLE_MAX } from '../../../shared/assistant-todo'
@@ -145,6 +147,10 @@ export default function PlannerView({
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()))
   const [week, setWeek] = useState<WeekPlan>(() => emptyWeek(mondayOf(new Date())))
   const [loading, setLoading] = useState(true)
+  // Why the week could not be read (null: it could). While set, nothing on screen is the
+  // week, so nothing is shown or edited: a save would replace the file that could not be read.
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadTick, setLoadTick] = useState(0)
   const [drag, setDrag] = useState<string | null>(null)
   const [newPriority, setNewPriority] = useState('')
   const [showWeekend, setShowWeekend] = useState(() => localStorage.getItem('planner.showWeekend') !== 'false')
@@ -182,19 +188,27 @@ export default function PlannerView({
     return () => clearTimeout(t)
   }, [flashReviewId])
 
-  // Load when the visible week changes.
+  // Load when the visible week changes (and on Retry).
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    window.electronAPI.plannerGet(weekStart).then((w) => {
-      if (cancelled) return
-      setWeek(w ?? emptyWeek(weekStart))
-      setLoading(false)
-    })
+    setLoadError(null)
+    window.electronAPI.plannerGet(weekStart).then(
+      (w) => {
+        if (cancelled) return
+        setWeek(w ?? emptyWeek(weekStart))
+        setLoading(false)
+      },
+      (e) => {
+        if (cancelled) return
+        setLoadError(loadErrorCause(e))
+        setLoading(false)
+      }
+    )
     return () => {
       cancelled = true
     }
-  }, [weekStart])
+  }, [weekStart, loadTick])
 
   // Main changed the week on screen itself (a Planner card of Argos, confirmed in the small
   // window while this one shows the Planner): what is on screen is older, and a save of it
@@ -204,9 +218,14 @@ export default function PlannerView({
     const off = window.electronAPI.onPlannerChanged((changed) => {
       if (changed !== weekStart) return
       saver.discard(changed)
-      void window.electronAPI.plannerGet(changed).then((w) => {
-        if (!cancelled && w) setWeek(w)
-      })
+      void window.electronAPI.plannerGet(changed).then(
+        (w) => {
+          if (!cancelled && w) setWeek(w)
+        },
+        (e) => {
+          if (!cancelled) setLoadError(loadErrorCause(e))
+        }
+      )
     })
     return () => {
       cancelled = true
@@ -500,19 +519,19 @@ export default function PlannerView({
             ))}
           </div>
           <div className="assist-bar">
-            <button className="btn-primary" onClick={() => startAssist('review')} disabled={assistBusy}>
+            <button className="btn-primary" onClick={() => startAssist('review')} disabled={assistBusy || loadError !== null}>
               <Spark /> {t('planner.assist.start.review')}
             </button>
-            <button className="btn-ghost" onClick={() => startAssist('draft')} disabled={assistBusy}>
+            <button className="btn-ghost" onClick={() => startAssist('draft')} disabled={assistBusy || loadError !== null}>
               {t('planner.header.draft')}
             </button>
-            <button className="btn-ghost" onClick={() => startAssist('import')} disabled={assistBusy}>
+            <button className="btn-ghost" onClick={() => startAssist('import')} disabled={assistBusy || loadError !== null}>
               <ImageIcon /> {t('planner.header.importImage')}
             </button>
-            <button className="btn-ghost" onClick={() => startAssist('rebalance')} disabled={assistBusy || stats.total === 0}>
+            <button className="btn-ghost" onClick={() => startAssist('rebalance')} disabled={assistBusy || loadError !== null || stats.total === 0}>
               {t('planner.header.rebalance')}
             </button>
-            <button className="btn-ghost" onClick={() => startAssist('reflect')} disabled={assistBusy || stats.total === 0}>
+            <button className="btn-ghost" onClick={() => startAssist('reflect')} disabled={assistBusy || loadError !== null || stats.total === 0}>
               {t('planner.header.reflect')}
             </button>
           </div>
@@ -524,6 +543,8 @@ export default function PlannerView({
           <div className="view-spinner" />
           <span className="view-loading-text">{t('planner.loading')}</span>
         </div>
+      ) : loadError !== null ? (
+        <LoadError title={t('planner.loadFailed')} cause={loadError} onRetry={() => setLoadTick((n) => n + 1)} />
       ) : (
         <div className="view-scroll planner-scroll">
           {/* Summary strip */}

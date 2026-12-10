@@ -12,10 +12,32 @@ import type { Terminal } from '@xterm/xterm'
  * Windows. Locally the same CLI writes the clipboard itself, which is why it only ever
  * failed in a distro.
  *
+ * Only for terminals whose bytes come from this machine (see allowsClipboardWrite): what a
+ * remote host prints must not be able to replace the operator's clipboard.
+ *
  * Reads (`Pd` = `?`) are deliberately NOT answered: that direction lets anything printing
  * to the terminal — a `cat` of a hostile file, output from a remote host — exfiltrate
  * whatever is on the clipboard into the pty. Copy in, nothing out.
  */
+
+/** Where a terminal's byte stream comes from. WSL is the same machine, so it counts as local. */
+export type TerminalKind = 'local' | 'wsl' | 'ssh'
+
+/** The kind of a terminal from the props that launch it: a remote host wins over a distro. */
+export function terminalKindOf(opts: { remoteHostId?: string; wslDistro?: string }): TerminalKind {
+  if (opts.remoteHostId) return 'ssh'
+  return opts.wslDistro ? 'wsl' : 'local'
+}
+
+/**
+ * May this terminal's output write the clipboard? Not when it comes from another machine: a
+ * server's output (a `cat`ed file, a login banner) could otherwise swap the clipboard for a
+ * command the operator then pastes into a different server. The user's own copy (selection,
+ * Ctrl+C, right-click) does not go through here and works everywhere.
+ */
+export function allowsClipboardWrite(kind: TerminalKind): boolean {
+  return kind !== 'ssh'
+}
 
 /**
  * The text an OSC 52 payload asks us to copy, or null when there is nothing to copy —
@@ -47,9 +69,11 @@ export function decodeOsc52(data: string): string | null {
  * renderer's `navigator.clipboard` wants a permission (and a user gesture) this app has no
  * way to grant, and a sequence arriving from the pty is by definition not a gesture.
  */
-export function registerOsc52Copy(term: Terminal) {
+export function registerOsc52Copy(term: Pick<Terminal, 'parser'>, kind: TerminalKind) {
+  const allowed = allowsClipboardWrite(kind)
   return term.parser.registerOscHandler(52, (data) => {
-    const text = decodeOsc52(data)
+    // Remote: still handled, so the sequence is swallowed rather than printed, just not applied.
+    const text = allowed ? decodeOsc52(data) : null
     if (text !== null) void window.electronAPI.clipboardWrite(text)
     // Handled either way — an unanswered query should stay unanswered, not fall through.
     return true

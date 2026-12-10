@@ -4,6 +4,7 @@ import { TagChips, TagEditor } from './SessionTags'
 import { shortModel } from '../lib/model-id'
 import type { TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
+import { formatUsd } from '../lib/number-format-pure'
 import './SessionPeek.css'
 import Select from './Select'
 
@@ -26,9 +27,9 @@ interface Props {
   onChanged: () => void
 }
 
-function fmtCost(usd: number): string {
+function fmtCost(usd: number, locale: string | undefined): string {
   if (!usd) return ''
-  return usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`
+  return usd < 0.01 ? '<' + formatUsd(0.01, locale) : formatUsd(usd, locale)
 }
 
 /** "today 18:02", "yesterday 09:15", or the date and time. */
@@ -233,7 +234,7 @@ export default function SessionPeek({
   const meta = [
     shortModel(session.model),
     t('sessions.peek.msgs', { n: session.messageCount }),
-    peek ? fmtCost(peek.costUsd) : '',
+    peek ? fmtCost(peek.costUsd, locale) : '',
     fmtWhen(session.updatedAt, t, locale)
   ].filter(Boolean)
 

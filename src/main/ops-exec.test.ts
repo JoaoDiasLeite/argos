@@ -62,6 +62,8 @@ function makeSftp(stallWrite: boolean): FakeSftp & Record<string, unknown> {
 const remote = { paths: new Set<string>() }
 
 vi.mock('./sftp', () => ({
+  holdConnection: () => undefined,
+  releaseConnectionOwner: () => undefined,
   getRemoteClient: async () => ({
     ok: true,
     conn: {

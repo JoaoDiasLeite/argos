@@ -25,6 +25,7 @@ import {
   readResultText,
   refusedFinishedEvent,
   sudoNeedsPassword,
+  sudoRefusedBeforeRunning,
   toApprovalContext,
   toolResultText,
   withSudoStdin,
@@ -130,6 +131,12 @@ describe('toApprovalContext', () => {
     )
     expect(ctx.why).toBe('Ver o espaço livre.')
   })
+
+  it('says when the call reveals client data, and only then', () => {
+    const host = { id: 'h1', name: 'web-01', host: 'x' }
+    expect(toApprovalContext({ decision: 'ask', class: 'read', reason: 'r', reveal: true }, host, 'x', 'script', 'rb', 0).reveal).toBe(true)
+    expect('reveal' in toApprovalContext({ decision: 'ask', class: 'read', reason: 'r' }, host, 'x', 'script', 'rb', 0)).toBe(false)
+  })
 })
 
 describe('callWhy', () => {
@@ -200,6 +207,21 @@ describe('mcpInputToOpsInput', () => {
   it('drops fields the tool does not take', () => {
     expect(mcpInputToOpsInput('run', { hostId: 'h1', cmd: 'df', sudo: true })).toEqual({ tool: 'run', hostId: 'h1', cmd: 'df' })
   })
+
+  it('takes reveal on a script only as a boolean, with false the same as absent', () => {
+    expect(mcpInputToOpsInput('script', { hostId: 'h1', name: 'a.sh', args: [], reveal: true })).toEqual({
+      tool: 'script',
+      hostId: 'h1',
+      name: 'a.sh',
+      args: [],
+      reveal: true
+    })
+    expect(mcpInputToOpsInput('script', { hostId: 'h1', name: 'a.sh', reveal: false })).toEqual({ tool: 'script', hostId: 'h1', name: 'a.sh', args: [] })
+    for (const reveal of ['true', 1, null]) {
+      expect(mcpInputToOpsInput('script', { hostId: 'h1', name: 'a.sh', reveal })).toHaveProperty('error')
+    }
+    expect(mcpInputToOpsInput('run', { hostId: 'h1', cmd: 'df', reveal: true })).toEqual({ tool: 'run', hostId: 'h1', cmd: 'df' })
+  })
 })
 
 describe('callKey and makeCallBook', () => {
@@ -213,6 +235,12 @@ describe('callKey and makeCallBook', () => {
     const a = callKey({ tool: 'run', hostId: 'h1', cmd: 'df' })
     expect(callKey({ tool: 'run', hostId: 'h2', cmd: 'df' })).not.toBe(a)
     expect(callKey({ tool: 'read', hostId: 'h1', path: 'df' })).not.toBe(a)
+  })
+
+  it("keeps a revealing script call apart from the same call masked, so neither takes the other's decision", () => {
+    const masked = callKey({ tool: 'script', hostId: 'h1', name: 'q.sh', args: ['db'] })
+    expect(callKey({ tool: 'script', hostId: 'h1', name: 'q.sh', args: ['db'], reveal: true })).not.toBe(masked)
+    expect(callKey({ tool: 'script', hostId: 'h1', name: 'q.sh', args: ['db'], reveal: false })).toBe(masked)
   })
 
   it('numbers ids per run and hands out the same key FIFO', () => {
@@ -370,6 +398,8 @@ describe('file result texts', () => {
       'Wrote /x (sha256 abc). Backup of the previous file: /x.bak.'
     )
     expect(writeResultText({ ok: false, error: 'denied' }, '/x')).toEqual({ text: 'write failed: denied', isError: true })
+    // The ledger tells a new file from one written in place.
+    expect(writeResultText({ ok: true, created: true, afterSha256: 'abc' }, '/x').text).toBe('Created /x (sha256 abc).')
   })
 })
 
@@ -404,6 +434,48 @@ describe('sudoNeedsPassword', () => {
     'my-tool: sudo: a password is required'
   ])('does not read the command own error %j as sudo asking', (stderr) => {
     expect(sudoNeedsPassword(['sudo', '-u', 'postgres', 'psql', '-c', 'select 1'], exec({ exitCode: 1, stderr }))).toBe(false)
+  })
+})
+
+describe('sudoRefusedBeforeRunning', () => {
+  const RELOAD = ['sudo', 'systemctl', 'reload', 'nginx']
+  const refused = (stderr: string, over: Partial<ExecResult> = {}): ExecResult =>
+    exec({ exitCode: 1, stdout: '', stdoutBytes: 0, stderr, stderrBytes: stderr.length, ...over })
+
+  it.each([
+    'sudo: a password is required',
+    'sudo: a password is required\n',
+    'sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\nsudo: a password is required\n',
+    'sudo: no tty present and no askpass program specified',
+    'sudo: unable to resolve host app01: Name or service not known\r\nsudo: a password is required\r\n',
+    '[sudo] password for wiremaze: \nSorry, try again.\nsudo: no password was provided\nsudo: 1 incorrect password attempt'
+  ])('reads %j alone, with nothing on stdout, as sudo refusing before the command ran', (stderr) => {
+    expect(sudoRefusedBeforeRunning(RELOAD, refused(stderr))).toBe(true)
+  })
+
+  it.each([
+    'Job for nginx.service failed.\nsudo: a password is required',
+    'reload done\nsudo: a password is required',
+    'ok\n\nsudo: a password is required\n',
+    'sudo: a password is required\nnginx: [emerg] unknown directive'
+  ])('does not read %j as a refusal: the command printed its own lines, so it may have run', (stderr) => {
+    expect(sudoNeedsPassword(RELOAD, refused(stderr))).toBe(true)
+    expect(sudoRefusedBeforeRunning(RELOAD, refused(stderr))).toBe(false)
+  })
+
+  it('does not read a refusal next to anything on stdout, or in an output that was cut', () => {
+    const stderr = 'sudo: a password is required'
+    expect(sudoRefusedBeforeRunning(RELOAD, refused(stderr, { stdout: 'reloaded\n', stdoutBytes: 9 }))).toBe(false)
+    expect(sudoRefusedBeforeRunning(RELOAD, refused(stderr, { stdout: '', stdoutBytes: 4 }))).toBe(false)
+    expect(sudoRefusedBeforeRunning(RELOAD, refused(stderr, { truncated: true }))).toBe(false)
+  })
+
+  it('needs sudo, exit 1 and a password line, as sudoNeedsPassword does', () => {
+    expect(sudoRefusedBeforeRunning(['systemctl', 'reload', 'nginx'], refused('sudo: a password is required'))).toBe(false)
+    expect(sudoRefusedBeforeRunning(RELOAD, refused('sudo: a password is required', { exitCode: 0 }))).toBe(false)
+    expect(sudoRefusedBeforeRunning(RELOAD, refused('sudo: unable to resolve host app01'))).toBe(false)
+    expect(sudoRefusedBeforeRunning(RELOAD, refused(''))).toBe(false)
+    expect(sudoRefusedBeforeRunning(undefined, refused('sudo: a password is required'))).toBe(false)
   })
 })
 
@@ -539,7 +611,7 @@ describe('plan', () => {
         { title: 'elsewhere', hostId: 'nope', commands: ["df  '-h'"] },
         { title: 'just words', commands: [] }
       ])
-      expect(steps[0]).toEqual({ title: 'elsewhere', commands: ['df -h'], verdict: 'unknown', reason: "host 'nope' is not in this runbook" })
+      expect(steps[0]).toEqual({ title: 'elsewhere', commands: ['df -h'], verdict: 'unknown', reason: "server 'nope' is not in this runbook" })
       expect(steps[1]).toMatchObject({ title: 'just words', commands: [], verdict: 'unknown' })
       expect(summary).toEqual({ runs: 0, asks: 0, denied: 0, mutates: 0 })
     })
@@ -819,6 +891,24 @@ describe('operatorAskFrom', () => {
   ])('refuses a hard-denylisted cmd %j', (cmd, hit) => {
     const r = operatorAskFrom({ cmd, why: 'w' })
     expect((r as { error: string }).error).toContain(`denylisted: ${hit}`)
+  })
+
+  it.each([
+    ["bash -c 'sudo reboot'", 'power'],
+    ['sudo -i reboot', 'power'],
+    ['nohup sudo reboot', 'power'],
+    ['timeout 5 sudo systemctl poweroff', 'systemctl-power'],
+    ["su -c 'rm -rf /' root", 'rm-recursive-root']
+  ])('refuses a denylisted cmd behind a wrapper %j', (cmd, hit) => {
+    const r = operatorAskFrom({ cmd, why: 'w' })
+    expect((r as { error: string }).error).toContain(`denylisted: ${hit}`)
+  })
+
+  it('refuses a cmd that hides the command it runs, and says so', () => {
+    for (const cmd of ['echo reboot | sudo sh', 'X=reboot; sudo $X', 'echo reboot | xargs sudo']) {
+      const r = operatorAskFrom({ cmd, why: 'w' })
+      expect((r as { error: string }).error).toMatch(/^cmd hides the command it runs: .+ Write out the command itself/)
+    }
   })
 
   it('still takes a pipeline or a sudo the gate would not run, as long as it is not denylisted', () => {

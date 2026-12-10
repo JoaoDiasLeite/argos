@@ -6,17 +6,30 @@
  *
  * One writer per ledger. Appends go through a promise chain, so lines land in call
  * order and each `prev` is the line written just before it. The previous line is read
- * from the file's tail once, at first use and after a day change, then kept in memory.
+ * from the file's tail once, at first use and after a day change, then kept in memory,
+ * with the day's entry count for the manifest (LEDGER_MANIFEST), which is rewritten after
+ * every append.
  */
 import { promises as fsp } from 'fs'
 import * as path from 'path'
+import { SECRET_DIR_MODE, SECRET_FILE_MODE } from './secret-files-pure'
 import {
   buildLine,
+  checkManifest,
+  dayHead,
   IMPORT_MANIFEST,
   IMPORTED_DIR,
+  INTERRUPTED_RUN_ERROR,
+  interruptedRunIds,
+  LEDGER_MANIFEST,
+  ledgerEntries,
   parseImportManifest,
   parseLedger,
+  parseLedgerManifest,
   serializeImportManifest,
+  serializeLedgerManifest,
+  tornMarker,
+  type OpsLedgerManifest,
   sha256Hex,
   verifyDay,
   runEvents,
@@ -68,12 +81,21 @@ export interface OpsLedger {
     opts?: ClientReportOptions
   ): Promise<{ ok: true; markdown: string; warnings: string[] } | { ok: false; error: string }>
   /**
-   * The day's hash chain. A day imported from a profile archive is checked too but comes
-   * back marked `imported`: consistent, origin not verifiable. With `runId`, only the file
-   * that holds that run is checked when the day has both.
+   * The day's hash chain, and the local file against the manifest (ops-audit-pure.ts). A
+   * day imported from a profile archive is checked too but comes back marked `imported`:
+   * consistent, origin not verifiable. With `runId`, only the file that holds that run is
+   * checked when the day has both.
    */
   verify(date: string, runId?: string): Promise<OpsVerifyResult>
   info(): Promise<{ dir: string; files: number; bytes: number }>
+  /**
+   * Close the runs the app left open (ARCH-01): every run that starts in this machine's
+   * newest SESSION_SCAN_FILES day files, has no run.end and is not live gets a run.end
+   * (aborted, INTERRUPTED_RUN_ERROR), appended like any other line: chained, in the file of
+   * the day it is written, as a run crossing midnight logs its own run.end. Imported days
+   * are someone else's record and are left alone. Returns the run ids it closed.
+   */
+  closeInterruptedRuns(isLive: (runId: string) => boolean, at?: Date): Promise<{ ok: true; closed: string[] } | { ok: false; error: string }>
 }
 
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
@@ -117,9 +139,9 @@ export async function importLedgerDay(
   const local = await readIfExists(path.join(dir, `${date}.jsonl`))
   if (local !== null) return local === text ? 'same' : 'conflict'
   const importedDir = path.join(dir, IMPORTED_DIR)
-  await fsp.mkdir(importedDir, { recursive: true })
+  await fsp.mkdir(importedDir, { recursive: true, mode: SECRET_DIR_MODE })
   try {
-    await fsp.writeFile(path.join(importedDir, `${date}.jsonl`), text, { flag: 'wx' })
+    await fsp.writeFile(path.join(importedDir, `${date}.jsonl`), text, { flag: 'wx', mode: SECRET_FILE_MODE })
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code !== 'EEXIST') throw e
     return (await readIfExists(path.join(importedDir, `${date}.jsonl`))) === text ? 'same' : 'conflict'
@@ -128,22 +150,34 @@ export async function importLedgerDay(
   const manifest = parseImportManifest(await readIfExists(manifestFile))
   manifest[date] = { importedAt: at.toISOString(), archive, sha256: sha256Hex(text) }
   const tmp = `${manifestFile}.tmp`
-  await fsp.writeFile(tmp, serializeImportManifest(manifest), 'utf-8')
+  await fsp.writeFile(tmp, serializeImportManifest(manifest), { encoding: 'utf-8', mode: SECRET_FILE_MODE })
   await fsp.rename(tmp, manifestFile)
   return 'imported'
 }
 
+const isJson = (s: string): boolean => {
+  try {
+    JSON.parse(s)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
- * The last non-blank complete line of a file, read backwards in chunks so a large day
- * file is not loaded whole on startup. `partial` is true when the file ends without a
- * newline: an append was interrupted, and the next line must start on a fresh line.
+ * The end of a day file, read backwards in chunks so a large file is not loaded whole on
+ * startup: `last`, its last entry (the last non-blank line that is JSON, which the next
+ * line chains to, ledgerEntries' last); `torn`, the non-blank lines after it that are not
+ * JSON, oldest first, which an interrupted append left (a second crash while recovering
+ * from the first can leave more than one); `unterminated`, the file does not end with a
+ * newline, so the next line must start on a fresh one.
  */
-async function readTail(file: string): Promise<{ last: string | null; partial: boolean }> {
+async function readTail(file: string): Promise<{ last: string | null; torn: string[]; unterminated: boolean }> {
   let fh: fsp.FileHandle
   try {
     fh = await fsp.open(file, 'r')
   } catch (e) {
-    if (isMissing(e)) return { last: null, partial: false }
+    if (isMissing(e)) return { last: null, torn: [], unterminated: false }
     throw e
   }
   try {
@@ -156,16 +190,19 @@ async function readTail(file: string): Promise<{ last: string | null; partial: b
       const chunk = Buffer.alloc(n)
       await fh.read(chunk, 0, n, pos)
       acc = Buffer.concat([chunk, acc])
+      const unterminated = acc[acc.length - 1] !== 0x0a
       const segments = acc.toString('utf-8').split('\n')
-      const tail = segments.pop() as string
       // Before the start of the file the first segment may be cut mid-line (or mid-character).
       if (pos > 0) segments.shift()
+      const torn: string[] = []
       for (let i = segments.length - 1; i >= 0; i--) {
-        if (segments[i].trim() !== '') return { last: segments[i], partial: tail !== '' }
+        if (segments[i].trim() === '') continue
+        if (isJson(segments[i])) return { last: segments[i], torn, unterminated }
+        torn.unshift(segments[i])
       }
-      if (pos === 0) return { last: null, partial: tail !== '' }
+      if (pos === 0) return { last: null, torn, unterminated }
     }
-    return { last: null, partial: false }
+    return { last: null, torn: [], unterminated: false }
   } finally {
     await fh.close()
   }
@@ -179,8 +216,17 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
   const fileFor = (date: string): string => path.join(dir, `${date}.jsonl`)
   // Imported days: read with the rest, never appended to (doAppend only knows fileFor).
   const importedFor = (date: string): string => path.join(dir, IMPORTED_DIR, `${date}.jsonl`)
+  const manifestFile = path.join(dir, LEDGER_MANIFEST)
   let queue: Promise<unknown> = Promise.resolve()
-  let state: { date: string; prevRaw: string | null; needsNewline: boolean } | null = null
+  /**
+   * Today's file as the writer knows it. `torn`: fragment lines to mark before the next
+   * line. `lines`: the file's entry count. `track`: the manifest follows this day; false
+   * when the file already disagreed with it (shorter, rewritten, never recorded), so the
+   * entry stays as recorded and verify keeps saying so instead of the writer blessing it.
+   */
+  let state: { date: string; prevRaw: string | null; needsNewline: boolean; torn: string[]; lines: number; track: boolean } | null = null
+  /** The manifest as last written (or to be written): this process is its only writer. */
+  let manifest: OpsLedgerManifest | null = null
 
   /** Runs after every append queued so far, so a read sees all of them. */
   function enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -192,20 +238,91 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
     return result
   }
 
+  /**
+   * The manifest, read once per process. Missing (a ledger from before it, or lost) or
+   * unreadable (a torn write): built from the local day files as they are now, trusting
+   * them, which is all a first manifest can do; an unreadable one is kept aside.
+   */
+  async function loadManifest(): Promise<OpsLedgerManifest> {
+    if (manifest) return manifest
+    const text = await readIfExists(manifestFile)
+    const parsed = parseLedgerManifest(text)
+    if (parsed) return (manifest = parsed)
+    if (text !== null) await fsp.rename(manifestFile, `${manifestFile}.corrupt-${Date.now()}`).catch(() => undefined)
+    const built: OpsLedgerManifest = {}
+    for (const f of await dayNames(dir)) {
+      // A day that cannot be read now is left out; its own verify says it cannot be read.
+      const day = await readIfExists(path.join(dir, f)).catch(() => null)
+      const head = day === null ? null : dayHead(day)
+      if (head) built[f.slice(0, 10)] = head
+    }
+    return (manifest = built)
+  }
+
+  /** One small write, temp then rename. A failure is left for the next append to repair: the line is on disk. */
+  async function writeManifest(m: OpsLedgerManifest): Promise<void> {
+    const tmp = `${manifestFile}.tmp`
+    try {
+      await fsp.writeFile(tmp, serializeLedgerManifest(m), { encoding: 'utf-8', mode: SECRET_FILE_MODE })
+      await fsp.rename(tmp, manifestFile)
+    } catch {
+      // Verify reads the manifest as behind until a later append writes it whole again.
+    }
+  }
+
+  async function openDay(date: string): Promise<NonNullable<typeof state>> {
+    await fsp.mkdir(dir, { recursive: true, mode: SECRET_DIR_MODE })
+    const tail = await readTail(fileFor(date))
+    // The manifest is a check on the ledger, never a condition for writing it: one that
+    // cannot be read (locked, a folder in its place) leaves this day untracked, and the
+    // next day, or the next append after a failed one, tries again.
+    let m: OpsLedgerManifest
+    try {
+      m = await loadManifest()
+    } catch {
+      return { date, prevRaw: tail.last, needsNewline: tail.unterminated, torn: tail.torn, lines: 0, track: false }
+    }
+    const rec = m[date]
+    let lines = 0
+    let track = rec === undefined
+    if (tail.last !== null && rec && rec.head === sha256Hex(tail.last)) {
+      // The usual case: the file ends where the manifest says, no need to count it.
+      lines = rec.lines
+      track = true
+    } else if (tail.last !== null) {
+      // After a crash (manifest behind), or a file that disagrees with it: count it once.
+      const entries = ledgerEntries((await readIfExists(fileFor(date))) ?? '')
+      lines = entries.length
+      const c = checkManifest(entries, m, date)
+      track = c === null || c.kind === 'behind'
+    }
+    return { date, prevRaw: tail.last, needsNewline: tail.unterminated, torn: tail.torn, lines, track }
+  }
+
   async function doAppend(event: OpsAuditEvent, at: Date): Promise<{ ok: true; raw: string } | { ok: false; error: string }> {
     try {
       const date = dayOf(at)
-      if (!state || state.date !== date) {
-        await fsp.mkdir(dir, { recursive: true })
-        const tail = await readTail(fileFor(date))
-        state = { date, prevRaw: tail.last, needsNewline: tail.partial }
+      if (!state || state.date !== date) state = await openDay(date)
+      // What an interrupted append left stays in the file as it is; a ledger.torn line naming
+      // it goes first, chained to the last good line, and our line chains to that.
+      const out: string[] = []
+      let prev = state.prevRaw
+      if (state.torn.length > 0) {
+        prev = buildLine(prev, tornMarker(state.torn), at).raw
+        out.push(prev)
       }
-      const { raw } = buildLine(state.prevRaw, event, at)
-      // A cut-off last line stays in the file as evidence (verify reports it); we only make
-      // sure our line does not fuse with it.
-      await fsp.appendFile(fileFor(date), (state.needsNewline ? '\n' : '') + raw + '\n', { flag: 'a' })
+      const { raw } = buildLine(prev, event, at)
+      out.push(raw)
+      await fsp.appendFile(fileFor(date), (state.needsNewline ? '\n' : '') + out.map((r) => r + '\n').join(''), { flag: 'a', mode: SECRET_FILE_MODE })
       state.prevRaw = raw
       state.needsNewline = false
+      state.torn = []
+      state.lines += out.length
+      // After the line, never before: a crash in between leaves the manifest one behind.
+      if (state.track && manifest) {
+        manifest[date] = { lines: state.lines, head: sha256Hex(raw) }
+        await writeManifest(manifest)
+      }
       return { ok: true, raw }
     } catch (e) {
       // We no longer know what the file ends with; read the tail again next time.
@@ -249,12 +366,12 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
         const near = [dayBefore(today), today]
         let lines: OpsAuditLine[] = []
         for (const d of near) lines.push(...runEvents(await readDay(d), runId))
-        if (lines.length === 0) {
-          lines = []
-          for (const f of await dayFiles()) {
-            const d = f.slice(0, 10)
-            if (!near.includes(d)) lines.push(...runEvents(await readDay(d), runId))
-          }
+        // Without its start the near days hold only a tail of the run (a run.end or a
+        // handover written days after it began): read every day, in order, for all of it.
+        if (!lines.some((l) => l.event.kind === 'run.start')) {
+          const all: OpsAuditLine[] = []
+          for (const f of await dayFiles()) all.push(...runEvents(await readDay(f.slice(0, 10)), runId))
+          if (all.length > 0) lines = all
         }
         return { ok: true as const, lines }
       } catch (e) {
@@ -370,13 +487,20 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
           // No file is no entries, not a broken chain: the day simply has not been written to.
           let local = await readIfExists(fileFor(date))
           let imported = await readIfExists(importedFor(date))
+          let localSetAside = false
           if (runId && local !== null && imported !== null) {
             const has = (text: string): boolean => parseLedger(text).lines.some((l) => l.event.runId === runId)
             if (has(local)) imported = null
-            else if (has(imported)) local = null
+            else if (has(imported)) {
+              local = null
+              localSetAside = true
+            }
           }
           const entry = imported === null ? undefined : parseImportManifest(await readIfExists(path.join(dir, IMPORTED_DIR, IMPORT_MANIFEST)))[date]
-          return verifyDay(local, imported, entry)
+          // The manifest on disk, not this writer's copy: what verify holds the day to is what was recorded.
+          // One that cannot be read is no manifest: the day's own chain is still checked.
+          const ledgerManifest = localSetAside ? undefined : { manifest: parseLedgerManifest(await readIfExists(manifestFile).catch(() => null)), date }
+          return verifyDay(local, imported, entry, ledgerManifest)
         } catch (e) {
           return { ok: false as const, reason: t('runbook.audit.readDayFailed', { date, error: message(e) }) }
         }
@@ -397,6 +521,29 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
         // An unreadable folder reports as empty; Settings shows the path either way.
       }
       return { dir, files, bytes }
+    },
+
+    closeInterruptedRuns(isLive, at = new Date()) {
+      // One queued task for the scan and the appends, so no line lands between them.
+      return enqueue(async () => {
+        try {
+          const files = (await dayNames(dir)).sort().reverse().slice(0, SESSION_SCAN_FILES).reverse()
+          const lines: OpsAuditLine[] = []
+          for (const f of files) {
+            const text = await readIfExists(fileFor(f.slice(0, 10)))
+            if (text !== null) lines.push(...parseLedger(text).lines)
+          }
+          const closed: string[] = []
+          for (const runId of interruptedRunIds(lines, isLive)) {
+            const r = await doAppend({ kind: 'run.end', runId, ok: false, costUsd: 0, aborted: true, error: INTERRUPTED_RUN_ERROR }, at)
+            if (!r.ok) return { ok: false as const, error: r.error }
+            closed.push(runId)
+          }
+          return { ok: true as const, closed }
+        } catch (e) {
+          return { ok: false as const, error: t('runbook.audit.readFailed', { error: message(e) }) }
+        }
+      })
     }
   }
 }

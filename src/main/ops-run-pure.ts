@@ -9,6 +9,7 @@ import { sha256Hex } from './ops-audit-pure'
 import type { LoadedRunbook } from './ops-runbook-pure'
 import type { ExecResult, OpsListResult, OpsReadResult, OpsWriteResult } from './ops-exec-pure'
 import { badCharReason, canonicalCommand, classify, matchDenylist, parseSimpleCommand } from './ops-gate-pure'
+import { operatorLineVerdict, type OperatorCmdVerdict } from './ops-operator-cmd-pure'
 import { hostDeniedReason, outOfScopeReason, scopeVerdict } from './ops-scope-pure'
 import type { OpsAuditEvent, OpsGateResult, OpsHostRef, OpsNote, OpsPolicy, OpsScope, OpsToolInput, OpsToolName, OpsUnansweredCause } from './ops-types'
 import type { TFunction } from '../shared/i18n'
@@ -47,6 +48,8 @@ export interface ApprovalOpsContext {
   argv?: string[]
   path?: string
   scriptSha256?: string
+  /** For script: the call shows the model the real client data the script masks by default. */
+  reveal?: true
   /** The model's one-line intent for this call (the tool's `why`): its claim, not the gate's. */
   why?: string
   queuedBehind: number
@@ -107,6 +110,7 @@ export function toApprovalContext(
     ...(gate.argv ? { argv: [...gate.argv] } : {}),
     ...(gate.path !== undefined ? { path: gate.path } : {}),
     ...(gate.scriptSha256 !== undefined ? { scriptSha256: gate.scriptSha256 } : {}),
+    ...(gate.reveal ? { reveal: true as const } : {}),
     ...(why ? { why } : {}),
     queuedBehind,
     runbook: runbookName
@@ -384,7 +388,9 @@ export function mcpInputToOpsInput(toolName: OpsToolName, args: Record<string, u
       if (typeof args.name !== 'string' || args.name === '') return { error: 'name must be a non-empty string' }
       const a = args.args === undefined ? [] : args.args
       if (!isStringArray(a)) return { error: 'args must be an array of strings' }
-      return { tool: 'script', hostId, name: args.name, args: [...a] }
+      // Absent and false are the same call; only a real true asks to reveal.
+      if (args.reveal !== undefined && typeof args.reveal !== 'boolean') return { error: 'reveal must be true or false' }
+      return { tool: 'script', hostId, name: args.name, args: [...a], ...(args.reveal === true ? { reveal: true } : {}) }
     }
     case 'read':
     case 'list':
@@ -409,7 +415,10 @@ export function callKey(input: OpsToolInput): string {
     case 'run':
       return JSON.stringify(['run', input.hostId, input.cmd])
     case 'script':
-      return JSON.stringify(['script', input.hostId, input.name, input.args])
+      // reveal is part of the key: a revealing call and a masked one with the same args are
+      // different calls, and the masked one's callId (decided allow) must never be taken
+      // by the revealing one, which needs the operator's yes.
+      return JSON.stringify(['script', input.hostId, input.name, input.args, ...(input.reveal === true ? ['reveal'] : [])])
     case 'read':
     case 'list':
       return JSON.stringify([input.tool, input.hostId, input.path])
@@ -604,7 +613,7 @@ export function listResultText(r: OpsListResult): { text: string; isError: boole
 export function writeResultText(r: OpsWriteResult, p: string): { text: string; isError: boolean } {
   if (!r.ok) return { text: fileFailureText('write', r.error), isError: true }
   const backup = r.backupPath ? ` Backup of the previous file: ${r.backupPath}.` : ''
-  return { text: `Wrote ${p} (sha256 ${r.afterSha256}).${backup}`, isError: false }
+  return { text: `${r.created ? 'Created' : 'Wrote'} ${p} (sha256 ${r.afterSha256}).${backup}`, isError: false }
 }
 
 /**
@@ -625,8 +634,33 @@ export function sudoNeedsPassword(argv: string[] | undefined, result: ExecResult
   return !!argv && argv[0] === 'sudo' && result.exitCode === 1 && SUDO_OWN_PASSWORD_LINE.test(result.stderr)
 }
 
+/** A line sudo itself writes: `sudo: …` (its refusals and warnings), its prompt, its retry line. */
+const SUDO_OWN_LINE = /^(sudo: |\[sudo\] password for |Sorry, try again\.)/
+
+/**
+ * Whether sudo refused before the command started, so that running it once more with a
+ * password runs it for the first time. Stricter than sudoNeedsPassword, because it decides
+ * a second run of an approved call: sudo asks before it starts the command, so its refusal
+ * leaves stdout empty and stderr with sudo's own lines only (a warning such as
+ * `sudo: unable to resolve host` may come first), one of them saying a password is needed.
+ * A command that printed anything else, or whose output was cut, may already have run:
+ * its result goes back as it is, and it is not run again.
+ */
+export function sudoRefusedBeforeRunning(argv: string[] | undefined, result: ExecResult): boolean {
+  if (!sudoNeedsPassword(argv, result)) return false
+  if (result.truncated || result.stdoutBytes > 0 || result.stdout !== '') return false
+  return result.stderr
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== '')
+    .every((l) => SUDO_OWN_LINE.test(l))
+}
+
 export const SUDO_PASSWORD_NOTE =
   '[sudo asked for a password. Argos cannot supply sudo passwords yet. Stop and tell the operator; do not retry.]'
+
+export const SUDO_UNCLEAR_NOTE =
+  '[The output mentions a sudo password, but holds more than sudo refusing, so the command may already have run. ' +
+  'Argos did not run it again with a password. Stop and tell the operator; do not retry.]'
 
 export const SUDO_DECLINED_NOTE = 'Operator declined to supply the sudo password.'
 
@@ -895,17 +929,18 @@ const OPERATOR_CMD_SEPARATORS = /;|&&|\|\||\||&|\$\(|`|\)/
 /**
  * The hard denylist over a command the operator is asked to run in their own shell. That
  * line may be a pipeline the gate's parser refuses, so each part between shell separators
- * that parses as a simple command is matched on its own; a part that does not parse is
- * not matched (the operator still reads the whole line before running anything).
+ * that parses as a simple command is matched on its own, and then the whole line is read
+ * as a shell reads it, through the wrappers it uses (operatorLineVerdict): a line that
+ * hides the command it runs is refused too.
  */
-function operatorCmdDenylisted(cmd: string): string | null {
-  if (cmd.replace(/\s/g, '').includes(':(){')) return 'fork-bomb'
+function operatorCmdDenylisted(cmd: string): OperatorCmdVerdict {
+  if (cmd.replace(/\s/g, '').includes(':(){')) return { denied: 'fork-bomb' }
   for (const part of [cmd, ...cmd.split(OPERATOR_CMD_SEPARATORS)]) {
     const parsed = parseSimpleCommand(part.trim())
     const hit = parsed.ok ? matchDenylist(parsed.argv) : null
-    if (hit) return hit
+    if (hit) return { denied: hit }
   }
-  return null
+  return operatorLineVerdict(cmd)
 }
 
 /**
@@ -923,7 +958,12 @@ export function operatorAskFrom(input: Record<string, unknown>): OperatorAskInpu
   const bad = badCharReason(cmd.trim(), 'cmd')
   if (bad) return { error: bad }
   const hit = operatorCmdDenylisted(cmd.trim())
-  if (hit) return { error: `cmd is denylisted: ${hit} — no runbook can allow this, and the operator is not asked to run it` }
+  if (hit && 'denied' in hit) {
+    return { error: `cmd is denylisted: ${hit.denied} — no runbook can allow this, and the operator is not asked to run it` }
+  }
+  if (hit) {
+    return { error: `cmd hides the command it runs: ${hit.hidden}. Write out the command itself, so the operator sees what runs` }
+  }
   if (typeof why !== 'string' || why.trim() === '' || why.length > OPERATOR_WHY_MAX) {
     return { error: `why must be 1 to ${OPERATOR_WHY_MAX} characters` }
   }

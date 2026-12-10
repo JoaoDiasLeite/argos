@@ -23,6 +23,9 @@ import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
 import { useT } from '../i18n'
 import ModelPicker from '../components/ModelPicker'
 import AccountPicker, { AccountPickerItem } from '../components/AccountPicker'
+import LoadError from '../components/LoadError'
+import { loadErrorCause } from '../lib/load-error-pure'
+import { upsertStandup, type StandupPatch } from '../lib/sprint-standup-pure'
 import './views.css'
 import './SprintBoard.css'
 
@@ -274,6 +277,10 @@ export default function SprintBoard({
   const [sprints, setSprints] = useState<Sprint[]>([])
   const [activeId, setActiveId] = useState<string>('')
   const [loading, setLoading] = useState(true)
+  // Why the sprints could not be read (null: they could), and the files that were skipped.
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [unreadable, setUnreadable] = useState<string[]>([])
+  const [loadTick, setLoadTick] = useState(0)
   const [drag, setDrag] = useState<string | null>(null)
   const [overCol, setOverCol] = useState<ItemStatus | null>(null)
   // The item sheet: an existing item's id, or 'new' for one being added to To do.
@@ -284,6 +291,8 @@ export default function SprintBoard({
   const [standupDate, setStandupDate] = useState(() => ymd(new Date()))
   const [genBusy, setGenBusy] = useState(false)
   const [genError, setGenError] = useState<string | null>(null)
+  // Main ran the draft on Claude Code instead of the model picked, and says why.
+  const [genNotice, setGenNotice] = useState<string | null>(null)
   const [saveError, setSaveError] = useState(false)
   // One pending save per sprint id; flushed (not dropped) on unmount and when the window hides.
   const saver = useDebouncedSaver<Sprint>({
@@ -323,20 +332,35 @@ export default function SprintBoard({
   }
 
   const active = sprints.find((s) => s.id === activeId) ?? null
+  // The sprints as of the latest render, for work that waits (a standup being generated) and
+  // must apply its result to what is on the board then, not to what was when it started.
+  const sprintsRef = useRef(sprints)
+  sprintsRef.current = sprints
 
-  // Load all sprints on mount; select the most-recently-updated one.
+  // Load all sprints on mount (and on Retry); select the most-recently-updated one. A failed
+  // read is said so: an empty board would read as "no sprints" and invite starting over.
   useEffect(() => {
     let cancelled = false
-    window.electronAPI.sprintList().then((list) => {
-      if (cancelled) return
-      setSprints(list)
-      setActiveId((prev) => prev || list[0]?.id || '')
-      setLoading(false)
-    })
+    setLoading(true)
+    setLoadError(null)
+    window.electronAPI.sprintList().then(
+      ({ sprints: list, unreadable: skipped }) => {
+        if (cancelled) return
+        setSprints(list)
+        setUnreadable(skipped)
+        setActiveId((prev) => prev || list[0]?.id || '')
+        setLoading(false)
+      },
+      (e) => {
+        if (cancelled) return
+        setLoadError(loadErrorCause(e))
+        setLoading(false)
+      }
+    )
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [loadTick])
 
   // Main moved an item itself (a sprint move of Argos, confirmed in the small window while
   // this board is up): the sprints on screen are older, and a save of one would put the
@@ -344,11 +368,18 @@ export default function SprintBoard({
   useEffect(() => {
     let cancelled = false
     const off = window.electronAPI.onSprintsChanged(() => {
-      void window.electronAPI.sprintList().then((list) => {
-        if (cancelled) return
-        list.forEach((s) => saver.discard(s.id))
-        setSprints(list)
-      })
+      void window.electronAPI.sprintList().then(
+        ({ sprints: list, unreadable: skipped }) => {
+          if (cancelled) return
+          list.forEach((s) => saver.discard(s.id))
+          setSprints(list)
+          setUnreadable(skipped)
+          setLoadError(null)
+        },
+        (e) => {
+          if (!cancelled) setLoadError(loadErrorCause(e))
+        }
+      )
     })
     return () => {
       cancelled = true
@@ -579,28 +610,19 @@ export default function SprintBoard({
       blockers: '',
       updatedAt: 0
     }
-  const patchStandup = (date: string, patch: Partial<Omit<DailyStandup, 'date'>>) =>
-    mutate((s) => {
-      const existing = s.standups.find((st) => st.date === date)
-      const merged: DailyStandup = {
-        ...(existing ?? { date, yesterday: '', today: '', blockers: '', updatedAt: 0 }),
-        ...patch,
-        date,
-        updatedAt: Date.now()
-      }
-      const standups = existing
-        ? s.standups.map((st) => (st.date === date ? merged : st))
-        : [...s.standups, merged]
-      return { ...s, standups }
-    })
+  const patchStandup = (date: string, patch: StandupPatch) =>
+    mutate((s) => upsertStandup(s, date, patch, Date.now()))
   const deleteStandup = (date: string) =>
     mutate((s) => ({ ...s, standups: s.standups.filter((st) => st.date !== date) }))
 
   // Draft a standup from git commits + the current board, then fill the day's fields.
   const generateStandup = async () => {
     if (!active || genBusy) return
+    const sprintId = active.id
+    const date = standupDate
     setGenBusy(true)
     setGenError(null)
+    setGenNotice(null)
     const summarize = (st: ItemStatus, label: string) => {
       const rows = active.items.filter((i) => i.status === st)
       return rows.length ? `${label}:\n${rows.map((i) => `  - ${i.title}`).join('\n')}` : ''
@@ -614,21 +636,29 @@ export default function SprintBoard({
       .join('\n')
     const res = await window.electronAPI.standupGenerate({
       projectPath: active.projectPath,
-      date: standupDate,
+      date,
       boardSummary,
       model: runModel,
       accountId: runAccountId
     })
     setGenBusy(false)
+    setGenNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setGenError(res.error || t('sprints.standup.generateFailed'))
       return
     }
-    patchStandup(standupDate, {
-      yesterday: res.data.yesterday ?? '',
-      today: res.data.today ?? '',
-      blockers: res.data.blockers ?? ''
-    })
+    // On the sprint as it is now: edits made on the board while the model ran stay. A sprint
+    // deleted or completed meanwhile takes no standup, as any other edit to it would not.
+    const latest = sprintsRef.current.find((s) => s.id === sprintId)
+    if (!latest || latest.status === 'completed') return
+    persist(
+      upsertStandup(
+        latest,
+        date,
+        { yesterday: res.data.yesterday ?? '', today: res.data.today ?? '', blockers: res.data.blockers ?? '' },
+        Date.now()
+      )
+    )
   }
 
   // Open a light chat to talk through the day, seeded with the standup + board context.
@@ -683,6 +713,14 @@ export default function SprintBoard({
   return (
     <div className="view">
       {saveError && <p className="sb-error" role="alert">{t('sprints.saveFailed')}</p>}
+      {unreadable.length > 0 && loadError === null && (
+        <p className="sb-error" role="alert">
+          {t('sprints.unreadable', { files: unreadable.join(', ') })}{' '}
+          <button type="button" className="btn-ghost" onClick={() => setLoadTick((n) => n + 1)}>
+            {t('common.retry')}
+          </button>
+        </p>
+      )}
       <div className="sb-head">
         <div className="sb-head-text">
           <div className="sb-title-row">
@@ -749,6 +787,8 @@ export default function SprintBoard({
           <div className="view-spinner" />
           <span className="view-loading-text">{t('sprints.loading')}</span>
         </div>
+      ) : loadError !== null ? (
+        <LoadError title={t('sprints.loadFailed')} cause={loadError} onRetry={() => setLoadTick((n) => n + 1)} />
       ) : !active ? (
         <div className="sb-empty">
           <h2>{t('sprints.empty.title')}</h2>
@@ -864,6 +904,7 @@ export default function SprintBoard({
               onGenerate={generateStandup}
               genBusy={genBusy}
               genError={genError}
+              genNotice={genNotice}
               hasProject={!!active.projectPath}
               onDiscuss={onStandupChat ? discussStandup : undefined}
               runAccountItems={runAccountItems}
@@ -1274,6 +1315,7 @@ function StandupPanel(props: {
   onGenerate: () => void
   genBusy: boolean
   genError: string | null
+  genNotice: string | null
   hasProject: boolean
   onDiscuss?: () => void
   // Cross-provider "Run with" selector governing Generate (and the backfill sheet).
@@ -1369,6 +1411,7 @@ function StandupPanel(props: {
       )}
 
       {props.genError && <p className="sb-error">{props.genError}</p>}
+      {props.genNotice && <p className="help">{props.genNotice}</p>}
 
       {form ? (
         <>
@@ -2011,6 +2054,8 @@ function BacklogBackfillSheet(props: {
   const [fetchError, setFetchError] = useState<string | null>(null)
   // A run that succeeded but returned something other than what was asked for.
   const [fetchWarning, setFetchWarning] = useState<string | null>(null)
+  // Main ran the last call (probe or fetch) on Claude Code instead of the model picked, and says why.
+  const [runNotice, setRunNotice] = useState<string | null>(null)
   const [items, setItems] = useState<BackfillRow[]>(cache?.items ?? [])
   const [hasFetched, setHasFetched] = useState(!!cache)
   const [cachedAt, setCachedAt] = useState<number | null>(cache?.fetchedAt ?? null)
@@ -2044,6 +2089,7 @@ function BacklogBackfillSheet(props: {
     } finally {
       setResolving(false)
     }
+    setRunNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setResolveError(res.error || t('sprints.backfill.loadFailed'))
       return
@@ -2088,6 +2134,7 @@ function BacklogBackfillSheet(props: {
     }
     setFetching(false)
     setHasFetched(true)
+    setRunNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setFetchError(res.error || t('sprints.backfill.fetchFailed', { what: kindNoun(t, forge, which) }))
       return
@@ -2229,6 +2276,7 @@ function BacklogBackfillSheet(props: {
         )}
         {fetchError && !fetching && <div className="block err sb-msg">{fetchError}</div>}
         {fetchWarning && !fetching && !fetchError && <div className="block warn sb-msg">{fetchWarning}</div>}
+        {runNotice && !busy && <p className="help">{runNotice}</p>}
         {hasFetched && !fetching && !fetchError && items.length === 0 && (
           <p className="help">{t('sprints.backfill.noneCame', { what: kindNoun(t, forge, kind) })}</p>
         )}

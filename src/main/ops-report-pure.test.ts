@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
+  changedSomething,
+  clientFileAtRunEnd,
   clientReportWarnings,
   renderClientReport,
   renderInternalReport,
+  reportFileName,
   sanitizeForClient,
   type ClientReportOptions
 } from './ops-report-pure'
-import type { OpsCallSummary, OpsRunSummary } from './ops-audit-pure'
+import { INTERRUPTED_RUN_ERROR, type OpsCallSummary, type OpsRunSummary } from './ops-audit-pure'
 
 const HOSTS = [
   { id: 'h1', name: 'web-1', host: '10.20.0.11' },
@@ -134,12 +137,16 @@ describe('renderClientReport', () => {
         '',
         '## Motivo',
         '',
-        'Intervenção planeada, executada na janela acordada com a entidade.',
+        'Intervenção planeada e executada.',
         '',
         'Data da intervenção: 05-03-2026.',
         ''
       ].join('\n')
     )
+  })
+
+  it('claims no agreed window: Argos records none', () => {
+    for (const s of [GOLDEN, MESSY]) expect(renderClientReport(s, OPTS)).not.toMatch(/janela acordada/)
   })
 
   it('has exactly the three headings, and no greeting or sign-off', () => {
@@ -484,5 +491,53 @@ describe('reports of a resumed intervention and its linked runs', () => {
     // A related run alone is not a continuation.
     const related = run([READ_WEB], { relatedRunIds: ['run-30'] })
     expect(renderClientReport(related, { ...OPTS, linkedRuns: [{ runId: 'run-30', startedAt: '2026-07-14T10:00:00Z' }] })).not.toContain('Continuação')
+  })
+})
+
+describe('the client file left when a run closes', () => {
+  const NOW = new Date('2026-04-01T09:00:00.000Z')
+
+  it('is named <start date>-<runId>-cliente.md, the name the sheet used to save', () => {
+    expect(reportFileName('run-42', 'client', '2026-03-05T23:30:00.000Z', NOW)).toBe('2026-03-05-run-42-cliente.md')
+    expect(reportFileName('run-42', 'internal', '2026-03-05T10:00:00.000Z', NOW)).toBe('2026-03-05-run-42.md')
+    // No dated start: today.
+    expect(reportFileName('run-42', 'client', undefined, NOW)).toBe('2026-04-01-run-42-cliente.md')
+    expect(reportFileName('run-42', 'client', 'garbage', NOW)).toBe('2026-04-01-run-42-cliente.md')
+  })
+
+  it('refuses a run id that is not a plain file name', () => {
+    for (const id of ['../x', 'a/b', 'a\b', '', 'a.b']) expect(reportFileName(id, 'client', undefined, NOW)).toBeNull()
+    expect(clientFileAtRunEnd(run([SUDO_RESTART], { runId: '../evil' }), NOW)).toEqual({ write: false, reason: 'bad-run-id' })
+  })
+
+  it('is written for an ended intervention that tried a change', () => {
+    expect(clientFileAtRunEnd(GOLDEN, NOW)).toEqual({ write: true, name: '2026-03-05-run-42-cliente.md' })
+    // A change that failed was still attempted on the host: the client hears of it.
+    const failed = run([call({ callId: 'f', class: 'mutate', exitCode: 1 })], { ok: false })
+    expect(clientFileAtRunEnd(failed, NOW)).toMatchObject({ write: true })
+    // A run the operator stopped after a change, too.
+    expect(clientFileAtRunEnd(run([SUDO_RESTART], { ok: false, aborted: true }), NOW)).toMatchObject({ write: true })
+  })
+
+  it('is not written for a read-only diagnosis, or a change nobody let through', () => {
+    expect(changedSomething(run([READ_WEB, READ_DB]))).toBe(false)
+    expect(clientFileAtRunEnd(run([READ_WEB, READ_DB]), NOW)).toEqual({ write: false, reason: 'read-only' })
+    expect(clientFileAtRunEnd(run([]), NOW)).toEqual({ write: false, reason: 'read-only' })
+    const refused = [
+      call({ callId: 'd', class: 'mutate', decision: 'deny' }),
+      call({ callId: 'a', class: 'mutate', decision: 'ask', answer: 'deny' }),
+      call({ callId: 's', class: 'mutate', decision: 'ask', answer: 'stop' }),
+      call({ callId: 'c', class: 'mutate', decision: 'ask', answer: 'cancelled' })
+    ]
+    expect(clientFileAtRunEnd(run(refused), NOW)).toEqual({ write: false, reason: 'read-only' })
+  })
+
+  it('is not written for a run closed as interrupted at startup, one still open, or none', () => {
+    const interrupted = run([SUDO_RESTART], { ok: false, aborted: true, error: INTERRUPTED_RUN_ERROR })
+    expect(clientFileAtRunEnd(interrupted, NOW)).toEqual({ write: false, reason: 'interrupted' })
+    const open = run([SUDO_RESTART])
+    delete open.endedAt
+    expect(clientFileAtRunEnd(open, NOW)).toEqual({ write: false, reason: 'still-open' })
+    expect(clientFileAtRunEnd(null, NOW)).toEqual({ write: false, reason: 'no-run' })
   })
 })

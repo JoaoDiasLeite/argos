@@ -1,11 +1,12 @@
-import { app, safeStorage } from 'electron'
+import { app } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { Client, ConnectConfig } from 'ssh2'
 import { randomUUID } from 'crypto'
-import { isEndpointKeyStored, trustedKnownHostsPath, verifyHostKey, type TrustVia } from './ssh-trust'
-import { sshOptionPath, trustAlias, trustKey } from './ssh-trust-pure'
+import { askAgainAboutHostKey, isEndpointKeyStored, trustedKnownHostsPath, verifyHostKey, type TrustVia } from './ssh-trust'
+import { preflightTerminalKey, trustAlias, trustedKnownHostsOptions, trustKey, type HostKeyProbe } from './ssh-trust-pure'
 import { t } from './i18n'
+import { explainSshError } from './ssh-error-pure'
 import { isLabsOn } from './labs'
 import { tryKeyboardFor } from './labs-pure'
 import { plural } from '../shared/i18n'
@@ -136,19 +137,7 @@ function updateHosts(mutate: (hosts: StoredSshHost[]) => StoredSshHost[]): Hosts
   return res.ok ? { ok: true, hosts: listHosts() } : res
 }
 
-/** Whether saved secrets are really encrypted: on Linux without a keyring Electron reports
- * encryption as available but uses a hard-coded key ('basic_text'). */
-export function secretStorageState(): { encrypted: boolean; backend?: string } {
-  const available = safeStorage.isEncryptionAvailable()
-  if (process.platform !== 'linux') return { encrypted: available }
-  let backend: string | undefined
-  try {
-    backend = safeStorage.getSelectedStorageBackend()
-  } catch {
-    backend = undefined
-  }
-  return { encrypted: available && backend !== 'basic_text', backend }
-}
+export { secretStorageState } from './secret-storage'
 
 /** The hosts as the renderer sees them: the login each one really uses (its own or its
  *  credential's), never a secret, plus the name of a linked credential. */
@@ -647,7 +636,7 @@ export function buildConnectConfig(h: EffectiveSshHost, opts: ConnectAuthOptions
       hasPassword: !!h.password
     }),
     hostVerifier: (key: Buffer, callback: (valid: boolean) => void) => {
-      verifyHostKey(h.host, h.port || 22, key, opts.via).then(callback, () => callback(false))
+      verifyHostKey(h.host, h.port || 22, key, opts.via, h.name).then(callback, () => callback(false))
     }
   }
   if (h.authType === 'password') {
@@ -858,7 +847,7 @@ function explainCheckFailure(h: SshHost, message: string): string {
   // Only an authentication failure: an unreachable server must still say so.
   if (h.authType === 'password' && !h.password && /authentication/i.test(message)) return t('main.ssh.noSavedPassword')
   if (h.authType === 'key' && !h.passphrase && keyNeedsPassphrase(message)) return t('main.ssh.noSavedPassphrase')
-  return message
+  return explainSshError(message, t)
 }
 
 /** Every saved host as stored (a linked one without a login of its own), with its secrets,
@@ -898,8 +887,9 @@ export function getStoredHost(id: string): StoredSshHost | null {
  *
  * The CLI checks the server against the keys Argos trusts, not `~/.ssh/known_hosts`: an
  * endpoint whose full key is not stored yet goes through testConnection first (the same
- * trust prompt as every other first use), and a server Argos does not trust is an error
- * here rather than a terminal that opens anyway.
+ * trust prompt as every other first use), one whose key is stored gets a key-only look
+ * (probeHostKey) so a changed key reaches the changed-key dialog, and a server Argos does
+ * not trust is an error here rather than a terminal that opens anyway.
  */
 export async function getSshTerminalCommand(
   hostId: string,
@@ -915,19 +905,25 @@ export async function getSshTerminalCommand(
   const lookup = getJumpFor(hostId)
   if (!lookup.ok) throw new Error(lookup.error)
   const jump = lookup.jump
+  // The operator opened this terminal: a changed key they refused earlier is asked again.
+  askAgainAboutHostKeys(hostId)
   if (jump) {
     if (jump.credentialMissing) throw new Error(t('main.ssh.jump.gatewayFailed', { name: jump.name, error: t('main.ssh.credentialMissing') }))
     const jumpProblem = hostFieldProblem(jump)
     if (jumpProblem) throw new Error(t('main.ssh.jump.gatewayFailed', { name: jump.name, error: t(hostFieldProblemKey(jumpProblem)) }))
     // The inner ssh checks the gateway against the same trusted list, so its key must be
-    // there first, learnt the usual way (the trust prompt) like the target's below.
+    // there first, learnt the usual way (the trust prompt) like the target's below, and
+    // still the one the gateway presents (the changed-key dialog otherwise).
     const jumpPort = jump.port || 22
-    if (!isEndpointKeyStored(jump.host, jumpPort)) {
-      const check = await testConnection(jump.id)
-      if (!isEndpointKeyStored(jump.host, jumpPort)) {
-        const why = check.ok ? t('main.ssh.notTrusted') : `${t('main.ssh.notTrusted')} (${check.message})`
-        throw new Error(t('main.ssh.jump.gatewayFailed', { name: jump.name, error: why }))
-      }
+    const gw = await preflightTerminalKey({
+      stored: () => isEndpointKeyStored(jump.host, jumpPort),
+      learn: () => testConnection(jump.id),
+      probe: () => probeHostKey(jump.id)
+    })
+    if (!gw.ok) {
+      if (gw.refused) throw new Error(t('main.ssh.keyChangedRefused', { name: jump.name }))
+      const why = gw.message ? `${t('main.ssh.notTrusted')} (${gw.message})` : t('main.ssh.notTrusted')
+      throw new Error(t('main.ssh.jump.gatewayFailed', { name: jump.name, error: why }))
     }
   }
   const port = h.port || 22
@@ -935,13 +931,18 @@ export async function getSshTerminalCommand(
   // it by alias (the generated known_hosts lists it only that way).
   const scopedKey = jump ? trustKey(h.host, port, jump.id) : null
   if (jump && !scopedKey) throw new Error(t('main.ssh.notTrusted'))
-  if (!isEndpointKeyStored(h.host, port, jump?.id)) {
-    // The verifier records the key before authentication, so a check that then fails to
-    // log in (a password the terminal will ask for) still leaves the server trusted.
-    const check = await testConnection(hostId)
-    if (!isEndpointKeyStored(h.host, port, jump?.id)) {
-      throw new Error(check.ok ? t('main.ssh.notTrusted') : `${t('main.ssh.notTrusted')} (${check.message})`)
-    }
+  // A key not stored yet: the verifier records it before authentication, so a check that
+  // then fails to log in (a password the terminal will ask for) still leaves the server
+  // trusted. A stored key: a key-only look, so a changed one gets the dialog here rather
+  // than the ssh CLI's own refusal in the terminal.
+  const target = await preflightTerminalKey({
+    stored: () => isEndpointKeyStored(h.host, port, jump?.id),
+    learn: () => testConnection(hostId),
+    probe: () => probeHostKey(hostId)
+  })
+  if (!target.ok) {
+    if (target.refused) throw new Error(t('main.ssh.keyChangedRefused', { name: h.name }))
+    throw new Error(target.message ? `${t('main.ssh.notTrusted')} (${target.message})` : t('main.ssh.notTrusted'))
   }
   const knownHosts = await trustedKnownHostsPath()
   if (!knownHosts) throw new Error(t('main.ssh.notTrusted'))
@@ -952,7 +953,7 @@ export async function getSshTerminalCommand(
   }
   // One argv element each, never shell-quoted; sshOptionPath only applies ssh's own
   // option syntax (the userData path can hold spaces, `%` and non-ASCII characters).
-  args.push('-o', `UserKnownHostsFile=${sshOptionPath(knownHosts)}`, '-o', 'StrictHostKeyChecking=yes')
+  args.push(...trustedKnownHostsOptions(knownHosts))
   if (jump) {
     // ProxyCommand rather than -J: -J's inner ssh gets none of the -o options above (it would
     // check the gateway against ~/.ssh/known_hosts), and the -F file that could carry them is
@@ -1030,9 +1031,17 @@ export function testConnection(id: string): Promise<{ ok: boolean; message: stri
  * Starts a background check's connection: through the host's gateway when it has one (only
  * if the gateway is pooled already or connects without asking), directly otherwise. `failed`
  * gets the message of a failure before the dial; `isSettled` stops a dial for a check that
- * already ended (its timeout) while the gateway was being reached.
+ * already ended (its timeout) while the gateway was being reached. `dial` starts the
+ * connection itself (a key-only look, probeHostKey, dials without logging in).
  */
-function dialForCheck(conn: Client, host: EffectiveSshHost, isSettled: () => boolean, failed: (message: string) => void): void {
+function dialForCheck(
+  conn: Client,
+  host: EffectiveSshHost,
+  isSettled: () => boolean,
+  failed: (message: string) => void,
+  dial: (conn: Client, host: EffectiveSshHost, via: TrustVia | undefined, sock: Duplex | undefined) => void = (c, h, via, sock) =>
+    connectClient(c, h, { interactive: false, via }, sock)
+): void {
   void (async () => {
     // A gateway this check had to connect is closed again when the check ends, so a status
     // probe does not leave a session open on it that nothing would ever close.
@@ -1054,13 +1063,77 @@ function dialForCheck(conn: Client, host: EffectiveSshHost, isSettled: () => boo
     }
     conn.once('close', release)
     try {
-      connectClient(conn, host, { interactive: false, via: via.via }, via.sock)
+      dial(conn, host, via.via, via.sock)
     } catch (e) {
       via.sock?.destroy()
       release()
       failed(explainCheckFailure(host, e instanceof Error ? e.message : String(e)))
     }
   })()
+}
+
+/**
+ * Looks at the key a saved host presents, and nothing else: the connection goes as far as
+ * the host-key check (verifyHostKey, with its dialogs) and is then declined, before any
+ * login is tried. Through the host's gateway when it has one, as testConnection does. The
+ * verdict is the verifier's, however long the operator takes over a changed-key dialog: no
+ * timeout or dropped connection after the key arrived turns it into a refusal.
+ */
+export function probeHostKey(id: string): Promise<HostKeyProbe> {
+  const host = getHost(id)
+  if (!host) return Promise.resolve({ reached: false, error: t('main.ssh.hostNotFound') })
+  return new Promise((resolve) => {
+    const conn = new Client()
+    let settled = false
+    // Set once the server's key arrived: from then on only the verifier decides.
+    let verifying = false
+    const done = (r: HostKeyProbe): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      conn.end()
+      resolve(r)
+    }
+    const unreached = (error: string): void => {
+      if (!verifying) done({ reached: false, error })
+    }
+    const timer = setTimeout(() => unreached(t('main.ssh.timedOut')), CHECK_TIMEOUT_MS)
+    conn.on('error', (e) => unreached(explainSshError(e.message, t)))
+    conn.on('close', () => unreached(t('main.ssh.closedEarly')))
+    dialForCheck(conn, host, () => settled, unreached, (c, h, via, sock) => {
+      c.connect({
+        host: h.host,
+        port: h.port || 22,
+        username: h.username,
+        readyTimeout: CHECK_TIMEOUT_MS,
+        ...(sock ? { sock } : {}),
+        hostVerifier: (key: Buffer, callback: (valid: boolean) => void) => {
+          verifying = true
+          clearTimeout(timer)
+          verifyHostKey(h.host, h.port || 22, key, via, h.name).then(
+            (trusted) => done({ reached: true, trusted }),
+            () => done({ reached: true, trusted: false })
+          )
+          // Declined straight away, whatever the verdict: this connection never logs in.
+          callback(false)
+        }
+      })
+    })
+  })
+}
+
+/**
+ * Before something the operator starts on purpose on a saved host (a terminal, a Remote
+ * Session, Test connection): a changed key they refused earlier is asked about again, for
+ * the host and for the gateway it goes through. Background checks never call this.
+ */
+export function askAgainAboutHostKeys(hostId: string): void {
+  const h = getHost(hostId)
+  if (!h) return
+  const lookup = getJumpFor(hostId)
+  const jump = lookup.ok ? lookup.jump : null
+  askAgainAboutHostKey(h.host, h.port || 22, jump?.id)
+  if (jump) askAgainAboutHostKey(jump.host, jump.port || 22)
 }
 
 /**

@@ -8,6 +8,11 @@ import {
   makeUploadLeftovers,
   raceDeadline,
   removeUpload,
+  newRevealToken,
+  OPS_REVEAL_ARG,
+  OPS_REVEAL_ARG_PREFIX,
+  OPS_REVEAL_TOKEN_RE,
+  scriptExecArgv,
   sweepUploads,
   type ExecOpts,
   type UploadRemover,
@@ -20,6 +25,30 @@ const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
 function opts(over: Partial<ExecOpts> = {}): ExecOpts {
   return { timeoutMs: 1000, maxOutputBytes: 1000, signal: new AbortController().signal, ...over }
 }
+
+describe('scriptExecArgv', () => {
+  const T = '0123456789abcdef0123456789abcdef'
+  it('runs the script with its arguments alone when not revealing', () => {
+    expect(scriptExecArgv('/home/o/.argos-ops/a/q.sh', ['db', 'select 1'], null)).toEqual(['/home/o/.argos-ops/a/q.sh', 'db', 'select 1'])
+  })
+  it('reveals by passing the same token in the environment and as the reserved first argument', () => {
+    expect(scriptExecArgv('/home/o/.argos-ops/a/q.sh', ['db'], T)).toEqual(['env', `ARGOS_REVEAL=${T}`, '/home/o/.argos-ops/a/q.sh', `--argos-reveal=${T}`, 'db'])
+  })
+  it('refuses a token of any other shape', () => {
+    for (const bad of ['', '1', T.toUpperCase(), T + '0', 'x'.repeat(32)]) expect(() => scriptExecArgv('/q.sh', [], bad), bad).toThrow()
+  })
+})
+
+describe('newRevealToken', () => {
+  it('is 32 hex characters and new on every call', () => {
+    const tokens = Array.from({ length: 50 }, () => newRevealToken())
+    for (const t of tokens) expect(t).toMatch(OPS_REVEAL_TOKEN_RE)
+    expect(new Set(tokens).size).toBe(tokens.length)
+  })
+  it('names the reserved argument with the prefix the gate refuses', () => {
+    expect(OPS_REVEAL_ARG.startsWith(OPS_REVEAL_ARG_PREFIX)).toBe(true)
+  })
+})
 
 describe('makeCapture', () => {
   it('keeps everything under the cap', () => {

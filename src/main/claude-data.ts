@@ -42,6 +42,7 @@ import { StatCache } from './transcript-cache-pure'
 import { getAccounts } from './accounts'
 import { getProviderAccounts } from './provider-accounts'
 import { encodeProjectPath } from './codex-data-pure'
+import { InFlight, isUsageCacheFresh } from './usage-pure'
 import {
   CodexSource,
   codexProjects,
@@ -142,10 +143,15 @@ function codexAsSource(src: CodexSource): ClaudeSource {
 
 // Cache discovered sources briefly so navigating Usage/Projects doesn't re-probe WSL.
 let sourceCache: { at: number; sources: ClaudeSource[] } | null = null
+// What a background poll saw without waking anything. Kept apart so a user action never
+// gets a list that is missing the distros that were asleep at the time.
+let sleepSafeCache: { at: number; sources: ClaudeSource[] } | null = null
 
-export async function getSources(force = false): Promise<ClaudeSource[]> {
+/** `wake` false: leave stopped WSL distros stopped (they are not listed). Polls pass false. */
+export async function getSources(force = false, wake = true): Promise<ClaudeSource[]> {
   const now = Date.now()
   if (!force && sourceCache && now - sourceCache.at < 30000) return sourceCache.sources
+  if (!wake && !force && sleepSafeCache && now - sleepSafeCache.at < 30000) return sleepSafeCache.sources
   // A forced re-probe is the user asking for fresh data, and the Codex reader keeps a
   // cache of its own that would otherwise outlive it by up to 30s.
   if (force) invalidateCodexScan()
@@ -181,7 +187,7 @@ export async function getSources(force = false): Promise<ClaudeSource[]> {
     // A broken Codex install must never cost the Claude Code sources.
   }
   try {
-    for (const root of await getWslClaudeRoots()) {
+    for (const root of await getWslClaudeRoots(wake)) {
       sources.push({
         id: `wsl:${root.distro}`,
         label: root.distro,
@@ -199,11 +205,12 @@ export async function getSources(force = false): Promise<ClaudeSource[]> {
   // Codex run from a distro's shell keeps its conversations in that distro's ~/.codex.
   // Listed and filed like any Codex home; never launched from (see CodexSource.kind).
   try {
-    for (const src of codexWslSources(await getWslCodexHomes())) sources.push(codexAsSource(src))
+    for (const src of codexWslSources(await getWslCodexHomes(wake))) sources.push(codexAsSource(src))
   } catch {
     // Same as above: a distro that cannot be read costs only its own rows.
   }
-  sourceCache = { at: now, sources }
+  if (wake) sourceCache = { at: now, sources }
+  else sleepSafeCache = { at: now, sources }
   return sources
 }
 
@@ -1066,6 +1073,72 @@ export interface ChatTranscript {
   complete: boolean
 }
 
+/** What `readChatTranscript` derives from one transcript file. */
+interface ChatFileRead {
+  title: string
+  preview: string
+  messages: CCTranscriptMessage[]
+  complete: boolean
+}
+
+// The terminal sync re-reads every open chat's transcript every 12 s, and most of the
+// time nothing has been written. Keyed by path and validated by mtime + size, so an
+// unchanged file is answered from here instead of being parsed twice. Only complete
+// reads go in: one that failed part-way must be retried, not remembered. The result
+// crosses IPC (structured clone), so no consumer can mutate the cached object.
+const chatFileCache = new StatCache<ChatFileRead>(64)
+
+/** Exported for the tests. */
+export function clearChatFileCache(): void {
+  chatFileCache.clear()
+}
+
+/** One transcript file's title, preview and messages, reused while the file is unchanged.
+ *  Exported for the tests. */
+export async function readChatFile(full: string): Promise<ChatFileRead> {
+  // Stat before reading: a write landing mid-read leaves a stamp older than the file, so
+  // the next call misses and reads again instead of serving a stale result. This stat
+  // replaces the read on a hit; a miss adds nothing the read did not already touch.
+  let stamp: { mtimeMs: number; size: number } | null = null
+  try {
+    const st = fs.statSync(full)
+    stamp = { mtimeMs: st.mtimeMs, size: st.size }
+    const hit = chatFileCache.get(full, st.mtimeMs, st.size)
+    if (hit) return hit
+  } catch {
+    // No stamp: read as before and cache nothing.
+  }
+  let aiTitle = ''
+  let customTitle = ''
+  let preview = ''
+  let titleComplete = true
+  try {
+    for await (const obj of iterJsonl(full)) {
+      if (obj.type === 'ai-title' && obj.aiTitle) aiTitle = obj.aiTitle
+      // Same rule as listSessions' preview, so a chat named from it here carries the
+      // name the Projects list would give it on reopening.
+      if (!preview && obj.type === 'user' && obj.message && !isInjectedUserEntry(obj)) {
+        preview = meaningfulUserText(obj.message.content).slice(0, 160)
+      }
+      // Last one wins, same precedence listSessions applies — a `/rename` in the
+      // CLI shows up here and a rename here would show up there.
+      if (obj.type === 'custom-title' && obj.customTitle) customTitle = obj.customTitle
+    }
+  } catch {
+    // Whatever title was read before the failure still stands.
+    titleComplete = false
+  }
+  const read = await readTranscriptFile(full)
+  const result: ChatFileRead = {
+    title: customTitle || aiTitle || '',
+    preview,
+    messages: read.messages,
+    complete: read.complete && titleComplete
+  }
+  if (result.complete && stamp) chatFileCache.set(full, stamp.mtimeMs, stamp.size, result)
+  return result
+}
+
 /**
  * The terminal-driven counterpart to `resumeCCSession`'s data source: given the cwd
  * and session id a terminal chat pinned before its CLI even launched, find whatever
@@ -1085,44 +1158,31 @@ export async function readChatTranscript(
     if (!loc) return null
     const { sourceId, encodedDir } = loc
     const full = await safeSessionPath(sourceId, encodedDir, sessionId)
-    let aiTitle = ''
-    let customTitle = ''
+    let title = ''
     let preview = ''
-    let titleComplete = true
+    let complete: boolean
+    let messages: CCTranscriptMessage[]
     if (full) {
-      try {
-        for await (const obj of iterJsonl(full)) {
-          if (obj.type === 'ai-title' && obj.aiTitle) aiTitle = obj.aiTitle
-          // Same rule as listSessions' preview, so a chat named from it here carries the
-          // name the Projects list would give it on reopening.
-          if (!preview && obj.type === 'user' && obj.message && !isInjectedUserEntry(obj)) {
-            preview = meaningfulUserText(obj.message.content).slice(0, 160)
-          }
-          // Last one wins, same precedence listSessions applies — a `/rename` in the
-          // CLI shows up here and a rename here would show up there.
-          if (obj.type === 'custom-title' && obj.customTitle) customTitle = obj.customTitle
-        }
-      } catch {
-        // Whatever title was read before the failure still stands.
-        titleComplete = false
-      }
+      const r = await readChatFile(full)
+      ;({ title, preview, messages, complete } = r)
+    } else {
+      // Read the file resolveChatSource has just found without checking again that it is
+      // there: a miss now is the share hiccuping (a `\wsl.localhost` path drops out for a
+      // moment), and reading it anyway turns that into a failed, incomplete read instead of
+      // the "no file, no messages" a plain readSession would answer.
+      const read = await readSessionChecked(sourceId, encodedDir, sessionId)
+      messages = read.messages
+      complete = read.complete
     }
-    // Read the file resolveChatSource has just found without checking again that it is
-    // there: a miss now is the share hiccuping (a `\\wsl.localhost` path drops out for a
-    // moment), and reading it anyway turns that into a failed, incomplete read instead of
-    // the "no file, no messages" a plain readSession would answer.
-    const read = full
-      ? await readTranscriptFile(full)
-      : await readSessionChecked(sourceId, encodedDir, sessionId)
     // Empty, never a fallback to the session id — the caller needs to be able to tell
     // "not titled yet" from "titled".
     return {
       sourceId,
       encodedDir,
-      title: customTitle || aiTitle || '',
+      title,
       preview,
-      messages: read.messages,
-      complete: read.complete && titleComplete
+      messages,
+      complete
     }
   } catch {
     return null
@@ -1369,12 +1429,20 @@ const USAGE_CACHE_TTL = 12 * HOUR
 //     2× input, not the flat 1.25× every write was charged at.
 const USAGE_CACHE_VERSION = 3
 
+// One transcript sweep at a time: a request that arrives mid-sweep (the view re-opened,
+// a second click on refresh) joins it, forced or not, rather than re-reading everything.
+const usageSweep = new InFlight<UsageReport>()
+
 export async function getUsage(force = false): Promise<UsageReport> {
-  const now = Date.now()
   if (!force) {
     const cached = storeGet<{ report: UsageReport; at: number; v?: number } | null>('usageCache', null)
-    if (cached && cached.v === USAGE_CACHE_VERSION && now - cached.at < USAGE_CACHE_TTL) return cached.report
+    if (cached && isUsageCacheFresh(cached, Date.now(), USAGE_CACHE_TTL, USAGE_CACHE_VERSION)) return cached.report
   }
+  return usageSweep.run(computeUsage)
+}
+
+async function computeUsage(): Promise<UsageReport> {
+  const now = Date.now()
   const agg = new Map<string, UsageEntry>()
   const win: UsageWindows = {
     hour: { costUsd: 0, tokens: 0 },

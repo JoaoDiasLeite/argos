@@ -9,6 +9,15 @@
 # cannot install its own updates (it only says a new version is out). The mac
 # leg may fail without holding back the Windows and Linux release.
 #
+# Nothing is built for a tag that fails the gate job: the tag's commit must be on
+# main, the tag must match package.json, and the CI jobs that main runs (typecheck,
+# test, build) must have passed for that exact commit. The release is created as a
+# DRAFT: electron-updater only sees published releases, so nothing reaches an
+# installed Argos until the maintainer reviews the draft on GitHub and publishes it
+# (the files are already attached, so publishing needs no rebuild). Neither the
+# Windows installer nor the Linux AppImage is code-signed: the update check relies
+# on the sha512 in latest.yml, fetched over HTTPS from GitHub.
+#
 # Run it by hand (workflow_dispatch) to build every installer as workflow
 # artifacts without publishing anything — the way to check the mac leg before
 # tagging.
@@ -16,7 +25,7 @@
 # electron-builder runs with --publish never: its own GitHub publisher races
 # parallel asset uploads and creates duplicate releases. Each OS builds in its
 # own job and hands its files over as a workflow artifact; a single
-# action-gh-release step then uploads everything to one release.
+# action-gh-release step then uploads everything to one (draft) release.
 name: Release
 
 on:
@@ -31,15 +40,24 @@ permissions:
   contents: read
 
 jobs:
-  # Fails the run before anything is built when the tag and package.json disagree: the
-  # installer and the update feeds carry package.json's version, the release the tag's.
-  check-version:
+  # Fails the run before anything is built unless the tag is one that may be released:
+  # its commit is on main, the tag and package.json agree (the installer and the update
+  # feeds carry package.json's version, the release the tag's), and CI passed for it.
+  gate:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      # Full history: the ancestor test below needs main's commits, not a shallow clone.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: Check the tag matches package.json
         run: |
@@ -49,9 +67,54 @@ jobs:
             exit 1
           fi
 
+      - name: Check the tagged commit is on main
+        run: |
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::Commit $GITHUB_SHA (tag $GITHUB_REF_NAME) is not on main; merge it through a pull request first"
+            exit 1
+          fi
+
+      # main is squash-merged, so the commit on main is a new one and only the
+      # workflows that run on pushes to main have checks for it: CI's typecheck, test
+      # and build. dco runs on pull requests only (its job is skipped on pushes), so it
+      # is enforced at merge time and cannot be asked for here. The run may still be in
+      # progress when the tag is pushed right after the merge, so wait for it.
+      - name: Check CI passed for this commit
+        run: |
+          required="typecheck test build"
+          for attempt in $(seq 1 40); do
+            runs=$(gh api --paginate "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[] | {name, status, conclusion}' | jq -s '.')
+            waiting=""
+            for name in $required; do
+              state=$(echo "$runs" | jq -r --arg n "$name" '
+                [.[] | select(.name == $n)] as $r
+                | if ($r | length) == 0 then "missing"
+                  elif ($r | any(.status != "completed")) then "pending"
+                  elif ($r | all(.conclusion == "success")) then "success"
+                  else "failure (" + ($r | map(.conclusion) | join(",")) + ")" end')
+              case "$state" in
+                success) ;;
+                missing|pending) waiting="$waiting $name($state)" ;;
+                *)
+                  echo "::error::CI check '$name' did not pass for $GITHUB_SHA: $state. Fix or re-run CI on main, then push the tag again"
+                  exit 1
+                  ;;
+              esac
+            done
+            if [ -z "$waiting" ]; then
+              echo "CI passed for $GITHUB_SHA: $required"
+              exit 0
+            fi
+            echo "Waiting for CI on $GITHUB_SHA:$waiting (attempt $attempt of 40)"
+            sleep 30
+          done
+          echo "::error::CI checks for $GITHUB_SHA did not finish in time:$waiting"
+          exit 1
+
   build:
-    needs: check-version
-    # A manual run skips check-version (there is no tag to compare); build anyway.
+    needs: gate
+    # A manual run skips the gate (there is no tag to compare); build anyway.
     if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: read
@@ -102,7 +165,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [gate, build]
     if: ${{ github.event_name == 'push' && !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
@@ -116,4 +179,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          # A draft is invisible to electron-updater and to the "latest" release link
+          # until it is published by hand; its tag already exists, so publishing the
+          # draft in the GitHub UI changes nothing else.
+          draft: true
           files: release/*

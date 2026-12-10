@@ -6,22 +6,12 @@ import './views.css'
 import './UsageView.css'
 import { useLanguage, useT } from '../i18n'
 import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
+import { formatCompact, formatUsd, formatUsdWhole } from '../lib/number-format-pure'
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
-/** "2.1 M", "412 k", "8.4 k", "310". */
-function fmtNum(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} B`
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} M`
-  if (n >= 1e4) return `${Math.round(n / 1e3)} k`
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)} k`
-  return String(Math.round(n))
-}
-
-const fmtUsd = (n: number): string => `$${n.toFixed(2)}`
-
 /** "$9" / "$0.42" for the chart's y label. */
-const fmtAxis = (n: number): string => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`)
+const fmtAxis = (n: number, locale: string | undefined): string => (n >= 10 ? formatUsdWhole(n, locale) : formatUsd(n, locale))
 
 type RangeKey = '2d' | 'week' | 'month' | 'year' | 'all'
 const RANGES: { key: RangeKey; label: MessageKey; days: number | null; caption: MessageKey }[] = [
@@ -231,7 +221,8 @@ function CostChart({
   onSelect: (key: string) => void
 }) {
   const t = useT()
-  const loc = dateLocale(useLanguage().locale)
+  const { locale } = useLanguage()
+  const loc = dateLocale(locale)
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -262,14 +253,14 @@ function CostChart({
       {width > 0 && (
         <svg width={width} height={H} role="img" aria-label={t('usage.chart.aria')}>
           <line className="us-chart-base" x1={left} y1={base} x2={width} y2={base} />
-          <text className="us-chart-label" x={0} y={top + 3}>{fmtAxis(max)}</text>
+          <text className="us-chart-label" x={0} y={top + 3}>{fmtAxis(max, locale)}</text>
           <text className="us-chart-label" x={0} y={base}>$0</text>
           {buckets.map((b, i) => {
             const h = (b.cost / max) * (base - top)
             const x = left + slot * i + (slot - barW) / 2
             const tip = t('usage.chart.tip', {
               label: weekly ? t('usage.chart.weekOf', { date: dayMonth(loc, b.from) }) : longDay(loc, b.from),
-              cost: fmtUsd(b.cost)
+              cost: formatUsd(b.cost, locale)
             })
             const pick = () => onSelect(b.key)
             return (
@@ -300,7 +291,7 @@ function CostChart({
           )}
           {hiIdx >= 0 && (
             <text className="us-chart-label hi" x={hiAnchor === 'end' ? width : hiAnchor === 'start' ? left : hiX} y={H - 3} textAnchor={hiAnchor}>
-              {labelOf(buckets[hiIdx])} · {fmtUsd(buckets[hiIdx].cost)}
+              {labelOf(buckets[hiIdx])} · {formatUsd(buckets[hiIdx].cost, locale)}
             </text>
           )}
         </svg>
@@ -400,7 +391,8 @@ export default function UsageView() {
     let cancelled = false
     const init = async () => {
       window.electronAPI.ccPlanUsage(false).then((r) => { if (!cancelled) setPlanReport(r) }).catch(() => {})
-      // Paint instantly from cache…
+      // Paint the cached report (main decides when it is too old to reuse); the refresh
+      // button is the only thing that forces a new sweep of the transcripts.
       const [rep, srcs, cfg] = await Promise.all([
         window.electronAPI.ccUsage(false),
         window.electronAPI.ccSources(),
@@ -409,8 +401,6 @@ export default function UsageView() {
       if (cancelled) return
       apply(rep, srcs, cfg.limits)
       setLoading(false)
-      // …then, if the cache is stale, silently refresh in the background.
-      if (Date.now() - rep.generatedAt > 60_000) refresh()
     }
     init()
     return () => {
@@ -657,19 +647,19 @@ export default function UsageView() {
 
             <div className="us-stats">
               <div className="us-stat">
-                <span className="us-num">{fmtUsd(tot.cost)}</span>
+                <span className="us-num">{formatUsd(tot.cost, locale)}</span>
                 <span className="us-cap">{t(rangeInfo.caption)}</span>
               </div>
               <div className="us-stat">
-                <span className="us-num">{fmtNum(tot.inTok)}</span>
+                <span className="us-num">{formatCompact(tot.inTok, locale)}</span>
                 <span className="us-cap">{t('usage.stats.input')}</span>
               </div>
               <div className="us-stat">
-                <span className="us-num">{fmtNum(tot.outTok)}</span>
+                <span className="us-num">{formatCompact(tot.outTok, locale)}</span>
                 <span className="us-cap">{t('usage.stats.output')}</span>
               </div>
               <div className="us-stat">
-                <span className="us-num">{fmtNum(tot.cacheTok)}</span>
+                <span className="us-num">{formatCompact(tot.cacheTok, locale)}</span>
                 <span className="us-cap">{t('usage.stats.cache', { share: cacheShare })}</span>
               </div>
             </div>
@@ -704,9 +694,9 @@ export default function UsageView() {
                     {tables.byModel.map((m) => (
                       <tr key={m.model}>
                         <td className="us-mono" title={m.model}>{shortModel(m.model)}</td>
-                        <td className="r">{fmtNum(m.inputTokens)}</td>
-                        <td className="r">{fmtNum(m.outputTokens)}</td>
-                        <td className="r">{fmtUsd(m.costUsd)}</td>
+                        <td className="r">{formatCompact(m.inputTokens, locale)}</td>
+                        <td className="r">{formatCompact(m.outputTokens, locale)}</td>
+                        <td className="r">{formatUsd(m.costUsd, locale)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -726,8 +716,8 @@ export default function UsageView() {
                             ))}
                           </span>
                         </td>
-                        <td className="r">{fmtNum(p.tokens)}</td>
-                        <td className="r">{fmtUsd(p.costUsd)}</td>
+                        <td className="r">{formatCompact(p.tokens, locale)}</td>
+                        <td className="r">{formatUsd(p.costUsd, locale)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -851,7 +841,7 @@ export default function UsageView() {
                   <div className="us-limit-head">
                     <span className="us-limit-label">{label}</span>
                     <span className="us-budget-figs">
-                      <span className="us-mono">{fmtUsd(cost)}</span>
+                      <span className="us-mono">{formatUsd(cost, locale)}</span>
                       <span className="us-muted">{cap > 0 ? t('usage.budgets.of', { cap }) : t('usage.budgets.none')}</span>
                     </span>
                   </div>
@@ -874,7 +864,7 @@ export default function UsageView() {
                     <div className="us-limit-head">
                       <span className="us-limit-label">{d.day}</span>
                       <span className="us-budget-figs">
-                        <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: `$${d.costUsd.toFixed(3)}` })}</span>
+                        <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: formatUsd(d.costUsd, locale, 3) })}</span>
                       </span>
                     </div>
                   </div>
@@ -892,7 +882,7 @@ export default function UsageView() {
                 const week = weekCostFor(a)
                 const right = [
                   session ? t('usage.others.session', { pct: session.utilization.toFixed(0) }) : null,
-                  week !== null ? t('usage.others.week', { cost: fmtUsd(week) }) : null
+                  week !== null ? t('usage.others.week', { cost: formatUsd(week, locale) }) : null
                 ].filter(Boolean).join(' · ')
                 return (
                   <button key={a.accountKey} className="us-other" onClick={() => setAccountFilter(a.accountKey)} title={a.email}>

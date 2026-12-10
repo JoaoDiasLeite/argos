@@ -1,7 +1,8 @@
 import * as path from 'path'
 
 /**
- * Pure helpers for reading the user's login-shell environment on macOS. An app started
+ * Pure helpers for reading the user's login-shell environment on macOS and Linux, and
+ * for the flags a chat terminal's shell is started with. An app started
  * from Finder or the Dock gets launchd's minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin),
  * so the CLIs Argos spawns — claude, codex, gemini, agy, node for their shebangs, npx
  * for MCP servers — are not found. shell-env.ts runs the login shell once, and these
@@ -99,4 +100,65 @@ export function shellEnvUpdates(
   }
   if (!current.SSH_AUTH_SOCK && shellEnv.SSH_AUTH_SOCK) updates.SSH_AUTH_SOCK = shellEnv.SSH_AUTH_SOCK
   return updates
+}
+
+/** The shells whose startup flags Argos knows; anything else is run as it always was. */
+export type ShellFamily = 'bash' | 'zsh' | 'fish' | 'other'
+
+/** Which shell `shell` (a path or a bare name, as $SHELL holds) is. */
+export function shellFamily(shell: string | undefined): ShellFamily {
+  const name = path.posix.basename((shell || '').trim())
+  return name === 'bash' || name === 'zsh' || name === 'fish' ? name : 'other'
+}
+
+/** The shell a local chat terminal runs: $SHELL, else each platform's default. */
+export function unixShell(platform: NodeJS.Platform, envShell: string | undefined): string {
+  // macOS has shipped zsh as the default shell since Catalina; bash stays the Linux default.
+  return envShell || (platform === 'darwin' ? '/bin/zsh' : 'bash')
+}
+
+/**
+ * The argv after `shell` that runs `command` (one line, built by Argos) as a chat
+ * terminal's own process. The command is always the single argument after `-c`.
+ *
+ * macOS: a login shell, as Terminal.app starts one: .zprofile is where Homebrew's
+ * shellenv (and often node's PATH) lives.
+ * Linux, every shell: the plain `-c`. What nvm, fnm, volta and asdf add to PATH reaches
+ * the chat through the environment instead (extendLinuxEnv merges it into Argos's own at
+ * startup, and the pty inherits it). Not `-i`: an interactive bash or zsh would apply the
+ * user's aliases and functions to the bare `codex` or `agy` of the launch line, ops
+ * launches included, and run the whole rc (tmux autostart, update prompts) in the chat.
+ * Not `-l`: a login bash runs /etc/profile, which on some distros sets PATH from scratch
+ * and would drop what Argos merged into it.
+ */
+export function cliShellArgs(platform: NodeJS.Platform, _shell: string, command: string): string[] {
+  if (platform === 'darwin') return ['-l', '-c', command]
+  return ['-c', command]
+}
+
+/**
+ * The shell and argv that print the user's environment for shellEnvCommand, run once
+ * at startup with no terminal (stdin closed, stderr dropped), or null to skip the read.
+ *
+ * macOS: $SHELL when it is an absolute path, else zsh, with `-ilc`, as before.
+ * Linux: only an absolute $SHELL that is bash, zsh or fish. Login and interactive, so
+ * both the profile and the rc files run; the PATH they build is merged into Argos's,
+ * never put in its place. nvm, fnm, volta and asdf write their PATH lines in ~/.bashrc
+ * or ~/.zshrc, which only an interactive shell reads (Ubuntu's .bashrc returns at once
+ * otherwise), the same reason wsl.ts runs `bash -lic`. The flags go as separate words, the
+ * most conservative form for fish. An interactive shell without a terminal complains about
+ * job control on stderr, which is dropped; the markers keep rc output out of the parse.
+ */
+export function shellEnvInvocation(
+  platform: NodeJS.Platform,
+  envShell: string | undefined
+): { shell: string; args: string[] } | null {
+  if (platform === 'darwin') {
+    const shell = envShell && envShell.startsWith('/') ? envShell : '/bin/zsh'
+    return { shell, args: ['-ilc', shellEnvCommand()] }
+  }
+  if (platform === 'linux' && envShell && envShell.startsWith('/') && shellFamily(envShell) !== 'other') {
+    return { shell: envShell, args: ['-l', '-i', '-c', shellEnvCommand()] }
+  }
+  return null
 }

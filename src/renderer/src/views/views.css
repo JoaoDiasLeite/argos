@@ -344,3 +344,26 @@
   max-width: 320px;
   line-height: 1.5;
 }
+
+/* ── Load failure: what a view shows when it could not read its data ── */
+.view-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 8px;
+  padding: 60px 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.view-load-error.inline {
+  flex: none;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding: 8px 28px;
+}
+.view-load-error strong { color: var(--error); font-weight: 600; }
+.view-load-error-cause { max-width: 460px; line-height: 1.5; overflow-wrap: anywhere; }

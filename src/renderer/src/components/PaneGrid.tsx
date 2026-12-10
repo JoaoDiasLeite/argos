@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
+import { memo, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import ChatPane from './ChatPane'
 import { useT } from '../i18n'
 import PaneSplitter from './PaneSplitter'
@@ -185,7 +185,7 @@ function isSessionDrag(e: DragEvent): boolean {
   return Array.from(e.dataTransfer.types).includes(SESSION_DRAG_TYPE)
 }
 
-export default function PaneGrid({
+function PaneGrid({
   panes,
   layout,
   focused,
@@ -493,3 +493,7 @@ export default function PaneGrid({
     </TerminalAccelContext.Provider>
   )
 }
+
+// Memoized: App re-renders on every live-sessions poll and busy flip, and its props here
+// (pane state, the memoized api, stable callbacks) change only when the panes do.
+export default memo(PaneGrid)

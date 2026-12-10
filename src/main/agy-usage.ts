@@ -1,6 +1,6 @@
 import { execFile } from 'child_process'
 import { isProviderEnabled } from './config'
-import { resolveAgy } from './providers/cli-resolve'
+import { forSpawn, resolveAgy } from './providers/cli-resolve'
 import { agyBadgeUsage, agyStatusFrom, type AgyAccountUsage, type AgyStatus, type AgyUsageRun } from './agy-usage-pure'
 
 // Antigravity's status and plan-usage badge: the `agy` analog of codex-usage.ts. One
@@ -24,7 +24,7 @@ let inflight: Promise<AgyStatus> | null = null
 
 /** Never rejects: every way of failing is a run the pure side knows how to read. */
 function runUsage(): Promise<AgyUsageRun> {
-  const { command, prefixArgs } = resolveAgy()
+  const { command, prefixArgs } = forSpawn(resolveAgy())
   return new Promise((resolve) => {
     try {
       execFile(

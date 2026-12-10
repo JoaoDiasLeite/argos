@@ -45,7 +45,7 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
     try {
       const res = await window.electronAPI.profileImport({
         path: preview.path,
-        passphrase: passphrase || undefined
+        passphrase: (!team && passphrase) || undefined
       })
       // A clean success relaunches the app; a success with skips waits for Restart.
       if (res.ok) {
@@ -62,6 +62,8 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
   }
 
   const date = new Date(preview.createdAt).toLocaleString(locale ?? undefined)
+  const team = preview.mode === 'team'
+  const refused = preview.teamRefused ? Object.values(preview.teamRefused).reduce((a, b) => a + b, 0) : 0
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t('settings.import.ariaLabel')} {...backdropClose(close)}>
@@ -99,6 +101,7 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
         <>
         <div className="modal-body">
           <div className="import-meta">
+            <span>{t(team ? 'settings.import.mode.team' : 'settings.import.mode.personal')}</span>
             <span>{t('settings.import.meta.exported', { date })}</span>
             <span>{t('settings.import.meta.version', { version: preview.appVersion })}</span>
             <span className="import-meta-paths" title={`${preview.fromHome} → ${preview.toHome}`}>
@@ -112,6 +115,12 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
               ].join(' · ')}
             </span>
           </div>
+
+          {refused > 0 && (
+            <div className="block warn">
+              <span className="help">{plural(t, 'settings.import.team.refused', refused)}</span>
+            </div>
+          )}
 
           {preview.crossPlatform && (
             <div className="block warn">
@@ -154,13 +163,38 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
             </section>
           )}
 
+          {preview.folders.length > 0 && (
+            <section className="import-section">
+              <span className="eyebrow">{t('settings.import.folders.title')}</span>
+              {preview.folders.map((f, i) => (
+                <div key={`${f.key}::${i}`} className="import-row">
+                  <span className="import-row-main">
+                    <span className="import-row-path" title={f.path}>{f.path}</span>
+                    {f.refused && <span className="help settings-error">{t('settings.import.folders.refused')}</span>}
+                  </span>
+                </div>
+              ))}
+              <p className="help">{t('settings.import.folders.note')}</p>
+            </section>
+          )}
+
+          {preview.ledger && (
+            <section className="import-section">
+              <p className="help">
+                {t(preview.ledger.sealed ? 'settings.import.ledger.sealed' : 'settings.import.ledger.clear', {
+                  days: plural(t, 'settings.transfer.days', preview.ledger.days)
+                })}
+              </p>
+            </section>
+          )}
+
           {preview.assistant && (
             <section className="import-section">
               <p className="help">{t('settings.import.assistant')}</p>
             </section>
           )}
 
-          {preview.hasSecrets && (
+          {preview.hasSecrets && !team && (
             <section className="import-section">
               <span className="eyebrow">{t('settings.transfer.passphrase.label')}</span>
               <p className="help">{t('settings.import.passphrase.hint')}</p>
@@ -184,7 +218,7 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
           )}
 
           <div className="block">
-            <span className="help">{t('settings.import.info')}</span>
+            <span className="help">{t(team ? 'settings.import.team.info' : 'settings.import.info')}</span>
           </div>
 
           {error && <p className="help settings-error">{error}</p>}

@@ -5,7 +5,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import Anthropic from '@anthropic-ai/sdk'
 import { MODELS, ModelInfo, isProviderEnabled, setCatalog } from './config'
-import { resolveCodex } from './providers/cli-resolve'
+import { forSpawn, resolveCodex } from './providers/cli-resolve'
 import { readJsonFile } from './json-file'
 import { DiscoveredModel, mergeCatalog } from './models-catalog-pure'
 
@@ -66,12 +66,13 @@ function saveDiscoveryCache(models: DiscoveredModel[]): void {
 // a missing CLI, a parse failure, or a timeout all just skip discovery.
 async function discoverCodexModels(): Promise<DiscoveredModel[]> {
   try {
-    const { command, prefixArgs } = resolveCodex()
+    const { command, prefixArgs } = forSpawn(resolveCodex())
     // Prints JSON by default (there is no --json flag; passing one makes it exit
     // with a usage error). Each entry carries its full instructions, ~0.5 MB in all.
     const { stdout } = await execFileAsync(command, [...prefixArgs, 'debug', 'models'], {
       timeout: 4000,
-      maxBuffer: 8 * 1024 * 1024
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true
     })
     if (!stdout) return []
     const parsed = JSON.parse(stdout)

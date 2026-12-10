@@ -2,7 +2,7 @@ import type en from '../en/onboarding'
 
 const onboarding: Record<keyof typeof en, string> = {
   'welcome.title': 'Bem-vindo ao Argos',
-  'welcome.body': 'Um espaço de trabalho para o Claude Code, o Codex e o Antigravity: os respetivos terminais, os teus projetos, a utilização e os anfitriões remotos/WSL, tudo num só lugar.',
+  'welcome.body': 'Um espaço de trabalho para o Claude Code, o Codex e o Antigravity: os respetivos terminais, os teus projetos, a utilização e os servidores e as distribuições WSL, tudo num só lugar.',
   'welcome.getStarted': 'Começar',
   'connect.title': 'Liga a tua conta',
   'connect.detected': 'Foi detetado um início de sessão do Claude Code nesta máquina.',
@@ -10,10 +10,11 @@ const onboarding: Record<keyof typeof en, string> = {
   'connect.useClaudeCode': 'Utilizar a minha conta Claude Code',
   'connect.detectedChip': 'Detetado',
   'connect.claudeCodeDesc': 'Os terminais e as tarefas em segundo plano reutilizam o início de sessão da CLI, sem necessidade de chave de API.',
-  'connect.claudeCodeHint': 'Executa `claude` uma vez e inicia sessão; depois clica em Verificar novamente.',
+  'connect.claudeCodeHint': 'O Claude Code tem de estar instalado primeiro: `npm i -g @anthropic-ai/claude-code`. Depois executa `claude` uma vez, inicia sessão e clica em Verificar novamente. Se só usas o Codex ou o Antigravity, clica em Ignorar e configura-os em Contas.',
   'connect.useApiKey': 'Utilizar uma chave de API',
   'connect.savedChip': 'Guardada',
   'connect.apiKeyDesc': 'Guardada encriptada no porta-chaves do sistema operativo. Os terminais e as tarefas em segundo plano (standup, assistente do planeador) utilizam-na.',
+  'connect.apiKeyPlain': 'Esta máquina não tem porta-chaves, por isso a chave fica guardada sem cifra na pasta de dados do Argos. Instala ou desbloqueia o gnome-keyring ou o KWallet para a proteger.',
   'connect.recheck': 'Verificar novamente',
   'connect.skip': 'Ignorar',
   'connect.start': 'Começar a utilizar o Argos',

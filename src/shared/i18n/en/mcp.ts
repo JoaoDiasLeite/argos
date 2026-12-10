@@ -22,5 +22,7 @@ export default {
   'add.arguments': 'Arguments',
   'add.url': 'URL',
   'add.hint': 'Saved to ~/.claude.json (global scope). A backup is written first.',
-  'add.button': 'Add'
+  'add.button': 'Add',
+  'loadFailed': 'Could not read the MCP servers.',
+  'changeFailed': 'Could not save the change: {error}'
 } satisfies Record<string, string>

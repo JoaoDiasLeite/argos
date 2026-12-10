@@ -1,5 +1,5 @@
 import { spawn } from 'child_process'
-import { resolveCodex } from './providers/cli-resolve'
+import { forSpawn, resolveCodex } from './providers/cli-resolve'
 import { getProviderAccounts } from './provider-accounts'
 import { isProviderEnabled } from './config'
 
@@ -38,7 +38,7 @@ let cache: { at: number; data: Record<string, CodexAccountUsage> } | null = null
  */
 async function readCodexRateLimits(configDir: string | null): Promise<CodexAccountUsage | null> {
   try {
-    const { command, prefixArgs } = resolveCodex()
+    const { command, prefixArgs } = forSpawn(resolveCodex())
     const child = spawn(command, [...prefixArgs, 'app-server'], {
       env: { ...process.env, ...(configDir ? { CODEX_HOME: configDir } : {}) },
       stdio: ['pipe', 'pipe', 'ignore'],

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Re
 import { rich } from '../lib/t-rich'
 import type { ApprovalOpsContext, ApprovalRequest, OpsOperatorRequest } from '../types'
 import { describeOpsRequest, displayArgv } from '../lib/ops-approval'
-import { useArmedAfter } from '../hooks/useArmedAfter'
+import { useApprovalGuard } from '../hooks/useArmedAfter'
 import { splitSections, type OpsOutputSection } from '../lib/ops-sections'
 import {
   currentStepKey,
@@ -712,10 +712,10 @@ function WaitingCall({
   const t = useT()
   // The next queued request renders in this same spot: its buttons ignore clicks for a
   // moment, and once one answer is sent no second click on this request goes out.
-  const armed = useArmedAfter(approvalId)
+  const { armed, acceptAllow } = useApprovalGuard(approvalId)
   const sent = useRef(false)
   const decide = (allow: boolean): void => {
-    if (!armed || sent.current) return
+    if ((allow && !acceptAllow()) || sent.current) return
     sent.current = true
     onDecide(allow)
   }
@@ -734,14 +734,14 @@ function WaitingCall({
           <button type="button" className="ac-allow" disabled={!armed} onClick={() => decide(true)}>
             {t('sessions.activity.wait.allow')}
           </button>
-          <button type="button" className="ac-deny" disabled={!armed} onClick={() => decide(false)}>
+          <button type="button" className="ac-deny" onClick={() => decide(false)}>
             {t('sessions.activity.wait.deny')}
           </button>
         </div>
       </>
     )
   }
-  const { verb, lines } = describeOpsRequest(ops, t)
+  const { verb, lines, warning } = describeOpsRequest(ops, t)
   const sudo = ops.argv?.[0] === 'sudo'
   const title = ops.title || verb.charAt(0).toUpperCase() + verb.slice(1)
   return (
@@ -757,6 +757,7 @@ function WaitingCall({
         </span>
       </div>
       <div className="ac-wait-title">{title}</div>
+      {warning && <div className="ac-wait-reason">{warning}</div>}
       {ops.why && (
         <div className="ac-wait-reason">
           <span className="ac-wait-why-label">{t('sessions.activity.wait.why')}</span> {ops.why}
@@ -780,7 +781,7 @@ function WaitingCall({
         <button type="button" className="ac-allow" disabled={!armed} onClick={() => decide(true)}>
           {t('sessions.activity.wait.allow')}
         </button>
-        <button type="button" className="ac-deny" disabled={!armed} onClick={() => decide(false)}>
+        <button type="button" className="ac-deny" onClick={() => decide(false)}>
           {t('sessions.activity.wait.deny')}
         </button>
       </div>

@@ -6,7 +6,7 @@ import { foldNotices, markSeen, toSay, withFollowUps, type Notice, type Observed
 // assistant view says the unseen ones when it is looked at. It lasts as long as the window;
 // nothing of it is saved, and nothing here starts a model.
 
-interface Store {
+export interface Store {
   list: readonly Notice[]
   /** What the orb says now: the notices that were unseen when the view was last looked at. */
   said: { notices: readonly Notice[]; at: number } | null

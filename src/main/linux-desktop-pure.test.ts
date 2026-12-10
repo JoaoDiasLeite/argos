@@ -7,7 +7,8 @@ import {
 } from './linux-desktop-pure'
 
 describe('terminalCandidates', () => {
-  const run = ['bash', '-lc', "claude login; exec bash"]
+  // -lic: a login-only bash skips ~/.bashrc, where nvm and the like put the CLIs on PATH.
+  const run = ['bash', '-lic', "claude login; exec bash"]
 
   it('tries the freedesktop launcher first, passing the command straight through', () => {
     expect(terminalCandidates('claude login')[0]).toEqual({ bin: 'xdg-terminal-exec', args: run })

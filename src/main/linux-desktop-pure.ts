@@ -50,7 +50,11 @@ export function terminalCandidates(
   script: string,
   terminalEnv?: string
 ): { bin: string; args: string[] }[] {
-  const command = ['bash', '-lc', `${script}; exec bash`]
+  // Login and interactive, as wsl.ts runs bash: nvm, fnm and asdf set PATH in ~/.bashrc,
+  // which a login-only bash skips (Ubuntu's returns at once), and some distros'
+  // /etc/profile rebuilds PATH, dropping what Argos merged into the env it hands down.
+  // The window has a terminal, so `-i` is at home here.
+  const command = ['bash', '-lic', `${script}; exec bash`]
   const list = TERMINALS.map(([bin, style]) => ({ bin, args: argvFor(style, command) }))
   if (terminalEnv) {
     const known = TERMINALS.find(([bin]) => bin === path.posix.basename(terminalEnv))

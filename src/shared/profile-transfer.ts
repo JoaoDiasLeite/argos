@@ -7,6 +7,33 @@
 
 export const PROFILE_FILE_EXTENSION = 'argos'
 
+/**
+ * What a `.argos` file is for. `personal`: moving your own Argos to another machine, with
+ * everything (secrets and the ops ledger only under a passphrase). `team`: handing a
+ * colleague the servers you work on, with no server keys, no secrets, no logins and no ledger;
+ * chats only when ticked.
+ */
+export type ExportMode = 'personal' | 'team'
+
+/** What an import refused from a team file because a team file must never carry it, by kind. */
+export interface TeamRefusals {
+  /** Pinned server keys (the SSH trust store). */
+  hostKeys: number
+  /** The encrypted secrets envelope, and any password, passphrase or elevation password on a server. */
+  secrets: number
+  /** Shared credentials, and links from a server or a group to one. */
+  credentials: number
+  /** Days of the ops ledger, sealed or in the clear. */
+  ledger: number
+  /** CLI accounts and Argos's login state. */
+  accounts: number
+  /** Settings (config.json, store.json). */
+  settings: number
+  /** Anything else a team file does not carry: sprints, planner, companion and assistant files,
+   *  files of a project that are not transcripts. */
+  other: number
+}
+
 /** One project the export dialog offers, per source (a Claude or Codex account, or a WSL distro). */
 export interface ExportCandidate {
   /** Stable id for the selection: `${sourceId}::${encodedDir}`. */
@@ -30,6 +57,9 @@ export interface ExportCandidates {
   /** What Argos, the assistant, keeps here and may travel if the user ticks it. Absent while
    *  labs or the assistant is off: the dialog then does not offer it. */
   assistant?: { days: number; facts: number }
+  /** Days of ops ledger on this machine. It travels only inside the passphrase, so the dialog
+   *  says what happens to it. */
+  ledgerDays: number
 }
 
 export interface ExportRequest {
@@ -39,8 +69,11 @@ export interface ExportRequest {
   /** Add Argos's (the assistant's) saved conversations and facts. Off unless ticked; honoured
    *  only while labs and the assistant are on. Its spend tally never travels. */
   includeAssistant?: boolean
-  /** Empty or absent: secrets stay behind and servers travel without their passwords. */
+  /** Empty or absent: secrets stay behind and servers travel without their passwords.
+   *  Ignored in team mode, which carries no secrets. */
   passphrase?: string
+  /** Absent: personal. */
+  mode?: ExportMode
 }
 
 export interface ExportCounts {
@@ -50,6 +83,10 @@ export interface ExportCounts {
   sprints: number
   servers: number
   secrets: boolean
+  /** The ops ledger: 'sealed' travelled under the passphrase, 'left-out' stayed behind for
+   *  want of one, 'none' there was none to move. */
+  ledger: 'sealed' | 'left-out' | 'none'
+  mode: ExportMode
 }
 
 export type ExportResult =
@@ -74,6 +111,16 @@ export interface ImportProjectPreview {
   transcripts: number
 }
 
+/** A folder setting the file carries (where reports, handovers and runbooks are, the
+ *  Obsidian vault), after the home folder is remapped. */
+export interface ImportFolder {
+  /** The setting, as `ops.reportsDir` or `companion.obsidianVault`. */
+  key: string
+  path: string
+  /** A network or device path: not imported, this machine's setting stays. */
+  refused: boolean
+}
+
 export interface ImportPreview {
   /** The file the user picked; passed back to profileImport. */
   path: string
@@ -90,8 +137,17 @@ export interface ImportPreview {
   servers: number
   accounts: string[]
   hasSecrets: boolean
+  /** The file carries an ops ledger: `sealed` under the passphrase, or in the clear (a file
+   *  from an older build). Absent when it carries none. */
+  ledger?: { days: number; sealed: boolean }
   /** The file carries Argos's conversations (day files) and facts; absent when it does not. */
   assistant?: { days: number; facts: number }
+  /** The folder settings the file carries, so the user sees where Argos will read and write. */
+  folders: ImportFolder[]
+  /** As the file's header says. A team file is imported under the team rules whatever it holds. */
+  mode: ExportMode
+  /** Team files only: what the file carries that a team file must not, and will be refused. */
+  teamRefused?: TeamRefusals
 }
 
 export type ImportPreviewResult =

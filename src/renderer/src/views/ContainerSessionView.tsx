@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ContainerLogTail, ContainerTabMode, HostSecretFlags, RemoteContainerTarget, SshHostPublic } from '../types'
 import RemoteTerminal from '../components/RemoteTerminal'
 import { useT } from '../i18n'
-import { useLabs } from '../hooks/useLabs'
 import type { MessageKey } from '../../../shared/i18n'
 import './views.css'
 import './RemoteSessionView.css'
@@ -13,7 +12,7 @@ interface Props {
   container: RemoteContainerTarget
   /** The container's name, as the listing showed it. Display only. */
   name: string
-  /** A shell inside the container, or its logs (an experimental feature). */
+  /** A shell inside the container, or its logs. */
   mode?: ContainerTabMode
   /** This tab's number within its group, so two tabs on one container get their own channel. */
   seq: number
@@ -44,7 +43,6 @@ const STATUS_LABEL: Record<'connecting' | 'connected' | 'error', MessageKey> = {
  */
 export default function ContainerSessionView({ host, container, name, mode = 'shell', seq, active, onBack, onStatusChange }: Props) {
   const t = useT()
-  const labs = useLabs()
   const hostId = host?.id ?? null
   const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>(hostId ? 'connecting' : 'connected')
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -97,7 +95,7 @@ export default function ContainerSessionView({ host, container, name, mode = 'sh
         <div className="remote-session-title">
           <span className={`remote-session-dot ${status}`} title={status === 'error' ? statusError || t('remote.session.couldNotConnect') : t(STATUS_LABEL[status])} />
           <span className="remote-session-name">{isLogs ? `${name} · ${t('remote.containers.logsSuffix')}` : name}</span>
-          {labs && host?.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
+          {host?.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
           <span className="remote-session-target">
             {host
               ? t(isLogs ? 'remote.containers.tabTargetLogs' : 'remote.containers.tabTarget', {

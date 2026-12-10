@@ -3,7 +3,8 @@ import * as os from 'os'
 import * as path from 'path'
 import { getSources } from './claude-data'
 import { readJsonFile } from './json-file'
-import { wslShareRoot } from './wsl'
+import { BrowserWindow } from 'electron'
+import { listDistros, wslShareRoot } from './wsl'
 import {
   isSameDomain,
   linuxMachineId,
@@ -172,6 +173,16 @@ async function liveWslEntries(distro: string, entries: RegistryEntry[]): Promise
   return checks.filter((e): e is RegistryEntry => e !== null)
 }
 
+/** Is any app window visible and not minimised? Absent the signal, assume it is. */
+function windowOnScreen(): boolean {
+  try {
+    const windows = BrowserWindow.getAllWindows()
+    return windows.length === 0 || windows.some((w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized())
+  } catch {
+    return true
+  }
+}
+
 /**
  * Every live session across every configured source.
  *
@@ -192,12 +203,20 @@ export async function listLiveSessions(): Promise<LiveSession[]> {
 
   let sources: Awaited<ReturnType<typeof getSources>>
   try {
-    sources = await getSources()
+    // This is a timer's call: it must not boot a stopped distro, so discovery skips them.
+    sources = await getSources(false, false)
   } catch {
     return []
   }
 
+  // Reading a distro's registry over its share boots it, and the source list may be a
+  // minute old, so ask which distros are up right now. Nothing at all is read from a WSL
+  // source while no window is on screen: nobody is looking at the list.
+  const awake = windowOnScreen() ? await listDistros().catch(() => []) : []
+  const runningDistros = new Set(awake.filter((d) => d.running).map((d) => d.name))
+
   for (const src of sources) {
+    if (src.kind === 'wsl' && !(src.distro && runningDistros.has(src.distro))) continue
     // The registry is Claude Code's. A Codex source's sibling `sessions` dir is its
     // rollout tree, and for a distro's Codex home the check below would read /proc over
     // the share for nothing.

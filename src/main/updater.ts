@@ -51,9 +51,10 @@ function emit(): void {
 /**
  * Wire up electron-updater's event handlers and kick off periodic checks. Skipped
  * entirely in dev: `is.dev` runs are unpackaged, have no update feed, and would
- * otherwise spam GitHub's API on every `npm run dev`.
+ * otherwise spam GitHub's API on every `npm run dev`. `onReadyClick` is what a click on
+ * the "update ready" notification does (index.ts opens Settings).
  */
-export function initUpdater(notifyFn: (channel: string, payload: unknown) => void): void {
+export function initUpdater(notifyFn: (channel: string, payload: unknown) => void, onReadyClick?: () => void): void {
   notify = notifyFn
 
   if (is.dev) {
@@ -106,14 +107,14 @@ export function initUpdater(notifyFn: (channel: string, payload: unknown) => voi
     emit()
 
     // Nudge the user out-of-band too — the settings modal isn't always open when the
-    // download finishes. Clicking it installs immediately instead of waiting for the
-    // next natural restart.
+    // download finishes. Clicking it only opens Settings, where "install now" is: a click
+    // meant to dismiss a toast must never quit under a live intervention (PROD-13).
     if (Notification.isSupported()) {
       const n = new Notification({
         title: t('main.updater.readyTitle'),
         body: t('main.updater.readyBody', { version: info.version })
       })
-      n.on('click', () => quitAndInstall())
+      n.on('click', () => onReadyClick?.())
       n.show()
     }
   })
@@ -172,6 +173,11 @@ export function checkNow(): UpdaterState & { currentVersion: string } {
  * `isSilent = true` installs without showing the NSIS installer UI,
  * `isForceRunAfter = true` relaunches the app once the install finishes.
  */
+/** Whether quitAndInstall() quits the app; on macOS it only opens the release page. */
+export function installQuits(): boolean {
+  return !manualInstall
+}
+
 export function quitAndInstall(): void {
   if (manualInstall) {
     const url = state.version ? `${RELEASES_URL}/tag/v${state.version}` : RELEASES_URL

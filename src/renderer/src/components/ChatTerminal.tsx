@@ -9,7 +9,7 @@ import { useLabs } from '../hooks/useLabs'
 import { TERMINAL_THEME } from './terminal-theme'
 import TerminalContextMenu, { terminalMenuItems } from './TerminalContextMenu'
 import { TerminalAccelContext } from './terminal-accel'
-import { registerOsc52Copy } from '../lib/osc52'
+import { registerOsc52Copy, terminalKindOf } from '../lib/osc52'
 import { registerCwdReports } from '../lib/terminal-cwd'
 import { imagePasteRoute } from '../lib/terminal-image-paste'
 import { registerTerminalLinks } from '../lib/terminal-links'
@@ -17,6 +17,7 @@ import { terminalPathsText } from '../lib/terminal-file-paths'
 import { isTerminalReport } from '../lib/terminal-reports'
 import { inputBoxHolds } from '../lib/terminal-input-box'
 import type { OpsTerminalLaunch } from '../lib/ops-terminal'
+import { CLI_INSTALL, cliNotFoundInOutput } from '../lib/cli-missing-pure'
 import ChatHead from './ChatHead'
 import Menu, { type MenuItem } from './Menu'
 import './ChatTerminal.css'
@@ -231,6 +232,10 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   const opsRef = useRef(ops)
   opsRef.current = ops
   const [exited, setExited] = useState(false)
+  // The CLI never started because the shell has no such program: said at the exit banner.
+  const [cliMissing, setCliMissing] = useState(false)
+  // What the terminal printed first, to tell that apart from a CLI that ran and ended.
+  const earlyOutputRef = useRef('')
   const [reloadKey, setReloadKey] = useState(0)
   const [fontSize, setFontSize] = useState(loadFontSize)
   // Hides the raw shell (banner + echoed launch command + a failed --resume bouncing back
@@ -434,8 +439,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
     // A CLI with no local clipboard of its own (Claude Code in a WSL distro without
     // Windows interop, or anything over SSH) asks the terminal to copy for it. See
-    // lib/osc52.ts.
-    registerOsc52Copy(term)
+    // lib/osc52.ts. Not over ssh, where the server's output must not write the clipboard.
+    registerOsc52Copy(term, terminalKindOf({ remoteHostId, wslDistro }))
     registerTerminalLinks(term)
     registerCwdReports(term, (p) => onCwdRef.current?.(p))
 
@@ -727,6 +732,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
     idRef.current = terminalId
     setExited(false)
+    setCliMissing(false)
+    earlyOutputRef.current = ''
     // Cover the terminal until whatever is about to run in it has painted — the CLI on a
     // first open and on a Restart alike (a Restart relaunches the CLI the same way the
     // first open did), or the shell itself when nothing is auto-launched.
@@ -854,6 +861,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
     const offData = window.electronAPI.onTerminalData((e) => {
       if (e.id !== terminalId) return
+      if (earlyOutputRef.current.length < 2000) earlyOutputRef.current += e.data
       if (!replayedRef.current) {
         queuedDataRef.current.push(e.data)
         return
@@ -867,6 +875,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       // so surfacing it as an "exited" state is just noise (and can race a live reuse).
       if (e.exitCode === -1073741510 || e.exitCode === 3221225786) return
       setExited(true)
+      if (autoLaunchCli && cliNotFoundInOutput(CLI_INSTALL[provider].bin, earlyOutputRef.current)) setCliMissing(true)
       setSecretHint(null)
       setSecretPanel(null)
       holdingPromptRef.current = false
@@ -1236,7 +1245,15 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
         )}
         {exited && (
           <div className="block chat-terminal-exited" role="status">
-            <span className="help">{autoLaunchCli ? t('chat.terminal.cliExited', { provider: providerLabel }) : t('chat.terminal.exited')}</span>
+            <span className="help">
+              {autoLaunchCli && cliMissing
+                ? CLI_INSTALL[provider].command
+                  ? t('chat.terminal.cliMissing', { provider: providerLabel, bin: CLI_INSTALL[provider].bin, command: CLI_INSTALL[provider].command })
+                  : t('chat.terminal.cliMissingAgy', { provider: providerLabel, bin: CLI_INSTALL[provider].bin })
+                : autoLaunchCli
+                  ? t('chat.terminal.cliExited', { provider: providerLabel })
+                  : t('chat.terminal.exited')}
+            </span>
             <button
               className="btn-ghost"
               onClick={() => {

@@ -101,7 +101,7 @@ describe('plan approvals', () => {
     const totals = planTotals(plan)
     expect(totals).toEqual({ runs: 1, asks: 1, denied: 0, mutates: 1, unknown: 0, total: 2 })
     expect(planTotalsGroups(totals, t).map((g) => `${g.n} ${g.text}`)).toEqual(['1 runs on its own', '1 will ask you first'])
-    expect(planChangesLine(totals, t)).toBe('1 changes the host')
+    expect(planChangesLine(totals, t)).toBe('1 changes the server')
   })
   it('prefers the gate summary and leaves zero groups out', () => {
     const totals = planTotals({ ...plan, planSummary: { runs: 1, asks: 0, denied: 0, mutates: 0 } })
@@ -112,7 +112,7 @@ describe('plan approvals', () => {
     expect(planTotalsGroups(many, t).map((g) => `${g.n} ${g.text}`)).toEqual([
       '5 run on their own', '2 will ask you first', '1 not allowed'
     ])
-    expect(planChangesLine(many, t)).toBe('3 change the host')
+    expect(planChangesLine(many, t)).toBe('3 change the server')
   })
   it('names the single host, else the runbook', () => {
     expect(planTarget(plan, t)).toBe('on web1')
@@ -200,5 +200,33 @@ describe('planTotalsWithout', () => {
   })
   it('counts only the steps left', () => {
     expect(planTotalsWithout(plan, new Set([1]))).toEqual({ runs: 2, asks: 0, denied: 0, mutates: 0, unknown: 0, total: 2 })
+  })
+})
+
+describe('reveal of client data', () => {
+  const reveal: ApprovalOpsContext = { ...base, tool: 'script', argv: ['pg-query.sh', 'smile', 'select 1'], reveal: true }
+  const tPt = makeT('pt-PT')
+
+  it('names the reveal in the header and warns on every surface that offers Allow, in both languages', () => {
+    const d = describeOpsRequest(reveal, t)
+    expect(d.verb).toBe('show real client data from script pg-query.sh on web1')
+    expect(d.warning).toMatch(/real client data/)
+    expect(d.lines[0]).toBe("pg-query.sh smile 'select 1'")
+    const pt = describeOpsRequest(reveal, tPt)
+    expect(pt.warning).toMatch(/^Se permitires, o modelo vê os dados reais do cliente/)
+    expect(pt.verb).toBe('mostrar dados reais do cliente com o script pg-query.sh em web1')
+  })
+
+  it('has no warning on a script call without reveal', () => {
+    expect(describeOpsRequest({ ...reveal, reveal: undefined }, t).warning).toBeUndefined()
+    expect(describeOpsRequest({ ...reveal, reveal: undefined }, t).verb).toBe('run script pg-query.sh on web1')
+  })
+
+  it('never offers Allow from the toast, which sends the operator to the app and says why', () => {
+    expect(opsToastNeedsMainWindow(reveal)).toBe(true)
+    expect(opsToastNeedsMainWindow({ ...reveal, reveal: undefined })).toBe(false)
+    expect(opsToastQuestion(reveal, t)).toEqual({ text: 'Show the model real client data from {code}?', code: "pg-query.sh smile 'select 1'" })
+    expect(opsToastText(reveal, t)).toEqual({ title: 'Show real client data from pg-query.sh on web1?', detail: t('ops.approval.revealWarning') })
+    expect(opsToastQuestion(reveal, tPt).text).toBe('Mostrar ao modelo dados reais do cliente de {code}?')
   })
 })

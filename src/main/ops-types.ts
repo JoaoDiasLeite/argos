@@ -30,6 +30,12 @@ export interface OpsScriptRule {
   class: OpsClass
   approval?: OpsApproval
   title?: string
+  /**
+   * The script masks client data in its output unless Argos runs it with that exec's
+   * reveal token (scriptExecArgv in ops-exec-pure.ts), so a call may ask for `reveal`. It only says the script understands the request: a
+   * call with reveal always asks the operator, whatever `approval` says (ops-gate-pure.ts).
+   */
+  reveal?: boolean
   args?: {
     /** Maximum number of arguments; 0 or absent means none. */
     max?: number
@@ -78,7 +84,8 @@ export type OpsToolName = 'run' | 'script' | 'read' | 'list' | 'write'
 
 export type OpsToolInput =
   | { tool: 'run'; hostId: string; cmd: string }
-  | { tool: 'script'; hostId: string; name: string; args: string[] }
+  /** `reveal`: show the client data the script masks by default; always asks the operator. */
+  | { tool: 'script'; hostId: string; name: string; args: string[]; reveal?: boolean }
   | { tool: 'read'; hostId: string; path: string }
   | { tool: 'list'; hostId: string; path: string }
   | { tool: 'write'; hostId: string; path: string; content: string }
@@ -104,6 +111,9 @@ export interface OpsGateResult {
   path?: string
   /** Which hard-denylist shape fired, when decision is deny for that reason. */
   denylist?: string
+  /** For script: the call shows the client data the script masks by default. Never set on
+   *  a deny; when set, the decision is always 'ask'. */
+  reveal?: true
 }
 
 // ─── Intervention scope (docs/INTERVENTIONS_PLAN.md §2) ──────────────────────────
@@ -239,6 +249,12 @@ export type OpsAuditEvent =
       title?: string
       scriptSha256?: string
       denylist?: string
+      /** The script call asked to show the client data it masks by default (`reveal`). */
+      reveal?: true
+      /** Present when a secret in argv, rawInput or reason was masked before the line was
+       *  written (ops-secrets-pure.ts): the run-keyed hash of the original command, the same
+       *  value as the host syslog line's `cmd_hash` or `args_hash`. */
+      argvHash?: string
     }
   | { kind: 'call.asked'; runId: string; callId: string }
   | {
@@ -355,6 +371,32 @@ export type OpsAuditEvent =
       expiredBy?: 'next-question' | 'time' | 'gate' | 'proposals-off' | 'question-failed'
     }
   | {
+      /**
+       * A trusted SSH host key was replaced (the operator compared both fingerprints on a
+       * changed key and chose to replace it) or forgotten from the trust list. Not an
+       * intervention: like the assistant's lines, every such line carries one constant
+       * runId, 'argos-ssh-trust' (SSH_TRUST_AUDIT_RUN_ID), and never has a run.start.
+       * Each is written before the change is saved; when saving then fails, a
+       * hostkey.replace-failed / hostkey.forget-failed line for the same endpoint says the
+       * change did not happen.
+       */
+      kind: 'hostkey.replaced' | 'hostkey.forgotten' | 'hostkey.replace-failed' | 'hostkey.forget-failed'
+      runId: 'argos-ssh-trust'
+      /** The trust store key: `host:port`, or `<gatewayId>/host:port` behind a gateway. */
+      endpoint: string
+      serverName?: string
+      gatewayName?: string
+      oldFingerprint: string
+      oldType?: string
+      /** hostkey.replaced and hostkey.replace-failed only. */
+      newFingerprint?: string
+      newType?: string
+      /** The *-failed kinds only: why the change was not saved. */
+      error?: string
+      /** The OS account running Argos. */
+      by: string
+    }
+  | {
       kind: 'run.end'
       runId: string
       ok: boolean
@@ -362,6 +404,21 @@ export type OpsAuditEvent =
       usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }
       aborted?: boolean
       error?: string
+    }
+  | {
+      /**
+       * The ledger's own note that the `lines` lines right before this one are what an
+       * interrupted append left behind (ops-audit-pure.ts, "torn tail"): not JSON, kept in
+       * the file as they were and left out of the chain. This line chains to the last good
+       * line before them, and `sha256` is over their text joined with "\n", so verify can
+       * tell them from a bad line that no marker names. Like the assistant's lines it carries
+       * one constant runId (LEDGER_RUN_ID) and never a run.start, so no run list, timeline or
+       * report shows it.
+       */
+      kind: 'ledger.torn'
+      runId: 'argos-ledger'
+      lines: number
+      sha256: string
     }
 
 /** One ledger line: the event plus its position in the hash chain. */

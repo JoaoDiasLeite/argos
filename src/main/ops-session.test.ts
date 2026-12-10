@@ -24,6 +24,7 @@ import {
   type OpsSessionOptions
 } from './ops-session'
 import { PLAN_REJECTED_MESSAGE, UNANSWERED_MESSAGES } from './ops-run-pure'
+import { outcomeNotLoggedNote } from './ops-tools'
 import type { OpsAuditLine, OpsHostRef } from './ops-types'
 
 /**
@@ -120,7 +121,7 @@ async function start(
   ask?: OpsAskFn,
   extra: { plan?: boolean; askSecret?: OpsAskSecretFn } & Pick<
     OpsSessionOptions,
-    'scope' | 'task' | 'ticket' | 'client' | 'parentRunId' | 'syslog' | 'askOperator'
+    'scope' | 'task' | 'ticket' | 'client' | 'parentRunId' | 'syslog' | 'askOperator' | 'onLedgerError'
   > = {}
 ): Promise<{
   fake: FakeBackend
@@ -145,7 +146,8 @@ async function start(
     ...(extra.client !== undefined ? { client: extra.client } : {}),
     ...(extra.parentRunId !== undefined ? { parentRunId: extra.parentRunId } : {}),
     ...(extra.syslog ? { syslog: extra.syslog } : {}),
-    ...(extra.askOperator ? { askOperator: extra.askOperator } : {})
+    ...(extra.askOperator ? { askOperator: extra.askOperator } : {}),
+    ...(extra.onLedgerError ? { onLedgerError: extra.onLedgerError } : {})
   })
   if (!r.ok) throw new Error(r.error)
   if (extra.plan !== false) r.ctx.planApproved = true
@@ -427,8 +429,21 @@ describe('ops session through callOpsTool', () => {
     expect((await lines()).at(-1)?.event).toMatchObject({ kind: 'run.end', ok: false, aborted: true })
   })
 
+  it('Stop during a stalled read ends the call, and the run can still finish', async () => {
+    const { fake, session, call, abort } = await start({ stallFiles: true })
+    const reading = call('read', { hostId: 'h1', path: '/etc/nginx/nginx.conf' })
+    // Wait for the read to reach the host: a stop before that refuses the call instead.
+    await vi.waitFor(() => expect(fake.calls.map((c) => c.kind)).toContain('read'))
+    abort.abort()
+    expect(await reading).toEqual({ text: 'read failed: stopped before the server answered', isError: true })
+    // The end of the run sweeps uploads on the same host's queue: it must not wait behind the read.
+    await finishOpsRun(session.ctx, { ok: false, costUsd: 0, aborted: true })
+    expect((await lines()).at(-1)?.event).toMatchObject({ kind: 'run.end', aborted: true })
+    expect(fake.calls.map((c) => c.kind)).toContain('removeUploads')
+  })
+
   it('a sudo that wants a password tells the model to stop', async () => {
-    const { call } = await start({ exec: () => ({ exitCode: 1, stderr: 'sudo: a password is required' }) }, async () => ({ allow: true }))
+    const { call } = await start({ exec: () => ({ exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) }, async () => ({ allow: true }))
     const res = await call('run', { hostId: 'h1', cmd: 'sudo systemctl reload nginx' })
     expect(res.isError).toBe(true)
     expect(res.text).toContain('sudo: a password is required')
@@ -728,7 +743,7 @@ describe('sudo password per run', () => {
   const RELOAD = { hostId: 'h1', cmd: 'sudo systemctl reload nginx' }
   // sudo -S reads the password: the fake succeeds only for the stdin form.
   const sudoScript: FakeScript = {
-    exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' })
+    exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' })
   }
 
   it('asks once, logs that a password was supplied (never the value), and retries with it on stdin', async () => {
@@ -787,7 +802,7 @@ describe('sudo password per run', () => {
   it('never sends the kept password to a sudo that does not ask for it (NOPASSWD or a cached timestamp)', async () => {
     let needsPassword = true
     const { fake, call } = await start(
-      { exec: (argv) => (argv[1] === '-S' || !needsPassword ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' }) },
+      { exec: (argv) => (argv[1] === '-S' || !needsPassword ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) },
       async () => ({ allow: true }),
       { askSecret: async () => 'hunter2' }
     )
@@ -816,6 +831,26 @@ describe('sudo password per run', () => {
     const res = await call('run', RELOAD)
     expect(res.isError).toBe(true)
     expect(res.text).toContain('password authentication failed')
+    expect(asked).toEqual([])
+    expect(hostCalls(fake)).toHaveLength(1)
+    expect(await kinds()).not.toContain('sudo.password-supplied')
+  })
+
+  it('an approved command that printed its own output runs once, even when sudo password words follow it', async () => {
+    const asked: unknown[] = []
+    const { fake, call } = await start(
+      { exec: () => ({ exitCode: 1, stdout: '', stderr: 'Job for nginx.service failed.\nsudo: a password is required' }) },
+      async () => ({ allow: true }),
+      {
+        askSecret: async (req) => {
+          asked.push(req)
+          return 'hunter2'
+        }
+      }
+    )
+    const res = await call('run', RELOAD)
+    expect(res.isError).toBe(true)
+    expect(res.text).toContain('may already have run')
     expect(asked).toEqual([])
     expect(hostCalls(fake)).toHaveLength(1)
     expect(await kinds()).not.toContain('sudo.password-supplied')
@@ -879,7 +914,7 @@ describe('intervention scope', () => {
     const fake = createFakeBackend()
     const r = await openOpsSession({ ...baseOptions(fake), scope: { kind: 'host', hostId: 'nope' } })
     expect(r.ok).toBe(false)
-    expect(!r.ok && r.error).toMatch(/not in any host group of runbook nginx-config-reload/)
+    expect(!r.ok && r.error).toMatch(/not in any server group of runbook nginx-config-reload/)
     expect(fake.calls).toEqual([])
   })
 
@@ -1209,7 +1244,7 @@ describe("the host's syslog", () => {
   })
 
   it('a sudo retried with the password logs the gate form of the command, never the password', async () => {
-    const sudo = hosted({ cmd: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stderr: 'sudo: a password is required' }) })
+    const sudo = hosted({ cmd: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) })
     const { fake, call } = await start(sudo, async () => ({ allow: true }), { syslog: SYSLOG, askSecret: async () => 'hunter2' })
     expect((await call('run', { hostId: 'h1', cmd: 'sudo systemctl reload nginx' })).isError).toBe(false)
     const msgs = loggerLines(fake).map((l) => l.msg)
@@ -1221,6 +1256,28 @@ describe("the host's syslog", () => {
     ])
     for (const m of msgs) expect(m).toContain('cmd="sudo systemctl reload nginx"')
     expect(JSON.stringify(execs(fake).filter((a) => a[0] === 'logger'))).not.toContain('hunter2')
+  })
+
+  it('runs the real command but writes it masked, with one hash in both syslog and ledger', async () => {
+    const policy = JSON.parse(fs.readFileSync(path.join(rbDir, 'policy.json'), 'utf-8'))
+    policy.allow.push({ hosts: ['web'], cmd: "^mysql -uroot -p\\S+ -e 'show processlist'$", class: 'read' })
+    fs.writeFileSync(path.join(rbDir, 'policy.json'), JSON.stringify(policy))
+    const { fake, call } = await start(hosted(), undefined, { syslog: SYSLOG })
+    const cmd = "mysql -uroot -pS3cretPw -e 'show processlist'"
+    expect((await call('run', { hostId: 'h1', cmd })).isError).toBe(false)
+
+    // The host runs the real password; only the records are masked.
+    expect(execs(fake).find((a) => a[0] === 'mysql')).toEqual(['mysql', '-uroot', '-pS3cretPw', '-e', 'show processlist'])
+    const msgs = loggerLines(fake).map((l) => l.msg)
+    expect(msgs.join('\n')).not.toContain('S3cretPw')
+    expect(msgs[0]).toContain(`cmd="mysql -uroot '-p***' -e 'show processlist'"`)
+    const hash = /cmd_hash=([0-9a-f]+)/.exec(msgs[0])?.[1]
+    expect(hash).toMatch(/^[0-9a-f]{16}$/)
+
+    const all = await lines()
+    expect(JSON.stringify(all)).not.toContain('S3cretPw')
+    const decided = all.find((l) => l.event.kind === 'call.decided')?.event
+    expect(decided).toMatchObject({ argv: ['mysql', '-uroot', '-p***', '-e', 'show processlist'], argvHash: hash })
   })
 })
 
@@ -1264,7 +1321,7 @@ describe('a read-only runbook', () => {
 
   it('a sudo -n that wants a password is not retried with one: the model is sent to ask_operator', async () => {
     const secrets: unknown[] = []
-    const { fake, call } = await start({ exec: () => ({ exitCode: 1, stderr: 'sudo: a password is required' }) }, undefined, {
+    const { fake, call } = await start({ exec: () => ({ exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) }, undefined, {
       plan: false,
       askSecret: async (req) => (secrets.push(req), 'hunter2')
     })
@@ -1489,5 +1546,224 @@ describe('a runbook that can change a host', () => {
     expect(session.ctx.planRequired).toBe(true)
     expect((await lines())[0].event).not.toHaveProperty('planRequired')
     expect((await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })).text).toMatch(/propose a plan first/)
+  })
+})
+
+describe('connection holds (ARCH-17)', () => {
+  /** Both hosts in a group, so an open scope reaches both. */
+  beforeEach(() => {
+    const policyFile = path.join(rbDir, 'policy.json')
+    const policy = JSON.parse(fs.readFileSync(policyFile, 'utf-8'))
+    policy.hosts.db = ['db-01']
+    fs.writeFileSync(policyFile, JSON.stringify(policy))
+  })
+
+  it('a run holds every host it may reach from its start, and lets go once, after the upload sweep', async () => {
+    const { fake, session } = await start({}, undefined, { scope: { kind: 'open' } })
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'hold h2 ops:run-1'])
+    // The sweep needs the connection: the release comes after it.
+    const sweep = fake.removeUploads.bind(fake)
+    fake.removeUploads = async (hostId) => {
+      fake.holdLog.push(`sweep ${hostId}`)
+      return sweep(hostId)
+    }
+    await finishOpsRun(session.ctx, { ok: true, costUsd: 0 })
+    await finishOpsRun(session.ctx, { ok: false, costUsd: 0, aborted: true })
+    expect(fake.holdLog.slice(2).sort()).toEqual(['release ops:run-1', 'sweep h1', 'sweep h2'])
+    expect(fake.holdLog[fake.holdLog.length - 1]).toBe('release ops:run-1')
+  })
+
+  it('a locked intervention holds only its host', async () => {
+    const { fake, session } = await start({}, undefined, { scope: { kind: 'host', hostId: 'h1' } })
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1'])
+    await finishOpsRun(session.ctx, { ok: true, costUsd: 0 })
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'release ops:run-1'])
+  })
+
+  it('a run refused at the start holds nothing, so nothing is left to release', async () => {
+    const fake = createFakeBackend({ reachable: { h2: false } })
+    const r = await openOpsSession({ ...baseOptions(fake), scope: { kind: 'open' } })
+    expect(r.ok).toBe(false)
+    expect(fake.holdLog).toEqual([])
+  })
+
+  it('a run whose ledger fails on run.end still lets go', async () => {
+    const { fake, session } = await start({}, undefined, { scope: { kind: 'host', hostId: 'h1' } })
+    session.ctx.log = async () => {
+      throw new Error('disk gone')
+    }
+    await expect(finishOpsRun(session.ctx, { ok: true, costUsd: 0 })).rejects.toThrow('disk gone')
+    expect(fake.holdLog).toEqual(['hold h1 ops:run-1', 'release ops:run-1'])
+  })
+})
+
+describe('a ledger that fails mid-run (ARCH-16)', () => {
+  const RELOAD = { hostId: 'h1', cmd: 'sudo systemctl reload nginx' }
+  const REFUSED = { text: 'Refused: the ops ledger is unavailable, so no call can run.', isError: true }
+  const DISK_FULL = 'ENOSPC: no space left on device'
+
+  /** The temp ledger, with appends of these kinds failing as on a full disk. Reads still work. */
+  function failOn(kinds: string[]): Set<string> {
+    const real = ledger
+    const failing = new Set(kinds)
+    ledger = {
+      ...real,
+      append: (event, at) => (failing.has(event.kind) ? Promise.resolve({ ok: false as const, error: DISK_FULL }) : real.append(event, at))
+    }
+    return failing
+  }
+
+  it("an operator's allow that cannot be recorded does not run, and the call cannot be picked up later", async () => {
+    failOn(['call.answered'])
+    const errors: string[] = []
+    const { fake, session, call } = await start({}, async () => ({ allow: true }), { onLedgerError: (e) => errors.push(e) })
+    expect(await call('run', RELOAD)).toEqual(REFUSED)
+    expect(hostCalls(fake)).toEqual([])
+    expect((await session.tools.run(RELOAD)).isError).toBe(true)
+    expect(hostCalls(fake)).toEqual([])
+    expect(await kinds()).toEqual(['run.start', 'call.decided', 'call.asked', 'call.decided'])
+    expect(errors[0]).toBe(DISK_FULL)
+  })
+
+  it('an ask that cannot be recorded is refused before the operator is asked', async () => {
+    failOn(['call.asked'])
+    let asks = 0
+    const { fake, call } = await start({}, async () => (asks++, { allow: true }))
+    expect(await call('run', RELOAD)).toEqual(REFUSED)
+    expect(asks).toBe(0)
+    expect(hostCalls(fake)).toEqual([])
+  })
+
+  it('an outcome that cannot be recorded after the command ran is flagged to the model and the operator', async () => {
+    failOn(['call.finished'])
+    const errors: string[] = []
+    const { fake, call } = await start({ exec: () => ({ stdout: 'active' }) }, undefined, { onLedgerError: (e) => errors.push(e) })
+    const res = await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    expect(hostCalls(fake)).toHaveLength(1)
+    expect(res.isError).toBe(false)
+    expect(res.text).toContain('stdout:\nactive')
+    expect(res.text).toContain(outcomeNotLoggedNote(DISK_FULL))
+    expect(errors).toEqual([DISK_FULL])
+  })
+
+  it('a write whose backup and outcome cannot be recorded is flagged once', async () => {
+    const policy = JSON.parse(fs.readFileSync(path.join(rbDir, 'policy.json'), 'utf-8'))
+    fs.writeFileSync(path.join(rbDir, 'policy.json'), JSON.stringify({ ...policy, write: { paths: ['^/etc/nginx/.*$'], approval: 'ask', backup: true } }))
+    failOn(['write.backup', 'call.finished'])
+    const { fake, call } = await start({ files: { '/etc/nginx/x.conf': 'old' } }, async () => ({ allow: true }))
+    const res = await call('write', { hostId: 'h1', path: '/etc/nginx/x.conf', content: 'new' })
+    expect(fake.files['/etc/nginx/x.conf']).toBe('new')
+    expect(res.text.split(outcomeNotLoggedNote(DISK_FULL))).toHaveLength(2)
+  })
+
+  it('a sudo retry whose outcome cannot be recorded is flagged, after it ran with the password', async () => {
+    const sudo: FakeScript = { exec: (argv) => (argv[1] === '-S' ? { stdout: 'reloaded' } : { exitCode: 1, stdout: '', stderr: 'sudo: a password is required' }) }
+    // Only the retry's call.finished (the second one) fails.
+    let finished = 0
+    const real = ledger
+    ledger = { ...real, append: (event, at) => (event.kind === 'call.finished' && ++finished === 2 ? Promise.resolve({ ok: false as const, error: DISK_FULL }) : real.append(event, at)) }
+    const { fake, call } = await start(sudo, async () => ({ allow: true }), { askSecret: async () => 'hunter2' })
+    const res = await call('run', RELOAD)
+    expect(hostCalls(fake)).toHaveLength(2)
+    expect(res.text).toContain('reloaded')
+    expect(res.text).toContain(outcomeNotLoggedNote(DISK_FULL))
+  })
+
+  it('a host approval that cannot be recorded leaves the host unapproved, and the next call asks again', async () => {
+    const policyFile = path.join(rbDir, 'policy.json')
+    const policy = JSON.parse(fs.readFileSync(policyFile, 'utf-8'))
+    policy.hosts.db = ['db-01']
+    policy.allow.push({ hosts: ['db'], cmd: '^systemctl status postgresql$', class: 'read' })
+    fs.writeFileSync(policyFile, JSON.stringify(policy))
+    const failing = failOn(['host.approved'])
+    let asks = 0
+    const { fake, session, call } = await start({}, async () => (asks++, { allow: true }), { scope: { kind: 'open' } })
+    const DB_STATUS = { hostId: 'h2', cmd: 'systemctl status postgresql' }
+    expect(await call('run', DB_STATUS)).toEqual(REFUSED)
+    expect(session.ctx.approvedHosts.has('h2')).toBe(false)
+    expect(hostCalls(fake)).toEqual([])
+    failing.clear()
+    expect((await call('run', DB_STATUS)).isError).toBe(false)
+    expect(asks).toBe(2)
+    expect(hostCalls(fake)).toHaveLength(1)
+  })
+})
+
+describe('ops session: reveal of client data', () => {
+  const Q_SH = '#!/bin/bash\necho masked\n'
+
+  /** A read-only script that masks client data and may run on its own (approval auto). */
+  function withMaskingScript(): void {
+    fs.writeFileSync(path.join(rbDir, 'scripts', 'q.sh'), Q_SH)
+    const policy = JSON.parse(fs.readFileSync(path.join(rbDir, 'policy.json'), 'utf8'))
+    policy.scripts.push({
+      name: 'q.sh',
+      sha256: sha256Hex(Q_SH),
+      hosts: ['web'],
+      class: 'read',
+      approval: 'auto',
+      reveal: true,
+      title: 'Consulta',
+      args: { max: 1, pattern: '^[a-z_]+$' }
+    })
+    fs.writeFileSync(path.join(rbDir, 'policy.json'), JSON.stringify(policy))
+  }
+
+  it('runs the masked call on its own and never with the reveal variable', async () => {
+    withMaskingScript()
+    let asks = 0
+    const { fake, call } = await start({}, async () => {
+      asks++
+      return { allow: true }
+    })
+    expect((await call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'] })).isError).toBe(false)
+    expect(asks).toBe(0)
+    expect(hostCalls(fake)).toEqual([
+      { kind: 'runScript', hostId: 'h1', args: { name: 'q.sh', args: ['smile'], sha256: sha256Hex(Q_SH), stdin: undefined, timeoutMs: 60_000 } }
+    ])
+  })
+
+  it('asks the operator for a reveal although the policy says auto, says so, and logs it', async () => {
+    withMaskingScript()
+    const seen: { reveal?: boolean; reason: string }[] = []
+    const { fake, call } = await start({}, async (req) => {
+      seen.push(req.ops as { reveal?: boolean; reason: string })
+      return { allow: true }
+    })
+    expect((await call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })).isError).toBe(false)
+    expect(seen).toHaveLength(1)
+    expect(seen[0].reveal).toBe(true)
+    expect(seen[0].reason).toContain('real client data')
+    expect(hostCalls(fake)).toEqual([
+      {
+        kind: 'runScript',
+        hostId: 'h1',
+        args: { name: 'q.sh', args: ['smile'], sha256: sha256Hex(Q_SH), stdin: undefined, timeoutMs: 60_000, reveal: true }
+      }
+    ])
+    const l = await lines()
+    expect(l.map((x) => x.event.kind)).toEqual(['run.start', 'call.decided', 'call.asked', 'call.answered', 'call.started', 'call.finished'])
+    expect(l[1].event).toMatchObject({ kind: 'call.decided', decision: 'ask', reveal: true, rawInput: { reveal: true } })
+  })
+
+  it('runs nothing when no operator can answer, or the operator says no', async () => {
+    withMaskingScript()
+    const none = await start()
+    const r = await none.call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })
+    expect(r.isError).toBe(true)
+    expect(hostCalls(none.fake)).toEqual([])
+
+    const no = await start({}, async () => ({ allow: false }))
+    expect((await no.call('script', { hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })).isError).toBe(true)
+    expect(hostCalls(no.fake)).toEqual([])
+  })
+
+  it('a reveal that reaches the handler without the operator never runs revealed', async () => {
+    withMaskingScript()
+    const { fake, session } = await start()
+    // Past canUseTool: the handler has no decision for this call and refuses it.
+    const direct = await session.tools.script({ hostId: 'h1', name: 'q.sh', args: ['smile'], reveal: true })
+    expect(direct.isError).toBe(true)
+    expect(hostCalls(fake)).toEqual([])
   })
 })

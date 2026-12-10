@@ -165,13 +165,13 @@ export function buildProxyCommand(input: ProxyCommandInput): ProxyCommandResult 
 
   // ssh splits UserKnownHostsFile on spaces, so the path carries ssh's own double quotes
   // inside the shell word: `\"` on Windows (the C runtime and sh both read it as `"`), and
-  // plain inside sh's single quotes.
-  const knownHostsOpt = windows
-    ? `"UserKnownHostsFile=\\"${input.knownHostsPath}\\""`
-    : quotePosix(`UserKnownHostsFile="${input.knownHostsPath}"`)
+  // plain inside sh's single quotes. GlobalKnownHostsFile names the same file, so the system
+  // one is not trusted either (see trustedKnownHostsOptions).
+  const knownHostsOpt = (name: string): string =>
+    windows ? `"${name}=\\"${input.knownHostsPath}\\""` : quotePosix(`${name}="${input.knownHostsPath}"`)
   const parts: string[] = [quote(input.sshPath), '-p', String(port)]
   if (key !== undefined) parts.push('-i', quote(key), '-o', 'IdentitiesOnly=yes')
-  parts.push('-o', knownHostsOpt, '-o', 'StrictHostKeyChecking=yes')
+  parts.push('-o', knownHostsOpt('UserKnownHostsFile'), '-o', knownHostsOpt('GlobalKnownHostsFile'), '-o', 'StrictHostKeyChecking=yes')
   // `[%h]` so an IPv6 target reads as one host; quoted so sh does not take it as a glob.
   parts.push('-W', quote('[%h]:%p'))
   // After `--`, so nothing in it can be read as an option; validated above, quoted anyway

@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { costFromTokens } from './cost'
-import { resolveGemini } from './cli-resolve'
+import { forSpawn, resolveGemini } from './cli-resolve'
 import { ZERO_USAGE } from './types'
 import { t } from '../i18n'
 import type { AiEngine, EngineMessage, EngineRequest } from './types'
@@ -112,7 +112,7 @@ function buildArgs(req: EngineRequest): string[] {
 
 async function* runGeminiProcess(req: EngineRequest, prompt: string): AsyncGenerator<EngineMessage> {
   const { settingsPath, cleanup } = prepareGeminiSystemSettings(req.mcpServers)
-  const { command, prefixArgs } = resolveGemini()
+  const { command, prefixArgs } = forSpawn(resolveGemini())
 
   const child = spawn(command, [...prefixArgs, ...buildArgs(req)], {
     cwd: req.cwd,

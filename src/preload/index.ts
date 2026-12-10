@@ -1,4 +1,36 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type {
+  ApprovalRequest,
+  AssistantPrefs,
+  AssistantPresence,
+  AssistantSpeakMessage,
+  ChatPopoutSpec,
+  CompanionBubbleAnchor,
+  CompanionBubblePayload,
+  CompanionCharacter,
+  CompanionList,
+  CompanionPetFacing,
+  CompanionPetSize,
+  CompanionPetState,
+  CompanionVoiceStatus,
+  ElectronAPI,
+  ForwardStatus,
+  HostSecretRequest,
+  OpsLiveEvent,
+  OpsOperatorRequest,
+  OpsSecretRequest,
+  PlanUsageReport,
+  RemoteShellDataEvent,
+  RemoteShellExitEvent,
+  RemoteShellSecretHintEvent,
+  TerminalBusyEvent,
+  TerminalDataEvent,
+  TerminalExitEvent,
+  TerminalNotifyEvent,
+  UiPrefs,
+  UpdaterState,
+  VpnStatusEvent
+} from '../shared/ipc-contract'
 
 /** A Claude Code conversation addressed from outside the app (see notify-hook-pure.ts). */
 interface CcSessionTarget {
@@ -32,8 +64,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   profileImport: (req: unknown) => ipcRenderer.invoke('profile:import', req),
   profileShowFile: (filePath: string) => ipcRenderer.invoke('profile:show-file', filePath),
   profileRelaunch: () => ipcRenderer.invoke('profile:relaunch'),
-  onUpdaterEvent: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onUpdaterEvent: (cb: (data: UpdaterState) => void) => {
+    const fn = (_: unknown, data: UpdaterState) => cb(data)
     ipcRenderer.on('updater:event', fn)
     return () => ipcRenderer.removeListener('updater:event', fn)
   },
@@ -134,8 +166,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   agyUsage: (force?: boolean) => ipcRenderer.invoke('agy-usage:get', force),
 
   // Approvals (ops terminals)
-  onApprovalRequest: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onApprovalRequest: (cb: (data: ApprovalRequest) => void) => {
+    const fn = (_: unknown, data: ApprovalRequest) => cb(data)
     ipcRenderer.on('agent:approval-request', fn)
     return () => ipcRenderer.removeListener('agent:approval-request', fn)
   },
@@ -148,8 +180,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Approval toast window (calls made by / events received in the TOAST window)
-  onToastApproval: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onToastApproval: (cb: (data: ApprovalRequest) => void) => {
+    const fn = (_: unknown, data: ApprovalRequest) => cb(data)
     ipcRenderer.on('toast:approval', fn)
     return () => ipcRenderer.removeListener('toast:approval', fn)
   },
@@ -167,8 +199,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('popout:closed', fn)
   },
   popoutUpdate: (sessionId: string, patch: { name?: string }) => ipcRenderer.invoke('popout:update', sessionId, patch),
-  onPopoutSpecChanged: (cb: (spec: unknown) => void) => {
-    const fn = (_: unknown, spec: unknown) => cb(spec)
+  onPopoutSpecChanged: (cb: (spec: ChatPopoutSpec) => void) => {
+    const fn = (_: unknown, spec: ChatPopoutSpec) => cb(spec)
     ipcRenderer.on('popout:spec-changed', fn)
     return () => ipcRenderer.removeListener('popout:spec-changed', fn)
   },
@@ -186,8 +218,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setUiPrefs: (prefs: unknown) => ipcRenderer.invoke('config:set-ui', prefs),
   // Broadcast to every window whenever the resolved appearance changes — including
   // from the OS flipping light/dark while mode is 'system', which no renderer can see.
-  onUiPrefs: (cb: (ui: unknown) => void) => {
-    const fn = (_: unknown, ui: unknown) => cb(ui)
+  onUiPrefs: (cb: (ui: UiPrefs) => void) => {
+    const fn = (_: unknown, ui: UiPrefs) => cb(ui)
     ipcRenderer.on('config:ui', fn)
     return () => ipcRenderer.removeListener('config:ui', fn)
   },
@@ -234,8 +266,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // and the orb hear it), the counts for the chips and the morning line, the summon window.
   assistantSetPresence: (presence: unknown) => ipcRenderer.send('assistant:presence', presence),
   assistantPresence: () => ipcRenderer.invoke('assistant:presence-get'),
-  onAssistantPresence: (cb: (presence: unknown) => void) => {
-    const fn = (_: unknown, presence: unknown) => cb(presence)
+  onAssistantPresence: (cb: (presence: AssistantPresence) => void) => {
+    const fn = (_: unknown, presence: AssistantPresence) => cb(presence)
     ipcRenderer.on('assistant:presence', fn)
     return () => ipcRenderer.removeListener('assistant:presence', fn)
   },
@@ -251,13 +283,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   assistantVoiceTranscribe: (wav: ArrayBuffer) => ipcRenderer.invoke('assistant:voice-transcribe', wav),
   assistantVoicePrepare: () => ipcRenderer.send('assistant:voice-prepare'),
   assistantVoicePhase: (phase: 'idle' | 'recording' | 'transcribing') => ipcRenderer.send('assistant:voice-phase', phase),
-  onAssistantSpeak: (cb: (msg: unknown) => void) => {
-    const fn = (_: unknown, msg: unknown) => cb(msg)
+  onAssistantSpeak: (cb: (msg: AssistantSpeakMessage) => void) => {
+    const fn = (_: unknown, msg: AssistantSpeakMessage) => cb(msg)
     ipcRenderer.on('assistant:speak', fn)
     return () => ipcRenderer.removeListener('assistant:speak', fn)
   },
-  onAssistantSpeechStop: (cb: (msg: unknown) => void) => {
-    const fn = (_: unknown, msg: unknown) => cb(msg)
+  onAssistantSpeechStop: (cb: (msg: { id: string }) => void) => {
+    const fn = (_: unknown, msg: { id: string }) => cb(msg)
     ipcRenderer.on('assistant:speech-stop', fn)
     return () => ipcRenderer.removeListener('assistant:speech-stop', fn)
   },
@@ -282,8 +314,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // Argos's settings (under labs and its switch), and their broadcast.
   setAssistantPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-assistant-prefs', patch),
-  onAssistantPrefs: (cb: (prefs: unknown) => void) => {
-    const fn = (_: unknown, prefs: unknown) => cb(prefs)
+  onAssistantPrefs: (cb: (prefs: AssistantPrefs) => void) => {
+    const fn = (_: unknown, prefs: AssistantPrefs) => cb(prefs)
     ipcRenderer.on('config:assistant-prefs', fn)
     return () => ipcRenderer.removeListener('config:assistant-prefs', fn)
   },
@@ -325,43 +357,43 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('companion:shown', fn)
       return () => ipcRenderer.removeListener('companion:shown', fn)
     },
-    onBubbleMode: (cb: (bubble: unknown) => void) => {
-      const fn = (_: unknown, bubble: unknown) => cb(bubble)
+    onBubbleMode: (cb: (bubble: CompanionBubblePayload) => void) => {
+      const fn = (_: unknown, bubble: CompanionBubblePayload) => cb(bubble)
       ipcRenderer.on('companion:bubble-mode', fn)
       return () => ipcRenderer.removeListener('companion:bubble-mode', fn)
     },
-    onBubbleAnchor: (cb: (anchor: unknown) => void) => {
-      const fn = (_: unknown, anchor: unknown) => cb(anchor)
+    onBubbleAnchor: (cb: (anchor: CompanionBubbleAnchor) => void) => {
+      const fn = (_: unknown, anchor: CompanionBubbleAnchor) => cb(anchor)
       ipcRenderer.on('companion:bubble-anchor', fn)
       return () => ipcRenderer.removeListener('companion:bubble-anchor', fn)
     },
-    onPetState: (cb: (state: unknown) => void) => {
-      const fn = (_: unknown, state: unknown) => cb(state)
+    onPetState: (cb: (state: CompanionPetState) => void) => {
+      const fn = (_: unknown, state: CompanionPetState) => cb(state)
       ipcRenderer.on('companion:pet-state', fn)
       return () => ipcRenderer.removeListener('companion:pet-state', fn)
     },
-    onPetFacing: (cb: (facing: unknown) => void) => {
-      const fn = (_: unknown, facing: unknown) => cb(facing)
+    onPetFacing: (cb: (facing: CompanionPetFacing) => void) => {
+      const fn = (_: unknown, facing: CompanionPetFacing) => cb(facing)
       ipcRenderer.on('companion:pet-facing', fn)
       return () => ipcRenderer.removeListener('companion:pet-facing', fn)
     },
-    onPetSize: (cb: (size: unknown) => void) => {
-      const fn = (_: unknown, size: unknown) => cb(size)
+    onPetSize: (cb: (size: CompanionPetSize) => void) => {
+      const fn = (_: unknown, size: CompanionPetSize) => cb(size)
       ipcRenderer.on('companion:pet-size', fn)
       return () => ipcRenderer.removeListener('companion:pet-size', fn)
     },
-    onPetCharacter: (cb: (character: unknown) => void) => {
-      const fn = (_: unknown, character: unknown) => cb(character)
+    onPetCharacter: (cb: (character: CompanionCharacter) => void) => {
+      const fn = (_: unknown, character: CompanionCharacter) => cb(character)
       ipcRenderer.on('companion:pet-character', fn)
       return () => ipcRenderer.removeListener('companion:pet-character', fn)
     },
-    onCaptureThinking: (cb: (id: unknown) => void) => {
-      const fn = (_: unknown, id: unknown) => cb(id)
+    onCaptureThinking: (cb: (id: string) => void) => {
+      const fn = (_: unknown, id: string) => cb(id)
       ipcRenderer.on('companion:capture-thinking', fn)
       return () => ipcRenderer.removeListener('companion:capture-thinking', fn)
     },
-    onChanged: (cb: (list: unknown) => void) => {
-      const fn = (_: unknown, list: unknown) => cb(list)
+    onChanged: (cb: (list: CompanionList) => void) => {
+      const fn = (_: unknown, list: CompanionList) => cb(list)
       ipcRenderer.on('companion:changed', fn)
       return () => ipcRenderer.removeListener('companion:changed', fn)
     },
@@ -373,8 +405,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     voiceTranscribe: (wav: ArrayBuffer) => ipcRenderer.invoke('companion:voice-transcribe', wav),
     voicePrepare: () => ipcRenderer.send('companion:voice-prepare'),
     voicePhase: (phase: string) => ipcRenderer.send('companion:voice-phase', phase),
-    onVoiceProgress: (cb: (status: unknown) => void) => {
-      const fn = (_: unknown, status: unknown) => cb(status)
+    onVoiceProgress: (cb: (status: CompanionVoiceStatus) => void) => {
+      const fn = (_: unknown, status: CompanionVoiceStatus) => cb(status)
       ipcRenderer.on('companion:voice-progress', fn)
       return () => ipcRenderer.removeListener('companion:voice-progress', fn)
     },
@@ -400,8 +432,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ccUsage: (force?: boolean) => ipcRenderer.invoke('cc:usage', force),
   ccPlanUsage: (force?: boolean) => ipcRenderer.invoke('cc:plan-usage', force),
   // Live plan-usage updates pushed from the main-process watcher.
-  onPlanUsage: (cb: (report: unknown) => void) => {
-    const fn = (_: unknown, report: unknown) => cb(report)
+  onPlanUsage: (cb: (report: PlanUsageReport) => void) => {
+    const fn = (_: unknown, report: PlanUsageReport) => cb(report)
     ipcRenderer.on('plan:update', fn)
     return () => ipcRenderer.removeListener('plan:update', fn)
   },
@@ -532,11 +564,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshGroupsList: () => ipcRenderer.invoke('ssh:groups-list'),
   sshGroupSave: (group: unknown) => ipcRenderer.invoke('ssh:group-save', group),
   sshGroupDelete: (id: string) => ipcRenderer.invoke('ssh:group-delete', id),
-  sshTest: (id: string) => ipcRenderer.invoke('ssh:test', id),
-  sshTestClaude: (id: string) => ipcRenderer.invoke('ssh:test-claude', id),
+  sshTest: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test', id, explicit === true),
+  sshTestClaude: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test-claude', id, explicit === true),
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
   sshKeysGenerate: (name: string, comment?: string) =>
     ipcRenderer.invoke('ssh:keys-generate', name, comment),
+  sshTrustList: () => ipcRenderer.invoke('ssh:trust-list'),
+  sshTrustForget: (storeKey: string) => ipcRenderer.invoke('ssh:trust-forget', storeKey),
   sshSecretStorage: () => ipcRenderer.invoke('ssh:secret-storage'),
   sshSecretFlags: (hostId: string) => ipcRenderer.invoke('ssh:secret-flags', hostId),
   // Local port forwards: ids only; main reads the forward from the saved host.
@@ -544,8 +578,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   forwardStop: (hostId: string, forwardId: string) => ipcRenderer.invoke('ssh:forward-stop', hostId, forwardId),
   forwardsList: () => ipcRenderer.invoke('ssh:forwards-list'),
   forwardsAutoStart: (hostId: string) => ipcRenderer.invoke('ssh:forwards-autostart', hostId),
-  onForwardsChanged: (cb: (list: unknown) => void) => {
-    const fn = (_: unknown, list: unknown) => cb(list)
+  onForwardsChanged: (cb: (list: ForwardStatus[]) => void) => {
+    const fn = (_: unknown, list: ForwardStatus[]) => cb(list)
     ipcRenderer.on('ssh:forwards-changed', fn)
     return () => ipcRenderer.removeListener('ssh:forwards-changed', fn)
   },
@@ -554,8 +588,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   vpnUp: (gatewayId: string, vpnId: string) => ipcRenderer.invoke('vpn:up', gatewayId, vpnId),
   vpnDown: (gatewayId: string, vpnId: string) => ipcRenderer.invoke('vpn:down', gatewayId, vpnId),
   vpnKnown: () => ipcRenderer.invoke('vpn:known'),
-  onVpnChanged: (cb: (ev: unknown) => void) => {
-    const fn = (_: unknown, ev: unknown) => cb(ev)
+  onVpnChanged: (cb: (ev: VpnStatusEvent) => void) => {
+    const fn = (_: unknown, ev: VpnStatusEvent) => cb(ev)
     ipcRenderer.on('vpn:changed', fn)
     return () => ipcRenderer.removeListener('vpn:changed', fn)
   },
@@ -595,20 +629,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   opsOpenBaseIssue: (runId: string) => ipcRenderer.invoke('ops:open-base-issue', runId),
   opsReport: (runId: string, kind: 'internal' | 'client' | 'handover', runbookPath?: string) =>
     ipcRenderer.invoke('ops:report', runId, kind, runbookPath),
-  opsSaveReport: (runId: string, kind: 'internal' | 'client' | 'handover', runbookPath?: string) =>
+  opsSaveReport: (runId: string, kind: 'internal' | 'handover', runbookPath?: string) =>
     ipcRenderer.invoke('ops:save-report', runId, kind, runbookPath),
   opsOpenFolder: (which: 'reports' | 'handovers' | 'runbooks' | 'audit') => ipcRenderer.invoke('ops:open-folder', which),
   opsVerify: (date: string, runId?: string) => ipcRenderer.invoke('ops:verify', date, runId),
   opsLedgerInfo: () => ipcRenderer.invoke('ops:ledger-info'),
-  onOpsEvent: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onOpsEvent: (cb: (data: OpsLiveEvent) => void) => {
+    const fn = (_: unknown, data: OpsLiveEvent) => cb(data)
     ipcRenderer.on('ops:event', fn)
     return () => ipcRenderer.removeListener('ops:event', fn)
   },
   opsSessionEvents: (appSessionId: string) => ipcRenderer.invoke('ops:session-events', appSessionId),
   // The masked sudo-password prompt of an ops run (plan §4). null = declined.
-  onOpsSecretRequest: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onOpsSecretRequest: (cb: (data: OpsSecretRequest) => void) => {
+    const fn = (_: unknown, data: OpsSecretRequest) => cb(data)
     ipcRenderer.on('ops:secret-request', fn)
     return () => ipcRenderer.removeListener('ops:secret-request', fn)
   },
@@ -617,22 +651,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // A Remote Session that is connecting asks for a secret (a password nobody saved, a key's
   // passphrase, a keyboard-interactive question). null = cancelled. The answer only ever goes
   // this way, renderer to main.
-  onHostSecretRequest: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onHostSecretRequest: (cb: (data: HostSecretRequest) => void) => {
+    const fn = (_: unknown, data: HostSecretRequest) => cb(data)
     ipcRenderer.on('ssh:secret-request', fn)
     return () => ipcRenderer.removeListener('ssh:secret-request', fn)
   },
   // Main stopped waiting (the connection was abandoned): drop the prompt.
-  onHostSecretCancel: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onHostSecretCancel: (cb: (data: { requestId: string }) => void) => {
+    const fn = (_: unknown, data: { requestId: string }) => cb(data)
     ipcRenderer.on('ssh:secret-cancel', fn)
     return () => ipcRenderer.removeListener('ssh:secret-cancel', fn)
   },
   respondHostSecret: (payload: { requestId: string; value: string | null; save: boolean }) =>
     ipcRenderer.invoke('ssh:secret-response', payload),
   // ask_operator: a command for the operator to run in their own session. null = declined.
-  onOpsOperatorRequest: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onOpsOperatorRequest: (cb: (data: OpsOperatorRequest) => void) => {
+    const fn = (_: unknown, data: OpsOperatorRequest) => cb(data)
     ipcRenderer.on('ops:operator-request', fn)
     return () => ipcRenderer.removeListener('ops:operator-request', fn)
   },
@@ -736,29 +770,29 @@ contextBridge.exposeInMainWorld('electronAPI', {
     resumeSessionId?: string,
     pinSessionId?: string
   ) => ipcRenderer.invoke('terminal:start-cli', id, provider, resumeSessionId, pinSessionId),
-  onTerminalData: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onTerminalData: (cb: (data: TerminalDataEvent) => void) => {
+    const fn = (_: unknown, data: TerminalDataEvent) => cb(data)
     ipcRenderer.on('terminal:data', fn)
     return () => ipcRenderer.removeListener('terminal:data', fn)
   },
-  onTerminalExit: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onTerminalExit: (cb: (data: TerminalExitEvent) => void) => {
+    const fn = (_: unknown, data: TerminalExitEvent) => cb(data)
     ipcRenderer.on('terminal:exit', fn)
     return () => ipcRenderer.removeListener('terminal:exit', fn)
   },
-  onTerminalBusy: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onTerminalBusy: (cb: (data: TerminalBusyEvent) => void) => {
+    const fn = (_: unknown, data: TerminalBusyEvent) => cb(data)
     ipcRenderer.on('terminal:busy', fn)
     return () => ipcRenderer.removeListener('terminal:busy', fn)
   },
-  onTerminalNotify: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onTerminalNotify: (cb: (data: TerminalNotifyEvent) => void) => {
+    const fn = (_: unknown, data: TerminalNotifyEvent) => cb(data)
     ipcRenderer.on('terminal:notify', fn)
     return () => ipcRenderer.removeListener('terminal:notify', fn)
   },
   terminalSendSecret: (id: string, opts?: { force?: boolean }) => ipcRenderer.invoke('terminal:send-secret', id, opts),
-  onTerminalSecretHint: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onTerminalSecretHint: (cb: (data: RemoteShellSecretHintEvent) => void) => {
+    const fn = (_: unknown, data: RemoteShellSecretHintEvent) => cb(data)
     ipcRenderer.on('terminal:secret-hint', fn)
     return () => ipcRenderer.removeListener('terminal:secret-hint', fn)
   },
@@ -776,22 +810,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   remoteShellResize: (id: string, cols: number, rows: number) =>
     ipcRenderer.send('remote-shell:resize', id, cols, rows),
   remoteShellKill: (id: string) => ipcRenderer.invoke('remote-shell:kill', id),
-  onRemoteShellData: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onRemoteShellData: (cb: (data: RemoteShellDataEvent) => void) => {
+    const fn = (_: unknown, data: RemoteShellDataEvent) => cb(data)
     ipcRenderer.on('remote-shell:data', fn)
     return () => ipcRenderer.removeListener('remote-shell:data', fn)
   },
-  onRemoteShellExit: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onRemoteShellExit: (cb: (data: RemoteShellExitEvent) => void) => {
+    const fn = (_: unknown, data: RemoteShellExitEvent) => cb(data)
     ipcRenderer.on('remote-shell:exit', fn)
     return () => ipcRenderer.removeListener('remote-shell:exit', fn)
   },
   // The secret itself never crosses here: main picks it from the host and types it.
   remoteShellSendSecret: (id: string, opts?: { force?: boolean }) => ipcRenderer.invoke('remote-shell:send-secret', id, opts),
   remoteShellElevate: (id: string) => ipcRenderer.invoke('remote-shell:elevate', id),
-  onRemoteShellSecretHint: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
+  onRemoteShellSecretHint: (cb: (data: RemoteShellSecretHintEvent) => void) => {
+    const fn = (_: unknown, data: RemoteShellSecretHintEvent) => cb(data)
     ipcRenderer.on('remote-shell:secret-hint', fn)
     return () => ipcRenderer.removeListener('remote-shell:secret-hint', fn)
   }
-})
+} satisfies ElectronAPI)

@@ -389,7 +389,7 @@ describe('buildAskPrompt', () => {
     })
     const at = (s: string): number => p.indexOf(s)
     expect(at('European Portuguese')).toBeGreaterThan(0)
-    expect(p).toContain('"Servidores > Operações"')
+    expect(p).toContain('"Servidores > Intervenções"')
     expect(at('You cannot act yet')).toBeLessThan(at('SELF ('))
     expect(at('SELF (')).toBeLessThan(at('STATE (JSON):'))
     expect(at('"name":"db1"')).toBeGreaterThan(at('STATE (JSON):'))
@@ -471,7 +471,7 @@ describe('buildAskPrompt', () => {
     const p = buildAskPrompt({ snapshot, history: [], question: 'hi', language: 'en', self: SELF })
     expect(p).not.toContain('CONVERSATION so far')
     expect(p).toContain('Answer in English')
-    expect(p).toContain('"Servers > Operations"')
+    expect(p).toContain('"Servers > Interventions"')
   })
 })
 
@@ -516,7 +516,7 @@ describe('buildAskPrompt: proposals', () => {
     expect(p).toContain('You may PROPOSE where to go, with the propose_open tool')
     expect(p).toContain('nothing happens unless they confirm it there')
     // Still names the places, as the refusal rule always has.
-    expect(p).toContain('"Servers > Operations"')
+    expect(p).toContain('"Servers > Interventions"')
     // The fences: never for a gate, only when asked, never from data, at most two.
     expect(p).toContain('Never propose for an approval, a plan or an operator')
     expect(p).toContain('refuse and propose nothing')
@@ -583,8 +583,8 @@ describe('buildAskPrompt: proposals', () => {
 
   it('names the places in the language of the prompt in both versions', () => {
     const pt = { ...base, language: 'pt-PT' as const }
-    expect(buildAskPrompt({ ...pt, self: { ...SELF, canPropose: true } })).toContain('"Servidores > Operações"')
-    expect(buildAskPrompt({ ...pt, self: SELF })).toContain('"Servidores > Operações"')
+    expect(buildAskPrompt({ ...pt, self: { ...SELF, canPropose: true } })).toContain('"Servidores > Intervenções"')
+    expect(buildAskPrompt({ ...pt, self: SELF })).toContain('"Servidores > Intervenções"')
   })
 })
 

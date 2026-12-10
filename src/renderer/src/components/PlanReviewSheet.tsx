@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { plural } from '../../../shared/i18n'
 import { useT } from '../i18n'
+import { useApprovalGuard } from '../hooks/useArmedAfter'
 import type { ApprovalRequest } from '../types'
 import { planChangesLine, planStepLabel, planTarget, planTotalsGroups, planTotalsWithout } from '../lib/ops-approval'
 import './PlanReviewSheet.css'
@@ -11,10 +12,6 @@ interface Props {
    *  without; only with `allow`, and only when any were skipped. */
   onDecide: (allow: boolean, skipSteps?: number[]) => void
 }
-
-// A plan can arrive while the operator is mid-keystroke in the terminal; an Enter typed a
-// moment before the plan appeared must not approve what they never saw.
-const ARM_DELAY_MS = 400
 
 /** Keys the plan's own buttons already act on natively, so the region's handler must not
  *  answer twice. */
@@ -40,18 +37,20 @@ export default function PlanReviewSheet({ request, onDecide }: Props) {
   skippedRef.current = skipped
   const approveRef = useRef<HTMLButtonElement>(null)
   const decidedRef = useRef(false)
-  const armedAtRef = useRef(Date.now() + ARM_DELAY_MS)
+  // A plan can arrive while the operator is mid-keystroke in the terminal; an Enter typed a
+  // moment before it appeared, or a held key, must not approve what they never saw.
+  const { armed, acceptAllow } = useApprovalGuard(request.approvalId)
 
   const decide = useCallback(
     (allow: boolean) => {
       if (decidedRef.current) return
       const skip = [...skippedRef.current].sort((a, b) => a - b)
-      if (allow && skip.length >= steps.length && steps.length > 0) return
+      if (allow && (!acceptAllow() || (skip.length >= steps.length && steps.length > 0))) return
       decidedRef.current = true
       if (allow && skip.length > 0) onDecide(true, skip)
       else onDecide(allow)
     },
-    [onDecide, steps.length]
+    [onDecide, steps.length, acceptAllow]
   )
 
   const toggleSkip = (i: number) =>
@@ -63,19 +62,21 @@ export default function PlanReviewSheet({ request, onDecide }: Props) {
     })
 
   // Land on Approve, so Enter means what the hint says and Tab reaches Reject next to it.
+  // The button is disabled while unarmed and cannot take focus, so land again once armed.
   useEffect(() => {
     approveRef.current?.focus()
-  }, [request.approvalId])
+  }, [request.approvalId, armed])
 
   const onKey = useCallback(
     (e: ReactKeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat) return
+      if (e.defaultPrevented) return
       if (e.key === 'Escape') {
+        if (e.repeat) return
         e.preventDefault()
         decide(false)
       } else if (e.key === 'Enter') {
-        // Too early: swallow it, including a focused button's native activation.
-        if (Date.now() < armedAtRef.current) {
+        // Too early or held down: swallow it, including a focused button's native activation.
+        if (!acceptAllow(e)) {
           e.preventDefault()
           return
         }
@@ -84,7 +85,7 @@ export default function PlanReviewSheet({ request, onDecide }: Props) {
         decide(true)
       }
     },
-    [decide]
+    [decide, acceptAllow]
   )
 
   const n = steps.length
@@ -170,7 +171,7 @@ export default function PlanReviewSheet({ request, onDecide }: Props) {
             type="button"
             className="plan-sheet-approve"
             ref={approveRef}
-            disabled={n > 0 && left === 0}
+            disabled={!armed || (n > 0 && left === 0)}
             onClick={() => decide(true)}
           >
             {skipped.size > 0 ? t('planner.review.approvePartial', { left, n }) : plural(t, 'planner.review.approve', n)}

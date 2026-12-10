@@ -18,6 +18,89 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.16.0',
+    date: '2026-12-07',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Interventions',
+        items: [
+          'When an intervention that changed something closes, Argos writes the client report on its own, as a file in the reports folder named <date>-<runId>-cliente.md. A read-only diagnosis, a run still open and a run interrupted at startup get none, and an existing file is never overwritten.',
+          'Interventions start the CLI with only the tools they need, and a CLI that cannot do that is refused with a clear sentence instead of being started.',
+          'Commands that reach the network, such as a TLS check or a name lookup, ask you first, even during a read-only diagnosis.',
+          'Secrets in a command (passwords, tokens, keys, credentials in URLs) are masked in the server’s syslog line and in the ledger. Both carry a short hash so the two records still match.',
+          'The scripts that read a database or the environment show the model only the shape of what they find: column names and a row count, whether a variable is set, queries without their values. Seeing the real values always asks you first, whatever the runbook says.',
+          'A masked database query reports its rows as a band (0, 1, 2 to 10, 11 to 100, more than 100) and a masked variable its length as a band; the exact values come only with an approved reveal.',
+          'A command you approved runs once: the sudo password is asked for only when sudo refused before running anything.',
+          'A command the agent proposes for you to run is checked as the command it really runs, through wrappers and shells, and one that hides what it runs is refused.',
+          'Passwords on the command line of more database, directory and registry clients are masked in the syslog line and in the ledger.',
+          'Allowing a command works the same on every approval surface: it waits a moment after the request appears and ignores a held key, while refusing is always immediate.',
+          'The ledger keeps a per-day manifest, reports interrupted writes, and refuses to run a command whose decision could not be recorded.',
+          'Files written to a server are safer: a new file appears only when complete, an existing one is written in place and keeps its owner, mode and SELinux label, a failed write names the backup to restore, and every SFTP call has a timeout and ends on Stop.',
+          'The Interventions start screen no longer logs in to every saved server when it opens. A server is checked when you choose it or press Check, and the result is remembered for a short time.',
+          'If Argos is closed, updated or quit while an intervention is running, it asks first; a confirmed quit ends the runs cleanly, and runs left open by a previous session are closed in the ledger as interrupted.'
+        ]
+      },
+      {
+        title: 'Servers',
+        items: [
+          'Server groups and the PROD marker are no longer experimental: group your servers per client and mark production ones.',
+          'Port forwards are no longer experimental: start a tunnel from a server’s session, and the ones set to start automatically open when it connects.',
+          'Container logs, live CPU and memory, and start, stop and restart (one container or a compose project) are no longer experimental.',
+          'A server whose key changed can now be dealt with in Argos: the dialog shows the trusted and the presented fingerprint side by side, refuses by default, and can replace the key. The SSH keys screen lists every trusted server key and can forget one.',
+          'A server’s SSH connection stays up while anything still uses it, such as an intervention running a command after you close the last Remote Session tab.',
+          'A failed SSH connection is explained in a sentence with a next step (refused, server not found, timeout, authentication, unreadable key and others).',
+        ]
+      },
+      {
+        title: 'Chats',
+        items: [
+          'The chat list can be used with the keyboard: arrow keys, Home and End move between chats, Enter opens, F2 renames and Delete deletes. Each row also states its state in words for screen readers.',
+          'Deleting a chat that is running or waiting on an approval asks first.',
+          'The command palette, deleting a chat and closing server tabs act on what is on screen now, and an approval already answered no longer comes back after a reload.',
+          'When the CLI a chat needs is not installed, the terminal names it and shows the command that installs it.',
+          'Antigravity asks before running its installer, showing the exact command, and remembers your answer if you agree.',
+          'Opening Home no longer piles up git processes or blank console windows on Windows.'
+        ]
+      },
+      {
+        title: 'Profile export',
+        items: [
+          'The export sheet asks who the file is for. A team file carries the servers and groups and the chats you tick, with no keys, secrets, credentials, accounts, settings or ledger, and needs no passphrase.',
+          'In a personal export the ledger now travels only inside the passphrase-protected part; without a passphrase it is left out, and the sheet says so.',
+          'Importing a file is stricter: settings are merged one by one, folders on network paths are refused and listed, and servers, server keys and chat ids the file could not have earned are left out and counted in the result.'
+        ]
+      },
+      {
+        title: 'Accessibility and language',
+        items: [
+          'Secondary text and, in the light theme, the status colours and the primary button now reach WCAG AA contrast in every palette, and keyboard focus is visible everywhere.',
+          'Each thing has one name across the app: Servers and Interventions in English, Servidores and Intervenções in Portuguese. Money, counts and file sizes follow the app’s language.',
+          'A planner, sprint, MCP or servers list that cannot be read now says so, with the cause and a retry, and Argos never saves over a file it could not read. A damaged sprint file is skipped and named while the others load.'
+        ]
+      },
+      {
+        title: 'Performance',
+        items: [
+          'Terminal output reaches the window in batches, so a busy terminal is smoother.',
+          'Chat syncing reuses an unchanged transcript and runs one pass at a time.',
+          'Usage shows the stored report with the time it was made, and only the refresh button starts a new sweep.',
+          'Background checks never wake a stopped WSL distro and do nothing while no window is on screen.'
+        ]
+      },
+      {
+        title: 'Linux and security',
+        items: [
+          'On Linux, Argos finds CLIs installed through your shell’s rc files (nvm, fnm, volta, asdf), even when started from a launcher or an AppImage.',
+          'Saved servers, credentials, keys and the ledger are stored with private file modes, and Linux without a keyring is reported as not encrypted, with the keyring to install.',
+          'Git, the agent CLIs and other programs Argos starts are resolved from PATH or System32 only, never from the current folder.',
+          'Sprint backfill and the standup run with only the forge’s read tools on every provider and in WSL. With Codex or Antigravity as the provider they run on Claude Code and say so, or are refused when that is not possible. The Planner’s assist, standup and backfill give up after a timeout.',
+          'Terminals on SSH servers ignore clipboard writes sent by the server.'
+        ]
+      }
+    ]
+  },
+  {
     version: '3.15.1',
     date: '2026-12-02',
     tag: 'latest',

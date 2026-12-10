@@ -5,16 +5,19 @@ import * as os from 'os'
 import type {
   ExportCandidate,
   ExportCandidates,
+  ExportMode,
   ExportRequest,
   ExportResult,
   ImportPreviewResult,
   ImportProjectPreview,
   ImportRequest,
   ImportResult,
-  ImportSkip
+  ImportSkip,
+  TeamRefusals
 } from '../shared/profile-transfer'
 import { PROFILE_FILE_EXTENSION } from '../shared/profile-transfer'
 import { t } from './i18n'
+import { plural } from '../shared/i18n'
 import { importLedgerDay } from './ops-audit'
 import { importedLedgerDate } from './ops-audit-pure'
 import { getAllProjects, getSources, type ClaudeSource } from './claude-data'
@@ -61,17 +64,38 @@ import {
   DEFAULT_ACCOUNT_ID,
   MAX_NAME_LENGTH,
   PROFILE_DIRS,
+  CLEAR_DIRS,
+  SEALED_DIRS,
+  BUNDLE_VERSION_SEALED,
+  BUNDLE_VERSION_TEAM,
+  bundleMode,
+  emptyTeamRefusals,
+  exportOptions,
+  mergeTeamGroups,
+  projectFileTravels,
+  screenTeamProfile,
+  teamHostsForMerge,
+  teamChatRecord,
+  teamLineRefusal,
+  teamRefusalTotal,
+  deriveSealKey,
+  sealItem,
+  openSealed,
+  type SealedLine,
   PROFILE_JSON_FILES,
   assistantDayKept,
   assistantDayRel,
   assistantPrefsAfterImport,
   assistantRel,
+  boundProfile,
   candidateKey,
+  chatRecordIdsOk,
   childDirInside,
   decryptSecrets,
   defaultExportName,
   encryptSecrets,
   fileEntry,
+  importedFolders,
   isRemoteChat,
   isTranscriptRel,
   makePathRemapper,
@@ -80,6 +104,7 @@ import {
   mergeAssistantFacts,
   mergeCompanionList,
   mergeHosts,
+  mergeImportedConfig,
   mergeStore,
   mergeTrust,
   openBundle,
@@ -95,6 +120,7 @@ import {
   type BundleLine,
   type ChatLine,
   type FileLine,
+  type HostAddressChange,
   type OpenedBundle,
   type PathRemapper,
   type ProfileLine,
@@ -289,6 +315,7 @@ export async function listExportCandidates(): Promise<ExportCandidates> {
   return {
     projects: candidates.map((c) => c.candidate),
     remoteChatCount: records.filter(isRemoteChat).length,
+    ledgerDays: (await ledgerDayFiles()).length,
     ...(assistant
       ? {
           assistant: {
@@ -341,7 +368,7 @@ async function readAssistantFiles(): Promise<Record<string, string> | null> {
 
 async function readProfileDirs(): Promise<Record<string, Record<string, string>>> {
   const dirs: Record<string, Record<string, string>> = {}
-  for (const name of PROFILE_DIRS) {
+  for (const name of CLEAR_DIRS) {
     const root = path.join(userData(), name)
     const files: Record<string, string> = {}
     for (const f of await walkFiles(root, 3)) {
@@ -355,6 +382,12 @@ async function readProfileDirs(): Promise<Record<string, Record<string, string>>
     dirs[name] = files
   }
   return dirs
+}
+
+/** The ledger's day files (including days imported earlier), by path; the manifest and anything
+ *  else in the folder stays. */
+async function ledgerDayFiles(): Promise<WalkedFile[]> {
+  return (await walkFiles(path.join(userData(), 'ops-audit'), 3)).filter((f) => importedLedgerDate(f.rel))
 }
 
 function defaultAccountIdOf(json: unknown): string {
@@ -375,6 +408,11 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
   const partial = `${target}.partial`
   let writer: BundleWriter | null = null
 
+  // A team file is decided here once: no passphrase, no assistant data, and its profile line
+  // goes through screenTeamProfile below.
+  const opts = exportOptions(req)
+  const team = opts.mode === 'team'
+
   try {
     // Profile JSON, parsed.
     const json: Record<string, unknown> = {}
@@ -385,7 +423,7 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
     }
     const dirs = await readProfileDirs()
     // Argos's conversations and facts: only when ticked, and only while it is on.
-    if (req.includeAssistant === true) {
+    if (opts.includeAssistant) {
       const assistant = await readAssistantFiles()
       if (assistant && Object.keys(assistant).length) dirs[ASSISTANT_DIR] = assistant
     }
@@ -398,7 +436,7 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
     const credsRead = readCredentialsWithSecrets()
     if (!credsRead.ok) console.warn(`[profile] ssh credentials unreadable, exported without them: ${credsRead.error}`)
     const { hosts: credentials, secrets: credentialSecrets } = splitHostSecrets(credsRead.ok ? credsRead.hosts : [])
-    const passphrase = req.passphrase ?? ''
+    const passphrase = opts.passphrase
     let secrets: ProfileLine['secrets']
     if (passphrase) {
       const payload: SecretsPayload = { ssh: sshSecrets, sshCredentials: credentialSecrets }
@@ -407,41 +445,64 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
       secrets = await encryptSecrets(payload, passphrase)
     }
 
-    const wanted = new Set(req.projects)
+    // Client data (the ops ledger) travels only sealed under the key the secrets use; without a
+    // passphrase it stays behind, and the result says so.
+    const ledgerFiles = team ? [] : await ledgerDayFiles()
+    const sealKey = passphrase && secrets && ledgerFiles.length ? await deriveSealKey(passphrase, secrets.salt) : null
+
+    const wanted = new Set(opts.projects)
     const candidates = (await collectCandidates(false)).filter((c) => wanted.has(c.candidate.key))
     const records = selectChats(
       await readChatRecords(),
       candidates.map((c) => ({ sourceId: c.candidate.sourceId, kind: c.candidate.kind, realPath: c.candidate.realPath })),
       {
-        includeRemote: req.includeRemoteChats,
+        includeRemote: opts.includeRemoteChats,
         windows: isWindows,
         claudeAccountId: defaultAccountIdOf(json['accounts.json']),
         codexAccountId: defaultAccountIdOf(isPlainObject(json['provider-accounts.json']) ? json['provider-accounts.json'].codex : undefined)
       }
     )
 
-    writer = new BundleWriter(fs.createWriteStream(partial))
-    const header: BundleHeader = {
-      format: BUNDLE_FORMAT,
-      version: BUNDLE_VERSION,
-      createdAt: Date.now(),
-      appVersion: app.getVersion(),
-      platform: process.platform,
-      home: os.homedir(),
-      userData: userData()
-    }
-    await writer.write(header)
-    await writer.write({
+    const full: ProfileLine = {
       type: 'profile',
       json,
       dirs,
       sshHosts: hosts as Record<string, unknown>[],
       sshCredentials: credentials as Record<string, unknown>[],
       ...(secrets ? { secrets } : {})
-    })
+    }
+    const profileLine = team ? screenTeamProfile(full).profile : full
+
+    writer = new BundleWriter(fs.createWriteStream(partial))
+    const header: BundleHeader = {
+      format: BUNDLE_FORMAT,
+      version: team ? BUNDLE_VERSION_TEAM : sealKey ? BUNDLE_VERSION_SEALED : BUNDLE_VERSION,
+      createdAt: Date.now(),
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      home: os.homedir(),
+      userData: userData(),
+      ...(team ? { mode: 'team' as const } : {})
+    }
+    await writer.write(header)
+    await writer.write(profileLine)
+
+    // The ledger, one sealed line per day file, read and sealed one at a time.
+    if (sealKey) {
+      for (const f of ledgerFiles) {
+        let text: string
+        try {
+          text = await fs.promises.readFile(f.abs, 'utf8')
+        } catch {
+          continue // unreadable (locked): left behind
+        }
+        await writer.write(sealItem(sealKey, { dir: SEALED_DIRS[0], rel: f.rel, text }))
+      }
+    }
 
     // Chat records of those projects (plus remote ones if asked), with archived transcripts.
-    for (const record of records) {
+    for (const found of records) {
+      const record = team ? teamChatRecord(found).record : found
       const chat: ChatLine = { type: 'chat', record }
       const md = typeof record.archivedTranscript === 'string' ? path.resolve(record.archivedTranscript) : ''
       const rel = md ? path.relative(chatExportsDir(), md) : ''
@@ -474,6 +535,7 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
     }
     for (const [index, c] of candidates.entries()) {
       const pf = await projectFiles(c.source, c.encodedDir)
+      pf.files = pf.files.filter((f) => projectFileTravels(opts.mode, f.rel, c.candidate.provider))
       const projectTranscripts = pf.files.filter((f) => isTranscriptRel(f.rel, c.candidate.provider)).length
       transcripts += projectTranscripts
       const names = pf.sessionIds?.length ? pickThreadNames(await codexNames(c), pf.sessionIds) : undefined
@@ -515,9 +577,11 @@ export async function exportProfile(win: BrowserWindow | null, req: ExportReques
         projects: candidates.length,
         transcripts,
         chats: records.length,
-        sprints: Object.keys(dirs.sprints ?? {}).length,
-        servers: hosts.length,
-        secrets: !!secrets
+        sprints: Object.keys(profileLine.dirs.sprints ?? {}).length,
+        servers: profileLine.sshHosts.length,
+        secrets: !!profileLine.secrets,
+        ledger: !ledgerFiles.length ? 'none' : sealKey ? 'sealed' : 'left-out',
+        mode: opts.mode
       }
     }
   } catch (e) {
@@ -537,11 +601,17 @@ function bundleErrorText(e: unknown, file: string): string {
   return t('main.profile.error.read', { path: file, error: errMsg(e) })
 }
 
-/** Open a bundle and read through its profile line, which always comes first. */
+/** Open a bundle and read through its profile line, which always comes first. Its lists are
+ *  capped (boundProfile); `overLimit` counts what the caps left out. A team file's profile
+ *  line is screened here, for the preview and the import alike, so neither ever sees what a
+ *  team file must not carry; `teamRefused` counts it. */
 async function openForImport(
   file: string,
   skipFiles: boolean
-): Promise<{ ok: true; opened: OpenedBundle; profile: ProfileLine } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; opened: OpenedBundle; profile: ProfileLine; overLimit: number; mode: ExportMode; teamRefused: TeamRefusals }
+  | { ok: false; error: string }
+> {
   try {
     await fs.promises.access(file, fs.constants.R_OK)
   } catch (e) {
@@ -552,7 +622,13 @@ async function openForImport(
     opened = await openBundle(fs.createReadStream(file), { skipFiles })
     const first = await opened.lines.next()
     if (first.done || !first.value || first.value.type !== 'profile') throw new BundleError('corrupt')
-    return { ok: true, opened, profile: first.value }
+    const { profile: bounded, refused } = boundProfile(first.value)
+    const mode = bundleMode(opened.header)
+    if (mode === 'team') {
+      const screened = screenTeamProfile(bounded)
+      return { ok: true, opened, profile: screened.profile, overLimit: refused, mode, teamRefused: screened.refused }
+    }
+    return { ok: true, opened, profile: bounded, overLimit: refused, mode, teamRefused: emptyTeamRefusals() }
   } catch (e) {
     await opened?.lines.return(undefined).catch(() => undefined)
     return { ok: false, error: bundleErrorText(e, file) }
@@ -581,6 +657,17 @@ interface ImportContext {
   codexGroup: AccountGroupLike | undefined
   wslDirs: Map<string, Promise<string | null>>
   distros: Promise<Set<string>> | null
+  /** What opens the sealed lines; null when no passphrase was given. Set by applyImport. */
+  sealKey: Buffer | null
+  /** The archive's file name, noted in the ledger's import manifest. */
+  archive: string
+  /** Sealed lines left unopened for want of the key, and ones that failed to authenticate. */
+  sealedNoKey: number
+  sealedBad: number
+  /** 'team': the team rules apply to every line (see openForImport and applyLine). */
+  mode: ExportMode
+  /** What a team file carried and was refused, counted as the import goes. */
+  teamRefused: TeamRefusals
 }
 
 const safeAccountGroup = (raw: unknown): AccountGroupLike | undefined => {
@@ -622,6 +709,7 @@ async function wslCodexHome(ctx: ImportContext, distro: string): Promise<string 
 }
 
 async function planProfile(header: BundleHeader, profile: ProfileLine): Promise<ImportContext> {
+  const mode = bundleMode(header)
   const crossPlatform = header.platform !== process.platform
   const remap = makePathRemapper(
     crossPlatform
@@ -665,7 +753,13 @@ async function planProfile(header: BundleHeader, profile: ProfileLine): Promise<
     providerCreated,
     codexGroup: safeAccountGroup(providerAccounts.codex),
     wslDirs: new Map(),
-    distros: null
+    distros: null,
+    sealKey: null,
+    archive: '',
+    sealedNoKey: 0,
+    sealedBad: 0,
+    mode,
+    teamRefused: emptyTeamRefusals()
   }
 }
 
@@ -748,13 +842,18 @@ export async function previewImport(win: BrowserWindow | null): Promise<ImportPr
   const { opened, profile } = open
   try {
     const ctx = await planProfile(opened.header, profile)
+    const teamRefused = { ...open.teamRefused }
     let chats = 0
+    let sealedLines = 0
     const projects: ImportProjectPreview[] = []
     // Read to the end: counts the chats and proves the file is whole. File lines are
     // skipped unparsed, so this keeps metadata only.
     for await (const line of opened.lines) {
       if (!line) continue
-      if (line.type === 'chat') chats++
+      const refusal = open.mode === 'team' ? teamLineRefusal(line) : null
+      if (refusal) teamRefused[refusal]++
+      else if (line.type === 'chat') chats++
+      else if (line.type === 'sealed') sealedLines++
       else if (line.type === 'project') projects.push((await planProject(ctx, line)).preview)
     }
     const accountNames: string[] = []
@@ -778,13 +877,27 @@ export async function previewImport(win: BrowserWindow | null): Promise<ImportPr
         servers: profile.sshHosts.length,
         accounts: accountNames,
         hasSecrets: !!profile.secrets,
-        ...assistantPreview(profile)
+        ...ledgerPreview(profile, sealedLines),
+        ...assistantPreview(profile),
+        // As applyProfile takes them: remapped to this machine's home first.
+        folders: importedFolders(ctx.remap.deep(profile.json['config.json'])),
+        mode: open.mode,
+        ...(open.mode === 'team' ? { teamRefused } : {})
       }
     }
   } catch (e) {
     await opened.lines.return(undefined).catch(() => undefined)
     return { ok: false, error: e instanceof BundleError ? bundleErrorText(e, file) : t('main.profile.error.import', { error: errMsg(e) }) }
   }
+}
+
+/** The ops ledger the bundle carries: sealed lines (version 3), or day files in the clear
+ *  (an older build's export). Absent when it carries none. */
+function ledgerPreview(profile: ProfileLine, sealedLines: number): { ledger?: { days: number; sealed: boolean } } {
+  if (sealedLines) return { ledger: { days: sealedLines, sealed: true } }
+  const files = profile.dirs['ops-audit']
+  const days = isPlainObject(files) ? Object.keys(files).filter((rel) => importedLedgerDate(rel)).length : 0
+  return days ? { ledger: { days, sealed: false } } : {}
 }
 
 /** What of Argos's data the bundle carries, for the preview; nothing when it carries none. */
@@ -844,14 +957,20 @@ async function applyProfile(
   ctx: ImportContext,
   secrets: SecretsPayload | null,
   importedHosts: Imported[],
-  importedCredentials: Imported[]
+  importedCredentials: Imported[],
+  skipped: ImportSkip[]
 ): Promise<void> {
   const { remap } = ctx
   const pj = ctx.profile.json
   const ud = userData()
 
-  // config.json: replaced.
-  if (isPlainObject(pj['config.json'])) await writeJsonAtomic(path.join(ud, 'config.json'), remap.deep(pj['config.json']))
+  // config.json: the settings that travel replace this machine's; a network folder does not.
+  if (isPlainObject(pj['config.json'])) {
+    const local = await readJson(path.join(ud, 'config.json'))
+    const { config, refused } = mergeImportedConfig(isPlainObject(local) ? local : {}, remap.deep(pj['config.json']))
+    await writeJsonAtomic(path.join(ud, 'config.json'), config)
+    for (const f of refused) skipped.push({ name: f.path, reason: t('main.profile.folderRefused') })
+  }
 
   // store.json: key-wise merge.
   if (isPlainObject(pj['store.json'])) {
@@ -873,7 +992,9 @@ async function applyProfile(
   if (isPlainObject(pj['auth-state.json'])) await writeJsonAtomic(path.join(ud, 'auth-state.json'), pj['auth-state.json'])
   if (isPlainObject(pj['ssh-trust.json'])) {
     const local = await readJson(path.join(ud, 'ssh-trust.json'))
-    await writeJsonAtomic(path.join(ud, 'ssh-trust.json'), mergeTrust(isPlainObject(local) ? local : {}, pj['ssh-trust.json']))
+    const { trust, refused } = mergeTrust(isPlainObject(local) ? local : {}, pj['ssh-trust.json'])
+    await writeJsonAtomic(path.join(ud, 'ssh-trust.json'), trust)
+    if (refused) skipped.push({ name: 'ssh-trust.json', reason: plural(t, 'main.profile.hostKeysRefused', refused) })
   }
 
   // Shared credentials first, so the servers that link them never point at a missing one;
@@ -890,7 +1011,9 @@ async function applyProfile(
   // in a group is a path to remap.
   const importedGroups = groupsFromFile(pj['ssh-groups.json'])
   if (importedGroups.length) {
-    const res = updateGroupsWith((local) => mergeGroups(local, importedGroups))
+    const res = updateGroupsWith((local) =>
+      ctx.mode === 'team' ? mergeTeamGroups(local, importedGroups) : mergeGroups(local, importedGroups)
+    )
     if (!res.ok) throw new Error(res.error)
   }
   if (importedHosts.length) {
@@ -898,8 +1021,17 @@ async function applyProfile(
       const host = remap.deep(h) as unknown as StoredSshHost
       return withRestoredSecrets(host, secrets?.ssh[host.id])
     })
-    const res = updateHostsWith((local) => mergeHosts(local, incoming))
+    let changes: HostAddressChange[] = []
+    const res = updateHostsWith((local) => {
+      changes = []
+      // A team file never brings a login nor takes one from here (teamHostsForMerge).
+      const entries = ctx.mode === 'team' ? teamHostsForMerge(local, incoming as unknown as Record<string, unknown>[]) : incoming
+      return mergeHosts(local, entries, changes)
+    })
     if (!res.ok) throw new Error(res.error)
+    for (const c of changes) {
+      skipped.push({ name: c.name, reason: t(c.kept === 'secrets-dropped' ? 'main.profile.hostSecretsDropped' : 'main.profile.hostAddressKept') })
+    }
   }
   if (secrets?.apiKey) setApiKey(secrets.apiKey)
 }
@@ -945,19 +1077,38 @@ async function applyProfileDirs(ctx: ImportContext, skipped: ImportSkip[], archi
  * that differs from it is reported. Anything that is not a day file stays behind.
  */
 async function applyLedger(files: Record<string, unknown>, skipped: ImportSkip[], archive: string): Promise<void> {
-  const dir = path.join(userData(), 'ops-audit')
   for (const [rel, text] of Object.entries(files)) {
-    const safe = safeRel(rel)
-    if (!safe || typeof text !== 'string') continue
-    const date = importedLedgerDate(safe)
-    if (!date) continue
-    try {
-      const r = await importLedgerDay(dir, date, text, archive)
-      if (r === 'conflict') skipped.push({ name: `ops-audit/${safe}`, reason: t('main.profile.ledgerDayExists', { date }) })
-    } catch (e) {
-      skipped.push({ name: `ops-audit/${safe}`, reason: errMsg(e) })
-    }
+    if (typeof text === 'string') await applyLedgerFile(rel, text, skipped, archive)
   }
+}
+
+async function applyLedgerFile(rel: string, text: string, skipped: ImportSkip[], archive: string): Promise<void> {
+  const safe = safeRel(rel)
+  if (!safe) return
+  const date = importedLedgerDate(safe)
+  if (!date) return
+  try {
+    const r = await importLedgerDay(path.join(userData(), 'ops-audit'), date, text, archive)
+    if (r === 'conflict') skipped.push({ name: `ops-audit/${safe}`, reason: t('main.profile.ledgerDayExists', { date }) })
+  } catch (e) {
+    skipped.push({ name: `ops-audit/${safe}`, reason: errMsg(e) })
+  }
+}
+
+/** One sealed line: opened with the passphrase's key and written as a ledger day. Without the
+ *  key, or when the line does not authenticate, nothing is written and it is counted for the
+ *  one report applyImport adds. */
+async function applySealed(ctx: ImportContext, line: SealedLine, skipped: ImportSkip[]): Promise<void> {
+  if (!ctx.sealKey) {
+    ctx.sealedNoKey++
+    return
+  }
+  const item = openSealed(ctx.sealKey, line)
+  if (!item) {
+    ctx.sealedBad++
+    return
+  }
+  if (item.dir === 'ops-audit') await applyLedgerFile(item.rel, item.text, skipped, ctx.archive)
 }
 
 /** Companion todos and notes: merged by id, the ones already here win. */
@@ -1053,10 +1204,11 @@ async function applyAssistant(ctx: ImportContext, skipped: ImportSkip[]): Promis
   }
 }
 
-/** One chat record (and its archived transcript): add-only by id. */
-async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<void> {
+/** One chat record (and its archived transcript): add-only by id. False when it is refused
+ *  for an id of a shape Argos never writes (chatRecordIdsOk). */
+async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<boolean> {
   const record = chat.record
-  if (typeof record.id !== 'string' || !CHAT_ID.test(record.id)) return
+  if (!chatRecordIdsOk(record)) return false
   const next = ctx.remap.deep(record)
   const mdName = chat.archivedMd ? safeMdName(chat.archivedMd.name) : null
   if (mdName && chat.archivedMd && typeof chat.archivedMd.text === 'string') {
@@ -1065,6 +1217,7 @@ async function applyChat(ctx: ImportContext, chat: ChatLine): Promise<void> {
     next.archivedTranscript = mdPath
   }
   await writeIfAbsent(path.join(sessionsDir(), `${record.id}.json`), JSON.stringify(next, null, 2))
+  return true
 }
 
 interface ProjectState {
@@ -1089,8 +1242,10 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
   const { opened, profile } = open
   const close = (): Promise<unknown> => opened.lines.return(undefined).catch(() => undefined)
 
+  // A team file's profile line has no envelope left (openForImport), so a passphrase is never
+  // tried on it; the check on the mode says so outright.
   let secrets: SecretsPayload | null = null
-  if (profile.secrets && req.passphrase) {
+  if (open.mode !== 'team' && profile.secrets && req.passphrase) {
     secrets = await decryptSecrets(profile.secrets, req.passphrase)
     if (!secrets) {
       await close()
@@ -1133,9 +1288,14 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
   }
 
   const skipped: ImportSkip[] = []
+  if (open.overLimit) skipped.push({ name: path.basename(req.path), reason: plural(t, 'main.profile.overLimit', open.overLimit) })
   try {
     const ctx = await planProfile(opened.header, profile)
-    await applyProfile(ctx, secrets, importedHosts, importedCredentials)
+    ctx.archive = path.basename(req.path)
+    ctx.teamRefused = { ...open.teamRefused }
+    // The key is the secrets envelope's: with it open, the passphrase is right.
+    if (open.mode !== 'team' && profile.secrets && req.passphrase && secrets) ctx.sealKey = await deriveSealKey(req.passphrase, profile.secrets.salt)
+    await applyProfile(ctx, secrets, importedHosts, importedCredentials, skipped)
     await applyProfileDirs(ctx, skipped, path.basename(req.path))
     await applyAssistant(ctx, skipped)
 
@@ -1145,6 +1305,9 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
       await applyLine(ctx, line, projects, skipped)
     }
     await applyThreadNames(projects)
+    if (ctx.sealedNoKey) skipped.push({ name: 'ops-audit', reason: plural(t, 'main.profile.ledgerSealedNoKey', ctx.sealedNoKey) })
+    if (ctx.sealedBad) skipped.push({ name: 'ops-audit', reason: plural(t, 'main.profile.ledgerSealedBad', ctx.sealedBad) })
+    if (ctx.mode === 'team') reportTeamRefusals(ctx.teamRefused, skipped)
     reloadAfterImport()
     return { ok: true, backupDir, skipped }
   } catch (e) {
@@ -1158,11 +1321,25 @@ export async function applyImport(req: ImportRequest): Promise<ImportResult> {
 }
 
 async function applyLine(ctx: ImportContext, line: BundleLine, projects: Map<number, ProjectState>, skipped: ImportSkip[]): Promise<void> {
+  const refusal = ctx.mode === 'team' ? teamLineRefusal(line) : null
+  if (refusal) {
+    ctx.teamRefused[refusal]++
+    return
+  }
+  if (line.type === 'sealed') {
+    await applySealed(ctx, line, skipped)
+    return
+  }
+  if (line.type === 'chat' && ctx.mode === 'team') {
+    const screened = teamChatRecord(line.record)
+    if (screened.hadAccount) ctx.teamRefused.accounts++
+    line = { ...line, record: screened.record }
+  }
   if (line.type === 'chat') {
+    const name = typeof line.record.name === 'string' && line.record.name ? line.record.name : String(line.record.id)
     try {
-      await applyChat(ctx, line)
+      if (!(await applyChat(ctx, line))) skipped.push({ name, reason: t('main.profile.chatIdRefused') })
     } catch (e) {
-      const name = typeof line.record.name === 'string' && line.record.name ? line.record.name : String(line.record.id)
       skipped.push({ name, reason: errMsg(e) })
     }
     return
@@ -1183,6 +1360,10 @@ async function applyLine(ctx: ImportContext, line: BundleLine, projects: Map<num
   if (!state || !dest) return
   const safe = safeRel(line.rel)
   if (!safe) return
+  if (!projectFileTravels(ctx.mode, safe, state.plan.line.provider)) {
+    ctx.teamRefused.other++
+    return
+  }
   const root = dest.kind === 'claude' ? dest.dir : dest.home
   try {
     await writeIfAbsent(path.join(root, ...safe.split('/')), fileData(line, state.plan.remapText ? ctx.remap.text : null))
@@ -1219,6 +1400,15 @@ async function applyThreadNames(projects: Map<number, ProjectState>): Promise<vo
     } catch (e) {
       console.warn(`[profile] codex thread names not imported into ${home}: ${errMsg(e)}`)
     }
+  }
+}
+
+/** One line per kind a team file carried and the import refused, in the order the sheet lists them. */
+function reportTeamRefusals(r: TeamRefusals, skipped: ImportSkip[]): void {
+  if (!teamRefusalTotal(r)) return
+  const kinds: (keyof TeamRefusals)[] = ['hostKeys', 'secrets', 'credentials', 'ledger', 'accounts', 'settings', 'other']
+  for (const k of kinds) {
+    if (r[k]) skipped.push({ name: t('main.profile.team.fileName'), reason: plural(t, `main.profile.team.refused.${k}`, r[k]) })
   }
 }
 

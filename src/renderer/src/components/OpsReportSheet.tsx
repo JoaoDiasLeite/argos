@@ -5,7 +5,6 @@ import { useLanguage, useT } from '../i18n'
 import { foldOpsEvents, touchedHosts, type OpsRun } from '../lib/ops-timeline'
 import Markdown from './Markdown'
 import Sheet from './Sheet'
-import type { OpsReportKind } from '../types'
 import './OpsReportSheet.css'
 
 interface Props {
@@ -13,15 +12,21 @@ interface Props {
   /** The run's ops session (its terminal id). Without it the sheet shows only the
    *  rendered report, not the tiles, plan and calls read from the ledger. */
   appSessionId?: string
-  /** The runbook folder, for the host roles only; without it the client report shows
-   *  hosts as [servidor]. Nothing is written under it: saves go to the settings folders. */
+  /** The runbook folder, for the host roles only. Nothing is written under it: saves go
+   *  to the settings folders. */
   runbookPath?: string
   onClose: () => void
 }
 
-type Kind = OpsReportKind
-/** `imported`: the run's day came from a profile archive, so its chain cannot prove its origin. */
-type Verified = { ok: true; imported: boolean } | { ok: false; brokenAt?: number; reason: string } | null
+/**
+ * `imported`: the run's day came from a profile archive, so its chain cannot prove its origin.
+ * `interrupted`: lines a torn write left, the chain still verified. `manifest`: the chain held
+ * but the day is not what the manifest recorded (entries lost or changed).
+ */
+type Verified =
+  | { ok: true; imported: boolean; interrupted?: number[] }
+  | { ok: false; brokenAt?: number; reason: string; manifest?: unknown }
+  | null
 
 const clock = (iso?: string, seconds = false, locale?: string): string => {
   if (!iso) return ''
@@ -55,17 +60,14 @@ function hostLine(run: OpsRun, t: TFunction): string {
 
 /**
  * The run report as a document (docs/INTERVENTIONS_PLAN.md §4, board E2): a sheet from the
- * right over the terminal showing the handover, Copy, and a save that writes
- * a new file in the reports folder (the handovers folder for a handover), both set in Settings. The internal view leads with what the ledger says (tiles, plan,
- * calls), the full rendered report one toggle below; the client view is that report's
- * client rendering as it would be sent. Nothing here is sent anywhere.
+ * right over the terminal showing the handover, Copy, and a save that writes a new file in
+ * the handovers folder set in Settings. Only the handover is shown: the client report is
+ * left in the reports folder by main when an intervention closes, for a skill to convert
+ * outside the app. Nothing here is sent anywhere.
  */
 export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClose }: Props) {
   const t = useT()
   const { locale } = useLanguage()
-  // Only the handover is shown: the internal and client views were dropped from the sheet
-  // (2026-11-03). main still renders them, for the reports a skill reads off disk.
-  const kind: Kind = 'handover'
   const [loading, setLoading] = useState(true)
   const [markdown, setMarkdown] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
@@ -97,7 +99,7 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
     setError('')
     setSaved(null)
     window.electronAPI
-      .opsReport(runId, kind, runbookPath)
+      .opsReport(runId, 'handover', runbookPath)
       .then((r) => {
         if (cancelled) return
         if (r.ok) {
@@ -118,14 +120,14 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
     return () => {
       cancelled = true
     }
-  }, [runId, kind, runbookPath])
+  }, [runId, runbookPath])
 
   useEffect(() => {
     if (!ledgerDay) return
     let cancelled = false
     window.electronAPI
       .opsVerify(ledgerDay, runId)
-      .then((v) => !cancelled && setVerified(v.ok ? { ok: true, imported: v.imported !== undefined } : v))
+      .then((v) => !cancelled && setVerified(v.ok ? { ok: true, imported: v.imported !== undefined, ...(v.interrupted ? { interrupted: v.interrupted } : {}) } : v))
       .catch(() => !cancelled && setVerified(null))
     return () => {
       cancelled = true
@@ -146,7 +148,7 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
   const save = async () => {
     setSaving(true)
     try {
-      setSaved(await window.electronAPI.opsSaveReport(runId, kind, runbookPath))
+      setSaved(await window.electronAPI.opsSaveReport(runId, 'handover', runbookPath))
     } catch (e) {
       setSaved({ ok: false, error: String(e) })
     } finally {
@@ -174,7 +176,7 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
         className="ops-rs-btn primary"
         onClick={save}
         disabled={loading || !markdown || saving}
-        title={dirs ? t('ops.report.saveTitle', { path: kind === 'handover' ? dirs.handoversDir : dirs.reportsDir }) : undefined}
+        title={dirs ? t('ops.report.saveTitle', { path: dirs.handoversDir }) : undefined}
       >
         {saving ? t('ops.report.saving') : t('ops.report.save')}
       </button>
@@ -195,7 +197,7 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
                     <button
                       type="button"
                       className="ops-rs-link"
-                      onClick={() => void window.electronAPI.opsOpenFolder(kind === 'handover' ? 'handovers' : 'reports')}
+                      onClick={() => void window.electronAPI.opsOpenFolder('handovers')}
                     >
                       {t('ops.report.openFolder')}
                     </button>
@@ -245,11 +247,23 @@ export default function OpsReportSheet({ runId, appSessionId, runbookPath, onClo
                 · {t('ops.report.policy')} <code>{run.policySha256.slice(0, 8)}</code>
               </>
             )}
-            {verified?.ok && ` · ${t(verified.imported ? 'ops.report.chainImported' : 'ops.report.chainVerified')}`}
+            {verified?.ok &&
+              ` · ${
+                verified.imported
+                  ? t('ops.report.chainImported')
+                  : verified.interrupted?.length
+                    ? t('ops.report.chainInterrupted', { lines: verified.interrupted.join(', ') })
+                    : t('ops.report.chainVerified')
+              }`}
             {verified && !verified.ok && (
               <span className="ops-rs-broken" title={verified.reason}>
                 {' '}
-                · {verified.brokenAt != null ? t('ops.report.chainBrokenAt', { line: verified.brokenAt }) : t('ops.report.chainBroken')}
+                ·{' '}
+                {verified.manifest
+                  ? t('ops.report.manifestBroken')
+                  : verified.brokenAt != null
+                    ? t('ops.report.chainBrokenAt', { line: verified.brokenAt })
+                    : t('ops.report.chainBroken')}
               </span>
             )}
           </div>

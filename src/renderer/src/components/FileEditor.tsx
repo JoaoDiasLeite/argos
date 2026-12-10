@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 // fraction of the full bundle. Anything unmapped falls back to plaintext (see detectLanguage).
 import hljs from 'highlight.js/lib/common'
 import Sheet from './Sheet'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
+import { formatBytes } from '../lib/number-format-pure'
 import { IS_DARWIN } from '../lib/platform'
 import { modLabel } from '../lib/shortcuts'
 import './FileEditor.css'
@@ -96,17 +97,12 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
-}
-
 /** Modal editor for a remote/local file: line numbers, syntax highlighting, find & replace.
  *  Highlighting is a `<pre>` painted *under* a transparent textarea, so native editing,
  *  selection, IME and undo all keep working. */
 export default function FileEditor({ filePath, onClose, read, write, onDownload }: Props) {
   const t = useT()
+  const { locale } = useLanguage()
   const [content, setContent] = useState('')
   const [original, setOriginal] = useState('')
   const [loading, setLoading] = useState(true)
@@ -776,7 +772,7 @@ export default function FileEditor({ filePath, onClose, read, write, onDownload 
               {caret.selLen > 0 && <span>{t('editor.file.selected', { n: caret.selLen })}</span>}
               <span className="file-editor-status-spacer" />
               <span>{language}</span>
-              <span>{formatBytes(size)}</span>
+              <span>{formatBytes(size, locale)}</span>
               {dirty && <span className="file-editor-modified">{t('editor.file.modified')}</span>}
             </div>
           </>

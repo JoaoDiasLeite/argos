@@ -526,6 +526,84 @@ describe('classify — 4. script', () => {
   })
 })
 
+describe('classify — 4. script reveal (a fixed rule of the gate)', () => {
+  const masks = (over: Partial<OpsPolicy['scripts'][number]> = {}, policy: Partial<OpsPolicy> = {}): OpsPolicy =>
+    fixture({
+      scripts: [{ name: 'q.sh', sha256: SHA, hosts: ['web'], class: 'read', reveal: true, args: { max: 2, pattern: '^[A-Za-z0-9_= ]+$' }, ...over }],
+      ...policy
+    })
+  const q = (args: string[], reveal?: unknown): OpsToolInput =>
+    ({ tool: 'script', hostId: WEB.id, name: 'q.sh', args, ...(reveal !== undefined ? { reveal } : {}) }) as OpsToolInput
+
+  it('runs a masking script on its own without reveal, and marks nothing', () => {
+    const r = classify(q(['smile']), masks(), WEB, ['web'])
+    expect(r.decision).toBe('allow')
+    expect(r.reveal).toBeUndefined()
+  })
+  it('asks the operator for a reveal, whatever the script approval says', () => {
+    for (const approval of [undefined, 'auto', 'ask'] as const) {
+      const r = classify(q(['smile'], true), masks(approval ? { approval } : {}), WEB, ['web'])
+      expect(r).toMatchObject({ decision: 'ask', reveal: true, argv: ['q.sh', 'smile'], scriptSha256: SHA })
+      expect(r.reason).toContain('real client data')
+    }
+  })
+  it('asks for a reveal under a non-strict runbook and for a mutate script that may run on its own', () => {
+    expect(classify(q(['smile'], true), masks({}, { strict: false }), WEB, ['web']).decision).toBe('ask')
+    expect(classify(q(['smile'], true), masks({ class: 'mutate', approval: 'auto' }), WEB, ['web']).decision).toBe('ask')
+  })
+  it('treats reveal false as no reveal', () => {
+    expect(classify(q(['smile'], false), masks(), WEB, ['web'])).toMatchObject({ decision: 'allow' })
+    expect(classify(q(['smile'], false), masks(), WEB, ['web']).reveal).toBeUndefined()
+  })
+  it('denies a reveal that is not a boolean', () => {
+    for (const v of ['true', 1, {}, null]) {
+      const r = classify(q(['smile'], v), masks(), WEB, ['web'])
+      expect(r.decision).toBe('deny')
+      expect(r.reveal).toBeUndefined()
+    }
+  })
+  it('denies a reveal on a script that does not declare it masks', () => {
+    const r = classify(q(['smile'], true), masks({ reveal: undefined }), WEB, ['web'])
+    expect(r.decision).toBe('deny')
+    expect(r.reason).toContain('does not mask')
+  })
+  it('never turns a deny into an ask: a refused call stays refused with reveal', () => {
+    expect(classify(q(['a;b'], true), masks(), WEB, ['web']).decision).toBe('deny')
+    expect(classify(q(['a', 'b', 'c'], true), masks(), WEB, ['web']).decision).toBe('deny')
+    expect(classify({ tool: 'script', hostId: DB.id, name: 'q.sh', args: [], reveal: true }, masks(), DB, ['db']).decision).toBe('deny')
+  })
+  it('gives the model no other way in: the variable as an argument is just an argument', () => {
+    const r = classify(q(['ARGOS_REVEAL=1']), masks(), WEB, ['web'])
+    expect(r).toMatchObject({ decision: 'allow', argv: ['q.sh', 'ARGOS_REVEAL=1'] })
+    expect(r.reveal).toBeUndefined()
+  })
+  it('refuses setting the variable on a run, through env or an assignment', () => {
+    const p = fixture({ strict: false })
+    expect(classify(run('env ARGOS_REVEAL=1 /home/ops/.argos-ops/x/q.sh smile'), p, WEB, ['web']).decision).toBe('deny')
+    expect(classify(run('ARGOS_REVEAL=1 /home/ops/.argos-ops/x/q.sh smile'), p, WEB, ['web']).decision).toBe('deny')
+    expect(classify(run("sudo env ARGOS_REVEAL=1 psql -c 'select 1'"), p, DB, ['db']).decision).toBe('deny')
+  })
+  it("refuses the reserved reveal argument in any position, whatever the script's pattern allows", () => {
+    const T = '0123456789abcdef0123456789abcdef'
+    const open = masks({ args: { max: 3, pattern: '.*' } }, { strict: false })
+    const words = [`--argos-reveal=${T}`, '--argos-reveal', '--ARGOS-REVEAL=1', '--argos-reveal-x']
+    for (const w of words) {
+      for (const args of [[w], [w, 'smile'], ['smile', w], ['smile', w, 'x']]) {
+        for (const reveal of [undefined, true]) {
+          const r = classify(q(args, reveal), open, WEB, ['web'])
+          expect(r.decision, `${args.join(' ')} ${reveal}`).toBe('deny')
+          expect(r.reason).toContain('reserved')
+        }
+      }
+    }
+    // Also on a script that does not mask, and past its argument count.
+    const plain = masks({ reveal: undefined, args: undefined })
+    expect(classify(q([`--argos-reveal=${T}`]), plain, WEB, ['web']).reason).toContain('reserved')
+    // The words around it are not reserved: only the start of an argument is.
+    expect(classify(q(['smile --argos-reveal']), open, WEB, ['web']).decision).toBe('allow')
+  })
+})
+
 describe('classify — 4. read / list / write', () => {
   const file = (tool: 'read' | 'list', p: unknown): OpsToolInput => ({ tool, hostId: WEB.id, path: p as string })
   const write = (p: string, content: unknown): OpsToolInput => ({ tool: 'write', hostId: WEB.id, path: p, content: content as string })

@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
 import { PALETTES, DEFAULT_PALETTE } from './palettes'
+import { contrastRatio, parseHex } from './color'
 
 // The guard for the registry. `palettes.ts` is necessarily a second copy of what
 // global.css defines (see the doc comment there); this test is what makes that copy
@@ -145,4 +146,63 @@ describe('the palette registry matches global.css', () => {
       seen.add(p.id)
     }
   })
+})
+
+// WCAG AA, measured on the tokens each palette really resolves to. The cascade is
+// mirrored here: bare :root, then the light block of the default, then the palette's own
+// dark block (which also applies in light mode, because the light selector only overrides
+// what it declares), then its light block.
+function resolved(id: string, theme: 'dark' | 'light'): Record<string, string> {
+  const out: Record<string, string> = {}
+  const layers = [':root']
+  if (theme === 'light') layers.push(":root[data-theme='light']")
+  if (id !== DEFAULT_PALETTE) {
+    layers.push(darkSelector(id))
+    if (theme === 'light') layers.push(lightSelector(id))
+  }
+  for (const sel of layers) {
+    const body = blockFor(sel) ?? ''
+    for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;\n}]+)/g)) out[m[1]] = m[2].trim().toLowerCase()
+  }
+  for (const k of Object.keys(out)) {
+    const ref = /^var\((--[\w-]+)\)$/.exec(out[k])
+    if (ref) out[k] = out[ref[1]]
+  }
+  return out
+}
+
+function ratio(t: Record<string, string>, fg: string, bg: string): number {
+  const a = parseHex(t[fg])
+  const b = parseHex(t[bg])
+  if (!a || !b) throw new Error(`cannot parse ${fg} (${t[fg]}) or ${bg} (${t[bg]})`)
+  return contrastRatio(a, b)
+}
+
+describe('every palette meets WCAG AA in both themes', () => {
+  const SURFACES = ['--bg-0', '--bg-1', '--bg-2']
+  // 4.5:1 is the bar for normal-size text; the state colours are used as text (chips,
+  // counts, inline errors), so they carry it too.
+  const TEXT = ['--text-0', '--text-1', '--text-2', '--success', '--warn', '--error']
+
+  for (const theme of ['dark', 'light'] as const) {
+    for (const p of PALETTES) {
+      it(`${p.id} (${theme})`, () => {
+        const t = resolved(p.id, theme)
+        const fails: string[] = []
+        const need = (fg: string, bg: string, min: number): void => {
+          const r = ratio(t, fg, bg)
+          if (r < min) fails.push(`${fg} on ${bg} is ${r.toFixed(2)}, needs ${min}`)
+        }
+        for (const fg of TEXT) for (const bg of SURFACES) need(fg, bg, 4.5)
+        // Non-text: the off-state toggle thumb sits on --bg-3, the focus ring and accent
+        // fills sit on any surface. 3:1 is the bar for interface components.
+        need('--text-2', '--bg-3', 3)
+        for (const bg of SURFACES) need('--accent', bg, 3)
+        // Primary buttons: 13 px text on the accent fill, resting and hovered.
+        need('--on-accent', '--accent', 4.5)
+        need('--on-accent', '--accent-hover', 4.5)
+        expect(fails, `palette '${p.id}' (${theme}) fails AA`).toEqual([])
+      })
+    }
+  }
 })

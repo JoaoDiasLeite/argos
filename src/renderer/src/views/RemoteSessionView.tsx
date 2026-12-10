@@ -410,7 +410,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
         <div className="remote-session-title">
           <span className={`remote-session-dot ${status}`} title={status === 'error' ? statusError || t('remote.session.couldNotConnect') : t(STATUS_LABEL[status])} />
           <span className="remote-session-name">{isSsh ? target.host.name : target.distro}</span>
-          {labs && isSsh && target.host.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
+          {isSsh && target.host.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
           <span className="remote-session-target">
             {isSsh ? `${target.host.username}@${target.host.host}` : `wsl -d ${target.distro}`}
             {labs && isSsh && target.host.jumpHostName && (
@@ -426,7 +426,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           </span>
         </div>
         <span className="remote-session-spacer" />
-        {labs && isSsh && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
+        {isSsh && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
         <button
           type="button"
           className={`remote-session-pane-toggle${collapsed ? '' : ' on'}`}

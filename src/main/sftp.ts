@@ -1,4 +1,5 @@
 import { dialog } from 'electron'
+import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import { promises as fsp } from 'fs'
 import * as path from 'path'
@@ -21,7 +22,18 @@ import {
   type SessionSecrets
 } from './connect-auth-pure'
 import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
+import { ConnectionHolds, REMOTE_SESSION_HOLD } from './ssh-holds-pure'
+import {
+  atomicWrite,
+  SFTP_STEP_TIMEOUT_MS,
+  type AtomicWriteOutcome,
+  type TargetState,
+  type WriteFailure,
+  type WriteLeftover
+} from './remote-write-pure'
+import { boundSftp, openChannel, recoverOnFreshChannel, SFTP_RECOVER_TIMEOUT_MS, StalledError, writeFsOver } from './sftp-bounded'
 import { t } from './i18n'
+import { explainSshError } from './ssh-error-pure'
 import { isLabsOn } from './labs'
 import { mayAskOnConnect } from './labs-pure'
 import { elevationSecret } from './secret-prompt-pure'
@@ -327,7 +339,7 @@ async function openSession(hostId: string, evict: () => void, interactive: boole
     })
     conn.on('error', (e) => {
       evict()
-      finish(outcome(e.message))
+      finish(outcome(explainSshError(e.message, t)))
     })
     // A socket the far end closes cleanly before the handshake (a VirtualBox NAT forward
     // whose guest is off, a firewall that accepts then drops) emits close with no error;
@@ -417,10 +429,40 @@ function ridersOf(gatewayId: string): string[] {
   return [...ridesOn].filter(([rider, gw]) => gw === gatewayId && sessions.has(rider)).map(([rider]) => rider)
 }
 
-/** Closes a gateway's pooled connection when no tab holds it and no pooled session rides it. */
+/**
+ * Who uses each host's pooled connection (ssh-holds-pure): the user's tabs, an ops run, one
+ * command. A connection ends only when nothing holds it and no pooled session rides it, so a
+ * tab closing no longer cuts an ops command running on the same host (ARCH-17).
+ */
+const holds = new ConnectionHolds({ end: (hostId) => endSession(hostId), riders: (hostId) => ridersOf(hostId).length })
+
+/** Keeps the host's pooled connection open for `owner` until `releaseConnectionOwner`. */
+export function holdConnection(hostId: string, owner: string): void {
+  holds.acquire(hostId, owner)
+}
+
+/** Lets go of `owner`'s holds on every host; a connection nothing else uses then ends. */
+export function releaseConnectionOwner(owner: string): void {
+  holds.releaseOwner(owner)
+}
+
+let holdSeq = 0
+/**
+ * A hold for one piece of work on the host (`kind` names it, e.g. `exec`), taken before the
+ * connection is asked for. Returns its release, which is safe to call more than once and
+ * ends the connection if nothing else uses it by then.
+ */
+export function holdConnectionFor(hostId: string, kind: string): () => void {
+  const owner = `${kind}:${++holdSeq}`
+  holds.acquire(hostId, owner)
+  return () => {
+    holds.release(hostId, owner)
+  }
+}
+
+/** Closes a gateway's pooled connection when nothing holds it and no pooled session rides it. */
 function releaseGateway(gatewayId: string): void {
-  if (heldByUser.has(gatewayId) || ridersOf(gatewayId).length > 0) return
-  endSession(gatewayId)
+  holds.endIfUnused(gatewayId)
 }
 
 /** Whether a host has a pooled connection, live or still opening. For vpn-gateway.ts, which
@@ -429,7 +471,7 @@ export function hasPooledSession(hostId: string): boolean {
   return sessions.has(hostId)
 }
 
-/** Closes a host's pooled connection unless a session tab holds it or a server rides it. */
+/** Closes a host's pooled connection unless something holds it or a server rides it. */
 export function releaseUnusedSession(hostId: string): void {
   releaseGateway(hostId)
 }
@@ -449,7 +491,7 @@ export async function sftpConnect(
   hostId: string,
   opts: { vpnUp?: boolean } = {}
 ): Promise<{ ok: boolean; home?: string; cwd?: string; error?: string; vpnDown?: VpnDownInfo }> {
-  heldByUser.add(hostId)
+  holds.acquire(hostId, REMOTE_SESSION_HOLD)
   if (opts.vpnUp === true) vpnUpWanted.add(hostId)
   const res = await getSession(hostId, true)
   // Not left for a later attempt when this call joined one already past its VPN check.
@@ -538,19 +580,64 @@ export async function sftpRead(
   })
 }
 
+/**
+ * The editor's save (remote-write-pure.ts): an existing file is written in place, keeping its
+ * owner, group, mode, label and ACLs; a new one is created atomically. A save in place that
+ * fails midway can leave the file incomplete, and the message says so (the editor makes no
+ * backup). On a private channel with every request bounded: a stalled save ends that channel,
+ * not the session's, so the tab's browser and terminal carry on.
+ */
 export async function sftpWrite(
   hostId: string,
   filePath: string,
   content: string
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSafeRemotePath(filePath)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
-  const res = await getSession(hostId, true)
-  if (!res.ok) return { ok: false, error: res.error }
-  return new Promise((resolve) => {
-    res.session.sftp.writeFile(filePath, content, 'utf-8', (err) =>
-      resolve(err ? { ok: false, error: err.message } : { ok: true })
-    )
-  })
+  // The tab holds the connection too; this keeps it for the save even if the tab closes meanwhile.
+  const release = holdConnectionFor(hostId, 'write')
+  try {
+    const res = await getSession(hostId, true)
+    if (!res.ok) return { ok: false, error: res.error }
+    const conn = res.session.conn
+    const opened = await openChannel(conn, SFTP_STEP_TIMEOUT_MS)
+    if (opened instanceof Error) return { ok: false, error: t('main.sftp.write.unchanged', { error: editorErrorText(opened instanceof StalledError, opened.message) }) }
+    const b = boundSftp(opened)
+    let out: AtomicWriteOutcome
+    try {
+      out = await atomicWrite(writeFsOver(b), filePath, Buffer.from(content, 'utf-8'), {
+        random: () => randomBytes(8).toString('hex')
+      })
+    } finally {
+      b.end()
+    }
+    if (out.ok) return { ok: true }
+    const left = out.leftover
+      ? await recoverOnFreshChannel(async () => {
+          // Through the pool again: a link that dropped has been evicted, and this redials
+          // (without asking for anything) so the temp file still goes.
+          const again = await getSession(hostId, false)
+          if (!again.ok) return null
+          const fresh = await openChannel(again.session.conn, SFTP_RECOVER_TIMEOUT_MS)
+          return fresh instanceof Error ? null : fresh
+        }, out.leftover)
+      : null
+    return { ok: false, error: editorWriteError(filePath, out.reason, editorErrorText(!!out.stalled, out.detail), out.state, left) }
+  } finally {
+    release()
+  }
+}
+
+/** A stall in the user's language (the editor has no Stop, so it is always a timeout); anything else is the server's own words. */
+const editorErrorText = (stalled: boolean, detail: string): string => (stalled ? t('main.sftp.write.noAnswer') : detail)
+
+function editorWriteError(file: string, reason: WriteFailure, error: string, state: TargetState, left: WriteLeftover | null): string {
+  let msg: string
+  if (reason === 'not-a-file') msg = t('main.sftp.write.notAFile', { file })
+  else if (reason === 'dangling-link') msg = t('main.sftp.write.danglingLink', { file })
+  else if (state === 'old-or-new') msg = t('main.sftp.write.oldOrNew', { error })
+  else if (state === 'partial') msg = t('main.sftp.write.partial', { error })
+  else msg = t('main.sftp.write.unchanged', { error })
+  return left?.temp ? t('main.sftp.write.tempLeft', { message: msg, temp: left.temp }) : msg
 }
 
 export async function sftpMkdir(hostId: string, dir: string): Promise<{ ok: boolean; error?: string }> {
@@ -711,13 +798,6 @@ function endWhenSettled(entry: Promise<SessionResult>): void {
   )
 }
 
-/**
- * The hosts the user has a Remote Session open on (sftpConnect, until the renderer's
- * disconnect for the last one). Only for gateways: a gateway's connection outlives its own
- * tab while a host rides it, and is closed with the last rider when no tab holds it.
- */
-const heldByUser = new Set<string>()
-
 function endSession(hostId: string): void {
   // Also dismisses a prompt still waiting on this host's attempt.
   dropAttempt(hostId)
@@ -726,29 +806,29 @@ function endSession(hostId: string): void {
 }
 
 /**
- * The user closed the last session on a host. Its connection ends, unless it is a gateway
- * other pooled hosts ride (closing it would cut them off); and a gateway it rode is closed too
- * once nothing else holds it.
+ * The user closed the last session on a host. Its connection ends, unless something else
+ * holds it (an ops run, a command still running: the last of them to let go ends it) or it is
+ * a gateway other pooled hosts ride (closing it would cut them off); and a gateway it rode is
+ * closed too once nothing else holds it.
  */
 export function sftpDisconnect(hostId: string): { ok: boolean } {
-  heldByUser.delete(hostId)
-  // A gateway others ride stays up for them. The gateway this host rode is released when its
-  // connection closes (endRide).
-  if (ridersOf(hostId).length === 0) endSession(hostId)
+  // The gateway this host rode is released when its connection closes (endRide).
+  holds.closeTabs(hostId)
   return { ok: true }
 }
 
 /**
  * Closes a host's pooled connection whatever uses it: its address, login or gateway changed,
  * or it was deleted. The hosts riding it are the caller's to close too (their channels die
- * with it, and their tunnels are stopped explicitly).
+ * with it, and their tunnels are stopped explicitly). Holds stay with their owners: their next
+ * call reconnects with the new settings.
  */
 export function sftpForceDisconnect(hostId: string): void {
-  endSession(hostId)
+  holds.forceEnd(hostId)
 }
 
 export function sftpDisconnectAll(): void {
-  heldByUser.clear()
+  holds.clear()
   ridesOn.clear()
   for (const hostId of [...attempts.keys()]) dropAttempt(hostId)
   for (const entry of sessions.takeAll()) endWhenSettled(entry)

@@ -229,6 +229,7 @@
       ],
       "cmd": "^getent (hosts|ahosts|ahostsv4|ahostsv6) [A-Za-z0-9.-]+$",
       "class": "read",
+      "approval": "ask",
       "title": "Verificação da resolução de nomes"
     },
     {
@@ -712,12 +713,13 @@
     },
     {
       "name": "pg-health.sh",
-      "sha256": "e7d9cda1f51e6674e40d34f067dc682bdb746f1ecd80b2eb24e5eec8d92a6f71",
+      "sha256": "357748b13ef8ba7291af1573f0f839c69dcd336162af465c18777120b2432c32",
       "hosts": [
         "todos"
       ],
       "class": "read",
       "title": "Verificação do estado da base de dados",
+      "reveal": true,
       "args": {
         "max": 1,
         "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
@@ -725,12 +727,13 @@
     },
     {
       "name": "pg-query.sh",
-      "sha256": "79f48203fe6b9f2bdc26e233e3f20512b667993ac8ffdd6385b43d7995db5a4c",
+      "sha256": "c38573d9621ea7d29233e39389ff05755874a03e1b9934794cc910777af4895f",
       "hosts": [
         "todos"
       ],
       "class": "read",
       "title": "Consulta de leitura à base de dados",
+      "reveal": true,
       "args": {
         "max": 2,
         "pattern": "^([A-Za-z_][A-Za-z0-9_-]{0,62}|(?![^;]*(pg_terminate|pg_cancel|pg_sleep|pg_reload|set_config|dblink|lo_import|lo_export|pg_advisory|[Uu]&|[Tt][Ss]_([Ss][Tt][Aa][Tt]|[Rr][Ee][Ww][Rr])|[Qq][Uu][Ee][Rr][Yy]_[Tt][Oo]_|_[Tt][Oo]_[Xx][Mm][Ll]|[Cc][Rr][Oo][Ss][Ss][Tt][Aa][Bb]|[Cc][Oo][Nn][Nn][Ee][Cc][Tt][Bb][Yy]|[Xx][Pp][Aa][Tt][Hh]_[Tt][Aa][Bb]))[ ]*([Ss][Ee][Ll][Ee][Cc][Tt]|[Ww][Ii][Tt][Hh]|[Ss][Hh][Oo][Ww]|[Ee][Xx][Pp][Ll][Aa][Ii][Nn](?![^;]*[Aa][Nn][Aa][Ll][Yy][SsZz][Ee]))[ (][^;\\\\]{0,3990};?[ ]*)$"
@@ -738,12 +741,13 @@
     },
     {
       "name": "env-get.sh",
-      "sha256": "a4d37bf2c5d107098b63c36c157fa54ff8a5a1ec706c34614542cd8fe1bca633",
+      "sha256": "8076cd05556e8dcfbdad0bc4b1072eaeac115817974a98515093720e748af90b",
       "hosts": [
         "todos"
       ],
       "class": "read",
       "title": "Consulta de uma variável de configuração da plataforma",
+      "reveal": true,
       "args": {
         "max": 2,
         "pattern": "^((?!.*\\.\\.)[a-z_][a-z0-9_.-]{0,31}|WMCP_[A-Za-z0-9_]{1,64})$"
@@ -756,6 +760,7 @@
         "todos"
       ],
       "class": "read",
+      "approval": "ask",
       "title": "Verificação do certificado TLS",
       "args": {
         "max": 2,
