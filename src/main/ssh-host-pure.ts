@@ -1,5 +1,6 @@
 import type { PortForward } from './port-forwards-pure'
 import type { VpnProfile } from './vpn-pure'
+import { readStatusServices } from './remote-status-pure'
 
 export type SshAuthType = 'password' | 'key' | 'agent'
 
@@ -94,6 +95,9 @@ export interface SshHost {
   vpnId?: string
   /** Bring that VPN up without asking when it is down at connect. Goes with `vpnId`. */
   vpnAutoUp?: boolean
+  /** Units the Status pane watches on this server; absent or empty takes the generic
+   *  defaults (remote-status-pure.ts). Not secret, and not a connection change. */
+  statusServices?: string[]
 }
 
 /**
@@ -130,7 +134,8 @@ export const PUBLIC_HOST_FIELDS = [
   'jumpHostId',
   'vpns',
   'vpnId',
-  'vpnAutoUp'
+  'vpnAutoUp',
+  'statusServices'
 ] as const
 export type PublicHostField = (typeof PUBLIC_HOST_FIELDS)[number]
 
@@ -241,6 +246,7 @@ interface HostText {
   jumpHostId?: unknown
   vpnId?: unknown
   vpnAutoUp?: unknown
+  statusServices?: unknown
 }
 
 export const MAX_HOST_TAGS = 12
@@ -307,6 +313,12 @@ export function cleanHostFields<T extends HostText>(input: T): T {
     const notes = cleanNotes(input.notes)
     if (notes) out.notes = notes
     else delete out.notes
+  }
+  // Each name is later put on a remote shell line, so only plain unit names are kept.
+  if (input.statusServices !== undefined) {
+    const services = readStatusServices(input.statusServices)
+    if (services.length) out.statusServices = services
+    else delete out.statusServices
   }
   // An id or `''` (explicitly direct); anything else means no jump of its own.
   if (input.jumpHostId !== undefined) {

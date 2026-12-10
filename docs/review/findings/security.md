@@ -43,15 +43,45 @@ The per-role lists of files read are not published in this version.
   - Effort: S. Risk of the fix: Claude Code over SSH loses its copy button unless the setting is on.
 - Confidence: high on the code path. Not verified: which distros enable bracketed paste. That the attacker can get raw ESC bytes into a log is an assumption about the application.
 
-### SEC-02 · Hardening of ops prompt channels
+### SEC-02 · Ops approvals, sudo passwords and operator answers are accepted from any window, and approval ids are predictable
+- Status: Fixed in #203
+- Team / role: Security / AppSec Electron (merges role 3 DATA-6 and role 4 AI-8)
 - Severity: Low
-- Status: Open
-- Summary: Some channels that answer ops prompts could be hardened further; defence in depth only, no route was found.
+- Type: security
+- Evidence:
+  - `index.ts:2997-2999` (the ops secret response) has no sender check, although its comment at `:2968` says "Main window only".
+  - The ssh sibling has one: `:3047` `if (e.sender !== mainWindow?.webContents) return { ok: false }`.
+  - `agent:approval-response` (`:2941-2959`) has no sender check and passes `allow: payload.allow` uncoerced; `ops-session.ts:681` then tests `answer.allow` as a truthy value.
+  - The ids are guessable: `` `appr_${approvalSeq}_${approvalSeq * 2654435761 % 1000000}` `` (`:2908`) and `secret_${secretSeq}_${Date.now().toString(36)}` (`:2980`).
+  - `ops:pending` (`:3107-3113`) lists every pending request to any caller.
+- Scenario (reduced): A script injected into another application window could have answered ops approvals or sudo prompts; no such route was found.
+- Proposed fix:
+  - Accept approvals only from the main window and the toast (`e.sender` check).
+  - Accept secret and operator answers only from the main window.
+  - Coerce `allow === true`.
+  - Use `randomUUID()` for the ids.
+  - Effort: S. Risk of the fix: none.
+- Confidence: high.
 
 ### SEC-03 · Defence in depth between windows
 - Severity: Low
-- Status: Open
-- Summary: All windows share one preload and some permission handling could be tightened; defence in depth only, no injection route was found.
+- Status: Partly fixed in #203
+- Summary: Some of the hardening between windows is done; the shared preload remains.
+
+### SEC-04 · `will-navigate` trusts `ELECTRON_RENDERER_URL` even in packaged builds
+- Status: Fixed in #203
+- Team / role: Security / AppSec Electron
+- Severity: Nit
+- Type: security
+- Evidence: `window-security.ts:31-32`:
+  ```
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl && url.startsWith(devUrl)) return
+  ```
+  Every `loadURL` site gates the same variable with `is.dev` (`index.ts:797`, `overlay.ts:71`, …); this one does not.
+- Scenario (reduced): An environment variable could widen which addresses a packaged build lets its windows navigate to; it needs control of the user's environment.
+- Proposed fix: add `is.dev &&`. Effort: S. Risk of the fix: none.
+- Confidence: high.
 
 ### Role 2: Command execution
 
@@ -78,10 +108,22 @@ The per-role lists of files read are not published in this version.
   - Effort: S. Risk of the fix: a git missing from PATH is reported as missing.
 - Confidence: medium. The Argos code path is verified. The cwd-first lookup is documented libuv `search_path` behaviour and git's fsmonitor behaviour is documented; neither was reproduced here. A harmless `git.exe` in a test project would confirm it in a minute.
 
-### SEC-06 · Hardening of how a task text reaches the ops launch on Windows
+### SEC-06 · On Windows, an ops task that ends in a backslash can swallow every ops flag of the Claude launch
+- Status: Fixed in #200
+- Team / role: Security / Command execution (role 2 CMD-3)
 - Severity: Medium
-- Status: Open
-- Summary: Argument handling for the ops launch on Windows is open to hardening; the trigger is accidental and the CLI permissions still apply.
+- Type: security
+- Evidence: `src/main/terminal-ops-pure.ts:304-309` (re-read)
+  ```
+  if (kind !== 'unix') v = v.replace(/\s*[\r\n]+\s*/g, ' ').replace(/"/g, "'")
+  if (!v || v.startsWith('-')) return null
+  return v
+  ```
+  - `terminal-ops-pure.ts:155-162`: the prompt (`"$env:ARGOS_INITIAL_PROMPT"`) is placed before `extra`, which carries `--mcp-config … --strict-mcp-config … --disallowedTools Bash,…`.
+  - `ops-scope-pure.ts:97` puts the operator's task last in the prompt.
+- Scenario (reduced): A task text ending in a backslash could merge the ops launch flags into the prompt on Windows.
+- Proposed fix: strip or double trailing backslashes for non-unix kinds; better, put the prompt after the ops flags so a mangled prompt cannot eat them. Add a test with `'check D:\\'`. Effort: S. Risk of the fix: none.
+- Confidence: medium. The quoting rules are platform behaviour and were not run here. Reproduce it on a test machine before treating it as High.
 
 ### SEC-07 · Session ids imported from a `.argos` file can begin with `-` and become flags of the CLI
 - Status: Fixed in #147
@@ -94,6 +136,38 @@ The per-role lists of files read are not published in this version.
 - Scenario (reduced): An imported chat record could carry a session id that the CLI would read as an option.
 - Proposed fix: require a UUID shape, or at least a leading alphanumeric, in `safeResumeId`, and validate the session-id fields in `applyChat`. Effort: S. Risk of the fix: check the format of agy ids first.
 - Confidence: high for the argv. Medium for how the CLI parses an optional `--resume` value followed by a flag (role 2's reading; not re-read).
+
+### SEC-08 · `runWslOneShot` quotes for the inner bash, but `wsl.exe --` may re-parse the line in the distro's shell first
+- Status: Fixed in #200
+- Team / role: Security / Command execution (role 2 CMD-5)
+- Severity: Low
+- Type: security
+- Evidence:
+  - `wsl.ts:437`: `spawn('wsl.exe', ['-d', distro, '--', 'bash', CLAUDE_SHELL_FLAG, cmd]`.
+  - The same file's comment at `:527-528` says that `--` "hands the command line to the login shell and loses the quoting". The comment at `:86` says the opposite.
+- Scenario (reduced): A crafted folder name inside a WSL distro could be re-parsed by the distro's shell during a one-shot command.
+- Proposed fix: use `-e bash -lic <cmd>` as `wsl.ts:534` already does; do the same in `cli-updates.ts:79` and `wsl.ts:94, 509`. Effort: S.
+- Confidence: low: the file contradicts itself and wsl.exe was not run. Role 2's reading.
+
+### SEC-09 · `quotePwsh` escapes only the ASCII apostrophe; PowerShell also ends quotes on ‘ ’ ‚ ‛
+- Status: Fixed in #200
+- Team / role: Security / Command execution (role 2 CMD-6)
+- Severity: Low
+- Type: bug
+- Evidence: `terminal-ops-pure.ts:88-90`: `` `'${token.replace(/'/g, "''")}'` ``.
+- Scenario (reduced): A Windows path containing a typographic apostrophe could break the ops launch.
+- Proposed fix: `token.replace(/['‘’‚‛]/g, (c) => c + c)`. Effort: S.
+- Confidence: medium (role 2's reading).
+
+### SEC-10 · Linux login launchers interpolate paths inside `'…'` without escaping
+- Status: Fixed in #200
+- Team / role: Security / Command execution (role 2 CMD-7)
+- Severity: Low
+- Type: bug
+- Evidence: `accounts.ts:302`: `` `CLAUDE_CONFIG_DIR='${dir}' '${claudeBin}'` ``; `provider-accounts.ts:296-298` does the same.
+- Scenario (reduced): A Linux home path containing an apostrophe could break a login launcher line.
+- Proposed fix: use `quotePosix` (`ssh-host-pure.ts:393`). Effort: S.
+- Confidence: high (role 2's reading).
 
 ### Role 3: Secrets and data at rest
 
@@ -199,10 +273,25 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: offer a passphrase, passed on stdin, and save it as the host's encrypted passphrase. Effort: M.
 - Confidence: high.
 
-### SEC-19 · Assisted secret entry in terminals
+### SEC-19 · "Send password" types the elevation secret plus Enter whenever the last output line is a bare `Password:`
+- Status: Fixed in #203
+- Team / role: Security / Secrets and data at rest (role 3 DATA-10)
 - Severity: Low
-- Status: Open
-- Summary: The assisted secret entry could be made stricter; it needs a deliberate click by the user.
+- Type: security
+- Evidence: `secret-prompt-pure.ts:75`: a bare `password|palavra-passe|senha:` line counts as a sudo prompt (`ambiguous: true`); `:241-244` writes `secret + '\r'`.
+- Scenario (reduced): Output ending in a bare `Password:` could light up the Send password hint, and a click would type the secret plus Enter into a shell.
+- Proposed fix: accept the bare form only within an armed window after an elevation command, or send it without Enter. Effort: S.
+- Confidence: low; it depends on how the terminal redraws.
+
+### SEC-20 · `prompts/` files are never deleted
+- Status: Fixed in #203
+- Team / role: Security / Secrets and data at rest (role 3 DATA-11)
+- Severity: Nit
+- Type: maintenance
+- Evidence: `index.ts:2859-2862` writes `userData/prompts/<sessionId>.md`, and nothing removes it (comment: "One file per session, overwritten on each use").
+- Scenario (reduced): Prompt files written for standup and board text accumulated in the user data folder.
+- Proposed fix: delete the file after the CLI reads it, or clear the folder at startup. Effort: S.
+- Confidence: high.
 
 ### Role 4: AI security
 
@@ -302,10 +391,15 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: match only sudo's own first stderr line, and never re-run a mutate without a fresh approval. Effort: S.
 - Confidence: medium (role 4's reading).
 
-### SEC-27 · Encoding of earlier assistant turns in the prompt
+### SEC-27 · Assistant history goes into the prompt unfenced, so an earlier answer can forge `User:` turns
+- Status: Fixed in #203
+- Team / role: Security / AI security (role 4 AI-7)
 - Severity: Low
-- Status: Open
-- Summary: The encoding of earlier assistant turns in the prompt could be hardened; the effect is limited because proposals are confirmed by the user.
+- Type: security
+- Evidence: `assistant-pure.ts:619-622`: `` lines.push(`${turn.role === 'user' ? 'User' : 'Argos'}: ${turn.text}`) ``. `cleanHistory` (`:44-55`) keeps newlines, whereas FACTS and PINNED are JSON-encoded (`:616-618`).
+- Scenario (reduced): An earlier assistant answer could carry text that reads as a user turn on the next question; the effect was limited because proposals are confirmed by the user.
+- Proposed fix: encode each turn as one JSON value, as FACTS are. Effort: S.
+- Confidence: high on the code (role 4's reading).
 
 #### What leaves the machine, per model-backed feature (role 4)
 

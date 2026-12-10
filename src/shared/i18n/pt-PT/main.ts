@@ -200,6 +200,8 @@ const main: Record<keyof typeof en, string> = {
   'containers.composeMissing': 'Não há "docker compose" nem "docker-compose" disponível, por isso as ações de projeto não correm aqui.',
   'containers.podmanComposeMissing': 'O "podman compose" não está disponível aqui, por isso as ações de projeto não são suportadas. Usa os botões de cada container.',
 
+  'status.garbled': 'O servidor não respondeu à verificação de estado como esperado',
+
   'ssh.hostNotFound': 'Servidor não encontrado',
   'ssh.connectedAs': 'Ligado como {user}@{host}:{port} em {ms} ms',
   'ssh.connectedBut': 'Ligado, mas: {error}',

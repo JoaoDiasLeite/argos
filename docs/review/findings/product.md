@@ -55,6 +55,37 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: Add a 3.16.0 entry (tag `'new'`), bump `package.json`, as `CLAUDE.md` "Starting a new in-progress version" says, before the release commit. Effort: S. Risk of the fix: none.
 - Confidence: high. I read only the top of the file; no other entry mentions these five.
 
+### PROD-05 · The command palette promises projects and models it does not list, and cannot jump to a server or a running intervention
+- Status: Fixed in #194 and #202
+- Team / role: Product / PM
+- Severity: Low
+- Type: UX
+- Evidence: `src/shared/i18n/en/shortcuts.ts:51` (`'palette.placeholder': 'Jump to a session, project, view or model'`); the whole item list is built at `App.tsx:3034-3105`: New terminal, Shortcuts, one "Go to" per view, Settings sections, Manage accounts, one row per chat (`:3079`), Switch account. No project, model, server, runbook or intervention rows.
+- Scenario (reduced): The command palette could not jump to a server or to a running intervention.
+- Proposed fix: Add rows for SSH hosts (open session) and live interventions (select tab), or change the placeholder to what is there. Effort: S. Risk: low.
+- Confidence: high.
+
+### PROD-04 · Docs that no longer match the code
+- Status: Fixed in #169
+- Team / role: Product / PM
+- Severity: Low
+- Type: maintenance
+- Evidence: `docs/FEATURE_AUDIT.md:3-5` ("Read-only: nothing here is a decision yet. Fill the **Call** column...") while §6 at `:135` records the decisions; `README.md:34-36` ("the Gemini CLI is reinstalled with npm, only when npm installed it") against the provider list in the same README (Claude Code, Codex, Antigravity) and `cli-updates-pure.ts:36-51` (`gemini` is still an updatable tool, so it is the README's framing that is stale, not the code); `README.md:47-48` ("the run ends in a report written for the client", see PROD-10); `README.md:54-55` (ticket, PROD-01); `README.md:81-84` documents the macOS first-run workaround and says nothing about Windows (PROD-23); `src/shared/i18n/en/main.ts:269` shows an ops terminal on Antigravity is refused, which the README's Interventions bullet does not say.
+- Scenario (reduced): A new colleague planning from the README and the audit would find them out of step with the code.
+- Proposed fix: One pass on README (ops bullet: handover report, Claude Code or Codex only; Windows first-run; labs one-liner) and a one-paragraph "decisions taken" banner on `FEATURE_AUDIT.md`. Obsolete plan docs are already known (Already open). Effort: S. Risk: none.
+- Confidence: high for the lines cited.
+- Outcome: Checked again in #169: what was still listed as out of date turned out to be correct.
+
+### PROD-07 · Dead preload members and renderer paths that cannot run
+- Status: Fixed in #171 and #203
+- Team / role: Product / PM
+- Severity: Nit
+- Type: maintenance
+- Evidence: `src/preload/index.ts:243` (`assistantSummonToggle`) and `:16` (`notify`, handler at `index.ts:2009`) have no `window.electronAPI.<name>` caller anywhere in `src/renderer` (script described in Coverage; `types.ts` excluded). Unreachable paths: the `SHOW_DETAILS` block (`InterventionStart.tsx:833`), the "open" intervention scope that the start screen no longer offers but main and the report still carry (`InterventionStart.tsx:62-64`, `ops.ts` 'report.anyServer'), `readLastClient`/`writeLastClient` (`:85-98`).
+- Scenario (reduced): Maintenance only: dead channels and branches looked live to a reader.
+- Proposed fix: Delete the two members and handlers or wire them; remove the dead branches with PROD-01. Effort: S. Risk: low.
+- Confidence: medium. The scan is a name match; a destructured or dynamic use would be missed (it found none).
+
 ### PROD-08 · One feature, four names
 - Status: Fixed in #167
 - Team / role: Product / PM
@@ -102,10 +133,15 @@ Walk of one real intervention (estimates from code; "context lost" is what the r
 - Proposed fix: Put the client view back on the sheet as a second tab with Copy and Save (main already does the work), or say in the README that the client report comes from the skill and from where. Effort: S. Risk: low; the sanitiser is the existing one (its quality is the AppSec/ops team's to review).
 - Confidence: high on the UI; not verified: whether an external reporting tool regenerates from the ledger (its description says it reads "the client report that Argos saves", which this code never saves from the UI).
 
-### PROD-11 · Colleague ledgers on import
+### PROD-11 · A colleague's ledger for a day this machine already has is dropped on import, so the run cannot be seen or resumed
+- Status: Fixed in #204
+- Team / role: Product / Power-user
 - Severity: Medium
-- Status: Open
-- Summary: A colleague's ledger for a day this machine already has is not yet imported.
+- Type: resilience
+- Evidence: `src/main/ops-audit.ts:109-118` (`importLedgerDay`: `if (local !== null) return local === text ? 'same' : 'conflict'`, never merging); `profile-transfer.ts:956` (a conflict only adds a skip line, `main.ts:324`: "This machine already has an ops ledger for {date}, so the imported one was not added."); `index.ts:2623` (resume of a run not in the ledger: `resumeRunUnknown`).
+- Scenario (reduced): A colleague's ledger for a day this machine already had was skipped on import, so the run could not be seen or resumed.
+- Proposed fix: Import a conflicting day as `imported/<date>-<origin>.jsonl` (or by sha) so both survive and each keeps its own chain; `readDay` already merges the imported and the local file for a date (`ops-audit.ts:218-225`). Effort: M. Risk: the chain verification and manifest key (`IMPORT_MANIFEST`) are keyed by date today.
+- Confidence: high on the code path; medium on how often it bites (it needs two people on the same UTC day). Not verified: what the Import dialog says about the skip.
 
 ### PROD-12 · Opening Operations logs in to every saved client server, with no cap
 - Status: Fixed in #150
@@ -144,13 +180,28 @@ Walk of one real intervention (estimates from code; "context lost" is what the r
 
 ### PROD-17 · Operator feedback on connection loss mid-run
 - Severity: Low
-- Status: Open
-- Summary: A connection loss during a run is reported to the model but not yet to the operator.
+- Status: Partly fixed in #204
+- Summary: The operator is now told when a server stops answering; part of the feedback is still missing.
 
-### PROD-18 · Operator in the audit trail
+### PROD-18 · The audit trail cannot say who ran an intervention, and exists only on one laptop
+- Status: Fixed in #204
+- Team / role: Product / Power-user
 - Severity: Low
-- Status: Open
-- Summary: The audit trail does not yet record who ran an intervention.
+- Type: feature
+- Evidence: `ops-types.ts:172-200` (`run.start` fields: no operator, no machine, no Argos version; `account` is the AI account, `ops-session.ts:197`); `ops-syslog-pure.ts:4` ("the ledger on the operator's machine is the only record") and `index.ts:2169-2175` (`opsOperator()` is the OS user name, written to the server's syslog and to nothing in the ledger).
+- Scenario (reduced): The audit trail did not say who ran an intervention.
+- Proposed fix: Record operator and Argos version in `run.start` (additive field). Effort: S. Risk: the hash chain format gains a field; older lines parse as before.
+- Confidence: high.
+
+### PROD-19 · A wrong sudo password is re-asked with the same words
+- Status: Fixed in #204
+- Team / role: Product / Power-user
+- Severity: Low
+- Type: UX
+- Evidence: `src/main/ops-tools.ts:345-346` ("Refused again: the password is wrong ..., so the next sudo asks anew" and `ctx.sudoPasswords.delete(...)`); `ops.ts:77-79` (title "sudo password for {host}", help "Kept in memory only for this run"); `index.ts:2973-2994` (`requestOpsSecret` carries only the host and a prompt).
+- Scenario (reduced): A mistyped sudo password was asked for again in the same words.
+- Proposed fix: Pass `retry: true` and show "The last password was refused"; stop asking after two refusals. Effort: S. Risk: none.
+- Confidence: medium. The prompt text in the renderer may differ from `ops.ts`; I read the main side.
 
 ### Role 3: New team member
 
@@ -177,6 +228,17 @@ Errors for the common failures, judged (what happened / in the user's words / wh
 - Scenario: A new colleague adds a server before connecting the client VPN. The Servers detail column says "Could not connect" and a reason such as a socket timeout or "Timed out while waiting for handshake"; with a wrong password, "All configured authentication methods failed". Neither says "wrong username or password" or "is the VPN up". The VPN hint exists only when an ops run starts (`runbook.ts:72`).
 - Proposed fix: Map the four common ssh2 outcomes (timeout, refused, host not found, auth failed) to a sentence and a next step, reuse the VPN hint, keep the raw text under "Details". Effort: S. Risk: none.
 - Confidence: medium. The exact ssh2 strings come from how the library is known to behave, not from a file in this repo; the passthrough itself is verified.
+
+### PROD-21 · No CLI installed: the app says "exited", onboarding never says "install", and a Codex-only user cannot finish onboarding normally
+- Status: Fixed in #163
+- Team / role: Product / New member
+- Severity: Medium
+- Type: UX
+- Evidence: `terminal.ts:1119` (for codex and claude the shell "will print its own 'not recognized'/'command not found' error, which is visible and good enough"); `chat.ts:14` (`'{provider} exited.'`); `onboarding.ts:12` (`'Run \`claude\` once and log in, then click Re-check.'`); `OnboardingModal.tsx:52` (`ready` is true only with a detected Claude Code login or an API key) and the primary button is disabled until then (`:131`, label "Connect to continue"); `README.md:86-90` is the only place that says the CLIs must be installed and where from. Agy shows what a good version looks like (`accounts.ts:27`, `terminal-ops-pure.ts`).
+- Scenario (reduced): On a machine with no CLI installed the app showed an exit message instead of saying to install it, and a Codex-only user could not finish onboarding normally.
+- Proposed fix: Detect the CLI binary in onboarding (the resolver exists, `resolveClaudeBin`), show "Claude Code is not installed" with the install command and a link, accept Codex or Antigravity as ready, and make the terminal's exit message say "not installed?" when the first output matches. Effort: M. Risk: low.
+- Confidence: high on the strings and conditions; not verified: what the Home start box does when no project exists (`home.ts:50` "New project").
+- Outcome: Checked again in #163: the Codex-only case was already handled.
 
 ### PROD-23 · The Windows installer is unsigned and the README only warns about macOS
 - Status: Fixed in #137

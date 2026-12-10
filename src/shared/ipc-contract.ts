@@ -1061,6 +1061,8 @@ export interface SshHostPublic {
   vpnAuto?: boolean
   /** It asks for a VPN its gateway does not have. */
   vpnMissing?: boolean
+  /** Units the Status pane watches; absent takes the generic defaults. */
+  statusServices?: string[]
   hasPassword: boolean
   hasPassphrase: boolean
   /** A saved secret can answer sudo/su now (the login password in `login` mode, the
@@ -1101,6 +1103,8 @@ export interface SshHostInput {
   vpns?: VpnProfile[]
   vpnId?: string
   vpnAutoUp?: boolean
+  /** Main keeps only plain unit names; an empty list goes back to the defaults. */
+  statusServices?: string[]
 }
 
 /** A shared login (see src/main/ssh-credential-pure.ts): no secrets, only whether each
@@ -1330,6 +1334,45 @@ export interface RemoteContainerList {
   /** This computer only: the runtime is installed but its engine is not running. */
   notRunning?: boolean
   containers?: RemoteContainerRow[]
+}
+
+/** The Status pane's answer (see src/main/remote-status-pure.ts). Each section is null when
+ *  the host could not answer it; the others still show. */
+export type StatusDiskLevel = 'ok' | 'warn' | 'alert'
+export interface StatusDisk {
+  filesystem: string
+  mount: string
+  sizeKb: number
+  usedKb: number
+  availKb: number
+  usedPercent: number
+  /** `warn` from 80 %, `alert` from 90 %. */
+  level: StatusDiskLevel
+}
+export type StatusServiceState = 'active' | 'inactive' | 'failed' | 'activating' | 'not-found' | 'unknown'
+export interface StatusService {
+  name: string
+  state: StatusServiceState
+  /** systemd's SubState (`running`, `exited`, `dead`...), when it gave one. */
+  sub?: string
+}
+export interface RemoteStatus {
+  /** False when the answer was cut short (timeout, dropped channel): what is there still shows. */
+  complete: boolean
+  load: { one: number; five: number; fifteen: number; cpus: number | null } | null
+  uptimeSeconds: number | null
+  memory: { totalKb: number; availableKb: number; swapTotalKb: number; swapFreeKb: number } | null
+  disks: StatusDisk[] | null
+  /** Null when the host has no systemd or the listing did not answer. */
+  failedUnits: string[] | null
+  services: StatusService[] | null
+}
+export interface RemoteStatusResult {
+  ok: boolean
+  error?: string
+  status?: RemoteStatus
+  /** True when the generic default list was used (the host has no list of its own). */
+  defaults?: boolean
 }
 
 /** What a container or a compose project can be asked to do. */
@@ -2542,6 +2585,8 @@ export interface ElectronAPI {
   sftpHistory: (hostId: string) => Promise<{ ok: boolean; commands?: string[]; error?: string }>
   /** The host's docker/podman containers (Remote Session's Containers pane). */
   remoteContainers: (hostId: string) => Promise<RemoteContainerList>
+  /** The host's load, memory, disks, failed units and watched services (Status pane). */
+  remoteStatus: (hostId: string) => Promise<RemoteStatusResult>
   /** This computer's docker (or podman) containers, for the Servers screen. */
   localContainers: () => Promise<RemoteContainerList>
   /** Start, stop or restart one container. `source` is a host id, or null

@@ -1,0 +1,76 @@
+/* ── StatusPanel.css ─────────────────────────────────────────────────────────
+   The Remote Session's Status pane: small headed sections, dense and quiet. The bar, the
+   panel box and the notes come from ContainersPanel.css. ─────────────────────── */
+
+.status-panel { gap: 2px; }
+
+.st-section { display: flex; flex-direction: column; padding: 0 8px; }
+.st-heading { padding: 14px 0 6px; }
+.st-section:first-of-type .st-heading { padding-top: 6px; }
+
+.st-muted,
+.st-hint { margin: 0; padding: 2px 0; font-size: 12px; color: var(--text-2); }
+.st-hint { font-size: 11.5px; padding-top: 6px; }
+.st-muted-inline { font-size: 12px; color: var(--text-2); }
+.st-sub { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+.st-mono { font-family: var(--font-mono); }
+
+/* ── Load ── */
+.st-load { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.st-figures { display: inline-flex; gap: 12px; font-size: 13px; color: var(--text-0); }
+.st-figure.warn { color: var(--warn); }
+.st-figure.alert { color: var(--error); }
+
+/* ── Meters ── */
+.st-meter {
+  flex: 1;
+  min-width: 48px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.st-meter-fill { height: 100%; border-radius: 999px; background: var(--text-2); }
+.st-meter-fill.warn { background: var(--warn); }
+.st-meter-fill.alert { background: var(--error); }
+
+/* ── Memory ── */
+.st-mem { display: flex; flex-direction: column; gap: 6px; }
+.st-mem-row { display: flex; align-items: center; gap: 10px; min-height: 18px; }
+.st-mem-name { flex: 0 0 38px; font-size: 11.5px; color: var(--text-2); }
+.st-mem-text { flex-shrink: 0; font-size: 12px; color: var(--text-1); white-space: nowrap; }
+
+/* ── Disks ── */
+.st-list { display: flex; flex-direction: column; gap: 1px; }
+.st-disk { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.st-disk-mount {
+  flex: 0 1 34%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-0);
+}
+.st-disk-pct { flex: 0 0 34px; text-align: right; font-size: 12px; color: var(--text-1); }
+.st-disk-pct.warn { color: var(--warn); }
+.st-disk-pct.alert { color: var(--error); }
+.st-disk-size { flex-shrink: 0; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+
+/* ── Failed units and services ── */
+.st-row { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 0; }
+.st-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--text-2); }
+.st-dot.ok { background: var(--success); }
+.st-dot.warn { background: var(--warn); }
+.st-dot.bad { background: var(--error); }
+.st-dot.mute { opacity: 0.6; }
+.st-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-0);
+}
+.st-state { flex-shrink: 0; margin-left: auto; font-size: 11.5px; color: var(--text-1); }
+.st-row .st-state + .st-sub { margin-left: 0; }
