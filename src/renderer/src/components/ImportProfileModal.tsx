@@ -154,12 +154,6 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
             </section>
           )}
 
-          {preview.assistant && (
-            <section className="import-section">
-              <p className="help">{t('settings.import.assistant')}</p>
-            </section>
-          )}
-
           {preview.hasSecrets && (
             <section className="import-section">
               <span className="eyebrow">{t('settings.transfer.passphrase.label')}</span>

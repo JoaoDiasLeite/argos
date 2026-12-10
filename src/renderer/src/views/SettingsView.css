@@ -226,9 +226,6 @@
 .srow-end .select select.text-input { padding-left: 10px; font-size: 12.5px; }
 .srow-end > .text-input { width: 220px; height: 28px; padding: 0 10px; font-size: 12.5px; }
 .srow-end > .settings-date { width: 136px; }
-/* A number in a row (the assistant's retention and budget): short, its digits on the right. */
-.srow-end > .text-input.assistant-number { width: 96px; text-align: right; }
-.srow-end > .text-input.assistant-shortcut { width: 150px; }
 .srow-end > .text-input:disabled { opacity: 0.5; cursor: default; }
 .srow-end .seg-control button { min-height: 22px; padding: 0 12px; }
 .srow-end .model-picker.as-select { width: 220px; }
@@ -326,8 +323,7 @@
 
 /* ── Nav footer: the version bar ──
    One line in every state: the version, the updater's state with a dot, and two icon
-   buttons (or the one primary button of an update that waits). With developer mode on
-   the version carries the wrench and opens the Alpha menu. */
+   buttons (or the one primary button of an update that waits). */
 .settings-nav-foot {
   margin-top: auto;
   padding-top: 8px;
@@ -347,12 +343,8 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-/* Locked: no affordance on purpose, seven taps are the hidden way in. */
+/* Plain text: the version is not a control. */
 .vbar-version.plain { color: var(--text-1); font-weight: 500; cursor: default; user-select: none; }
-.vbar-version.alpha { color: var(--text-0); font-weight: 600; cursor: pointer; }
-.vbar-version.alpha svg { color: var(--accent); }
-.vbar-version.alpha:hover, .vbar-version.alpha.open { background: var(--bg-2); }
-.vbar-version.alpha:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vbar-status {
   display: inline-flex;
   align-items: center;
@@ -373,33 +365,6 @@
 .vbar .icon-btn { width: 26px; height: 26px; }
 .vbar .icon-btn:disabled { opacity: 0.5; cursor: default; }
 .vbar .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-/* ── The Alpha menu ──
-   The menu popover (Menu.css) with a title row and a switch per unfinished feature.
-   Fixed to the window and placed from the version's position by SettingsVersionBar, so
-   the nav's scroll box cannot clip it; it lies over the pane's drag strip, so it opts out. */
-.alpha-menu {
-  position: fixed;
-  z-index: 60;
-  width: 348px;
-  max-width: calc(100vw - 16px);
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  -webkit-app-region: no-drag;
-}
-.alpha-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
-.alpha-head svg { color: var(--accent); }
-.alpha-title { flex: 1; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-0); }
-.alpha-note { margin: 0; padding: 10px 14px 0; }
-.alpha-body { display: flex; flex-direction: column; padding: 4px 14px; }
-.alpha-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.alpha-row:last-child { border-bottom: none; }
-.alpha-row .toggle-switch { margin-top: 1px; }
-.alpha-foot { display: flex; flex-direction: column; padding: 4px; border-top: 1px solid var(--border); }
 
 /* The banner over Audit: only for a broken chain. */
 .settings-banner { margin-top: 28px; font-size: 12.5px; color: var(--text-0); line-height: 1.5; }

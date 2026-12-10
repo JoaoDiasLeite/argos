@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, PlanUsageReport, PlanWindow, AssistantUsageResult } from '../types'
-import { useAssistant } from '../hooks/useLabs'
+import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, PlanUsageReport, PlanWindow } from '../types'
 import { shortModel } from '../lib/model-id'
 import './views.css'
 import './UsageView.css'
 import { useLanguage, useT } from '../i18n'
-import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
+import { type MessageKey, type TFunction } from '../../../shared/i18n'
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
@@ -420,29 +419,6 @@ export default function UsageView() {
 
   // Live-update from the main-process watcher (every ~10 min and after IPC fetches).
   useEffect(() => window.electronAPI.onPlanUsage(setPlanReport), [])
-
-  // Argos's own tally per day (labs, and its switch), for the range on screen: the model's
-  // calls are not in the CLIs' logs the report reads, so they are shown apart.
-  const argosOn = useAssistant()
-  const [argosUsage, setArgosUsage] = useState<AssistantUsageResult | null>(null)
-  const rangeDays = RANGES.find((r) => r.key === range)?.days ?? 365
-  useEffect(() => {
-    if (argosOn !== true) {
-      setArgosUsage(null)
-      return
-    }
-    let live = true
-    window.electronAPI
-      .assistantUsage(rangeDays)
-      .then((u) => {
-        if (live) setArgosUsage(u)
-      })
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [argosOn, rangeDays])
-  const argosDays = (argosUsage?.days ?? []).filter((d) => d.questions > 0)
 
   // A different range draws different bars; a day picked in the old one means nothing.
   useEffect(() => setSelectedDay(null), [range, accountFilter])
@@ -860,28 +836,6 @@ export default function UsageView() {
               )
             })}
           </div>
-
-          {argosOn === true && (
-            <div className="us-sec">
-              <div className="us-sec-head">
-                <span className="eyebrow">{t('usage.argos.title')}</span>
-              </div>
-              {argosDays.length === 0 ? (
-                <p className="help">{t('usage.argos.empty')}</p>
-              ) : (
-                argosDays.map((d) => (
-                  <div key={d.day} className="us-limit">
-                    <div className="us-limit-head">
-                      <span className="us-limit-label">{d.day}</span>
-                      <span className="us-budget-figs">
-                        <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: `$${d.costUsd.toFixed(3)}` })}</span>
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
 
           {others.length > 0 && (
             <div className="us-sec">

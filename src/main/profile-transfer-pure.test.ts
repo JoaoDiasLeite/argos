@@ -2,17 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { gzipSync } from 'zlib'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
-import { ASSISTANT_PREFS_DEFAULTS } from './assistant-prefs-pure'
-import { FACTS_MAX, dayBefore, dayOf } from './assistant-store-pure'
 import {
-  ASSISTANT_DIR,
-  PROFILE_DIRS,
-  assistantDayKept,
-  assistantDayRel,
-  assistantPrefsAfterImport,
-  assistantRel,
-  mergeAssistantDay,
-  mergeAssistantFacts,
   mergeCompanionList,
   BUNDLE_FORMAT,
   BUNDLE_VERSION,
@@ -272,33 +262,17 @@ describe('hosts', () => {
     ])
   })
 
-  it('exports no secret field in the clear and carries the elevation password in the payload', () => {
+  it('exports no secret field in the clear', () => {
     const { hosts, secrets } = splitHostSecrets([
-      { id: 'h1', name: 'a', authType: 'agent', elevation: 'other', elevationPassword: 'ep' },
-      { id: 'h2', name: 'b', password: 'pw', passphrase: 'pp', elevationPassword: 'ep2' }
+      { id: 'h1', name: 'a', authType: 'agent' },
+      { id: 'h2', name: 'b', password: 'pw', passphrase: 'pp' }
     ])
     for (const h of hosts) {
       for (const k of SECRET_FIELDS) expect(h).not.toHaveProperty(k)
     }
-    expect(JSON.stringify(hosts)).not.toMatch(/pw|pp|ep/)
-    expect(hosts[0]).toEqual({ id: 'h1', name: 'a', authType: 'agent', elevation: 'other' })
-    expect(secrets).toEqual({ h1: { elevationPassword: 'ep' }, h2: { password: 'pw', passphrase: 'pp', elevationPassword: 'ep2' } })
-  })
-
-  it('merges the elevation password like the others, and drops it when the mode is not other', () => {
-    type H = { id: string; name: string; elevation?: string; elevationPassword?: string }
-    const local: H[] = [
-      { id: 'h1', name: 'a', elevation: 'other', elevationPassword: 'local' },
-      { id: 'h2', name: 'b', elevation: 'other', elevationPassword: 'local2' }
-    ]
-    const merged = mergeHosts(local, [
-      { id: 'h1', name: 'a2', elevation: 'other' },
-      { id: 'h2', name: 'b2', elevation: 'none' }
-    ])
-    expect(merged).toEqual([
-      { id: 'h1', name: 'a2', elevation: 'other', elevationPassword: 'local' },
-      { id: 'h2', name: 'b2', elevation: 'none' }
-    ])
+    expect(JSON.stringify(hosts)).not.toMatch(/pw|pp/)
+    expect(hosts[0]).toEqual({ id: 'h1', name: 'a', authType: 'agent' })
+    expect(secrets).toEqual({ h2: { password: 'pw', passphrase: 'pp' } })
   })
 
   it('keeps this machine trusted keys over imported ones', () => {
@@ -328,14 +302,7 @@ describe('secrets', () => {
     // The plaintext is nowhere in the ciphertext's bytes. (Not a search of the base64
     // text: random base64 holds any two letters, 'pw' included, a few runs in a hundred.)
     expect(Buffer.from(enc.data, 'base64').includes('hunter2-not-in-the-clear')).toBe(false)
-    expect(await decryptSecrets(enc, 'correct horse')).toEqual({ ...secrets, sshCredentials: {} })
-  })
-
-  it('carries the shared credentials secrets in the envelope, keyed by credential id', async () => {
-    const secrets = { ssh: {}, sshCredentials: { cred_1: { password: 'shared-pw-not-in-the-clear' } } }
-    const enc = await encryptSecrets(secrets, 'correct horse')
-    expect(Buffer.from(enc.data, 'base64').includes('shared-pw-not-in-the-clear')).toBe(false)
-    expect(await decryptSecrets(enc, 'correct horse')).toEqual({ ...secrets, apiKey: undefined })
+    expect(await decryptSecrets(enc, 'correct horse')).toEqual(secrets)
   })
 
   it('returns null for a wrong passphrase or a tampered envelope', async () => {
@@ -348,7 +315,7 @@ describe('secrets', () => {
 })
 
 describe('bundle stream', () => {
-  const profile: BundleLine = { type: 'profile', json: { 'config.json': { a: 1 } }, dirs: {}, sshHosts: [], sshCredentials: [] }
+  const profile: BundleLine = { type: 'profile', json: { 'config.json': { a: 1 } }, dirs: {}, sshHosts: [] }
   const project: BundleLine = {
     type: 'project',
     index: 0,
@@ -411,7 +378,7 @@ describe('bundle stream', () => {
     expect(() => parseLine('{"type":"file","project":0,"rel":"a"}')).toThrow(BundleError)
     expect(() => parseLine('{"type":"project","index":0}')).toThrow(BundleError)
     expect(() => parseLine('{"type":"chat"}')).toThrow(BundleError)
-    expect(parseLine('{"type":"profile"}')).toEqual({ type: 'profile', json: {}, dirs: {}, sshHosts: [], sshCredentials: [] })
+    expect(parseLine('{"type":"profile"}')).toEqual({ type: 'profile', json: {}, dirs: {}, sshHosts: [] })
   })
 
   it("carries a codex project line's thread names, and drops a malformed map", async () => {
@@ -570,160 +537,5 @@ describe('mergeCompanionList', () => {
     expect(mergeCompanionList('[{"id":"a"}]', '[{"id":"a"},{"x":1}]')).toBeNull()
     expect(mergeCompanionList('{oops', '[{"id":"a"}]')).toBeNull()
     expect(mergeCompanionList('[]', '{"id":"a"}')).toBeNull()
-  })
-})
-
-describe('Argos (assistant) data in the bundle', () => {
-  const NOW = new Date(2026, 10, 30, 12).getTime()
-  const turn = (id: string, at: number, question = 'q ' + id) => ({
-    id,
-    conversationId: 'conv_1',
-    at,
-    question,
-    answer: 'a ' + id,
-    model: 'm',
-    lookups: [],
-    costUsd: 0.01
-  })
-  const dayText = (day: string, turns: unknown[]): string => JSON.stringify({ v: 1, day, turns })
-  const factsText = (facts: { id: string; text: string; at?: number }[]): string =>
-    JSON.stringify({ v: 1, facts: facts.map((f) => ({ at: 1, ...f })) })
-  const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ id: 'fact_' + prefix + i, text: prefix + ' ' + i }))
-
-  it('keeps the assistant folder out of the profile dirs, so it travels only when ticked', () => {
-    expect(PROFILE_DIRS as readonly string[]).not.toContain('assistant')
-    expect(PROFILE_DIRS as readonly string[]).not.toContain(ASSISTANT_DIR)
-  })
-
-  it('carries facts.json and day files only: never usage.json, a corrupt copy or a temp file', () => {
-    expect(assistantRel('facts.json')).toEqual({ kind: 'facts' })
-    expect(assistantRel('conversations/2026-11-29.json')).toEqual({ kind: 'day', day: '2026-11-29' })
-    for (const rel of [
-      'usage.json',
-      'facts.json.corrupt-123',
-      'conversations/2026-11-29.json.corrupt-1',
-      'conversations/2026-11-29.json.tmp',
-      'conversations/2026-02-30.json',
-      'conversations/../facts.json',
-      '../usage.json',
-      'conversations/x/2026-11-29.json',
-      42
-    ]) {
-      expect(assistantRel(rel)).toBeNull()
-    }
-    expect(assistantDayRel('2026-11-29')).toBe('conversations/2026-11-29.json')
-  })
-
-  it('restores a day on the retention boundary and drops the one before', () => {
-    expect(assistantDayKept(dayBefore(NOW, 30), NOW, 30)).toBe(true)
-    expect(assistantDayKept(dayBefore(NOW, 31), NOW, 30)).toBe(false)
-    expect(assistantDayKept(dayOf(NOW), NOW, 1)).toBe(true)
-  })
-
-  it('takes the retention from the imported config, which replaces this one', () => {
-    const local = { ...ASSISTANT_PREFS_DEFAULTS, retentionDays: 90 }
-    expect(assistantPrefsAfterImport({ assistantPrefs: { retentionDays: 7 } }, local).retentionDays).toBe(7)
-    // An older export without assistantPrefs: the defaults, as config.ts will load it.
-    expect(assistantPrefsAfterImport({ theme: 'dark' }, local).retentionDays).toBe(ASSISTANT_PREFS_DEFAULTS.retentionDays)
-    expect(assistantPrefsAfterImport(undefined, local)).toBe(local)
-  })
-
-  describe('mergeAssistantFacts', () => {
-    it('adds new facts after the ones here, skipping a known id or the same text', () => {
-      const local = factsText([{ id: 'fact_a', text: 'I work at Wiremaze' }])
-      const imported = factsText([
-        { id: 'fact_a', text: 'changed elsewhere' },
-        { id: 'fact_b', text: 'i WORK at wiremaze' },
-        { id: 'fact_c', text: 'Prod is on Rocky 9' }
-      ])
-      const r = mergeAssistantFacts(local, imported)
-      expect(r.kind).toBe('write')
-      if (r.kind !== 'write') return
-      expect(r.file.facts.map((f) => [f.id, f.text])).toEqual([
-        ['fact_a', 'I work at Wiremaze'],
-        ['fact_c', 'Prod is on Rocky 9']
-      ])
-      expect(r.added).toBe(1)
-      expect(r.dropped).toBe(0)
-    })
-
-    it('writes the imported facts when there is no file here', () => {
-      const r = mergeAssistantFacts(null, factsText([{ id: 'fact_a', text: 'one' }]))
-      expect(r.kind === 'write' && r.file).toEqual({ v: 1, facts: [{ id: 'fact_a', text: 'one', at: 1 }] })
-    })
-
-    it('stops at the cap, keeps every local fact and counts what was left out', () => {
-      const local = factsText(many(FACTS_MAX - 1, 'l'))
-      const imported = factsText([
-        { id: 'fact_x', text: 'first new' },
-        { id: 'fact_y', text: 'second new' },
-        { id: 'fact_z', text: 'third new' }
-      ])
-      const r = mergeAssistantFacts(local, imported)
-      expect(r.kind).toBe('write')
-      if (r.kind !== 'write') return
-      expect(r.file.facts).toHaveLength(FACTS_MAX)
-      expect(r.file.facts.slice(0, FACTS_MAX - 1).every((f) => f.id.startsWith('fact_l'))).toBe(true)
-      expect(r.file.facts[FACTS_MAX - 1].id).toBe('fact_x')
-      expect(r.dropped).toBe(2)
-
-      expect(mergeAssistantFacts(factsText(many(FACTS_MAX, 'l')), imported)).toEqual({ kind: 'none', dropped: 3 })
-    })
-
-    it('writes nothing when nothing is new', () => {
-      const text = factsText([{ id: 'fact_a', text: 'one' }])
-      expect(mergeAssistantFacts(text, text)).toEqual({ kind: 'none', dropped: 0 })
-    })
-
-    it('leaves a malformed file here alone and refuses a malformed import', () => {
-      const good = factsText([{ id: 'fact_a', text: 'one' }])
-      expect(mergeAssistantFacts('{not json', good)).toEqual({ kind: 'bad-local' })
-      expect(mergeAssistantFacts(JSON.stringify({ v: 2, facts: [] }), good)).toEqual({ kind: 'bad-local' })
-      expect(mergeAssistantFacts(null, '[]')).toEqual({ kind: 'bad-import' })
-      expect(mergeAssistantFacts(null, 'nope')).toEqual({ kind: 'bad-import' })
-    })
-
-    it('drops an imported fact with a bad id or an empty text, and any extra field', () => {
-      const imported = JSON.stringify({
-        v: 1,
-        facts: [{ id: '../x', text: 'bad id' }, { id: 'fact_e', text: '   ' }, { id: 'fact_ok', text: 'ok', extra: 1 }]
-      })
-      const r = mergeAssistantFacts(null, imported)
-      expect(r.kind === 'write' && r.file.facts).toEqual([{ id: 'fact_ok', text: 'ok', at: 0 }])
-    })
-  })
-
-  describe('mergeAssistantDay', () => {
-    const day = '2026-11-29'
-    const at = (h: number): number => new Date(2026, 10, 29, h).getTime()
-
-    it('keeps the turns here, adds the new ones and sorts by time', () => {
-      const local = dayText(day, [turn('t_1', at(10), 'mine'), turn('t_3', at(14))])
-      const imported = dayText(day, [turn('t_1', at(10), 'theirs'), turn('t_2', at(12))])
-      const r = mergeAssistantDay(local, imported, day)
-      expect(r.kind).toBe('write')
-      if (r.kind !== 'write') return
-      expect(r.file.day).toBe(day)
-      expect(r.file.turns.map((t) => t.id)).toEqual(['t_1', 't_2', 't_3'])
-      expect(r.file.turns[0].question).toBe('mine')
-      expect(r.added).toBe(1)
-    })
-
-    it('copies a missing day file as it came, cleaned', () => {
-      const r = mergeAssistantDay(null, dayText(day, [{ ...turn('t_1', at(9)), secret: 'x' }, { id: 'bad' }]), day)
-      expect(r.kind === 'write' && r.file.turns).toEqual([turn('t_1', at(9))])
-    })
-
-    it('writes nothing when every turn is already here', () => {
-      const text = dayText(day, [turn('t_1', at(10))])
-      expect(mergeAssistantDay(text, text, day)).toEqual({ kind: 'none' })
-    })
-
-    it('refuses a file for another day, and leaves a malformed file here alone', () => {
-      const good = dayText(day, [turn('t_1', at(10))])
-      expect(mergeAssistantDay(null, dayText('2026-11-28', [turn('t_1', at(10))]), day)).toEqual({ kind: 'bad-import' })
-      expect(mergeAssistantDay('{', good, day)).toEqual({ kind: 'bad-local' })
-      expect(mergeAssistantDay(dayText('2026-11-28', []), good, day)).toEqual({ kind: 'bad-local' })
-    })
   })
 })

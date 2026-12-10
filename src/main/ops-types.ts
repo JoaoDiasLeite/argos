@@ -334,27 +334,6 @@ export type OpsAuditEvent =
       refRunId?: string
     }
   | {
-      /**
-       * Argos, the assistant (labs), proposed an action, or the user confirmed or dismissed
-       * one, or it expired unanswered (the next question, five minutes, the gate or the
-       * proposals switch going off). Not an intervention: every such line carries the one
-       * constant runId 'argos-assistant' (ASSISTANT_AUDIT_RUN_ID) and there is never a
-       * run.start for it, so the run list, a session's timeline and the reports, which all
-       * start from a run.start, never show these lines as a run.
-       *
-       * `intentKind` is one of the closed catalogue's kinds (assistant-proposals-pure.ts);
-       * `target` is what the card named, read by main from the app's own state (a chat's
-       * name, a Settings section id), never the model's words. The question's text is not here.
-       */
-      kind: 'assistant.proposed' | 'assistant.confirmed' | 'assistant.dismissed' | 'assistant.expired'
-      runId: 'argos-assistant'
-      proposalId: string
-      intentKind: string
-      target?: string
-      /** assistant.expired only: what ended it. */
-      expiredBy?: 'next-question' | 'time' | 'gate' | 'proposals-off' | 'question-failed'
-    }
-  | {
       kind: 'run.end'
       runId: string
       ok: boolean

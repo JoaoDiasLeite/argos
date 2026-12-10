@@ -81,10 +81,6 @@ const usage: Record<keyof typeof en, string> = {
   'others.title': 'Outras contas · {n}',
   'others.session': '{pct}% da sessão',
   'others.week': '{cost} esta semana',
-  'argos.title': 'Argos, o assistente',
-  'argos.row.one': '{n} pergunta · cerca de {cost}',
-  'argos.row.other': '{n} perguntas · cerca de {cost}',
-  'argos.empty': 'Nenhuma pergunta ao Argos neste período.'
 }
 
 export default usage

@@ -157,6 +157,3 @@ Two rules were added along the way and belong here:
 - **No prose in a navigation column.** A column of navigation holds names and one
   line of state. Explanations go behind an "i", or as one help line inside a menu
   or sheet.
-- **Alpha.** Unfinished features are listed only in the Alpha menu, opened from
-  the version once developer mode is unlocked. Each has its own switch and one
-  sentence. The wrench is the only mark of developer mode in the chrome.

@@ -9,22 +9,7 @@ import * as path from 'path'
 import { encodeProjectPath } from './codex-data-pure'
 import { projectNameKey } from './project-move-pure'
 import { parseTrustEntry, type TrustEntry } from './ssh-trust-pure'
-import { SECRET_FIELDS, hostAuthSource, stripSecrets, type HostSecrets, type SecretField } from './ssh-host-pure'
-import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
-import {
-  FACTS_MAX,
-  STORE_VERSION,
-  cleanConversationDay,
-  cleanFacts,
-  dayFileName,
-  dayOfFileName,
-  expiredFiles,
-  isConversationDayFile,
-  isFactsFile,
-  type ConversationDayFile,
-  type FactsFile
-} from './assistant-store-pure'
-
+import { SECRET_FIELDS, stripSecrets, type HostSecrets, type SecretField } from './ssh-host-pure'
 /**
  * The parts of profile export/import that need no Electron and no disk: the bundle format,
  * its secrets envelope, rewriting paths from the exporting machine's home to this one's,
@@ -44,9 +29,7 @@ export const PROFILE_JSON_FILES = [
   'accounts.json',
   'provider-accounts.json',
   'auth-state.json',
-  'ssh-trust.json',
-  // Server groups: plain data (a name and a credential id), merged by id on import.
-  'ssh-groups.json'
+  'ssh-trust.json'
 ] as const
 
 /** Profile folders that travel file by file. */
@@ -59,7 +42,7 @@ export const PROFILE_DIRS = ['sprints', 'planner', 'ops-audit', 'companion'] as 
 export const COMPANION_FILES = ['todos.json', 'notes.json'] as const
 
 /** Everything an import may replace or merge, copied aside before it starts. */
-export const BACKUP_FILES = [...PROFILE_JSON_FILES, 'ssh-hosts.bin', 'ssh-credentials.bin', 'api-key.bin']
+export const BACKUP_FILES = [...PROFILE_JSON_FILES, 'ssh-hosts.bin', 'api-key.bin']
 
 /** store.json keys that describe this machine rather than the user: never exported. */
 export const STORE_LOCAL_KEYS = ['usageCache', 'sessionMigration']
@@ -85,8 +68,6 @@ export interface EncryptedSecrets {
 
 export interface SecretsPayload {
   ssh: Record<string, HostSecrets>
-  /** The shared credentials' secrets, keyed by credential id. Absent in older bundles. */
-  sshCredentials?: Record<string, HostSecrets>
   apiKey?: string
 }
 
@@ -113,8 +94,6 @@ export interface ProfileLine {
   json: Record<string, unknown>
   dirs: Record<string, Record<string, string>>
   sshHosts: Record<string, unknown>[]
-  /** Shared credentials, without their secrets (those go in `secrets`). Empty in older bundles. */
-  sshCredentials: Record<string, unknown>[]
   secrets?: EncryptedSecrets
 }
 
@@ -217,7 +196,6 @@ export function parseLine(raw: string): BundleLine {
         json: isObj(v.json) ? v.json : {},
         dirs: isObj(v.dirs) ? (v.dirs as ProfileLine['dirs']) : {},
         sshHosts: Array.isArray(v.sshHosts) ? v.sshHosts.filter(isObj) : [],
-        sshCredentials: Array.isArray(v.sshCredentials) ? v.sshCredentials.filter(isObj) : [],
         ...(isObj(v.secrets) ? { secrets: v.secrets as unknown as EncryptedSecrets } : {})
       }
     case 'chat':
@@ -444,7 +422,6 @@ export async function decryptSecrets(enc: EncryptedSecrets, passphrase: string):
     const parsed = JSON.parse(text) as Partial<SecretsPayload>
     return {
       ssh: parsed.ssh && typeof parsed.ssh === 'object' ? parsed.ssh : {},
-      sshCredentials: parsed.sshCredentials && typeof parsed.sshCredentials === 'object' ? parsed.sshCredentials : {},
       apiKey: parsed.apiKey
     }
   } catch {
@@ -690,15 +667,9 @@ export function mergeAccountGroup(
   return { group: base, created }
 }
 
-export type HostLike = { id: string; elevation?: string; credentialId?: string; authSource?: string } & HostSecrets
+export type HostLike = { id: string } & HostSecrets
 
-/**
- * Merge SSH hosts (or shared credentials, which hold the same secrets) by id: imported fields
- * win, and a secret the import lacks is kept from here. A kept elevation password is dropped
- * when the merged entry no longer uses one (its elevation mode is not `other`), as saving it
- * from the form would, and a host that now links a shared credential, or inherits its
- * group's, keeps no secret of its own.
- */
+/** Merge SSH hosts by id: imported fields win, and a secret the import lacks is kept from here. */
 export function mergeHosts<T extends HostLike>(local: T[], imported: T[]): T[] {
   const out = local.map((h) => ({ ...h }))
   for (const h of imported) {
@@ -715,8 +686,6 @@ export function mergeHosts<T extends HostLike>(local: T[], imported: T[]): T[] {
       if (v) merged[k] = v as T[SecretField]
       else delete merged[k]
     }
-    if (merged.elevation !== 'other') delete merged.elevationPassword
-    if (hostAuthSource(merged) !== 'own') for (const k of SECRET_FIELDS) delete merged[k]
     out[idx] = merged
   }
   return out
@@ -878,118 +847,4 @@ export function safeMdName(name: unknown): string | null {
   if (typeof name !== 'string') return null
   if (!/^[^\\/:*?"<>|]+\.md$/.test(name) || name.startsWith('.')) return null
   return name
-}
-
-// ─── Argos, the assistant (labs): opt-in ──────────────────────────────────────
-//
-// Its folder (userData/assistant) is not in PROFILE_DIRS: its conversations and facts travel
-// only when the user ticks them in the export dialog, under `dirs.assistant`, which a build
-// that does not know them ignores. usage.json never travels: it is this machine's spend
-// tally, which the daily budget reads, and a copy would count the other machine's spend here.
-
-export const ASSISTANT_DIR = 'assistant'
-export const ASSISTANT_FACTS_FILE = 'facts.json'
-const ASSISTANT_CONVERSATIONS = 'conversations'
-
-/** What a bundle-relative path under `assistant/` is, or null for anything that does not travel. */
-export type AssistantRel = { kind: 'facts' } | { kind: 'day'; day: string }
-
-export function assistantRel(rel: unknown): AssistantRel | null {
-  if (rel === ASSISTANT_FACTS_FILE) return { kind: 'facts' }
-  if (typeof rel !== 'string') return null
-  const parts = rel.split('/')
-  if (parts.length !== 2 || parts[0] !== ASSISTANT_CONVERSATIONS) return null
-  const day = dayOfFileName(parts[1])
-  return day ? { kind: 'day', day } : null
-}
-
-/** The bundle-relative path of a day's conversation file. */
-export const assistantDayRel = (day: string): string => `${ASSISTANT_CONVERSATIONS}/${dayFileName(day)}`
-
-/** A day still inside retention: the same boundary the store prunes by. */
-export function assistantDayKept(day: string, now: number, retentionDays: number): boolean {
-  return expiredFiles([dayFileName(day)], now, retentionDays).length === 0
-}
-
-/**
- * The assistant settings that will apply after an import: the imported config.json replaces
- * this machine's, so its `assistantPrefs` (cleaned over the defaults, as config.ts loads them)
- * win; with no config.json in the bundle, this machine's stay.
- */
-export function assistantPrefsAfterImport(importedConfig: unknown, local: AssistantPrefs): AssistantPrefs {
-  if (!isObj(importedConfig)) return local
-  return cleanAssistantPrefs(ASSISTANT_PREFS_DEFAULTS, importedConfig.assistantPrefs)
-}
-
-/** A merge that wrote nothing because one side is not what it should be. 'bad-local': the
- *  file here does not parse or has the wrong shape, and is left alone. */
-export type AssistantMergeRefusal = { kind: 'bad-local' } | { kind: 'bad-import' }
-
-const parseText = (text: string): unknown => {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
-}
-
-export type FactsMerge =
-  | { kind: 'write'; file: FactsFile; added: number; dropped: number }
-  | { kind: 'none'; dropped: number }
-  | AssistantMergeRefusal
-
-/**
- * facts.json merged: the facts here stay, in their order; an imported one is added when its id
- * and its text (case aside, as addFactTo compares) are both new, until the cap. What the cap
- * leaves out is counted in `dropped`, never made room for.
- */
-export function mergeAssistantFacts(localText: string | null, importedText: string): FactsMerge {
-  const local = localText === null ? { v: STORE_VERSION, facts: [] } : parseText(localText)
-  if (!isFactsFile(local)) return { kind: 'bad-local' }
-  const imported = parseText(importedText)
-  if (!isFactsFile(imported)) return { kind: 'bad-import' }
-  const facts = cleanFacts(local.facts)
-  const ids = new Set(facts.map((f) => f.id))
-  const texts = new Set(facts.map((f) => f.text.toLowerCase()))
-  let added = 0
-  let dropped = 0
-  for (const f of cleanFacts(imported.facts)) {
-    const key = f.text.toLowerCase()
-    if (ids.has(f.id) || texts.has(key)) continue
-    if (facts.length >= FACTS_MAX) {
-      dropped++
-      continue
-    }
-    facts.push(f)
-    ids.add(f.id)
-    texts.add(key)
-    added++
-  }
-  if (!added) return { kind: 'none', dropped }
-  return { kind: 'write', file: { v: STORE_VERSION, facts }, added, dropped }
-}
-
-export type DayMerge = { kind: 'write'; file: ConversationDayFile; added: number } | { kind: 'none' } | AssistantMergeRefusal
-
-/**
- * One day's conversation file merged: the turns here stay as they are; an imported turn with
- * an id this day lacks is added. The imported file must be for `day`.
- */
-export function mergeAssistantDay(localText: string | null, importedText: string, day: string): DayMerge {
-  const local = localText === null ? { v: STORE_VERSION, day, turns: [] } : parseText(localText)
-  if (!isConversationDayFile(local) || local.day !== day) return { kind: 'bad-local' }
-  const imported = parseText(importedText)
-  if (!isConversationDayFile(imported) || imported.day !== day) return { kind: 'bad-import' }
-  const turns = cleanConversationDay(local)
-  const ids = new Set(turns.map((t) => t.id))
-  let added = 0
-  for (const t of cleanConversationDay(imported)) {
-    if (ids.has(t.id)) continue
-    turns.push(t)
-    ids.add(t.id)
-    added++
-  }
-  if (!added) return { kind: 'none' }
-  turns.sort((a, b) => a.at - b.at)
-  return { kind: 'write', file: { v: STORE_VERSION, day, turns }, added }
 }

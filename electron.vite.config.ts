@@ -56,10 +56,7 @@ export default defineConfig({
           popout: resolve('src/renderer/popout.html'),
           // The desktop companion's pet and bubble windows, one page told apart by its
           // hash (src/main/companion-window.ts). Must stay free of markdown imports.
-          companion: resolve('src/renderer/companion.html'),
-          // Argos's summon window and mini orb, one page told apart by its hash
-          // (src/main/assistant-window.ts). Must stay free of markdown imports.
-          assistant: resolve('src/renderer/assistant.html')
+          companion: resolve('src/renderer/companion.html')
         },
         output: {
           // The `index` entry's main chunk was ~1.7 MB before any splitting (measured

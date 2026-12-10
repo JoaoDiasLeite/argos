@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PLANNER_DAY_CHOICES, moveSprintItem, plannerDayChoice, plannerDayIndex, withPlannerTask } from './assistant-planner'
-
-describe('the day choices', () => {
-  it('map to the Planner day index and back', () => {
-    expect(PLANNER_DAY_CHOICES.map(plannerDayIndex)).toEqual([null, 0, 1, 2, 3, 4, 5, 6])
-    expect([null, 0, 3, 6, 7, -1, 1.5].map((i) => plannerDayChoice(i as number | null))).toEqual(['unscheduled', 'mon', 'thu', 'sun', 'unscheduled', 'unscheduled', 'unscheduled'])
-  })
-})
+import { moveSprintItem, withPlannerTask } from './planner-edits'
 
 describe('withPlannerTask: the Planner\'s own "add a task"', () => {
   const week = { weekStart: '2026-11-23', tasks: [{ id: 't1', title: 'Old', day: 0, done: true }] }

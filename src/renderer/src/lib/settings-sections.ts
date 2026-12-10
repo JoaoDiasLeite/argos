@@ -6,7 +6,7 @@
 
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../../../shared/settings-section-ids'
 
-// The list itself lives in src/shared, so main can name a section too (an assistant proposal).
+// The list itself lives in src/shared, so main can name a section too.
 export { SETTINGS_SECTIONS, type SettingsSectionId }
 
 /**

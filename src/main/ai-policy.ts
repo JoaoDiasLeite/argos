@@ -1,4 +1,4 @@
-import { getConfig, MODELS, providerFor, ProviderId } from './config'
+import { getConfig, providerFor, ProviderId } from './config'
 
 /**
  * Least-privilege policy for every AI/SDK call in the app.
@@ -27,9 +27,6 @@ export type AiProfile =
   | 'headless-reasoning'
   /** Ask a question over configured MCP servers + read-only file tools. */
   | 'mcp-ask'
-  /** A question to Argos, the assistant: no built-in tool at all, and (when the caller
-   *  attaches its in-process lookup server) that server's tools and nothing else. */
-  | 'assistant'
 
 export interface ResolvePolicyInput {
   profile: AiProfile
@@ -39,15 +36,8 @@ export interface ResolvePolicyInput {
    * a guarantee — see clampToSonnet below.
    */
   requestedModel?: string
-  /** `mcp-ask` and `assistant`: MCP server names to expose as `mcp__<name>` tools. */
+  /** `mcp-ask`: MCP server names to expose as `mcp__<name>` tools. */
   mcpServerNames?: string[]
-  /**
-   * `assistant` only: the tier the user chose for Argos (assistantPrefs.model), resolved
-   * against the provider of the default model. 'fast': that provider's cheapest model in
-   * the catalogue. 'balanced' (and absent): the cheap clamp, as every utility call.
-   * 'app': the default model as it is, unclamped.
-   */
-  assistantTier?: 'fast' | 'balanced' | 'app'
 }
 
 export interface ResolvedPolicy {
@@ -86,9 +76,6 @@ const CHEAP_CEILING: Record<ProviderId, string> = {
 // so the cap is the real backstop against runaway spend (alongside the timeout).
 const REASONING_MAX_TURNS = 2
 const MCP_ASK_MAX_TURNS = 15
-// The assistant answers from its snapshot or after a lookup or two: a handful of turns,
-// so a question cannot turn into a loop over its tools.
-const ASSISTANT_MAX_TURNS = 6
 /** Coarse model-family tier for ceiling comparisons, scoped per provider (each
  * provider's model-id conventions are unrelated). Higher = more expensive. */
 function tierOf(providerId: ProviderId, model: string): number {
@@ -107,15 +94,6 @@ function tierOf(providerId: ProviderId, model: string): number {
   // gemini
   if (model.startsWith('gemini-3-flash')) return 1
   return 2 // gemini-3.1-pro-preview and anything unrecognized
-}
-
-/**
- * The provider's tier-1 model: the first bundled catalogue entry of that provider that
- * tierOf ranks cheapest (Claude: the haiku entry). The cheap ceiling when the catalogue
- * has none. Read per call, never at load.
- */
-export function fastModelFor(providerId: ProviderId): string {
-  return MODELS.find((m) => m.provider === providerId && tierOf(providerId, m.id) === 1)?.id ?? CHEAP_CEILING[providerId]
 }
 
 /**
@@ -161,23 +139,5 @@ export function resolvePolicy(input: ResolvePolicyInput): ResolvedPolicy {
         strictMcpConfig: true,
         persistSession: false
       }
-
-    case 'assistant': {
-      // The provider is the default model's, before the tier picks: a 'fast' Argos on a
-      // Codex default is a Codex model, which the caller refuses, never a Claude one.
-      const tier = input.assistantTier ?? 'balanced'
-      const base = requestedModel && requestedModel.trim() ? requestedModel.trim() : fallback
-      const model =
-        tier === 'fast' ? fastModelFor(providerId) : tier === 'app' ? base : clampToCheapTier(providerId, requestedModel, fallback)
-      return {
-        model,
-        settingSources: [],
-        tools: [],
-        allowedTools: (input.mcpServerNames ?? []).map((n) => `mcp__${n}`),
-        maxTurns: ASSISTANT_MAX_TURNS,
-        strictMcpConfig: true,
-        persistSession: false
-      }
-    }
   }
 }

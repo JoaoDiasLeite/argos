@@ -23,7 +23,7 @@ import type {
   OpsToolName,
   OpsUnansweredCause
 } from './ops-types'
-import { foldNotes, type FoldedNotes } from './ops-notes-pure'
+import type { FoldedNotes } from './ops-notes-pure'
 
 export function sha256Hex(data: string | Uint8Array): string {
   return createHash('sha256').update(data).digest('hex')
@@ -469,13 +469,6 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
         else if (!r.runIds.includes(e.refRunId)) r.runIds.push(e.refRunId)
         break
       }
-      // The assistant's lines have their own runId, with no run.start: they never reach
-      // here through runEvents. Named so a new kind is a decision here too.
-      case 'assistant.proposed':
-      case 'assistant.confirmed':
-      case 'assistant.dismissed':
-      case 'assistant.expired':
-        break
       case 'run.end':
         s.endedAt = at
         s.ok = e.ok
@@ -582,49 +575,9 @@ export function runListItem(
   }
 }
 
-// ─── How a run went (the assistant's snapshot and notices) ───────────────────────
+// ─── Operator requests ─────────────────────────────────────────────────────────
 
 /** Operator requests with no answer, or declined: on an ended run, asks left open. */
 export function unansweredAskCount(f: Pick<FoldedNotes, 'asks'>): number {
   return f.asks.filter((a) => !a.answered || a.answered.declined === true).length
-}
-
-export type OpsRunOutcome = 'open' | 'finished' | 'finished with follow-ups' | 'failed' | 'stopped' | 'ended'
-
-/**
- * How a run went, in the assistant's words. Whether it is still open is the caller's to
- * say (a live terminal, not the ledger: a terminal that dies logs no run.end). An ended
- * run is "finished with follow-ups" only when its run.end said ok and it left actions or
- * an operator request unanswered or declined; a stopped run never is.
- */
-export function outcomeOf(
-  r: Pick<OpsRunListItem, 'endedAt' | 'ok' | 'aborted' | 'followUps' | 'unansweredAsks'>,
-  open = false
-): OpsRunOutcome {
-  if (open) return 'open'
-  if (r.aborted) return 'stopped'
-  if (r.ok === true) {
-    const left = (r.followUps ?? 0) + (r.unansweredAsks ?? 0)
-    return r.endedAt !== undefined && left > 0 ? 'finished with follow-ups' : 'finished'
-  }
-  if (r.ok === false) return 'failed'
-  return 'ended'
-}
-
-/**
- * How one run ended, from its own lines, or null while the ledger holds no run.end for it
- * (or no run.start): a claim about how a run went is made only on that line.
- */
-export function interventionOutcome(
-  lines: OpsAuditLine[],
-  runId: string
-): { outcome: Exclude<OpsRunOutcome, 'open' | 'ended'>; followUps: number; unansweredAsks: number } | null {
-  const s = summarizeRun(lines, runId)
-  if (!s || s.endedAt === undefined) return null
-  const f = foldNotes(lines, runId)
-  const followUps = f.actions.length
-  const unansweredAsks = unansweredAskCount(f)
-  const outcome = outcomeOf({ endedAt: s.endedAt, ok: s.ok, aborted: s.aborted, followUps, unansweredAsks })
-  // A run.end always carries ok, so 'ended' cannot come out of it; read it as failed if it did.
-  return { outcome: outcome === 'open' || outcome === 'ended' ? 'failed' : outcome, followUps, unansweredAsks }
 }

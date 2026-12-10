@@ -7,8 +7,7 @@ import ModelPicker from '../components/ModelPicker'
 import AccountPicker from '../components/AccountPicker'
 import Sheet from '../components/Sheet'
 import { useDebouncedSaver } from '../hooks/useDebouncedSaver'
-import { cleanPlannerTitle, withPlannerTask } from '../../../shared/assistant-planner'
-import { TODO_TITLE_MAX } from '../../../shared/assistant-todo'
+import { TODO_TITLE_MAX, cleanPlannerTitle, withPlannerTask } from '../../../shared/planner-edits'
 import SprintBoard, { PlannerModeToggle, PlannerMode } from './SprintBoard'
 import './views.css'
 import './PlannerView.css'
@@ -224,7 +223,7 @@ export default function PlannerView({
   }
 
   // ─── Mutations ───────────────────────────────────────────────────────────
-  // The same edit a confirmed Planner card of Argos makes (src/shared/assistant-planner.ts).
+  // The add itself is in src/shared/planner-edits.ts.
   const addTask = (day: number | null, title: string) => {
     // A title typed here is never refused for its length (Argos's card refuses, the user can
     // shorten it there); cut it to the shared limit so the shared edit accepts it.

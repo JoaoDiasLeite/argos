@@ -27,18 +27,12 @@ export interface ExportCandidates {
   projects: ExportCandidate[]
   /** Argos chats whose project folder is not on this machine's disk (SSH hosts). */
   remoteChatCount: number
-  /** What Argos, the assistant, keeps here and may travel if the user ticks it. Absent while
-   *  labs or the assistant is off: the dialog then does not offer it. */
-  assistant?: { days: number; facts: number }
 }
 
 export interface ExportRequest {
   /** ExportCandidate keys. */
   projects: string[]
   includeRemoteChats: boolean
-  /** Add Argos's (the assistant's) saved conversations and facts. Off unless ticked; honoured
-   *  only while labs and the assistant are on. Its spend tally never travels. */
-  includeAssistant?: boolean
   /** Empty or absent: secrets stay behind and servers travel without their passwords. */
   passphrase?: string
 }
@@ -90,8 +84,6 @@ export interface ImportPreview {
   servers: number
   accounts: string[]
   hasSecrets: boolean
-  /** The file carries Argos's conversations (day files) and facts; absent when it does not. */
-  assistant?: { days: number; facts: number }
 }
 
 export type ImportPreviewResult =

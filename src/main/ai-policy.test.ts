@@ -58,19 +58,6 @@ describe('resolvePolicy', () => {
     ])
   })
 
-  it('assistant loads no built-in tool, approves only its own server and caps the turns', () => {
-    const bare = resolvePolicy({ profile: 'assistant' })
-    expect(bare.tools).toEqual([])
-    expect(bare.allowedTools).toEqual([])
-    expect(bare.settingSources).toEqual([])
-    const withServer = resolvePolicy({ profile: 'assistant', mcpServerNames: ['argos'], requestedModel: 'claude-opus-5-5' })
-    expect(withServer.tools).toEqual([])
-    expect(withServer.allowedTools).toEqual(['mcp__argos'])
-    expect(withServer.maxTurns).toBe(6)
-    expect(withServer.model).toBe('claude-sonnet-5-5')
-    expect(buildClaudeSdkOptions(engineReq(withServer)).tools).toEqual([])
-  })
-
   it('each profile resolves to exactly this policy', () => {
     expect(resolvePolicy({ profile: 'headless-reasoning' })).toEqual({
       model: 'claude-sonnet-5-5',
@@ -90,63 +77,14 @@ describe('resolvePolicy', () => {
       strictMcpConfig: true,
       persistSession: false
     })
-    expect(resolvePolicy({ profile: 'assistant', mcpServerNames: ['argos'] })).toEqual({
-      model: 'claude-sonnet-5-5',
-      settingSources: [],
-      tools: [],
-      allowedTools: ['mcp__argos'],
-      maxTurns: 6,
-      strictMcpConfig: true,
-      persistSession: false
-    })
   })
 
   it('a spread policy keeps the account connectors out and leaves no session file', () => {
-    for (const profile of ['headless-reasoning', 'mcp-ask', 'assistant'] as const) {
+    for (const profile of ['headless-reasoning', 'mcp-ask'] as const) {
       const opts = buildClaudeSdkOptions(engineReq(resolvePolicy({ profile })))
       expect(opts.strictMcpConfig).toBe(true)
       expect(opts.persistSession).toBe(false)
     }
-  })
-
-  describe("the assistant's model tier", () => {
-    const tierModel = (assistantTier: 'fast' | 'balanced' | 'app', defaultModel: string): string => {
-      cfg.defaultModel = defaultModel
-      try {
-        return resolvePolicy({ profile: 'assistant', mcpServerNames: ['argos'], assistantTier }).model
-      } finally {
-        cfg.defaultModel = 'claude-sonnet-5-5'
-      }
-    }
-
-    it.each([
-      // tier, default model, resolved
-      ['fast', 'claude-opus-5-5', 'claude-haiku-4-5'],
-      ['balanced', 'claude-opus-5-5', 'claude-sonnet-5-5'],
-      ['app', 'claude-opus-5-5', 'claude-opus-5-5'],
-      ['fast', 'claude-fable-5-1', 'claude-haiku-4-5'],
-      ['balanced', 'claude-haiku-4-5', 'claude-haiku-4-5'],
-      ['app', 'claude-fable-5-1', 'claude-fable-5-1'],
-      ['fast', 'gpt-6-sol', 'gpt-6-luna'],
-      ['balanced', 'gpt-6-astra', 'gpt-5.6-luna'],
-      ['app', 'gpt-6-astra', 'gpt-6-astra'],
-      ['fast', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'],
-      ['balanced', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'],
-      ['app', 'gemini-3.1-pro-preview', 'gemini-3.1-pro-preview']
-    ] as const)('%s on a %s default answers with %s', (tier, def, model) => {
-      expect(tierModel(tier, def)).toBe(model)
-    })
-
-    it('keeps the default provider whatever the tier, so a non-Claude default is still refused', () => {
-      for (const tier of ['fast', 'balanced', 'app'] as const) {
-        expect(tierModel(tier, 'gpt-6-sol').startsWith('gpt-')).toBe(true)
-        expect(tierModel(tier, 'gemini-3.1-pro-preview').startsWith('gemini-')).toBe(true)
-      }
-    })
-
-    it('is balanced when no tier is given', () => {
-      expect(tierModel('balanced', 'claude-opus-5-5')).toBe(resolvePolicy({ profile: 'assistant', requestedModel: 'claude-opus-5-5' }).model)
-    })
   })
 
   it('clamps headless-reasoning to the cheap tier', () => {

@@ -6,7 +6,6 @@ import {
   type RemoteContainer
 } from './remote-containers-pure'
 import { t } from './i18n'
-import { rememberListing } from './container-listings'
 
 /**
  * The Remote Session's Containers pane: lists a host's docker (or podman) containers over
@@ -106,12 +105,8 @@ export async function remoteContainers(hostId: string): Promise<ContainerListRes
   if (typeof hostId !== 'string' || !hostId) return { ok: false, error: t('main.ssh.hostNotFound') }
   try {
     const res = await runExec(hostId, listContainersCommand())
-    if (!res.ok) {
-      rememberListing(hostId, null)
-      return { ok: false, error: res.error }
-    }
+    if (!res.ok) return { ok: false, error: res.error }
     const listing = parseContainerListing(res.stdout)
-    rememberListing(hostId, listing.kind === 'list' ? listing : null)
     switch (listing.kind) {
       case 'none':
         return { ok: true, runtime: null, containers: [] }

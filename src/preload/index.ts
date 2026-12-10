@@ -190,101 +190,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('config:ui', fn)
   },
   setSystemPrefs: (prefs: unknown) => ipcRenderer.invoke('config:set-system', prefs),
-  // The hidden "experimental features" switch, and its change broadcast to every window.
-  setLabs: (on: boolean) => ipcRenderer.invoke('config:set-labs', on),
-  onLabs: (cb: (on: boolean) => void) => {
-    const fn = (_: unknown, on: unknown) => cb(on === true)
-    ipcRenderer.on('config:labs', fn)
-    return () => ipcRenderer.removeListener('config:labs', fn)
-  },
-  // Developer mode (the Alpha menu's lock), and its broadcast.
-  setDevMode: (on: boolean) => ipcRenderer.invoke('config:set-dev-mode', on),
-  onDevMode: (cb: (on: boolean) => void) => {
-    const fn = (_: unknown, on: unknown) => cb(on === true)
-    ipcRenderer.on('config:dev-mode', fn)
-    return () => ipcRenderer.removeListener('config:dev-mode', fn)
-  },
-  // Argos, the assistant (labs): ask, stop, and the answer as it streams.
-  assistantAsk: (payload: unknown) => ipcRenderer.invoke('assistant:ask', payload),
-  assistantStop: (askId: string) => ipcRenderer.invoke('assistant:stop', askId),
-  // A proposal card's button and its dismiss (phase 5): the intent comes back once, or null.
-  // A todo card is run by main, with what the user left in its fields (`edit`).
-  assistantProposalConfirm: (id: string, edit?: unknown) => ipcRenderer.invoke('assistant:proposal-confirm', id, edit),
-  assistantProposalDismiss: (id: string) => ipcRenderer.invoke('assistant:proposal-dismiss', id),
-  // The small window's card button: main confirms the card itself and tells the main window.
-  assistantProposalOpen: (id: string, edit?: unknown) => ipcRenderer.invoke('assistant:proposal-open', id, edit),
-  // The main window hears the intent main confirmed for a card clicked in the small window.
-  onAssistantIntent: (cb: (intent: unknown) => void) => {
-    const fn = (_: unknown, intent: unknown) => cb(intent)
-    ipcRenderer.on('assistant:intent', fn)
-    return () => ipcRenderer.removeListener('assistant:intent', fn)
-  },
-  assistantInterventionOutcome: (appSessionId: string) => ipcRenderer.invoke('assistant:intervention-outcome', appSessionId),
-  // What Argos keeps: saved conversations, the user's facts, its own usage tally.
-  assistantHistoryList: () => ipcRenderer.invoke('assistant:history-list'),
-  assistantHistoryGet: (conversationId: string) => ipcRenderer.invoke('assistant:history-get', conversationId),
-  assistantHistoryForget: () => ipcRenderer.invoke('assistant:history-forget'),
-  assistantFactsList: () => ipcRenderer.invoke('assistant:facts-list'),
-  assistantFactsAdd: (text: string) => ipcRenderer.invoke('assistant:facts-add', text),
-  assistantFactsDelete: (id: string) => ipcRenderer.invoke('assistant:facts-delete', id),
-  assistantUsage: (days: number) => ipcRenderer.invoke('assistant:usage', days),
-  // Outside the main view (phase 4): presence (the main window says it, the summon window
-  // and the orb hear it), the counts for the chips and the morning line, the summon window.
-  assistantSetPresence: (presence: unknown) => ipcRenderer.send('assistant:presence', presence),
-  assistantPresence: () => ipcRenderer.invoke('assistant:presence-get'),
-  onAssistantPresence: (cb: (presence: unknown) => void) => {
-    const fn = (_: unknown, presence: unknown) => cb(presence)
-    ipcRenderer.on('assistant:presence', fn)
-    return () => ipcRenderer.removeListener('assistant:presence', fn)
-  },
-  assistantGlance: () => ipcRenderer.invoke('assistant:glance'),
-  assistantSummonToggle: () => ipcRenderer.send('assistant:summon-toggle'),
-  assistantSummonHide: () => ipcRenderer.send('assistant:summon-hide'),
-  assistantOpenMain: () => ipcRenderer.send('assistant:open-main'),
-  assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => ipcRenderer.send('assistant:orb-drag', phase),
-  assistantSummonShortcut: () => ipcRenderer.invoke('assistant:summon-shortcut'),
-  // Voice (phase 6). In: push-to-talk in the main or summon window, transcribed by main with
-  // the companion's dictation (status and install stay companion.voiceStatus/voiceInstall).
-  // Out: main sends what to say to the window that asked; the window says when it ended.
-  assistantVoiceTranscribe: (wav: ArrayBuffer) => ipcRenderer.invoke('assistant:voice-transcribe', wav),
-  assistantVoicePrepare: () => ipcRenderer.send('assistant:voice-prepare'),
-  assistantVoicePhase: (phase: 'idle' | 'recording' | 'transcribing') => ipcRenderer.send('assistant:voice-phase', phase),
-  onAssistantSpeak: (cb: (msg: unknown) => void) => {
-    const fn = (_: unknown, msg: unknown) => cb(msg)
-    ipcRenderer.on('assistant:speak', fn)
-    return () => ipcRenderer.removeListener('assistant:speak', fn)
-  },
-  onAssistantSpeechStop: (cb: (msg: unknown) => void) => {
-    const fn = (_: unknown, msg: unknown) => cb(msg)
-    ipcRenderer.on('assistant:speech-stop', fn)
-    return () => ipcRenderer.removeListener('assistant:speech-stop', fn)
-  },
-  assistantSpeechEnded: (id: string, reason: 'done' | 'no-voice' | 'failed') => ipcRenderer.send('assistant:speech-ended', { id, reason }),
-  assistantSpeechBarge: () => ipcRenderer.send('assistant:speech-barge'),
-  onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => {
-    const fn = (_: unknown, data: { askId: string; text: string }) => cb(data)
-    ipcRenderer.on('assistant:delta', fn)
-    return () => ipcRenderer.removeListener('assistant:delta', fn)
-  },
-  onAssistantLookup: (cb: (data: { askId: string; tool: string | null }) => void) => {
-    const fn = (_: unknown, data: { askId: string; tool: string | null }) => cb(data)
-    ipcRenderer.on('assistant:lookup', fn)
-    return () => ipcRenderer.removeListener('assistant:lookup', fn)
-  },
-  // The assistant orb's switch (Alpha menu), and its broadcast.
-  setAssistant: (on: boolean) => ipcRenderer.invoke('config:set-assistant', on),
-  onAssistant: (cb: (on: boolean) => void) => {
-    const fn = (_: unknown, on: unknown) => cb(on === true)
-    ipcRenderer.on('config:assistant', fn)
-    return () => ipcRenderer.removeListener('config:assistant', fn)
-  },
-  // Argos's settings (under labs and its switch), and their broadcast.
-  setAssistantPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-assistant-prefs', patch),
-  onAssistantPrefs: (cb: (prefs: unknown) => void) => {
-    const fn = (_: unknown, prefs: unknown) => cb(prefs)
-    ipcRenderer.on('config:assistant-prefs', fn)
-    return () => ipcRenderer.removeListener('config:assistant-prefs', fn)
-  },
   setOpsPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-ops', patch),
   opsDirs: () => ipcRenderer.invoke('config:ops-dirs'),
   setCompanionPrefs: (patch: unknown) => ipcRenderer.invoke('config:set-companion', patch),
@@ -522,42 +427,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshList: () => ipcRenderer.invoke('ssh:list'),
   sshSave: (host: unknown) => ipcRenderer.invoke('ssh:save', host),
   sshDelete: (id: string) => ipcRenderer.invoke('ssh:delete', id),
-  sshCredentialsList: () => ipcRenderer.invoke('ssh:credentials-list'),
-  sshCredentialSave: (cred: unknown) => ipcRenderer.invoke('ssh:credential-save', cred),
-  sshCredentialDelete: (id: string) => ipcRenderer.invoke('ssh:credential-delete', id),
-  sshGroupsList: () => ipcRenderer.invoke('ssh:groups-list'),
-  sshGroupSave: (group: unknown) => ipcRenderer.invoke('ssh:group-save', group),
-  sshGroupDelete: (id: string) => ipcRenderer.invoke('ssh:group-delete', id),
   sshTest: (id: string) => ipcRenderer.invoke('ssh:test', id),
   sshTestClaude: (id: string) => ipcRenderer.invoke('ssh:test-claude', id),
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
   sshKeysGenerate: (name: string, comment?: string) =>
     ipcRenderer.invoke('ssh:keys-generate', name, comment),
   sshSecretStorage: () => ipcRenderer.invoke('ssh:secret-storage'),
-  sshSecretFlags: (hostId: string) => ipcRenderer.invoke('ssh:secret-flags', hostId),
-  // Local port forwards: ids only; main reads the forward from the saved host.
-  forwardStart: (hostId: string, forwardId: string) => ipcRenderer.invoke('ssh:forward-start', hostId, forwardId),
-  forwardStop: (hostId: string, forwardId: string) => ipcRenderer.invoke('ssh:forward-stop', hostId, forwardId),
-  forwardsList: () => ipcRenderer.invoke('ssh:forwards-list'),
-  forwardsAutoStart: (hostId: string) => ipcRenderer.invoke('ssh:forwards-autostart', hostId),
-  onForwardsChanged: (cb: (list: unknown) => void) => {
-    const fn = (_: unknown, list: unknown) => cb(list)
-    ipcRenderer.on('ssh:forwards-changed', fn)
-    return () => ipcRenderer.removeListener('ssh:forwards-changed', fn)
-  },
-  // VPNs on a gateway host: ids only; main reads the profile from the saved host.
-  vpnStatus: (gatewayId: string, vpnId?: string) => ipcRenderer.invoke('vpn:status', gatewayId, vpnId),
-  vpnUp: (gatewayId: string, vpnId: string) => ipcRenderer.invoke('vpn:up', gatewayId, vpnId),
-  vpnDown: (gatewayId: string, vpnId: string) => ipcRenderer.invoke('vpn:down', gatewayId, vpnId),
-  vpnKnown: () => ipcRenderer.invoke('vpn:known'),
-  onVpnChanged: (cb: (ev: unknown) => void) => {
-    const fn = (_: unknown, ev: unknown) => cb(ev)
-    ipcRenderer.on('vpn:changed', fn)
-    return () => ipcRenderer.removeListener('vpn:changed', fn)
-  },
 
   // SFTP (Remote Session file browser)
-  sftpConnect: (hostId: string, opts?: { vpnUp?: boolean }) => ipcRenderer.invoke('sftp:connect', hostId, opts),
+  sftpConnect: (hostId: string) => ipcRenderer.invoke('sftp:connect', hostId),
   sftpList: (hostId: string, dir: string) => ipcRenderer.invoke('sftp:list', hostId, dir),
   sftpRead: (hostId: string, p: string) => ipcRenderer.invoke('sftp:read', hostId, p),
   sftpWrite: (hostId: string, p: string, content: string) =>
@@ -572,11 +450,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sftpHistory: (hostId: string) => ipcRenderer.invoke('sftp:history', hostId),
   remoteContainers: (hostId: string) => ipcRenderer.invoke('remote:containers', hostId),
   localContainers: () => ipcRenderer.invoke('local:containers'),
-  containerAction: (source: string | null, id: string, action: string) =>
-    ipcRenderer.invoke('containers:action', source, id, action),
-  composeAction: (source: string | null, project: string, action: string) =>
-    ipcRenderer.invoke('containers:compose-action', source, project, action),
-  containerStats: (source: string | null) => ipcRenderer.invoke('containers:stats', source),
 
   // Ops runs (docs/OPS_AGENT_PLAN.md): runbook preview, reports, ledger checks, and the
   // live ledger lines of a run for the timeline. The renderer never writes the ledger.
@@ -609,22 +482,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   respondOpsSecret: (payload: { requestId: string; value: string | null }) =>
     ipcRenderer.invoke('ops:secret-response', payload),
-  // A Remote Session that is connecting asks for a secret (a password nobody saved, a key's
-  // passphrase, a keyboard-interactive question). null = cancelled. The answer only ever goes
-  // this way, renderer to main.
-  onHostSecretRequest: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
-    ipcRenderer.on('ssh:secret-request', fn)
-    return () => ipcRenderer.removeListener('ssh:secret-request', fn)
-  },
-  // Main stopped waiting (the connection was abandoned): drop the prompt.
-  onHostSecretCancel: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
-    ipcRenderer.on('ssh:secret-cancel', fn)
-    return () => ipcRenderer.removeListener('ssh:secret-cancel', fn)
-  },
-  respondHostSecret: (payload: { requestId: string; value: string | null; save: boolean }) =>
-    ipcRenderer.invoke('ssh:secret-response', payload),
   // ask_operator: a command for the operator to run in their own session. null = declined.
   onOpsOperatorRequest: (cb: (data: unknown) => void) => {
     const fn = (_: unknown, data: unknown) => cb(data)
@@ -751,12 +608,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('terminal:notify', fn)
     return () => ipcRenderer.removeListener('terminal:notify', fn)
   },
-  terminalSendSecret: (id: string, opts?: { force?: boolean }) => ipcRenderer.invoke('terminal:send-secret', id, opts),
-  onTerminalSecretHint: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
-    ipcRenderer.on('terminal:secret-hint', fn)
-    return () => ipcRenderer.removeListener('terminal:secret-hint', fn)
-  },
 
   // Remote shell (Remote Session SSH terminal, over the SFTP connection)
   remoteShellCreate: (
@@ -764,9 +615,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     hostId: string | null,
     cols: number,
     rows: number,
-    container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
-    logs?: { follow: boolean; tail: '200' | '500' | '2000' | 'all'; timestamps: boolean }
-  ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container, logs),
+    container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string }
+  ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container),
   remoteShellWrite: (id: string, data: string) => ipcRenderer.send('remote-shell:write', id, data),
   remoteShellResize: (id: string, cols: number, rows: number) =>
     ipcRenderer.send('remote-shell:resize', id, cols, rows),
@@ -780,13 +630,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const fn = (_: unknown, data: unknown) => cb(data)
     ipcRenderer.on('remote-shell:exit', fn)
     return () => ipcRenderer.removeListener('remote-shell:exit', fn)
-  },
-  // The secret itself never crosses here: main picks it from the host and types it.
-  remoteShellSendSecret: (id: string, opts?: { force?: boolean }) => ipcRenderer.invoke('remote-shell:send-secret', id, opts),
-  remoteShellElevate: (id: string) => ipcRenderer.invoke('remote-shell:elevate', id),
-  onRemoteShellSecretHint: (cb: (data: unknown) => void) => {
-    const fn = (_: unknown, data: unknown) => cb(data)
-    ipcRenderer.on('remote-shell:secret-hint', fn)
-    return () => ipcRenderer.removeListener('remote-shell:secret-hint', fn)
   }
 })

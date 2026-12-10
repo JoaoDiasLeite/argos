@@ -17,7 +17,6 @@ import {
   OpsRunListItem,
   OpsOperatorRequest,
   OpsSecretRequest,
-  HostSecretRequest,
   GitFile
 } from './types'
 import Sidebar from './components/Sidebar'
@@ -41,11 +40,6 @@ import { distinctTitles, interventionLabel, type OpsLabelInfo } from './lib/inte
 import { samePath, useBaseRunbook, useBuiltinRunbook } from './lib/builtin-runbook'
 import { useSshHostNames } from './lib/ssh-host-names'
 import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet } from './lib/ops-running'
-import { orbFocus, pendingForOrb } from './lib/assistant-orb-pure'
-import { observedKey, unseenCount, waitKind, type Notice, type Observed } from './lib/assistant-notices-pure'
-import { observeForAssistant, resetAssistantNotices, useAssistantNotices } from './lib/assistant-notices'
-import { navigationFor } from './lib/assistant-cards'
-import AssistantPresenceSync from './components/AssistantPresenceSync'
 import { CLI_PROVIDERS, setEnabledProviders, useEnabledProviders } from './lib/cli-providers'
 import PendingRuns, { PendingRun } from './components/PendingRuns'
 import FileEditor from './components/FileEditor'
@@ -100,9 +94,8 @@ import { SESSION_DRAG_TYPE, type DropPlan } from './lib/pane-drop'
 // of statically imported. That keeps their code — and the vendor libraries
 // they alone pull in — out of the initial renderer chunk. See the Suspense
 // fallback (`ViewLoading`) rendered while each view's chunk is fetched.
-import { SshHostPublic, RemoteTarget, type ContainerTabMode, type RemoteContainerTarget } from './types'
+import { SshHostPublic, RemoteTarget, type RemoteContainerTarget } from './types'
 import { useT } from './i18n'
-import { useAssistant, useLabs } from './hooks/useLabs'
 import { NEW_CHAT_NAME, chatDisplayName } from './lib/chat-name'
 import { mergeById } from './lib/merge-by-id'
 import { selectPending, transcriptGrowth, withoutIds } from './lib/pending-bar-pure'
@@ -124,7 +117,6 @@ const InterventionStart = lazy(() => import('./views/InterventionStart'))
 const OpsWorkspace = lazy(() => import('./views/OpsWorkspace'))
 const SettingsView = lazy(() => import('./views/SettingsView'))
 const HomeView = lazy(() => import('./views/HomeView'))
-const AssistantView = lazy(() => import('./views/AssistantView'))
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed'
 
@@ -235,8 +227,8 @@ interface ServerSession {
   seq: number
   /** A container's own tab (opened from a session's Containers pane, or the Servers
    *  screen's local containers): its group is the container, its target the host whose SSH
-   *  connection it rides, or this computer. `mode`: a shell inside it, or its logs. */
-  container?: { target: RemoteContainerTarget; name: string; mode: ContainerTabMode }
+   *  connection it rides, or this computer. */
+  container?: { target: RemoteContainerTarget; name: string }
 }
 function serverGroupKey(target: RemoteTarget): string {
   return target.kind === 'ssh' ? `srv:ssh:${target.host.id}` : `srv:wsl:${target.distro}`
@@ -244,13 +236,6 @@ function serverGroupKey(target: RemoteTarget): string {
 
 export default function App() {
   const t = useT()
-  // The experimental features: the PROD marker on server tabs is one of them.
-  const labs = useLabs()
-  // The assistant orb (labs + its own switch). Off, its view is unreachable: the rail hides
-  // it, the palette leaves it out, and a deep link or a switch turned off mid-view lands on
-  // Home (the effect below), once the switches are known: null until the config is read.
-  const assistantGate = useAssistant()
-  const assistantOn = assistantGate === true
   // Read from inside long-lived effects and intervals, which must not restart when the
   // language changes.
   const tRef = useRef(t)
@@ -470,36 +455,21 @@ export default function App() {
     })
   }, [])
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
-  // Masked secret prompts, answered one at a time (head of the queue): sudo passwords from ops
-  // runs, and the secrets a connecting Remote Session asks for (`source: 'host'`). Each goes
-  // back on its own channel.
-  const [secretQueue, setSecretQueue] = useState<(OpsSecretRequest | HostSecretRequest)[]>([])
+  // Masked sudo-password prompts from ops runs, answered one at a time (head of the queue).
+  const [secretQueue, setSecretQueue] = useState<OpsSecretRequest[]>([])
   useEffect(() => {
-    const bySecretId = (r: OpsSecretRequest | HostSecretRequest): string => r.requestId
+    const bySecretId = (r: OpsSecretRequest): string => r.requestId
     const off = window.electronAPI.onOpsSecretRequest((req) => setSecretQueue((q) => mergeById(q, [req], bySecretId)))
-    const offHost = window.electronAPI.onHostSecretRequest((req) => setSecretQueue((q) => mergeById(q, [req], bySecretId)))
-    // Main stopped waiting (the session was closed while connecting): the prompt goes too.
-    const offCancel = window.electronAPI.onHostSecretCancel(({ requestId }) =>
-      setSecretQueue((q) => q.filter((r) => r.requestId !== requestId))
-    )
     // A reload lost the queue: pull back what main still waits on (a push can race it).
     window.electronAPI
       .opsPending()
-      .then((p) => setSecretQueue((q) => mergeById(mergeById(q, p.secrets, bySecretId), p.hostSecrets ?? [], bySecretId)))
+      .then((p) => setSecretQueue((q) => mergeById(q, p.secrets, bySecretId)))
       .catch(() => undefined)
-    return () => {
-      off()
-      offHost()
-      offCancel()
-    }
+    return off
   }, [])
-  const answerSecret = (request: OpsSecretRequest | HostSecretRequest, value: string | null, save: boolean) => {
+  const answerSecret = (request: OpsSecretRequest, value: string | null) => {
     const { requestId } = request
-    if ('source' in request && request.source === 'host') {
-      void window.electronAPI.respondHostSecret({ requestId, value, save })
-    } else {
-      void window.electronAPI.respondOpsSecret({ requestId, value })
-    }
+    void window.electronAPI.respondOpsSecret({ requestId, value })
     setSecretQueue((q) => q.filter((r) => r.requestId !== requestId))
   }
   // The model's ask_operator requests: a command for the operator to run in their own
@@ -2419,16 +2389,16 @@ export default function App() {
     setActiveServerSessionId(id)
     setView('remote-session')
   }
-  /** The Containers pane's Shell or Logs: always a new tab, grouped with any other on that
-   *  container (so its title is the container, not the host), shells and logs alike. A
-   *  null host is this computer (the Servers screen's local containers). */
-  const openContainerSession = (host: SshHostPublic | null, container: RemoteContainerTarget, name: string, mode: ContainerTabMode) => {
+  /** The Containers pane's Shell: always a new tab, grouped with any other on that
+   *  container (so its title is the container, not the host). A null host is this
+   *  computer (the Servers screen's local containers). */
+  const openContainerSession = (host: SshHostPublic | null, container: RemoteContainerTarget, name: string) => {
     const groupKey = `srv:ctr:${host ? host.id : 'local'}:${container.id}`
     const seq = (seqCounterRef.current[groupKey] ?? 0) + 1
     seqCounterRef.current[groupKey] = seq
     const id = `${groupKey}#${seq}`
     const target: ServerTarget = host ? { kind: 'ssh', host } : { kind: 'local' }
-    const session: ServerSession = { id, groupKey, target, title: name, seq, container: { target: container, name, mode } }
+    const session: ServerSession = { id, groupKey, target, title: name, seq, container: { target: container, name } }
     setServerSessions((prev) => [...prev, session])
     setActiveServerSessionId(id)
     setView('remote-session')
@@ -2475,14 +2445,7 @@ export default function App() {
   }
 
   /** The group header's + button — another session on a target that already has one. */
-  // The tab strip's view of the sessions: a host marked as production (container tabs on it
-  // included) gets its red marker. Read from the host as it was when the session opened.
-  const serverTabItems = serverSessions.map((s) => ({
-    ...s,
-    production: labs && s.target.kind === 'ssh' && !!s.target.host.production,
-    // A logs tab reads "<name> · logs", so it is not taken for a shell on the container.
-    suffix: s.container?.mode === 'logs' ? t('remote.containers.logsSuffix') : undefined
-  }))
+  const serverTabItems = serverSessions
   const addToTabGroup = (groupKey: string) => {
     const session = serverSessions.find((s) => s.groupKey === groupKey)
     if (!session) return
@@ -2490,8 +2453,7 @@ export default function App() {
       openContainerSession(
         session.target.kind === 'ssh' ? session.target.host : null,
         session.container.target,
-        session.container.name,
-        session.container.mode
+        session.container.name
       )
     } else if (session.target.kind !== 'local') {
       openServerSession(session.target, true)
@@ -2513,10 +2475,6 @@ export default function App() {
   // picks the most recent runbook that knows the host itself; the task still has to be
   // typed, so nothing opens straight into a workspace from here.
   const [opsStartHostId, setOpsStartHostId] = useState<string | undefined>(undefined)
-  // Bumped to open the start screen afresh even on the host it already shows, so it comes
-  // back in its default mode (despiste, read-only) and with that host chosen: a confirmed
-  // diagnosis card of Argos promises exactly that.
-  const [opsStartFresh, setOpsStartFresh] = useState(0)
   const connectOps = (host: SshHostPublic) => {
     setOpsStartHostId(host.id)
     setView('ops')
@@ -2539,9 +2497,6 @@ export default function App() {
   const reportOpsRunning = useCallback((id: string) => setOpsRunning((prev) => markOpsRunning(prev, id)), [])
   useEffect(() => window.electronAPI.onTerminalExit((e) => setOpsRunning((prev) => markOpsEnded(prev, e.id))), [])
   const opsSummary = summarizeOpsRunning(opsRunning, approvalQueue)
-  useEffect(() => {
-    if (view === 'assistant' && assistantGate === false) setView('home')
-  }, [view, assistantGate])
   // The tabs: every running intervention, plus the one on screen even once it has ended
   // (Stop keeps it there, greyed); it drops out when the operator leaves it.
   const opsOnScreenId = view === 'ops-workspace' && opsWorkspace ? opsTerminalIdFor(opsWorkspace) : null
@@ -2652,144 +2607,6 @@ export default function App() {
     setOpsWorkspace(iv)
     setView('ops-workspace')
   }
-  // The intervention the assistant orb follows: one waiting on the operator first, else the
-  // most recently started; and what it waits on, for the orb's caption.
-  const assistantFocus = orbFocus(
-    [...opsRunning],
-    new Set([...approvalQueue.filter((r) => r.ops).map((r) => r.appSessionId), ...operatorRequests.map((r) => r.appSessionId)])
-  )
-  const assistantWaiting = pendingForOrb(assistantFocus, approvalQueue, operatorRequests)
-  // The one last followed, remembered once it ends: at rest the orb says how it went.
-  const [assistantLast, setAssistantLast] = useState<string | null>(null)
-  useEffect(() => {
-    if (assistantFocus) setAssistantLast(assistantFocus)
-  }, [assistantFocus])
-  const assistantIntervention = assistantFocus ? opsOpen.find((iv) => opsTerminalIdFor(iv) === assistantFocus) : undefined
-  // What Argos tells unasked: App hands it what it already tracks (who works, who waits,
-  // what is on screen) and the store folds the changes into notices. Only while it is on.
-  const assistantObserved: Observed = {
-    interventions: opsTabs
-      .filter((it) => !it.ended)
-      .map((it) => {
-        const id = opsTerminalIdFor(it.intervention)
-        return { id, name: it.label.title, waiting: waitKind(id, approvalQueue, operatorRequests, false) }
-      }),
-    chats: sessions
-      .filter((s) => displayRunningIds.has(s.id) || attentionIds.has(s.id))
-      .map((s) => ({
-        id: s.id,
-        name: chatDisplayName(s.name, t),
-        waiting: waitKind(s.id, approvalQueue, [], attentionIds.has(s.id))
-      })),
-    onScreen: [...seenIds, ...(opsOnScreenId ? [opsOnScreenId] : [])],
-    followed: assistantFocus
-  }
-  const assistantObservedRef = useRef(assistantObserved)
-  assistantObservedRef.current = assistantObserved
-  const assistantObservedKey = assistantOn ? observedKey(assistantObserved) : ''
-  useEffect(() => {
-    if (assistantOn) observeForAssistant(assistantObservedRef.current)
-    else resetAssistantNotices()
-  }, [assistantOn, assistantObservedKey])
-  const assistantNotices = useAssistantNotices()
-  const openAssistantNotice = (n: Notice): (() => void) | undefined => {
-    if (n.subject === 'chat') {
-      if (!sessions.some((s) => s.id === n.subjectId)) return undefined
-      return () => {
-        setActiveId(n.subjectId)
-        setView('chat')
-      }
-    }
-    const iv = opsOpen.find((o) => opsTerminalIdFor(o) === n.subjectId)
-    return iv ? () => selectOpsTab(iv) : undefined
-  }
-  // What a confirmed proposal card of Argos does: the same calls the app's own controls make
-  // (a chat or a notice opens a chat as the chat list does, a project as Home's repo row, a
-  // Settings section as a deep link, a view as the rail; a new chat as Home's start box
-  // starts one, a chat stopped as its own "Close terminal" closes it; a diagnosis opens the
-  // intervention start screen on a server as its "Ops" button does). It runs only an
-  // intent main handed back from a confirmed card: assistantProposalConfirm in this window,
-  // or assistant:intent from main for a card clicked in the summon window. Anything else is
-  // not one of these.
-  const runAssistantIntent = async (intent: unknown): Promise<void> => {
-    const nav = navigationFor(intent)
-    if (!nav) return
-    switch (nav.to) {
-      case 'start-chat': {
-        // Home's start box path (startTerminal), on the app's default CLI and its default
-        // account: Argos picks neither. A WSL project starts in its distro, as its own chats
-        // did (still this machine); never on a remote host, which the card does not name.
-        const where = sessions
-          .filter((s) => s.projectPath === nav.projectPath && !s.remoteHostId)
-          .sort((a, b) => b.updatedAt - a.updatedAt)[0]
-        startTerminal({
-          prompt: nav.prompt,
-          projectPath: nav.projectPath,
-          provider: defaultProvider,
-          accountId:
-            defaultProvider === 'codex' ? codexDefaultAccountId : defaultProvider === 'gemini' ? geminiDefaultAccountId : defaultAccountId,
-          wslDistro: where?.wslDistro
-        })
-        return
-      }
-      case 'stop-chat':
-        // The chat's "Close terminal": its pty goes, the chat stays in the list. Nothing is
-        // typed into it, so a chat waiting on an approval is stopped, never answered.
-        if (!sessions.some((s) => s.id === nav.chatId)) return
-        closeChatTerminal(nav.chatId)
-        return
-      case 'diagnosis':
-        // A host's "Ops" button (connectOps): the intervention start screen with that host
-        // chosen, opened afresh so it is in its default, read-only despiste mode. Nothing
-        // starts here: the user presses Start on that screen, or does not.
-        setOpsStartHostId(nav.hostId)
-        setOpsStartFresh((n) => n + 1)
-        setView('ops')
-        return
-      case 'chat':
-        if (!sessions.some((s) => s.id === nav.chatId)) return
-        setActiveId(nav.chatId)
-        setView('chat')
-        return
-      case 'intervention': {
-        // The intervention is a ledger run: its workspace is there while its terminal is
-        // open; an older one is found, as Home finds a finished run, in the Ops list.
-        const res = await window.electronAPI.opsRuns({ limit: 50 }).catch(() => null)
-        const run = res && res.ok ? res.runs.find((r) => r.runId === nav.runId) : undefined
-        const open = run ? opsOpen.find((iv) => opsTerminalIdFor(iv) === run.appSessionId) : undefined
-        if (open) {
-          selectOpsTab(open)
-        } else {
-          setOpsStartHostId(run?.scope?.kind === 'host' ? run.scope.hostId : undefined)
-          setView('ops')
-        }
-        return
-      }
-      case 'project':
-        setProjectFocus({ path: nav.path, at: Date.now() })
-        setView('projects')
-        return
-      case 'settings':
-        setSettingsTarget((prev) => ({ section: nav.section, n: (prev?.n ?? 0) + 1 }))
-        setView('settings')
-        return
-      case 'view':
-        // The sprint board is the Planner's sprint mode, which it reads when it opens.
-        if (nav.plannerMode) {
-          try {
-            localStorage.setItem('planner.mode', nav.plannerMode)
-          } catch {
-            /* the planner falls back to its own default */
-          }
-        }
-        setView(nav.view)
-        return
-    }
-  }
-  const runAssistantIntentRef = useRef(runAssistantIntent)
-  runAssistantIntentRef.current = runAssistantIntent
-  // A card clicked in the summon window: main confirmed it and sends the intent here.
-  useEffect(() => window.electronAPI.onAssistantIntent((intent) => void runAssistantIntentRef.current(intent)), [])
   // An ended intervention is no longer running, so the rail badge drops it at once. Stop
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
   // terminal's or a tab's) closes it, and leaves its workspace when it is the one on screen.
@@ -2970,8 +2787,7 @@ export default function App() {
       { v: 'usage', label: 'sidebar.nav.usage' },
       { v: 'mcp', label: 'app.views.mcp' },
       { v: 'remote', label: IS_DARWIN ? 'app.views.remoteMac' : 'app.views.remote' },
-      { v: 'ops', label: 'app.views.ops' },
-      ...(assistantOn ? [{ v: 'assistant' as const, label: 'sidebar.nav.assistant' as const }] : [])
+      { v: 'ops', label: 'app.views.ops' }
     ]
     for (const { v, label } of views) {
       items.push({
@@ -3017,7 +2833,7 @@ export default function App() {
       })
     }
     return items
-  }, [sessions, accounts, t, assistantOn])
+  }, [sessions, accounts, t])
 
   // What the Remote & WSL list's SSH dots are allowed to claim. A host counts as reachable
   // only once one of its sessions has actually connected; a host whose sessions have all
@@ -3149,9 +2965,6 @@ export default function App() {
           attentionCount={approvalQueue.length}
           opsRunningCount={opsSummary.count}
           opsNeedsYou={opsSummary.needsYou}
-          assistantOn={assistantOn}
-          assistantNeedsYou={assistantWaiting !== null}
-          assistantUnseen={assistantOn && view !== 'assistant' ? unseenCount(assistantNotices.list) : 0}
           chatListHidden={sidebarCollapsed}
           hidden={ui?.hiddenNavItems}
           order={ui?.navOrder}
@@ -3324,28 +3137,6 @@ export default function App() {
           <UsageView />
         </Suspense>
       )}
-      {assistantOn && (
-        <AssistantPresenceSync
-          waiting={assistantWaiting !== null}
-          working={assistantFocus !== null && busyTerminalIds.has(assistantFocus)}
-          unseen={unseenCount(assistantNotices.list)}
-          needsYou={attentionIds.size > 0 || operatorRequests.length > 0}
-        />
-      )}
-      {view === 'assistant' && assistantOn && (
-        <Suspense fallback={<ViewLoading />}>
-          <AssistantView
-            focusId={assistantFocus}
-            lastId={assistantLast}
-            waiting={assistantWaiting}
-            working={assistantFocus !== null && busyTerminalIds.has(assistantFocus)}
-            runningCount={opsRunning.size}
-            onOpen={assistantIntervention ? () => selectOpsTab(assistantIntervention) : undefined}
-            openNotice={openAssistantNotice}
-            onIntent={runAssistantIntent}
-          />
-        </Suspense>
-      )}
       {view === 'companion' && (
         <Suspense fallback={<ViewLoading />}>
           <CompanionView
@@ -3436,7 +3227,7 @@ export default function App() {
             {view === 'mcp' && <McpView />}
             {(view === 'ops' || view === 'ops-workspace') && (
               <InterventionStart
-                key={`${opsStartHostId ?? ''}#${opsStartFresh}`}
+                key={opsStartHostId ?? ''}
                 initialHostId={opsStartHostId}
                 onStart={openOpsWorkspace}
                 onResume={openOpsWorkspace}
@@ -3458,7 +3249,7 @@ export default function App() {
                 openWslSessions={serverSessions.flatMap((s) => (s.target.kind === 'wsl' ? [s.target.distro] : []))}
                 openSshSessions={connectedSshHosts}
                 failedSshSessions={failedSshHosts}
-                onOpenLocalContainer={(c, name, mode) => openContainerSession(null, c, name, mode)}
+                onOpenLocalContainer={(c, name) => openContainerSession(null, c, name)}
               />
             )}
           </Suspense>
@@ -3534,7 +3325,6 @@ export default function App() {
                     host={s.target.kind === 'ssh' ? s.target.host : null}
                     container={s.container.target}
                     name={s.container.name}
-                    mode={s.container.mode}
                     seq={s.seq}
                     active={view === 'remote-session' && s.id === activeServerSessionId}
                     onBack={() => setView('remote')}
@@ -3551,8 +3341,8 @@ export default function App() {
                     onStatusChange={(st) =>
                       setServerSessionStatus((prev) => (prev[s.id] === st ? prev : { ...prev, [s.id]: st }))
                     }
-                    onOpenContainer={(c, name, mode) => {
-                      if (s.target.kind === 'ssh') openContainerSession(s.target.host, c, name, mode)
+                    onOpenContainer={(c, name) => {
+                      if (s.target.kind === 'ssh') openContainerSession(s.target.host, c, name)
                     }}
                   />
                 )}
@@ -3574,7 +3364,7 @@ export default function App() {
         <SecretPrompt
           key={secretQueue[0].requestId}
           request={secretQueue[0]}
-          onSubmit={(value, save) => answerSecret(secretQueue[0], value, save)}
+          onSubmit={(value) => answerSecret(secretQueue[0], value)}
         />
       )}
       {/* While a password is being asked, the approval modal waits: its window-level Esc would

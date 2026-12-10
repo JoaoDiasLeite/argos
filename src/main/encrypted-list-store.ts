@@ -5,8 +5,7 @@ import { decodeHostsFile, type HostsRead } from './ssh-host-pure'
 
 /**
  * A JSON list kept in one safeStorage-encrypted file under userData, holding secrets: the
- * saved SSH hosts (`ssh-hosts.bin`) and the shared credentials (`ssh-credentials.bin`).
- * Both need the same discipline, so it lives here once:
+ * saved SSH hosts (`ssh-hosts.bin`). The discipline it needs lives here once:
  *  - a missing file is an empty list, any other failed read is an error (fail-closed);
  *  - a write path never replaces a file it could not read, since that would destroy every
  *    entry (and its secrets) on a transient decrypt failure;
@@ -25,9 +24,9 @@ export interface EncryptedListStore<T> {
 /** The messages a write path reports, naming the file in the user's words. */
 export interface StoreMessages {
   /** Takes `{ error, file }`. */
-  unreadable: 'main.ssh.hostsUnreadable' | 'main.ssh.credentialsUnreadable'
+  unreadable: 'main.ssh.hostsUnreadable'
   /** Takes `{ error }`. */
-  saveFailed: 'main.ssh.hostsSaveFailed' | 'main.ssh.credentialsSaveFailed'
+  saveFailed: 'main.ssh.hostsSaveFailed'
 }
 
 export function createEncryptedListStore<T>(file: string, logTag: string, messages: StoreMessages): EncryptedListStore<T> {

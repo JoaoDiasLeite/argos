@@ -113,8 +113,6 @@ export interface FileNode {
 
 export type { EnabledProviders, ProviderId } from '../../shared/providers'
 import type { EnabledProviders, ProviderId } from '../../shared/providers'
-import type { TodoDueChoice, TodoRemindOffset } from '../../shared/assistant-todo'
-import type { PlannerDayChoice } from '../../shared/assistant-planner'
 
 /** What a popped-out chat's window needs to attach to the chat's terminal (mirrors
  *  ChatPopoutSpec in src/main/chat-popout.ts). */
@@ -282,248 +280,6 @@ export interface AppConfig {
   claudeSettings: Record<string, unknown>
   /** Which agent CLIs the app offers. Read through useEnabledProviders(). */
   providers: EnabledProviders
-  /** Developer mode: the Alpha menu is unlocked. Absent is off. Read through useDevMode(). */
-  devMode?: boolean
-  /** The remote experiments' switch in the Alpha menu. Absent is off. In effect only with
-   *  developer mode on: read through useLabs(), or useLabsSwitch() for the switch itself. */
-  labs?: boolean
-  /** The assistant orb's switch in the Alpha menu. Absent is off. Read through useAssistant(). */
-  assistant?: boolean
-  /** Argos's settings (main's assistant-prefs-pure.ts), always present. Read through useAssistantPrefs(). */
-  assistantPrefs: AssistantPrefs
-}
-
-/** Argos's settings, cleaned by main key by key (mirror of main's assistant-prefs-pure.ts). */
-export interface AssistantPrefs {
-  /** Keep the conversations on disk. */
-  saveConversations: boolean
-  /** How long a saved conversation is kept, in days (1 to 365). */
-  retentionDays: number
-  /** Which model answers, as a tier resolved per provider. */
-  model: 'fast' | 'balanced' | 'app'
-  /** What Argos may spend in a day, in USD (0 to 100); 0 is no budget. */
-  dailyBudgetUsd: number
-  /** Say the day's first line when the app opens in the morning. */
-  morningLine: boolean
-  /** The global shortcut that brings Argos up; '' is none. */
-  summonShortcut: string
-  /** A small orb that stays on screen outside the view. */
-  miniOrb: boolean
-  /** Argos may propose actions, each confirmed by a click. */
-  proposals: boolean
-  /** Ask by voice. */
-  voiceIn: boolean
-  /** Answers spoken aloud. */
-  voiceOut: boolean
-  /** What speaks them: 'os' a system voice spoken by the window (Web Speech); 'local' a
-   *  voice run on this computer, sent as PCM (not built yet: it speaks nothing). */
-  voiceEngine: AssistantVoiceEngine
-}
-
-/** Mirror of main's assistant-prefs-pure.ts. */
-export type AssistantVoiceEngine = 'os' | 'local'
-
-/** What push-to-talk is doing (mirror of main's assistant-speech-pure.ts). */
-export type AssistantVoicePhase = 'idle' | 'recording' | 'transcribing'
-
-/**
- * main → the window that asked, `assistant:speak` (mirror of main's assistant-speech-pure.ts).
- * 'os': say `text` in `lang` with a system voice whose lang is exactly `lang` (never pt-BR for
- * pt-PT), then call assistantSpeechEnded. 'pcm': one chunk of utterance `id` from a local
- * engine, in `seq` order from 0, mono samples in [-1, 1]; `last` closes it (its samples may be
- * empty). Play them in order (AudioContext), call assistantSpeechEnded after the last has
- * played, and drop a chunk whose id is not the utterance being played.
- */
-export type AssistantSpeakMessage =
-  | { id: string; lang: 'en' | 'pt-PT'; kind: 'os'; text: string }
-  | { id: string; lang: 'en' | 'pt-PT'; kind: 'pcm'; seq: number; sampleRate: number; samples: Float32Array; last: boolean }
-
-export type AssistantSpeechEndReason = 'done' | 'no-voice' | 'failed'
-
-/** Why a question to Argos failed: a reason only, never the engine's words (mirror of
- *  main's assistant-ipc.ts). 'provider': the default model is not a Claude one, and only
- *  Claude may answer for now. 'budget': today's estimated cost has reached the daily budget
- *  (budgetUsd, spentUsd). 'tools': the run started with tools it must not have. */
-export type AssistantAskFailure =
-  | 'labs-off'
-  | 'provider'
-  | 'busy'
-  | 'empty'
-  | 'stopped'
-  | 'timeout'
-  | 'plan-limit'
-  | 'engine-missing'
-  | 'signed-out'
-  | 'tools'
-  | 'budget'
-  | 'error'
-
-/** `turnId` is there only when the turn was saved; `conversationId` goes back with the next
- *  question (mirror of main's assistant-ipc.ts). */
-export type AssistantAskResult =
-  | {
-      ok: true
-      text: string
-      costUsd: number
-      model: string
-      conversationId: string
-      turnId?: string
-      firstDeltaMs?: number
-      /** What Argos proposed with this answer (at most two). Absent when it proposed nothing. */
-      cards?: AssistantProposalCard[]
-    }
-  | {
-      ok: false
-      reason: AssistantAskFailure
-      budgetUsd?: number
-      spentUsd?: number
-    }
-
-/** The Settings sections and the places a proposal may open (mirror of main's
- *  assistant-proposals-pure.ts). */
-export type AssistantProposalSection = 'appearance' | 'general' | 'system' | 'companion' | 'ops'
-export type AssistantProposalView = 'servers' | 'planner' | 'companion' | 'usage' | 'sprints'
-
-/** A proposal card (mirror of main's ProposalCard). Its sentence is built by main from the
- *  app's state: `name` is a chat's, an intervention's, a project's or a todo's name as the
- *  app holds it; `section`, `view`, `due` and `offset` are ids to translate; `title` (an add
- *  card) is the user's own question with the request taken off it, shown in a field the
- *  user may edit. No intent: that comes back only from assistantProposalConfirm, once. */
-export interface AssistantProposalCard {
-  id: string
-  askId: string
-  kind:
-    | 'open-chat'
-    | 'open-intervention'
-    | 'open-project'
-    | 'open-settings'
-    | 'open-view'
-    | 'todo-add'
-    | 'todo-done'
-    | 'todo-remind'
-    | 'planner-task'
-    | 'sprint-move'
-    | 'chat-start'
-    | 'chat-stop'
-    | 'diagnosis-open'
-  label:
-    | {
-        key:
-          | 'app.assistant.card.openChat'
-          | 'app.assistant.card.openIntervention'
-          | 'app.assistant.card.openProject'
-          | 'app.assistant.card.todoDone'
-          | 'app.assistant.card.chatStop'
-        params: { name: string }
-      }
-    | { key: 'app.assistant.card.openSettings'; params: { section: AssistantProposalSection } }
-    | { key: 'app.assistant.card.openView'; params: { view: AssistantProposalView } }
-    | { key: 'app.assistant.card.todoAdd'; params: { title: string; due: TodoDueChoice } }
-    | { key: 'app.assistant.card.todoRemind'; params: { name: string; offset: TodoRemindOffset } }
-    | { key: 'app.assistant.card.plannerTask'; params: { title: string; day: PlannerDayChoice } }
-    | { key: 'app.assistant.card.sprintMove'; params: { name: string; to: string } }
-    /** `prompt` is the user's own question with the request taken off it, shown whole in a
-     *  field the user may edit; empty when the question held none. */
-    | { key: 'app.assistant.card.chatStart'; params: { name: string; prompt: string } }
-    /** `production`: the server is marked production in the app; the card says so. */
-    | { key: 'app.assistant.card.diagnosis'; params: { name: string; production: boolean } }
-  /** Epoch ms: past it, confirm answers null. */
-  expiresAt: number
-}
-
-/** What a confirmed card does (mirror of main's WindowIntent): run with the same functions
- *  the app's own controls use, and only when assistantProposalConfirm handed it back. A
- *  todo or Planner card is run by main itself: its click comes back `{ kind: 'applied' }`. */
-export type AssistantProposalIntent =
-  | { kind: 'open-chat'; chatId: string }
-  | { kind: 'open-intervention'; runId: string }
-  | { kind: 'open-project'; projectPath: string }
-  | { kind: 'open-settings'; section: AssistantProposalSection }
-  | { kind: 'open-view'; view: AssistantProposalView }
-  | { kind: 'chat-start'; projectPath: string; prompt: string }
-  | { kind: 'chat-stop'; chatId: string }
-  /** The intervention start screen on this stored host, in its read-only mode: nothing
-   *  starts until the user presses Start there. */
-  | { kind: 'diagnosis-open'; hostId: string }
-
-/** What the user may change on a card before the click: a todo's title and due, a Planner
- *  task's title and day, or a new chat's first prompt. */
-export type AssistantCardEdit = { title: string; due: TodoDueChoice } | { title: string; day: PlannerDayChoice } | { prompt: string }
-
-/** What the main window says about Argos, for the summon window and the mini orb (mirror of
- *  main's assistant-presence-pure.ts). Enums and counts only: no caption, no name. */
-export interface AssistantPresence {
-  state: 'idle' | 'listen' | 'think' | 'speak'
-  /** Notices not seen yet, 0 to 999. */
-  unseen: number
-  /** Something waits for the user. */
-  needsYou: boolean
-}
-
-/** The counts the suggested questions and the morning line are picked from (mirror of main's
- *  assistant-presence-pure.ts). Counts only: the text is fixed, from the dictionaries. */
-export interface AssistantGlance {
-  /** The local day ("YYYY-MM-DD") of these counts. */
-  day: string
-  /** 0 Sunday to 6 Saturday, local. */
-  weekday: number
-  /** Unanswered ops approvals and operator requests, and chats at an approval prompt. */
-  waiting: number
-  /** Interventions open now, and chats producing output. */
-  running: number
-  /** An intervention ended within the last two hours. */
-  endedRecently: boolean
-  /** Interventions that ended since 18:00 the day before. */
-  endedOvernight: number
-  /** Todos not done that are due today. */
-  dueToday: number
-  /** Questions asked of Argos today. */
-  askedToday: number
-}
-
-/** One saved question and answer (mirror of main's assistant-store-pure.ts). */
-export interface AssistantSavedTurn {
-  id: string
-  conversationId: string
-  /** When the answer came, ms. */
-  at: number
-  question: string
-  answer: string
-  model: string
-  lookups: string[]
-  costUsd: number
-}
-
-/** Saved conversations, days newest first ("YYYY-MM-DD", local), each day's newest first. A
- *  conversation continued across midnight is listed once, under the day of its latest turn. */
-export interface AssistantHistoryList {
-  days: {
-    day: string
-    /** `at`: its latest turn; `first`: its first question, one line, at most 120 characters. */
-    conversations: { id: string; at: number; first: string; turns: number }[]
-  }[]
-}
-
-/** A fact the user chose to keep: one line, at most 200 characters, their own words. */
-export interface AssistantFact {
-  id: string
-  text: string
-  at: number
-}
-
-export type AssistantFactAddResult =
-  | { ok: true; fact: AssistantFact }
-  | { ok: false; reason: 'labs-off' | 'empty' | 'full' | 'locked' }
-
-export interface AssistantUsageTally {
-  questions: number
-  costUsd: number
-}
-
-/** Argos's own tally, newest day first, and today against the daily budget (0 = none). */
-export interface AssistantUsageResult {
-  days: ({ day: string; byModel: Record<string, AssistantUsageTally> } & AssistantUsageTally)[]
-  today: { day: string; costUsd: number; budgetUsd: number }
 }
 
 /** One agent CLI in one environment after an update run (main's cli-updates-pure.ts). */
@@ -985,70 +741,18 @@ export interface RepoName {
 
 export type SshAuthType = 'password' | 'key' | 'agent'
 
-/** Which secret answers sudo/su: the login password, a separate one, or none. */
-export type ElevationMode = 'login' | 'other' | 'none'
-export type ElevateCommand = 'sudo -i' | 'sudo su -' | 'su -'
-
-/** Where a host's login comes from: its own fields, a shared credential, or its group's. */
-export type SshAuthSource = 'own' | 'credential' | 'group'
-
 export interface SshHostPublic {
   id: string
   name: string
   host: string
   port: number
-  groupId?: string
-  /** Always set by main on a listed host (resolved for hosts saved before groups). */
-  authSource?: SshAuthSource
-  /** The group an inherited login comes from. With `authSource` `group`, `credentialId` and
-   *  `credentialName` below are the group's credential, and `credentialMissing` also means
-   *  the group is gone or carries none. */
-  groupName?: string
   username: string
   authType: SshAuthType
   privateKeyPath?: string
   remotePath?: string
   claudePath?: string
-  elevation?: ElevationMode
-  elevateCommand?: ElevateCommand
-  favorite?: boolean
-  production?: boolean
-  tags?: string[]
-  /** Local port forwards (tunnels); see src/main/port-forwards-pure.ts. */
-  forwards?: PortForward[]
-  notes?: string
-  /** The shared credential this host logs in with. When set, the username, auth type, key
-   *  path, elevation and the flags below are the credential's. */
-  credentialId?: string
-  credentialName?: string
-  /** The linked credential no longer exists: the host cannot connect until it is edited. */
-  credentialMissing?: boolean
-  /** The saved host this one is reached through (a gateway). `''` is explicitly direct. */
-  jumpHostId?: string
-  /** The gateway's name, for the "via" hint. */
-  jumpHostName?: string
-  /** The gateway's id, and whether it is the host's own choice or its group's. */
-  jumpViaId?: string
-  jumpSource?: 'host' | 'group' | 'none'
-  /** The gateway it names is gone or cannot be one: the host cannot connect until edited. */
-  jumpMissing?: boolean
-  /** VPN profiles that run on this host when it is a gateway; see src/main/vpn-pure.ts. */
-  vpns?: VpnProfile[]
-  /** The VPN on its gateway it needs: absent inherits the group's, `''` is explicitly none. */
-  vpnId?: string
-  vpnAutoUp?: boolean
-  /** The VPN it needs as resolved (its own or its group's), for the row and the header. */
-  vpnViaId?: string
-  vpnName?: string
-  vpnSource?: 'host' | 'group'
-  vpnAuto?: boolean
-  /** It asks for a VPN its gateway does not have. */
-  vpnMissing?: boolean
   hasPassword: boolean
   hasPassphrase: boolean
-  /** A saved secret can answer sudo/su now (the login password in `login` mode, the
-   *  elevation password in `other` mode). */
-  hasElevation: boolean
 }
 
 export interface SshHostInput {
@@ -1056,10 +760,6 @@ export interface SshHostInput {
   name: string
   host: string
   port: number
-  groupId?: string
-  /** `credential` logs in with `credentialId`, `group` with the group's credential; main
-   *  then ignores the login fields below. */
-  authSource?: SshAuthSource
   username: string
   authType: SshAuthType
   /** undefined keeps the stored secret, null clears it, a non-empty string replaces it. */
@@ -1068,153 +768,7 @@ export interface SshHostInput {
   passphrase?: string | null
   remotePath?: string
   claudePath?: string
-  elevation?: ElevationMode
-  /** Same keep/clear/replace rules as the password; kept only in `other` mode. */
-  elevationPassword?: string | null
-  elevateCommand?: ElevateCommand
-  favorite?: boolean
-  production?: boolean
-  tags?: string[]
-  forwards?: PortForward[]
-  notes?: string
-  /** Log in with this shared credential: main then ignores the login fields above. */
-  credentialId?: string
-  /** Connect through this saved host (a gateway); absent for direct. */
-  jumpHostId?: string
-  vpns?: VpnProfile[]
-  vpnId?: string
-  vpnAutoUp?: boolean
 }
-
-/** A shared login (see src/main/ssh-credential-pure.ts): no secrets, only whether each
- *  exists, and how many hosts link it. */
-export interface SshCredentialPublic {
-  id: string
-  name: string
-  username: string
-  authType: SshAuthType
-  privateKeyPath?: string
-  elevation?: ElevationMode
-  elevateCommand?: ElevateCommand
-  hasPassword: boolean
-  hasPassphrase: boolean
-  hasElevation: boolean
-  usedBy: number
-  /** Server groups that carry it: it cannot be deleted while any does. */
-  usedByGroups: number
-}
-
-/** A server group (see src/main/ssh-group-pure.ts): plain data, no secrets. */
-export interface SshGroupPublic {
-  id: string
-  name: string
-  credentialId?: string
-  credentialName?: string
-  /** The gateway its servers connect through, unless they set their own. */
-  jumpHostId?: string
-  /** The VPN on that gateway its servers need, unless they set their own. */
-  vpnId?: string
-  vpnAutoUp?: boolean
-  /** Hosts in it. */
-  hosts: number
-  /** Of those, the ones that inherit its credential. */
-  inheriting: number
-}
-
-export interface SshGroupInput {
-  id?: string
-  name: string
-  credentialId?: string
-  jumpHostId?: string
-  vpnId?: string
-  vpnAutoUp?: boolean
-}
-
-/** A VPN that runs on a gateway host (see src/main/vpn-pure.ts). Not secret. */
-export type VpnKind = 'openvpn' | 'wireguard' | 'nmcli' | 'openfortivpn' | 'custom'
-export interface VpnProfile {
-  id: string
-  name: string
-  kind: VpnKind
-  /** The presets' unit, config or connection name. */
-  target?: string
-  /** `custom` only. */
-  up?: string
-  down?: string
-  status?: string
-  /** Unset: sudo for the presets, not for custom. */
-  sudo?: boolean
-}
-export type VpnState = 'up' | 'down' | 'busy' | 'unknown'
-export type VpnFailReason = 'needs-password' | 'wrong-password' | 'sudo' | 'timeout' | 'invalid' | 'connect' | 'failed' | 'not-found'
-export type VpnRunResult =
-  | { ok: true; up: boolean; output?: string }
-  | { ok: false; error: string; reason: VpnFailReason; output?: string }
-/** What main announces on `vpn:changed`. */
-export interface VpnStatusEvent {
-  gatewayId: string
-  vpnId: string
-  state: VpnState
-  error?: string
-  reason?: VpnFailReason
-  output?: string
-  at: number
-}
-export type VpnStatusResult = { ok: true; statuses: { vpnId: string; result: VpnRunResult }[] } | { ok: false; error: string }
-/** A connect that stopped on a VPN that is down, for the "bring it up and try again" button. */
-export interface VpnDownInfo {
-  gatewayId: string
-  gatewayName: string
-  vpnId: string
-  vpnName: string
-}
-
-export type SshGroupsWriteResult = { ok: true; groups: SshGroupPublic[] } | { ok: false; error: string }
-export type SshGroupDeleteResult =
-  | { ok: true; groups: SshGroupPublic[]; hosts: SshHostPublic[]; orphaned: string[] }
-  | { ok: false; error: string }
-
-/** What the credentials form sends: the same keep / clear / replace rules for secrets as a host. */
-export interface SshCredentialInput {
-  id?: string
-  name: string
-  username: string
-  authType: SshAuthType
-  password?: string | null
-  privateKeyPath?: string
-  passphrase?: string | null
-  elevation?: ElevationMode
-  elevationPassword?: string | null
-  elevateCommand?: ElevateCommand
-}
-
-export type SshCredentialsWriteResult = { ok: true; credentials: SshCredentialPublic[] } | { ok: false; error: string }
-
-/** A local port forward kept with a host (src/main/port-forwards-pure.ts). */
-export interface PortForward {
-  id: string
-  label: string
-  /** 0 picks a free port each time it starts. */
-  localPort: number
-  /** As the server resolves it: `localhost` is the server itself. */
-  remoteHost: string
-  remotePort: number
-  autoStart?: boolean
-}
-
-/** A tunnel main knows about (`ssh:forwards-list`, `ssh:forwards-changed`). `active` false is
- *  one that stopped on its own, with `error` saying why. */
-export interface ForwardStatus {
-  hostId: string
-  forwardId: string
-  localPort: number
-  connections: number
-  startedAt: number
-  active: boolean
-  error?: string
-}
-
-export type ForwardStartResult = { ok: true; localPort: number } | { ok: false; error: string }
 
 export interface SshKeyInfo {
   name: string
@@ -1278,17 +832,6 @@ export interface RemoteContainerTarget {
   id: string
 }
 
-/** What a container tab runs: a shell inside it, or its logs. */
-export type ContainerTabMode = 'shell' | 'logs'
-
-/** A logs tab's options. Main checks the tail against this same fixed list. */
-export type ContainerLogTail = '200' | '500' | '2000' | 'all'
-export interface ContainerLogsOptions {
-  follow: boolean
-  tail: ContainerLogTail
-  timestamps: boolean
-}
-
 export interface RemoteContainerList {
   ok: boolean
   error?: string
@@ -1299,19 +842,6 @@ export interface RemoteContainerList {
   notRunning?: boolean
   containers?: RemoteContainerRow[]
 }
-
-/** What a container or a compose project can be asked to do. */
-export type ContainerAction = 'start' | 'stop' | 'restart'
-
-export type ContainerActionResult = { ok: true } | { ok: false; error: string; reason?: 'labs-off' | 'unsupported' }
-
-/** One running container's figures. `cpu` is percent of one CPU, so it can pass 100. */
-export interface ContainerStatsRow {
-  cpu: number | null
-  mem: string
-  memPerc: number | null
-}
-export type ContainerStatsResult = { ok: true; stats: Record<string, ContainerStatsRow> } | { ok: false; reason?: 'labs-off' }
 
 export type AuthMode = 'claude-code' | 'api-key'
 
@@ -1547,36 +1077,12 @@ export interface OpsSecretRequest {
 }
 
 /**
- * A secret main asks for while a Remote Session connects (`ssh:secret-request`): a password
- * nobody saved, a key's passphrase, or a keyboard-interactive question whose `prompt` is the
- * server's own text (untrusted: plain text only). Shown in the same dialog as the ops one.
- */
-export interface HostSecretRequest {
-  source: 'host'
-  requestId: string
-  hostId: string
-  hostName: string
-  kind: 'password' | 'passphrase' | 'keyboard'
-  prompt: string
-  /** Show what is typed (a keyboard-interactive question that is not secret). */
-  echo: boolean
-  /** Offer "save this password". */
-  canSave: boolean
-}
-
-/** Which secrets a host's terminal can use right now (`ssh:secret-flags`), counting a password
- *  typed at the connect prompt for its live session. */
-export type HostSecretFlags = Pick<SshHostPublic, 'hasPassword' | 'hasPassphrase' | 'hasElevation'>
-
-/**
  * What `ops:pending` returns: every prompt main is still waiting on, so a reloaded
  * renderer can rebuild its queues. `toastApprovalIds` are the approvals the toast shows.
  */
 export interface OpsPending {
   approvals: ApprovalRequest[]
   secrets: OpsSecretRequest[]
-  /** Remote Session connect prompts (not ops, but rebuilt the same way). */
-  hostSecrets: HostSecretRequest[]
   operatorAsks: OpsOperatorRequest[]
   toastApprovalIds: string[]
 }
@@ -1840,20 +1346,6 @@ export interface RemoteShellExitEvent {
   code: number
 }
 
-/** Main saw the shell stop at a password prompt (or stop showing one): a hint, no content. */
-export interface RemoteShellSecretHintEvent {
-  id: string
-  kind: 'sudo' | 'login' | 'passphrase' | null
-}
-
-export type RemoteShellSendSecretResult =
-  | { ok: true }
-  | { ok: false; reason: 'unknown-shell' | 'not-a-host-shell' | 'no-secret' | 'no-prompt' | 'rate-limited' | 'labs-off' }
-
-export type RemoteShellElevateResult =
-  | { ok: true }
-  | { ok: false; reason: 'unknown-shell' | 'not-a-host-shell' | 'no-secret' | 'rate-limited' | 'labs-off' }
-
 // ─── Auto-update ────────────────────────────────────────────────────────────
 
 export type UpdaterStateKind =
@@ -2038,123 +1530,6 @@ declare global {
        * Returns its own unsubscribe.
        */
       onUiPrefs: (cb: (ui: UiPrefs) => void) => () => void
-      /** Turns the experimental features on or off; resolves to the saved value. */
-      setLabs: (on: boolean) => Promise<boolean>
-      /** Fires in every window when the experimental features are turned on or off. */
-      onLabs: (cb: (on: boolean) => void) => () => void
-      /** Unlocks developer mode (the Alpha menu) or locks it again; resolves to the saved
-       *  value. Locking turns the experiments off but keeps their switches. */
-      setDevMode: (on: boolean) => Promise<boolean>
-      /** Fires in every window when developer mode is unlocked or locked. */
-      onDevMode: (cb: (on: boolean) => void) => () => void
-      /** Ask Argos, the assistant (labs). It answers from a snapshot of the app's state and
-       *  can act on nothing. Refused ('labs-off') unless developer mode and its switch are
-       *  both on. */
-      assistantAsk: (payload: {
-        askId: string
-        question: string
-        history: { role: 'user' | 'assistant'; text: string }[]
-        /** The conversation this question continues (from a result or the history); absent
-         *  starts a new one, and main answers with its id. */
-        conversationId?: string
-        /** A past exchange pinned to this question only; it goes in the prompt as data. */
-        pinned?: { question: string; answer: string }
-        /** The user chose "Ask anyway" past today's budget: this one question is not refused
-         *  for it ('budget'), and its cost is counted as any other. */
-        acknowledgeBudget?: boolean
-      }) => Promise<AssistantAskResult>
-      /** Saved conversations; empty while labs or the assistant is off. */
-      assistantHistoryList: () => Promise<AssistantHistoryList>
-      /** One saved conversation's turns, oldest first; [] for an unknown id or while off. */
-      assistantHistoryGet: (conversationId: string) => Promise<AssistantSavedTurn[]>
-      /** "Forget all": deletes every saved conversation and fact. Argos's usage tally stays,
-       *  as the daily budget reads it. `ok: false` while off or on a failure. */
-      assistantHistoryForget: () => Promise<{ ok: boolean }>
-      assistantFactsList: () => Promise<AssistantFact[]>
-      /** Keeps a fact. Only from the user's click on the fact card: no model writes one.
-       *  'full' at 50 facts; the same text twice answers the fact already kept. */
-      assistantFactsAdd: (text: string) => Promise<AssistantFactAddResult>
-      assistantFactsDelete: (id: string) => Promise<{ ok: boolean }>
-      /** Argos's tally for the last `days` days (1 to 400), today included. */
-      assistantUsage: (days: number) => Promise<AssistantUsageResult>
-      /** From the main window only: Argos's state, unseen count and whether something waits,
-       *  sent when one changes. Main cleans it and passes it to the summon window and the orb;
-       *  ignored from any other window and while the gate is off. */
-      assistantSetPresence: (presence: AssistantPresence) => void
-      /** The last presence the main window sent (idle before any); null while the gate is off. */
-      assistantPresence: () => Promise<AssistantPresence | null>
-      /** Fires in the summon window and the orb when the main window's presence changes. */
-      onAssistantPresence: (cb: (presence: AssistantPresence) => void) => () => void
-      /** The counts for the suggested questions and the morning line; null while the gate is off. */
-      assistantGlance: () => Promise<AssistantGlance | null>
-      /** Shows the summon window, or hides it when it shows (the orb's click). */
-      assistantSummonToggle: () => void
-      /** Hides the summon window (Escape, or after opening the main one). */
-      assistantSummonHide: () => void
-      /** Hides the summon window and brings the main window up on the assistant view. */
-      assistantOpenMain: () => void
-      /** The mini orb's page only: pressed ('start'), let go ('end') or lost the pointer
-       *  ('cancel'). Main drags the window in between; a release that did not move is a click. */
-      assistantOrbDrag: (phase: 'start' | 'end' | 'cancel') => void
-      /** The summon accelerator that registered, '' for none (empty, taken, or refused). */
-      assistantSummonShortcut: () => Promise<string>
-      /** Push-to-talk (phase 6): a 16 kHz mono 16-bit WAV, at most 30 s, from the main window
-       *  or the summon window, transcribed on this computer. 'unavailable' unless the gate and
-       *  voice in are on (also when they went off while it ran), or the model is missing. The
-       *  text only ever goes into the line to ask: never to a card (rule 1). */
-      assistantVoiceTranscribe: (wav: ArrayBuffer) => Promise<CompanionVoiceResult>
-      /** Pressed to talk: main stops Argos speaking and loads the recognizer meanwhile. */
-      assistantVoicePrepare: () => void
-      /** What push-to-talk is doing, for the orb outside the view (recording is listen,
-       *  transcribing is think). Send 'idle' when done, cancelled or failed. */
-      assistantVoicePhase: (phase: AssistantVoicePhase) => void
-      /** Something to say, to the window that asked only (see AssistantSpeakMessage). */
-      onAssistantSpeak: (cb: (msg: AssistantSpeakMessage) => void) => () => void
-      /** Stop saying utterance `id` now (a stop, a barge-in, the pref or the gate off, or main
-       *  gave up waiting). Drop any chunk of it that comes after. */
-      onAssistantSpeechStop: (cb: (msg: { id: string }) => void) => () => void
-      /** The utterance ended: 'done', 'no-voice' (no system voice for its language: never a
-       *  pt-BR one for pt-PT) or 'failed'. */
-      assistantSpeechEnded: (id: string, reason: AssistantSpeechEndReason) => void
-      /** The user talked, typed, clicked, pressed Escape, or the window hid: stop speaking. */
-      assistantSpeechBarge: () => void
-      /** Stops the question in flight, if it is this one. */
-      assistantStop: (askId: string) => Promise<{ ok: true }>
-      /** A proposal card's button: the intent main resolved and logged, once; null when the
-       *  card is unknown, used, expired, could not be logged, or proposals or the gate are off.
-       *  Run the intent only when it is not null. A todo card is run by main (with `edit`, the
-       *  add card's title and due as the user left them) and answers `{ kind: 'applied' }`,
-       *  or null when it could not be saved or the edit was refused. */
-      assistantProposalConfirm: (id: string, edit?: AssistantCardEdit) => Promise<AssistantProposalIntent | { kind: 'applied' } | null>
-      /** A proposal card's dismiss; logged. `ok: false` for a card unknown, used or expired. */
-      assistantProposalDismiss: (id: string) => Promise<{ ok: boolean }>
-      /** The summon window's card button: main confirms the card (as assistantProposalConfirm
-       *  does), forwards the intent to the main window and shows it. The intent never comes
-       *  back here. False when main gave nothing (expired, used, off). */
-      assistantProposalOpen: (id: string, edit?: AssistantCardEdit) => Promise<boolean>
-      /** The main window: an intent main confirmed for a card clicked in the summon window.
-       *  Only main sends it. Check it (navigationFor) before running it. */
-      onAssistantIntent: (cb: (intent: unknown) => void) => () => void
-      /** How the intervention of an app session last ended, from its run.end in the ledger;
-       *  null while there is none, or while labs or the assistant is off. */
-      assistantInterventionOutcome: (
-        appSessionId: string
-      ) => Promise<{ outcome: 'finished' | 'finished-with-follow-ups' | 'failed' | 'stopped' } | null>
-      /** The answer as it streams, to the window that asked. */
-      onAssistantDelta: (cb: (data: { askId: string; text: string }) => void) => () => void
-      /** Argos is looking something up for the question in flight; what it had said so far
-       *  is void. `tool` is one of its lookups, or null for one this build does not name. */
-      onAssistantLookup: (cb: (data: { askId: string; tool: string | null }) => void) => () => void
-      /** Turns the assistant orb on or off (it shows only while labs is on); resolves to the saved value. */
-      setAssistant: (on: boolean) => Promise<boolean>
-      /** Fires in every window when the assistant orb is turned on or off. */
-      onAssistant: (cb: (on: boolean) => void) => () => void
-      /** Lays a patch over Argos's settings; main cleans it key by key and resolves to the
-       *  saved settings. While labs or the assistant is off nothing is saved and the
-       *  settings come back as they stand. */
-      setAssistantPrefs: (patch: Partial<AssistantPrefs>) => Promise<AssistantPrefs>
-      /** Fires in every window when Argos's settings change. */
-      onAssistantPrefs: (cb: (prefs: AssistantPrefs) => void) => () => void
       setSystemPrefs: (
         prefs: Partial<SystemPrefs>
       ) => Promise<{ system: SystemPrefs; registeredShortcut: string }>
@@ -2425,34 +1800,14 @@ declare global {
       sshList: () => Promise<SshHostPublic[]>
       sshSave: (host: SshHostInput) => Promise<SshHostsWriteResult>
       sshDelete: (id: string) => Promise<SshHostsWriteResult>
-      sshCredentialsList: () => Promise<SshCredentialPublic[]>
-      sshCredentialSave: (cred: SshCredentialInput) => Promise<SshCredentialsWriteResult>
-      sshCredentialDelete: (id: string) => Promise<SshCredentialsWriteResult>
-      sshGroupsList: () => Promise<SshGroupPublic[]>
-      sshGroupSave: (group: SshGroupInput) => Promise<SshGroupsWriteResult>
-      sshGroupDelete: (id: string) => Promise<SshGroupDeleteResult>
       sshTest: (id: string) => Promise<{ ok: boolean; message: string }>
       sshTestClaude: (id: string) => Promise<{ ok: boolean; message: string }>
       sshKeysList: () => Promise<SshKeyInfo[]>
       sshKeysGenerate: (name: string, comment?: string) => Promise<GenerateKeyResult>
       sshSecretStorage: () => Promise<SecretStorageState>
-      sshSecretFlags: (hostId: string) => Promise<HostSecretFlags | null>
-      forwardStart: (hostId: string, forwardId: string) => Promise<ForwardStartResult>
-      forwardStop: (hostId: string, forwardId: string) => Promise<{ ok: boolean }>
-      forwardsList: () => Promise<ForwardStatus[]>
-      forwardsAutoStart: (hostId: string) => Promise<{ forwardId: string; result: ForwardStartResult }[]>
-      onForwardsChanged: (cb: (list: ForwardStatus[]) => void) => () => void
-      vpnStatus: (gatewayId: string, vpnId?: string) => Promise<VpnStatusResult>
-      vpnUp: (gatewayId: string, vpnId: string) => Promise<VpnRunResult>
-      vpnDown: (gatewayId: string, vpnId: string) => Promise<VpnRunResult>
-      vpnKnown: () => Promise<VpnStatusEvent[]>
-      onVpnChanged: (cb: (ev: VpnStatusEvent) => void) => () => void
 
       // SFTP (Remote Session file browser)
-      sftpConnect: (
-        hostId: string,
-        opts?: { vpnUp?: boolean }
-      ) => Promise<{ ok: boolean; home?: string; cwd?: string; error?: string; vpnDown?: VpnDownInfo }>
+      sftpConnect: (hostId: string) => Promise<{ ok: boolean; home?: string; cwd?: string; error?: string }>
       sftpList: (hostId: string, dir: string) => Promise<{ ok: boolean; entries?: RemoteEntry[]; error?: string }>
       sftpRead: (
         hostId: string,
@@ -2476,13 +1831,6 @@ declare global {
       remoteContainers: (hostId: string) => Promise<RemoteContainerList>
       /** This computer's docker (or podman) containers, for the Servers screen. */
       localContainers: () => Promise<RemoteContainerList>
-      /** Experimental: start, stop or restart one container. `source` is a host id, or null
-       *  for this computer; main takes the runtime and sudo from its own last listing. */
-      containerAction: (source: string | null, id: string, action: ContainerAction) => Promise<ContainerActionResult>
-      /** Experimental: the same for a whole compose project, by its name. */
-      composeAction: (source: string | null, project: string, action: ContainerAction) => Promise<ContainerActionResult>
-      /** Experimental: the running containers' CPU and memory, keyed by listed id. */
-      containerStats: (source: string | null) => Promise<ContainerStatsResult>
 
       // Ops runs
       /** `onBase`: the runbook as it runs added to the base intervention. */
@@ -2539,9 +1887,6 @@ declare global {
       onOpsSecretRequest: (cb: (data: OpsSecretRequest) => void) => () => void
       /** Answer a secret request; `value: null` declines. */
       respondOpsSecret: (payload: { requestId: string; value: string | null }) => Promise<{ ok: true }>
-      onHostSecretRequest: (cb: (data: HostSecretRequest) => void) => () => void
-      onHostSecretCancel: (cb: (data: { requestId: string }) => void) => () => void
-      respondHostSecret: (payload: { requestId: string; value: string | null; save: boolean }) => Promise<{ ok: boolean }>
       /** The model's ask_operator: a command for the operator to run in their own session and paste back. */
       onOpsOperatorRequest: (cb: (data: OpsOperatorRequest) => void) => () => void
       /** Answer an operator request with the pasted output; `output: null` declines. */
@@ -2709,35 +2054,22 @@ declare global {
       onTerminalExit: (cb: (data: TerminalExitEvent) => void) => () => void
       onTerminalBusy: (cb: (data: TerminalBusyEvent) => void) => () => void
       onTerminalNotify: (cb: (data: TerminalNotifyEvent) => void) => () => void
-      /** "Send password" in a remote chat's ssh terminal: same answers as remoteShellSendSecret. */
-      terminalSendSecret: (id: string, opts?: { force?: boolean }) => Promise<RemoteShellSendSecretResult>
-      /** Same shape as the Remote Session hint, for a chat's ssh terminal. */
-      onTerminalSecretHint: (cb: (data: RemoteShellSecretHintEvent) => void) => () => void
 
       // Remote shell (Remote Session SSH terminal, over the SFTP connection)
       /** `container`: run that container's shell (`exec -it`) instead of the login shell.
-       *  A null host is this computer: then `container` is required and runs on a local pty.
-       *  `logs` (with `container`): run `<runtime> logs` instead, an experimental feature
-       *  that main refuses with them off (`labs-off`). */
+       *  A null host is this computer: then `container` is required and runs on a local pty. */
       remoteShellCreate: (
         id: string,
         hostId: string | null,
         cols: number,
         rows: number,
-        container?: RemoteContainerTarget,
-        logs?: ContainerLogsOptions
-      ) => Promise<{ ok: boolean; error?: string; reason?: 'labs-off' }>
+        container?: RemoteContainerTarget
+      ) => Promise<{ ok: boolean; error?: string }>
       remoteShellWrite: (id: string, data: string) => void
       remoteShellResize: (id: string, cols: number, rows: number) => void
       remoteShellKill: (id: string) => Promise<{ ok: boolean }>
       onRemoteShellData: (cb: (data: RemoteShellDataEvent) => void) => () => void
       onRemoteShellExit: (cb: (data: RemoteShellExitEvent) => void) => () => void
-      /** Main types the saved secret the shell's prompt asks for; `force` only after a
-       *  `no-prompt` answer for the same shell, and then without Enter. */
-      remoteShellSendSecret: (id: string, opts?: { force?: boolean }) => Promise<RemoteShellSendSecretResult>
-      /** Types the host's elevation command and answers its password prompt once. */
-      remoteShellElevate: (id: string) => Promise<RemoteShellElevateResult>
-      onRemoteShellSecretHint: (cb: (data: RemoteShellSecretHintEvent) => void) => () => void
     }
   }
 }

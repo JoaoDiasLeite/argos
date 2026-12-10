@@ -9,12 +9,8 @@ import { registerOsc52Copy } from '../lib/osc52'
 import { registerCwdReports } from '../lib/terminal-cwd'
 import { registerTerminalLinks } from '../lib/terminal-links'
 import { useT } from '../i18n'
-import { useLabs } from '../hooks/useLabs'
-import type { ContainerLogsOptions, RemoteContainerTarget, RemoteShellSecretHintEvent, SshHostPublic } from '../types'
+import type { RemoteContainerTarget } from '../types'
 import './ChatTerminal.css'
-
-/** Only flags: the renderer never holds a host's secrets. */
-type SecretFlags = Pick<SshHostPublic, 'hasPassword' | 'hasPassphrase' | 'hasElevation' | 'elevateCommand'>
 
 interface Props {
   /** Stable id for this shell channel (e.g. `remoteterm_<hostId>`). */
@@ -36,14 +32,6 @@ interface Props {
   onCwdChange?: (path: string) => void
   /** A container tab: the channel runs that container's shell instead of the login shell. */
   container?: RemoteContainerTarget
-  /** With `container`: a logs tab, which runs `<runtime> logs` with these options instead of
-   *  a shell. Changing them restarts the stream. Fixed as logs-or-not for the tab's life. */
-  logs?: ContainerLogsOptions
-  /** Bumped by the owner to re-run the channel (a logs tab's Restart in its header). */
-  restartSignal?: number
-  /** The host's saved-secret flags, for the "Send password" and "Elevate" actions. Main
-   *  picks and types the secret itself; these only decide which buttons show. */
-  secrets?: SecretFlags | null
 }
 
 /**
@@ -66,9 +54,7 @@ const MAX_FONT_SIZE = 22
 const STARTING_BACKSTOP_MS = 8000
 const REVEAL_PAINT_GRACE_MS = 120
 
-// `--tail all` (or 2000 long wrapped lines) needs far more than a shell's scrollback.
 const SHELL_SCROLLBACK = 5000
-const LOGS_SCROLLBACK = 50000
 
 function hasVisibleContent(term: Terminal): boolean {
   const buf = term.buffer.active
@@ -91,13 +77,9 @@ export default function RemoteTerminal({
   closable = true,
   onClose,
   onCwdChange,
-  container,
-  logs,
-  restartSignal = 0,
-  secrets
+  container
 }: Props) {
   const t = useT()
-  const labs = useLabs()
   // Read from the one-shot setup effect, which cannot close over a prop.
   const onCwdRef = useRef(onCwdChange)
   onCwdRef.current = onCwdChange
@@ -111,13 +93,6 @@ export default function RemoteTerminal({
   const idRef = useRef(terminalId)
   // Fixed for the tab's life; read by the create effect without making it a dependency.
   const containerRef = useRef(container)
-  // A logs tab or not, fixed at mount (the scrollback and the Ctrl+F binding depend on it).
-  const isLogsRef = useRef(logs !== undefined)
-  const isLogs = isLogsRef.current
-  // The current options, read by the create effect; logsKey is what makes it re-run.
-  const logsRef = useRef(logs)
-  logsRef.current = logs
-  const logsKey = logs ? `${logs.follow}|${logs.tail}|${logs.timestamps}` : ''
   const searchRef = useRef<SearchAddon | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -143,10 +118,6 @@ export default function RemoteTerminal({
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const awaitingRevealRef = useRef(false)
   const quietTimerRef = useRef<ReturnType<typeof setTimeout>>()
-  // Main's hint that the shell sits at a password prompt: it only lights the key button up.
-  const [secretHint, setSecretHint] = useState<RemoteShellSecretHintEvent['kind']>(null)
-  // The "send anyway?" confirmation after a no-prompt answer, or a short note on a refusal.
-  const [secretPanel, setSecretPanel] = useState<'confirm' | { note: string } | null>(null)
 
   // Create the xterm instance once for this component's lifetime.
   useEffect(() => {
@@ -156,7 +127,7 @@ export default function RemoteTerminal({
       cursorBlink: true,
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
-      scrollback: isLogsRef.current ? LOGS_SCROLLBACK : SHELL_SCROLLBACK,
+      scrollback: SHELL_SCROLLBACK,
       theme: TERMINAL_THEME
     })
     const fit = new FitAddon()
@@ -206,13 +177,6 @@ export default function RemoteTerminal({
           // shell looks for it on another — refused, see clipboard:image-to-file.
           if (res.text) term.paste(res.text)
         })
-        return false
-      }
-      // Ctrl/Cmd+F: find, in a logs tab only. A shell keeps the key (less and vim page
-      // forward with it, readline moves the cursor); it has the bar's find button instead.
-      if (isLogsRef.current && mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        openSearchRef.current()
         return false
       }
 
@@ -360,8 +324,6 @@ export default function RemoteTerminal({
     idRef.current = terminalId
     setExited(false)
     setStarting(true)
-    setSecretHint(null)
-    setSecretPanel(null)
     term.reset()
 
     let cols = term.cols
@@ -399,41 +361,22 @@ export default function RemoteTerminal({
     })
     const offExit = window.electronAPI.onRemoteShellExit((e) => {
       if (e.id !== terminalId) return
-      setSecretHint(null)
-      setSecretPanel(null)
-      // `logs` without -f (or of a stopped container) prints what there is and returns: the
-      // end of the output, not a failure. A quiet line, and the output stays readable.
-      if (isLogsRef.current && !e.code) {
-        setStarting(false)
-        term.write(`\r\n\x1b[2m[${tRef.current('remote.logs.end')}]\x1b[0m\r\n`)
-        return
-      }
       setExited(true)
       term.write(
         `\r\n\x1b[2m[${e.code ? tRef.current('remote.terminal.closedCode', { code: e.code }) : tRef.current('remote.terminal.closed')}]\x1b[0m\r\n`
       )
     })
 
-    const offHint = window.electronAPI.onRemoteShellSecretHint((e) => {
-      if (e.id === terminalId) setSecretHint(e.kind)
-    })
-
     // Set by the cleanup: a create still connecting when the effect tears down is killed in
     // main and resolves as a failure — that's not an error to paint into the terminal.
     let disposed = false
-    window.electronAPI.remoteShellCreate(terminalId, hostId, cols, rows, containerRef.current, logsRef.current).then((res) => {
+    window.electronAPI.remoteShellCreate(terminalId, hostId, cols, rows, containerRef.current).then((res) => {
       if (disposed) return
       if (!res.ok) {
         term.write(
           `\r\n\x1b[31m${res.error ? tRef.current('remote.terminal.startFailedWhy', { error: res.error }) : tRef.current('remote.terminal.startFailed')}\x1b[0m\r\n`
         )
         setStarting(false)
-        return
-      }
-      // A logs stream may have nothing to print yet (an empty or quiet container): there is
-      // no prompt to wait for, so the loader lifts straight away.
-      if (isLogsRef.current) {
-        reveal()
         return
       }
       // The PTY is up but nothing gets typed into it — just arm the reveal gate so the
@@ -448,10 +391,9 @@ export default function RemoteTerminal({
       awaitingRevealRef.current = false
       offData()
       offExit()
-      offHint()
       window.electronAPI.remoteShellKill(terminalId)
     }
-  }, [terminalId, hostId, reloadKey, logsKey, restartSignal])
+  }, [terminalId, hostId, reloadKey])
 
   // Find in the terminal (@xterm/addon-search). Each match is selected and scrolled into
   // view; copy-on-select stays off while the box is open.
@@ -471,79 +413,11 @@ export default function RemoteTerminal({
     termRef.current?.focus()
   }
 
-  // A refusal note clears itself; the confirmation waits for an answer.
-  useEffect(() => {
-    if (!secretPanel || secretPanel === 'confirm') return
-    const timer = setTimeout(() => setSecretPanel(null), 4000)
-    return () => clearTimeout(timer)
-  }, [secretPanel])
-
-  // Local container ptys have no host, so no secret to send.
-  // Both are experimental features: hidden with them off (main refuses them too).
-  const canSendSecret = labs && hostId !== null && !!secrets && (secrets.hasPassword || secrets.hasPassphrase || secrets.hasElevation)
-  const canElevate = labs && hostId !== null && !!secrets?.hasElevation
-  // Shown as main will type it (elevateCommandFor falls back to the same default).
-  const elevateCommand = secrets?.elevateCommand ?? 'sudo -i'
-
-  const secretNote = (reason: string): string =>
-    reason === 'no-secret'
-      ? t('remote.terminal.secretNone')
-      : reason === 'rate-limited'
-        ? t('remote.terminal.secretRateLimited')
-        : t('remote.terminal.secretFailed')
-
-  // Main checks the prompt and picks the secret; a no-prompt answer asks before a forced send
-  // (which goes without Enter). Nothing is ever sent without this click.
-  const sendSecret = async (force: boolean): Promise<void> => {
-    setSecretPanel(null)
-    const res = await window.electronAPI.remoteShellSendSecret(terminalId, force ? { force: true } : undefined)
-    if (!res.ok && res.reason === 'no-prompt' && !force) {
-      setSecretPanel('confirm')
-      return
-    }
-    if (res.ok) setSecretHint(null)
-    else setSecretPanel({ note: secretNote(res.reason) })
-    termRef.current?.focus()
-  }
-
-  const elevate = async (): Promise<void> => {
-    setSecretPanel(null)
-    const res = await window.electronAPI.remoteShellElevate(terminalId)
-    if (!res.ok) setSecretPanel({ note: secretNote(res.reason) })
-    termRef.current?.focus()
-  }
-
   return (
     <div className="chat-terminal">
       <div className="chat-terminal-bar">
         <span className="chat-terminal-label">{t('remote.terminal.label')}</span>
         <div className="chat-terminal-actions">
-          {canElevate && (
-            <button
-              className="btn-ghost small"
-              onClick={() => void elevate()}
-              // At a password prompt the command would be typed in as a wrong password.
-              disabled={exited || !!secretHint}
-              title={t('remote.terminal.elevateTitle', { command: elevateCommand })}
-            >
-              {t('remote.terminal.elevate', { command: elevateCommand })}
-            </button>
-          )}
-          {canSendSecret && (
-            <button
-              className={`chat-terminal-btn${secretHint ? ' is-prompting' : ''}`}
-              onClick={() => void sendSecret(false)}
-              disabled={exited}
-              title={secretHint ? t('remote.terminal.sendSecretPrompt') : t('remote.terminal.sendSecret')}
-              aria-label={t('remote.terminal.sendSecret')}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="7.5" cy="15.5" r="5.5" />
-                <path d="m21 2-9.6 9.6" />
-                <path d="m15.5 7.5 3 3L22 7l-3-3" />
-              </svg>
-            </button>
-          )}
           <div className="chat-terminal-fontsize">
             <button
               className="chat-terminal-btn"
@@ -572,7 +446,7 @@ export default function RemoteTerminal({
           <button
             className={`chat-terminal-btn${searchOpen ? ' is-on' : ''}`}
             onClick={() => (searchOpen ? closeSearch() : openSearchRef.current())}
-            title={isLogs ? `${t('remote.terminal.findTitle')} (Ctrl+F)` : t('remote.terminal.findTitle')}
+            title={t('remote.terminal.findTitle')}
             aria-label={t('remote.terminal.findTitle')}
             aria-pressed={searchOpen}
           >
@@ -581,19 +455,16 @@ export default function RemoteTerminal({
               <path d="m20 20-3.5-3.5" />
             </svg>
           </button>
-          {/* A logs tab restarts from its header, with its options. */}
-          {!isLogs && (
-            <button
-              className="btn-ghost small"
-              onClick={() => {
-                window.electronAPI.remoteShellKill(terminalId)
-                setReloadKey((k) => k + 1)
-              }}
-              title={t('remote.terminal.restartTitle')}
-            >
-              {t('remote.terminal.restart')}
-            </button>
-          )}
+          <button
+            className="btn-ghost small"
+            onClick={() => {
+              window.electronAPI.remoteShellKill(terminalId)
+              setReloadKey((k) => k + 1)
+            }}
+            title={t('remote.terminal.restartTitle')}
+          >
+            {t('remote.terminal.restart')}
+          </button>
           {closable && (
             <button className="chat-terminal-btn" onClick={onClose} title={t('remote.terminal.close')} aria-label={t('remote.terminal.close')}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
@@ -655,31 +526,6 @@ export default function RemoteTerminal({
                 <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
               </svg>
             </button>
-          </div>
-        )}
-        {secretPanel === 'confirm' && (
-          <div className="chat-terminal-secret-pop" role="alertdialog" aria-label={t('remote.terminal.sendSecret')}>
-            <p>{t('remote.terminal.secretNoPrompt')}</p>
-            <div className="chat-terminal-secret-pop-actions">
-              <button
-                className="btn-ghost small"
-                autoFocus
-                onClick={() => {
-                  setSecretPanel(null)
-                  termRef.current?.focus()
-                }}
-              >
-                {t('remote.terminal.secretCancel')}
-              </button>
-              <button className="btn-primary small" onClick={() => void sendSecret(true)}>
-                {t('remote.terminal.secretSendAnyway')}
-              </button>
-            </div>
-          </div>
-        )}
-        {secretPanel && secretPanel !== 'confirm' && (
-          <div className="chat-terminal-secret-pop" role="status">
-            <p>{secretPanel.note}</p>
           </div>
         )}
         {starting && !exited && (

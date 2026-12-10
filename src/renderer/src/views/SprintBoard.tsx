@@ -17,7 +17,7 @@ import {
 import Menu, { MoreIcon } from '../components/Menu'
 import Sheet from '../components/Sheet'
 import { useDebouncedSaver } from '../hooks/useDebouncedSaver'
-import { moveSprintItem } from '../../../shared/assistant-planner'
+import { moveSprintItem } from '../../../shared/planner-edits'
 import { originOf, kindLabel, FORGE_NAMES } from '../lib/sprint-origin'
 import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
 import { useT } from '../i18n'
@@ -489,7 +489,7 @@ export default function SprintBoard({
 
   // Hand one item to another sprint; it starts over there like a carried item.
   // TODO(port): there is no backlog model, so a blocked item offers no "Move to backlog".
-  // The same edit a confirmed sprint move of Argos makes (src/shared/assistant-planner.ts).
+  // The move itself is in src/shared/planner-edits.ts.
   const moveToSprint = (item: SprintItem, target: Sprint) => {
     if (!active) return
     const moved = moveSprintItem(active, target, item.id, Date.now())

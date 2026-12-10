@@ -10,11 +10,6 @@ export interface ServerTabItem {
   groupKey: string
   /** The target's name — the same for every session in a group. */
   title: string
-  /** The target is a host marked as production: its tab carries a red underline. */
-  production?: boolean
-  /** What this one session is, when the group's title alone does not say (a container's
-   *  logs tab): shown after the title, "<title> · <suffix>". */
-  suffix?: string
 }
 
 type SessionStatus = 'connecting' | 'connected' | 'error'
@@ -36,7 +31,6 @@ interface Props {
 interface TabGroup {
   key: string
   title: string
-  production: boolean
   sessions: ServerTabItem[]
 }
 
@@ -46,7 +40,7 @@ function groupSessions(sessions: ServerTabItem[]): TabGroup[] {
   for (const s of sessions) {
     const existing = groups.find((g) => g.key === s.groupKey)
     if (existing) existing.sessions.push(s)
-    else groups.push({ key: s.groupKey, title: s.title, production: !!s.production, sessions: [s] })
+    else groups.push({ key: s.groupKey, title: s.title, sessions: [s] })
   }
   return groups
 }
@@ -138,8 +132,7 @@ function GroupTab({
       <button
         type="button"
         ref={triggerRef}
-        className={`server-tab ${hasActive ? 'active' : ''} ${group.production ? 'prod' : ''}`}
-       
+        className={`server-tab ${hasActive ? 'active' : ''}`}
         onClick={() => setOpen((v) => !v)}
         title={plural(t, 'remote.tabs.sessionsOn', group.sessions.length, { title: group.title })}
         aria-expanded={open}
@@ -147,7 +140,6 @@ function GroupTab({
       >
         <StatusDot status={status} />
         <span className="server-tab-title">{group.title}</span>
-        {group.production && <span className="prod-pill small">{t('remote.prod.pillShort')}</span>}
         {/* Position/total while one of this group's sessions is the visible pane, so you can
             tell which of them you're in without opening the dropdown; bare count otherwise. */}
         <em className="server-tab-count">
@@ -180,10 +172,7 @@ function GroupTab({
               role="menuitem"
               tabIndex={0}
             >
-              <span>
-                {t('remote.tabs.session', { n: i + 1 })}
-                {s.suffix ? ` · ${s.suffix}` : ''}
-              </span>
+              <span>{t('remote.tabs.session', { n: i + 1 })}</span>
               <button
                 type="button"
                 className="server-tab-close"
@@ -232,7 +221,7 @@ export default function ServerTabs({ sessions, statuses = {}, activeId, onSelect
         g.sessions.length === 1 ? (
           <div
             key={g.key}
-            className={`server-tab ${g.sessions[0].id === activeId ? 'active' : ''} ${g.production ? 'prod' : ''}`}
+            className={`server-tab ${g.sessions[0].id === activeId ? 'active' : ''}`}
             onClick={() => onSelect(g.sessions[0].id)}
             onKeyDown={(e) => e.key === 'Enter' && onSelect(g.sessions[0].id)}
             role="button"
@@ -240,8 +229,6 @@ export default function ServerTabs({ sessions, statuses = {}, activeId, onSelect
           >
             <StatusDot status={statuses[g.sessions[0].id]} />
             <span className="server-tab-title">{g.title}</span>
-            {g.sessions[0].suffix && <span className="server-tab-suffix">· {g.sessions[0].suffix}</span>}
-            {g.production && <span className="prod-pill small">{t('remote.prod.pillShort')}</span>}
             <button
               type="button"
               className="server-tab-close"

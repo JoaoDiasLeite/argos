@@ -26,7 +26,7 @@ import {
   buildSubprocessEnv,
   AuthMode
 } from './auth'
-import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { loadConfig, getConfig, setDefaultModel, setLimits, setUiPrefs, reresolveUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setProviderEnabled, setUpdateClis, noteCliUpdateFailures, opsDir, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, providerFor, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
 import { cliFailureNotice, failureSignature } from './cli-updates-pure'
@@ -91,28 +91,10 @@ import {
   testConnection,
   testClaude,
   secretStorageState,
-  listCredentials,
-  saveCredential,
-  deleteCredential,
-  getStoredCredential,
-  hostIdsUsingCredential,
-  listGroups,
-  saveGroup,
-  deleteGroup,
-  getStoredGroup,
-  hostIdsInheritingGroup,
-  hostIdsTakingGroupJumpOf,
-  getJumpFor,
-  hostIdsBehindGateway,
-  SshHostInput,
-  type SshCredentialInput,
-  type SshGroupInput
+  SshHostInput
 } from './ssh'
-import { toPublicHost } from './ssh-host-pure'
-import { credentialConnectionChanged, hostConnectionChanged } from './ssh-credential-pure'
+import { hostConnectionChanged } from './ssh-host-pure'
 import { listSshKeys, generateKey } from './ssh-keys'
-import { isLabsOn } from './labs'
-import { labsActionAllowed, mayAutoStartForwards } from './labs-pure'
 import {
   sftpConnect,
   sftpList,
@@ -126,37 +108,18 @@ import {
   sftpHistory,
   sftpDisconnect,
   sftpForceDisconnect,
-  sftpDisconnectAll,
-  getHostWithSessionSecrets,
-  setHostSecretAsker,
-  type HostSecretAsk
+  sftpDisconnectAll
 } from './sftp'
-import { vpnStatus, vpnSwitch } from './vpn-gateway'
-import { forgetGatewayVpns, knownVpnStates, setVpnChangedSink } from './vpn-exec'
 import {
   remoteShellCreate,
   localContainerShellCreate,
   remoteShellWrite,
   remoteShellResize,
   remoteShellKill,
-  remoteShellKillAll,
-  remoteShellSendSecret,
-  remoteShellElevate,
-  setSecretHintSink
+  remoteShellKillAll
 } from './remote-shell'
-import {
-  listActiveForwards,
-  reconcileHostForwards,
-  setForwardsChangedSink,
-  startAutoForwards,
-  startForward,
-  stopAllForwards,
-  stopForward,
-  stopHostForwards
-} from './port-forwards'
 import { remoteContainers } from './remote-containers'
 import { localContainers } from './local-containers'
-import { composeAction, containerAction, containerStats } from './container-actions'
 import { listDistros, testDistro, testDistroClaude, runWslOneShot, uncToWslPath, wslHistory, wslHome, listWslDriveMap, wslClipboardImageCapable, wslToLinuxPaths, wslShareRoot } from './wsl'
 import { readTextFile, fsWriteFile, fsMkdir, fsRename, fsDelete } from './local-fs'
 import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind } from './ops-audit'
@@ -239,9 +202,7 @@ import {
   killTerminal,
   listTerminals,
   startCliInTerminal,
-  killAllTerminals,
-  setTerminalSecretHintSink,
-  terminalSendSecret
+  killAllTerminals
 } from './terminal'
 import { createOverlayWindow, hideOverlay, toggleOverlay, registerOverlayShortcut, reregisterOverlayShortcut, overlayShortcut } from './overlay'
 import { createToastWindow, showToast, hideToast, sendToToast } from './toast'
@@ -261,11 +222,6 @@ import { noteTerminalBusy } from './run-indicators-pure'
 import { successBadge, errorBadge, approvalBadge } from './badges'
 import { createTray, quietUntilLabel, refreshTrayMenu, updateTrayShortcutLabel } from './tray'
 import { companionStore, normalizeTodo } from './companion-store'
-import { registerAssistantIpc } from './assistant-ipc'
-import type { CompanionIntent, PlannerIntent } from './assistant-proposals-pure'
-import { moveSprintItem, plannerDayIndex, withPlannerTask } from '../shared/assistant-planner'
-import { remindAtFor, todoFromAdd, withReminder } from './assistant-todo-pure'
-import { createAssistantWindows } from './assistant-window'
 import { exportNote, removeExport, vaultInfo } from './companion-obsidian'
 import { startCompanionScheduler, type CompanionScheduler } from './companion-scheduler'
 import { snooze, type DueReminder, type SnoozeOption } from './companion-schedule-pure'
@@ -321,7 +277,6 @@ import {
 } from './companion-window'
 import type { CompanionCaptureResult, CompanionList, CompanionPrefs, CompanionPromoteResult, CompanionPlanAlert, CompanionTerminalAlert, CompanionTodo, CompanionStateView, CompanionVoicePhase, CompanionWeekSummary, ParsedCapture } from './companion-types'
 import { MAX_CLIP_BYTES } from './companion-voice-pure'
-import { micAllowedFor, type MicSurface } from './assistant-speech-pure'
 import { cancelVoiceInstall, disposeVoice, installVoiceModels, prepareVoice, setVoiceProgressListener, transcribe, voiceStatus } from './companion-voice'
 import { currentLanguage, t } from './i18n'
 import { initUpdater, getUpdaterState, checkNow, quitAndInstall } from './updater'
@@ -853,8 +808,6 @@ app.whenReady().then(async () => {
   loadAccounts()
   loadProviderAccounts()
   loadConfig()
-  // Argos's saved conversations past their retention go now, whatever the switches say.
-  assistantIpc.pruneOnStart()
   // Follow the OS's light/dark for `ui.mode === 'system'`. nativeTheme fires 'updated'
   // for more than that (accent colour, high-contrast), and it fires regardless of the
   // user's mode, so reresolveUiPrefs decides whether anything actually moved and only
@@ -942,8 +895,6 @@ app.whenReady().then(async () => {
   })
   registerCompanionShortcut(getConfig().companion.shortcut)
   registerVoiceShortcut(getConfig().companion.voice, getConfig().companion.voiceShortcut)
-  // After the app's own shortcuts, so Argos's summon key never takes one of theirs.
-  assistantIpc.syncWindows()
   installMicrophonePermission()
   // Still muted from before the restart: he comes up with the crescent.
   if (companionQuietUntil() !== null) setPetState('shh')
@@ -1008,7 +959,6 @@ app.on('window-all-closed', () => {
   killAllTerminals()
   endAllTerminalOps('the terminals were closed')
   remoteShellKillAll()
-  stopAllForwards()
   sftpDisconnectAll()
   if (!hasTray && process.platform !== 'darwin') app.quit()
 })
@@ -1022,7 +972,6 @@ app.on('before-quit', () => {
   opsExecutor?.abortAll('app quit')
   endAllTerminalOps('app quit')
   void stopOpsBridge()
-  stopAllForwards()
   sftpDisconnectAll()
 })
 
@@ -1755,32 +1704,6 @@ function companionSetDone(id: unknown, done: unknown): CompanionTodo | null {
 }
 ipcMain.handle('companion:done', (_, id: unknown, done: unknown) => companionSetDone(id, done))
 
-/**
- * A todo card of Argos the user confirmed (assistant-ipc.ts), run through the same paths as
- * the Companion view's own controls: a new todo and a new reminder are saved as
- * `companion:update` saves, a todo is ticked as `companion:done` ticks it. The dates are
- * worked out now, from the Companion's prefs (assistant-todo-pure.ts).
- */
-function applyCompanionIntent(intent: CompanionIntent): boolean {
-  const prefs = getConfig().companion
-  const clock = { now: Date.now(), morningHour: prefs.morningHour, leadMinutes: prefs.leadMinutes }
-  switch (intent.kind) {
-    case 'todo-add': {
-      const todo = todoFromAdd(intent, clock, randomUUID())
-      return !!todo && companionSaveTodo(todo) !== null
-    }
-    case 'todo-done': {
-      const todo = companionStore().listTodos().find((t) => t.id === intent.todoId)
-      if (!todo || todo.done) return false
-      return companionSetDone(todo.id, true) !== null
-    }
-    case 'todo-remind': {
-      const todo = companionStore().listTodos().find((t) => t.id === intent.todoId)
-      const next = todo ? withReminder(todo, remindAtFor(intent.offset, clock)) : null
-      return !!next && companionSaveTodo(next) !== null
-    }
-  }
-}
 ipcMain.handle('companion:snooze', (_, id: unknown, option: unknown) => {
   if (!isId(id)) return null
   const o = option as { minutes?: unknown; tomorrowMorning?: unknown; at?: unknown } | null
@@ -1930,9 +1853,7 @@ ipcMain.on('companion:voice-phase', (e, phase: unknown) => {
 })
 
 /**
- * The microphone, audio only, for two uses (assistant-speech-pure.ts micAllowedFor): the
- * companion's bubble with dictation on (plan §8), and Argos's push-to-talk in the main
- * window or the summon window with its gate and voice in on (never the orb). Every other
+ * The microphone, audio only, for the companion's bubble with dictation on (plan §8). Every other
  * permission keeps Electron's default answer, as it had before any handler existed — the
  * terminals' clipboard writes depend on it. The check handler is set too:
  * navigator.permissions and some getUserMedia paths consult it, not the request handler.
@@ -1941,12 +1862,7 @@ function installMicrophonePermission(): void {
   const ses = session.defaultSession
   const micAllowed = (contents: Electron.WebContents | null): boolean => {
     if (!contents) return false
-    const surface: MicSurface = isCompanionBubble(contents) ? 'bubble' : assistantIpc.micSurfaceOf(contents)
-    return micAllowedFor(surface, {
-      companionVoice: getConfig().companion.voice,
-      assistantGate: assistantIpc.gateOn(),
-      voiceIn: getConfig().assistantPrefs.voiceIn
-    })
+    return isCompanionBubble(contents) && getConfig().companion.voice
   }
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (permission !== 'media') return callback(true)
@@ -2996,60 +2912,6 @@ ipcMain.handle('ops:secret-response', (_, payload: { requestId: string; value: s
   return { ok: true }
 })
 
-// Pending secret prompts of a Remote Session that is connecting (a password nobody saved, a
-// key's passphrase, a keyboard-interactive question), keyed by a request id. A sibling of the
-// ops prompt above, on its own channels so the ops flow stays as it was; the renderer shows
-// both in the same masked dialog. Main window only, both ways. The answer goes to sftp.ts,
-// which keeps it in memory for the connection or, when the user ticked "save" on a login
-// password, saves it; it is never logged or sent anywhere else.
-const pendingHostSecrets = new Map<
-  string,
-  { req: Record<string, unknown>; canSave: boolean; finish: (answer: { value: string; save: boolean } | null) => void }
->()
-let hostSecretSeq = 0
-
-function requestHostSecret(req: HostSecretAsk, signal: AbortSignal): Promise<{ value: string; save: boolean } | null> {
-  if (signal.aborted || !mainWindow) return Promise.resolve(null)
-  hostSecretSeq += 1
-  const requestId = `hostsecret_${hostSecretSeq}_${Date.now().toString(36)}`
-  return new Promise((resolve) => {
-    const finish = (answer: { value: string; save: boolean } | null) => {
-      signal.removeEventListener('abort', onAbort)
-      if (!pendingHostSecrets.delete(requestId)) return
-      // Gone from the renderer too when main stopped waiting (a disconnect, a dropped link).
-      if (!answer) send('ssh:secret-cancel', { requestId })
-      resolve(answer)
-    }
-    const onAbort = () => finish(null)
-    const payload = {
-      source: 'host',
-      requestId,
-      hostId: req.hostId,
-      hostName: req.hostName,
-      kind: req.kind,
-      prompt: req.prompt,
-      echo: req.echo,
-      canSave: req.canSave
-    }
-    pendingHostSecrets.set(requestId, { req: payload, canSave: req.canSave, finish })
-    signal.addEventListener('abort', onAbort, { once: true })
-    send('ssh:secret-request', payload)
-    flagAttention('approval')
-  })
-}
-setHostSecretAsker(requestHostSecret)
-
-ipcMain.handle('ssh:secret-response', (e, payload: { requestId?: unknown; value?: unknown; save?: unknown }) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false }
-  const pending = payload && typeof payload.requestId === 'string' ? pendingHostSecrets.get(payload.requestId) : undefined
-  if (!pending) return { ok: true }
-  // "Save" only counts where main offered it, whatever the renderer sends.
-  pending.finish(
-    typeof payload.value === 'string' ? { value: payload.value, save: pending.canSave && payload.save === true } : null
-  )
-  return { ok: true }
-})
-
 // Pending ask_operator requests of ops runs: a command the model may not run, waiting
 // for the operator to run it in their own session and paste the output. Keyed by a
 // request id; `askId` is the ledger's id for the same ask. Main window only: the answer
@@ -3103,7 +2965,6 @@ ipcMain.handle('ops:operator-response', (_, payload: { requestId: string; output
 ipcMain.handle('ops:pending', () => ({
   approvals: [...pendingApprovals.values()].map((p) => p.req),
   secrets: [...pendingSecrets.values()].map((p) => p.req),
-  hostSecrets: [...pendingHostSecrets.values()].map((p) => p.req),
   operatorAsks: [...pendingOperatorAsks.values()].map((p) => p.req),
   toastApprovalIds: [...toastApprovals]
 }))
@@ -3112,159 +2973,31 @@ ipcMain.handle('ops:pending', () => ({
 
 ipcMain.handle('ssh:list', () => listHosts())
 
-/**
- * Closes a host's pooled connection and its tunnels, and the same for every host that rides it
- * as a gateway: their channels die with it. Explicitly as well as through the connection's
- * close: a connection the pool already let go of is not ended by the disconnect, and tunnels
- * riding it would stay up.
- */
-function closeHostConnection(hostId: string): void {
-  for (const id of [hostId, ...hostIdsBehindGateway(hostId)]) {
-    stopHostForwards(id)
-    sftpForceDisconnect(id)
-  }
-}
-
-// The pooled sftp connection was opened with the old host, port, user, secret and gateway, so
-// a change to any of them (or deleting the host) must close it; the next use reconnects. The
-// login is compared as resolved (getHost), so linking, unlinking or switching a shared
-// credential counts too.
+// The pooled sftp connection was opened with the old host, port, user and secret, so a
+// change to any of them (or deleting the host) must close it; the next use reconnects.
 ipcMain.handle('ssh:save', (_, host: SshHostInput) => {
   const prev = host.id ? getHost(host.id) : null
-  // The gateway in force, not only the host's own field: moving to another group can change it.
-  const prevJump = prev ? effectiveJumpKey(prev.id) : ''
   const res = saveHost(host)
   if (res.ok && prev) {
     const next = getHost(prev.id)
-    if (!next || hostConnectionChanged(prev, next) || effectiveJumpKey(prev.id) !== prevJump) closeHostConnection(prev.id)
-    else reconcileHostForwards(prev.id)
-    // What was seen of its VPNs may no longer describe the profiles it has now.
-    if (JSON.stringify(prev.vpns ?? []) !== JSON.stringify(next?.vpns ?? [])) forgetGatewayVpns(prev.id)
+    if (!next || hostConnectionChanged(prev, next)) sftpForceDisconnect(prev.id)
   }
   return res
 })
-
-/** Which gateway a host goes through right now, as a comparable string. */
-function effectiveJumpKey(hostId: string): string {
-  const j = getJumpFor(hostId)
-  return j.ok ? (j.jump?.id ?? '') : '!'
-}
-// A gateway other hosts still go through is refused by deleteHost, so nothing is closed then.
 ipcMain.handle('ssh:delete', (_, id: string) => {
   const res = deleteHost(id)
-  if (res.ok) {
-    closeHostConnection(id)
-    forgetGatewayVpns(id)
-  }
-  return res
-})
-// Shared credentials. A credential edit that changes the login (not elevation alone) closes
-// the pooled connection of every host linked to it, as a host edit does.
-ipcMain.handle('ssh:credentials-list', () => listCredentials())
-ipcMain.handle('ssh:credential-save', (_, cred: SshCredentialInput) => {
-  const prev = cred && typeof cred.id === 'string' && cred.id ? getStoredCredential(cred.id) : null
-  const res = saveCredential(cred)
-  if (res.ok && prev) {
-    const next = getStoredCredential(prev.id)
-    if (!next || credentialConnectionChanged(prev, next)) {
-      for (const hostId of hostIdsUsingCredential(prev.id)) closeHostConnection(hostId)
-    }
-  }
-  return res
-})
-ipcMain.handle('ssh:credential-delete', (_, id: string) => deleteCredential(id))
-// Server groups. Changing the credential a group carries closes the pooled connection of
-// every host that inherits it; deleting a group closes those of the hosts that inherited
-// from it, which have no login left.
-ipcMain.handle('ssh:groups-list', () => listGroups())
-ipcMain.handle('ssh:group-save', (_, group: SshGroupInput) => {
-  const prev = group && typeof group.id === 'string' && group.id ? getStoredGroup(group.id) : null
-  const res = saveGroup(group)
-  if (res.ok && prev) {
-    const next = getStoredGroup(prev.id)
-    if ((next?.credentialId ?? '') !== (prev.credentialId ?? '')) {
-      for (const hostId of hostIdsInheritingGroup(prev.id)) closeHostConnection(hostId)
-    }
-    // A new gateway for the group: its servers that take it connect another way now.
-    if ((next?.jumpHostId ?? '') !== (prev.jumpHostId ?? '')) {
-      for (const hostId of hostIdsTakingGroupJumpOf(prev.id)) closeHostConnection(hostId)
-    }
-  }
-  return res
-})
-ipcMain.handle('ssh:group-delete', (_, id: string) => {
-  // Read before the delete moves them out: the servers that went through the group's gateway.
-  const takers = getStoredGroup(id)?.jumpHostId ? hostIdsTakingGroupJumpOf(id) : []
-  const res = deleteGroup(id)
-  if (res.ok) {
-    for (const hostId of new Set([...res.orphaned, ...takers])) closeHostConnection(hostId)
-  }
+  if (res.ok) sftpForceDisconnect(id)
   return res
 })
 ipcMain.handle('ssh:test', (_, id: string) => testConnection(id))
 ipcMain.handle('ssh:test-claude', (_, id: string) => testClaude(id))
 ipcMain.handle('ssh:secret-storage', () => secretStorageState())
-// Which secrets a host's terminal can use right now, counting a password typed at the connect
-// prompt for its live session. Flags only, for the terminal's buttons; never the values.
-ipcMain.handle('ssh:secret-flags', (_, hostId: unknown) => {
-  const h = typeof hostId === 'string' ? getHostWithSessionSecrets(hostId) : null
-  if (!h) return null
-  const { hasPassword, hasPassphrase, hasElevation } = toPublicHost(h)
-  return { hasPassword, hasPassphrase, hasElevation }
-})
-// Local port forwards (port-forwards.ts). Ids only cross here; main reads the forward from
-// the saved host. Starting may connect and so ask for a password: main window only, as for
-// the other prompts of a Remote Session.
-ipcMain.handle('ssh:forward-start', (e, hostId: unknown, forwardId: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, error: t('main.labs.off') }
-  if (typeof hostId !== 'string' || typeof forwardId !== 'string') return { ok: false, error: 'bad request' }
-  return startForward(hostId, forwardId)
-})
-ipcMain.handle('ssh:forward-stop', (_, hostId: unknown, forwardId: unknown) => {
-  if (typeof hostId !== 'string' || typeof forwardId !== 'string') return { ok: false }
-  return stopForward(hostId, forwardId)
-})
-ipcMain.handle('ssh:forwards-list', () => listActiveForwards())
-// The host's Remote Session has connected: its autoStart forwards start, once each.
-ipcMain.handle('ssh:forwards-autostart', (e, hostId: unknown) => {
-  if (e.sender !== mainWindow?.webContents || typeof hostId !== 'string') return []
-  // The tunnels stay saved on the host; with the experimental features off they wait.
-  if (!mayAutoStartForwards(isLabsOn())) return []
-  return startAutoForwards(hostId)
-})
-setForwardsChangedSink((list) => send('ssh:forwards-changed', list))
-// VPNs on a gateway host (vpn-gateway.ts). Ids only cross here; main reads the profile from
-// the saved host. Up and down may connect the gateway and so ask for its password: main
-// window only, as for a tunnel. Status never asks. None of this reaches the ops agent.
-ipcMain.handle('vpn:status', (_, gatewayId: unknown, vpnId?: unknown) => vpnStatus(gatewayId, vpnId))
-ipcMain.handle('vpn:up', (e, gatewayId: unknown, vpnId: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, reason: 'failed', error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'failed', error: t('main.labs.off') }
-  return vpnSwitch(gatewayId, vpnId, 'up')
-})
-ipcMain.handle('vpn:down', (e, gatewayId: unknown, vpnId: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, reason: 'failed', error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'failed', error: t('main.labs.off') }
-  return vpnSwitch(gatewayId, vpnId, 'down')
-})
-ipcMain.handle('vpn:known', () => knownVpnStates())
-setVpnChangedSink((ev) => send('vpn:changed', ev))
 ipcMain.handle('ssh:keys-list', () => listSshKeys())
 ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string) => generateKey(name, comment))
 
 // ─── SFTP (Remote Session file browser) ────────────────────────────────────
 
-// `vpnUp`: the "bring the VPN up and try again" button of a connect that stopped on it.
-// Only with the experimental features on: without them the button is hidden and the option
-// is dropped here, so the connect behaves as a plain retry (a VPN set to come up by itself
-// still does, as the host was saved).
-ipcMain.handle('sftp:connect', (_, hostId: string, opts?: unknown) =>
-  sftpConnect(hostId, {
-    vpnUp:
-      labsActionAllowed(isLabsOn()) && !!opts && typeof opts === 'object' && (opts as { vpnUp?: unknown }).vpnUp === true
-  })
-)
+ipcMain.handle('sftp:connect', (_, hostId: string) => sftpConnect(hostId))
 // The renderer's calls serve the user's Remote Session, so they may ask for a secret.
 ipcMain.handle('sftp:list', (_, hostId: string, dir: string) => sftpList(hostId, dir, { interactive: true }))
 ipcMain.handle('sftp:read', (_, hostId: string, p: string) => sftpRead(hostId, p, undefined, { interactive: true }))
@@ -3279,30 +3012,8 @@ ipcMain.handle('sftp:upload', (_, hostId: string, dir: string, localPaths?: stri
 ipcMain.handle('sftp:history', (_, hostId: string) => sftpHistory(hostId))
 ipcMain.handle('remote:containers', (_, hostId: string) => remoteContainers(hostId))
 ipcMain.handle('local:containers', () => localContainers())
-// Start / stop / restart a container or a compose project, and the running ones' CPU and
-// memory: experimental, refused with labs off whatever the renderer shows. The source is a
-// host id or null for this computer; main takes the runtime and sudo from its own last
-// listing of that source (container-actions.ts). Main window only, as an action may connect.
-ipcMain.handle('containers:action', (e, source: unknown, id: unknown, action: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'labs-off', error: t('main.labs.off') }
-  return containerAction(source, id, action)
-})
-ipcMain.handle('containers:compose-action', (e, source: unknown, project: unknown, action: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false, error: 'not allowed' }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'labs-off', error: t('main.labs.off') }
-  return composeAction(source, project, action)
-})
-ipcMain.handle('containers:stats', (e, source: unknown) => {
-  if (e.sender !== mainWindow?.webContents) return { ok: false }
-  if (!labsActionAllowed(isLabsOn())) return { ok: false, reason: 'labs-off' }
-  return containerStats(source)
-})
-// The last session on the host closed: its tunnels go with the connection.
-ipcMain.handle('sftp:disconnect', (_, hostId: string) => {
-  stopHostForwards(hostId)
-  return sftpDisconnect(hostId)
-})
+// The last session on the host closed: its connection ends.
+ipcMain.handle('sftp:disconnect', (_, hostId: string) => sftpDisconnect(hostId))
 
 // ─── WSL ──────────────────────────────────────────────────────────────────
 
@@ -3385,80 +3096,6 @@ ipcMain.handle('config:set-ui', (_, prefs: UiPrefsPatch) => {
   }
   return ui
 })
-// The hidden "experimental features" switch. Every window hears it, so the UI it gates
-// appears or goes without a restart; main reads it at use time (labs.ts). Turning it off
-// leaves every saved host, credential, group, gateway, VPN and tunnel as it is.
-ipcMain.handle('config:set-labs', (_, on: unknown) => {
-  const wasOn = isLabsOn()
-  const labs = setLabs(on === true)
-  // A running tunnel would be left with no button to stop it: they close with the switch.
-  // Their settings stay on the hosts.
-  if (wasOn && !isLabsOn()) stopAllForwards()
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:labs', labs)
-  }
-  return labs
-})
-// Developer mode: unlocked by seven taps on the version, locked again from the Alpha menu.
-// Locking turns every experiment off at once (labs.ts, mayAskAssistant) but keeps their
-// switches, so unlocking again brings back what was on. Tunnels close as with labs.
-ipcMain.handle('config:set-dev-mode', (_, on: unknown) => {
-  const wasOn = isLabsOn()
-  const devMode = setDevMode(on === true)
-  if (wasOn && !isLabsOn()) stopAllForwards()
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:dev-mode', devMode)
-  }
-  // Argos's gate is developer mode and its own switch: its shortcut and windows follow.
-  assistantIpc.syncWindows()
-  return devMode
-})
-// Argos's own switch, beside labs in the Alpha menu. Every window hears it; off, its question
-// in flight stops and its shortcut and windows outside the main one go (assistant-ipc.ts);
-// on again, they come back as the settings say.
-ipcMain.handle('config:set-assistant', (_, on: unknown) => {
-  const assistant = setAssistant(on === true)
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('config:assistant', assistant)
-  }
-  assistantIpc.syncWindows()
-  return assistant
-})
-
-// ─── Argos, the assistant (labs) ──────────────────────────────────────────────
-// Its questions, its stop and its settings: assistant-ipc.ts, fed what main holds.
-const assistantIpc = registerAssistantIpc({
-  assistantDir: () => path.join(app.getPath('userData'), 'assistant'),
-  getOpsLedger,
-  sessionsDir,
-  listTerminals,
-  busyTerminals,
-  waitingTerminals,
-  pendingApprovals,
-  pendingOperatorAsks,
-  listHosts,
-  companionStore,
-  currentLanguage,
-  buildSubprocessEnv,
-  isMainWindow: (sender) => !!mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents,
-  showMainOnAssistant: () => {
-    showMainWindow()
-    sendToMainWindow('app:open-view', 'assistant')
-  },
-  openIntentInMain: (intent) => {
-    showMainWindow()
-    sendToMainWindow('assistant:intent', intent)
-  },
-  applyCompanionIntent,
-  applyPlannerIntent,
-  takenShortcuts: () => [overlayShortcut(), companionShortcut(), companionVoiceShortcut()],
-  // The summon window (4.5) and the mini orb (4.6): nothing is made until the gate and the
-  // prefs ask for it. The orb keeps its place in userData/assistant/window.json.
-  windows: createAssistantWindows({ assistantDir: () => path.join(app.getPath('userData'), 'assistant') }),
-  // Push-to-talk (phase 6) transcribes with the companion's dictation, on this computer.
-  voice: { transcribe, prepare: prepareVoice }
-})
-
 ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
   const prevOpenAtLogin = getConfig().system.openAtLogin
   const prevShortcut = getConfig().system.overlayShortcut
@@ -3487,8 +3124,6 @@ ipcMain.handle('config:set-system', (_, prefs: Partial<SystemPrefs>) => {
   if (prefs.overlayShortcut !== undefined && prefs.overlayShortcut !== prevShortcut) {
     const registered = reregisterOverlayShortcut(system.overlayShortcut)
     updateTrayShortcutLabel(registered)
-    // Argos's summon key steps aside from a key the overlay now holds.
-    assistantIpc.syncWindows()
   }
 
   return { system, registeredShortcut: overlayShortcut() }
@@ -3503,8 +3138,6 @@ ipcMain.handle('config:set-companion', (_, patch: unknown) => {
   if (companion.shortcut !== prev.shortcut || companion.voice !== prev.voice || companion.voiceShortcut !== prev.voiceShortcut) {
     registerVoiceShortcut(companion.voice, companion.voiceShortcut)
   }
-  // Argos's summon key steps aside from a key the companion now holds.
-  assistantIpc.syncWindows()
   return { companion, registeredShortcut: companionShortcut(), registeredVoiceShortcut: companionVoiceShortcut() }
 })
 // The ops folders (reports, handovers, runbooks) and the loose runbooks: null or '' resets
@@ -3884,18 +3517,6 @@ ipcMain.on('terminal:write', (_, id: string, data: string) => writeTerminal(id, 
 ipcMain.on('terminal:resize', (_, id: string, cols: number, rows: number) =>
   resizeTerminal(id, cols, rows)
 )
-// "Send password" in a remote chat's ssh terminal: the main window only, by a click there, as
-// for remote-shell:send-secret. The host and its secret are resolved in terminal.ts from the
-// terminal id; nothing secret comes back.
-ipcMain.handle('terminal:send-secret', (e, id: unknown, opts: unknown) =>
-  e.sender !== mainWindow?.webContents
-    ? { ok: false, reason: 'unknown-shell' }
-    : !labsActionAllowed(isLabsOn())
-      ? { ok: false, reason: 'labs-off' }
-      : terminalSendSecret(id, opts)
-)
-// Only whether a prompt is showing, and of which kind: never the text around it.
-setTerminalSecretHintSink((id, kind) => send('terminal:secret-hint', { id, kind }))
 // killTerminal drops the pty without its onExit, so a closed ops terminal ends its run here.
 // A run still open at that point was cut short (Restart kills the pty without an ops:stop
 // first, aborting any exec in flight), so it ends as aborted. A run already ended (a Stop,
@@ -3940,33 +3561,26 @@ ipcMain.handle(
     hostId: string | null,
     cols: number,
     rows: number,
-    container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
-    logs?: unknown
+    container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string }
   ) =>
-    // A container's logs tab is an experimental feature: refused with it off, whatever the
-    // renderer shows. Any logs argument at all counts, so it can never turn into a shell.
-    logs !== undefined && !labsActionAllowed(isLabsOn())
-      ? Promise.resolve({ ok: false, reason: 'labs-off' as const, error: t('main.labs.off') })
-      : // No host: a container on this computer (the Servers screen's local containers).
-        hostId === null
-        ? localContainerShellCreate(
+    // No host: a container on this computer (the Servers screen's local containers).
+    hostId === null
+    ? localContainerShellCreate(
             id,
             cols,
             rows,
             (tid, data) => send('remote-shell:data', { id: tid, data }),
             (tid, code) => send('remote-shell:exit', { id: tid, code }),
-            container,
-            logs
+            container
           )
-        : remoteShellCreate(
+    : remoteShellCreate(
             id,
             hostId,
             cols,
             rows,
             (tid, data) => send('remote-shell:data', { id: tid, data }),
             (tid, code) => send('remote-shell:exit', { id: tid, code }),
-            container,
-            logs
+            container
           )
 )
 ipcMain.on('remote-shell:write', (_, id: string, data: string) => remoteShellWrite(id, data))
@@ -3974,27 +3588,8 @@ ipcMain.on('remote-shell:resize', (_, id: string, cols: number, rows: number) =>
   remoteShellResize(id, cols, rows)
 )
 ipcMain.handle('remote-shell:kill', (_, id: string) => remoteShellKill(id))
-// "Send password" and "Elevate": only the main window may ask, by a click there. The host and
-// its secret are resolved in remote-shell.ts from the shell id; nothing secret comes back.
-// Both refused with the experimental features off ('labs-off'): their buttons are hidden then.
-ipcMain.handle('remote-shell:send-secret', (e, id: unknown, opts: unknown) =>
-  e.sender !== mainWindow?.webContents
-    ? { ok: false, reason: 'unknown-shell' }
-    : !labsActionAllowed(isLabsOn())
-      ? { ok: false, reason: 'labs-off' }
-      : remoteShellSendSecret(id, opts)
-)
-ipcMain.handle('remote-shell:elevate', (e, id: unknown) =>
-  e.sender !== mainWindow?.webContents
-    ? { ok: false, reason: 'unknown-shell' }
-    : !labsActionAllowed(isLabsOn())
-      ? { ok: false, reason: 'labs-off' }
-      : remoteShellElevate(id)
-)
-// Only whether a prompt is showing, and of which kind: never the text around it.
-setSecretHintSink((id, kind) => send('remote-shell:secret-hint', { id, kind }))
 
-// ─── Planner ──────────────────────────────────────────────────────────────────
+// ─── Planner ─────────────────────────────────────────────────────────────────
 
 ipcMain.handle('planner:get', (_, weekStart: string) => getWeek(weekStart))
 /** `planner:save`: a week saved as given. Also what a confirmed Planner card of Argos saves through. */
@@ -4015,38 +3610,6 @@ function sprintSave(sprint: Sprint): Sprint {
 }
 ipcMain.handle('sprint:save', (_, sprint: Sprint) => sprintSave(sprint))
 
-/**
- * A Planner card of Argos the user confirmed (assistant-ipc.ts), run through the same paths
- * as the Planner's own controls: the task is added as the Planner's "add a task" adds it and
- * saved as `planner:save` saves; the item is moved as the sprint board's "move" moves it and
- * both sprints saved as `sprint:save` saves (the shared edits are in
- * src/shared/assistant-planner.ts). Everything is read again from disk at the click: an
- * item that left its sprint, or a sprint closed or gone since, is not moved. The main
- * window is told, so a Planner it shows reads the change instead of saving over it.
- */
-function applyPlannerIntent(intent: PlannerIntent): boolean {
-  switch (intent.kind) {
-    case 'planner-task': {
-      const next = withPlannerTask(getWeek(intent.weekStart), { title: intent.title, day: plannerDayIndex(intent.day) }, randomUUID())
-      if (!next) return false
-      plannerSave(next)
-      sendToMainWindow('planner:changed', { weekStart: intent.weekStart })
-      return true
-    }
-    case 'sprint-move': {
-      const sprints = listSprints()
-      const from = sprints.find((s) => s.id === intent.fromSprintId)
-      const to = sprints.find((s) => s.id === intent.toSprintId)
-      const moved = from && to ? moveSprintItem(from, to, intent.itemId, Date.now()) : null
-      if (!moved) return false
-      // The target first: a failure between the two writes leaves the item in both, never in neither.
-      sprintSave(moved.to)
-      sprintSave(moved.from)
-      sendToMainWindow('sprints:changed')
-      return true
-    }
-  }
-}
 ipcMain.handle('sprint:delete', (_, id: string) => {
   const left = deleteSprint(id)
   companionSprintChanged()

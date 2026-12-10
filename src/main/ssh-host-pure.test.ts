@@ -3,8 +3,6 @@ import {
   mergeSecrets,
   cleanHostFields,
   cleanHostText,
-  cleanTags,
-  cleanNotes,
   decodeHostsFile,
   hasControlChars,
   hostFieldProblem,
@@ -14,11 +12,8 @@ import {
   quotePosix,
   remoteCommandWord,
   sshDestinationArgs,
-  DEFAULT_ELEVATE_COMMAND,
   PUBLIC_HOST_FIELDS,
   SECRET_FIELDS,
-  effectiveElevation,
-  elevateCommandFor,
   stripSecrets,
   toPublicHost,
   type SshHost
@@ -46,14 +41,6 @@ describe('cleanHostText', () => {
 })
 
 describe('cleanHostFields', () => {
-  it('drops an elevation mode or command that is not on the list, keeps a known one', () => {
-    const base = { name: 'n', host: 'h', username: 'u' }
-    const bad = cleanHostFields({ ...base, elevation: 'root', elevateCommand: 'sudo -i; id' })
-    expect(bad).not.toHaveProperty('elevation')
-    expect(bad).not.toHaveProperty('elevateCommand')
-    expect(cleanHostFields({ ...base, elevation: 'other', elevateCommand: 'su -' })).toMatchObject({ elevation: 'other', elevateCommand: 'su -' })
-  })
-
   const base = { id: 'ssh_1', name: ' pve-01 ', host: '192.168.1.10 ', port: 22, username: 'jdl\u200b', authType: 'key' as const }
 
   it('cleans name, host and username', () => {
@@ -154,35 +141,6 @@ describe('mergeSecrets', () => {
   })
 })
 
-describe('mergeSecrets, elevation password', () => {
-  const prev = { password: 'old', elevationPassword: 'root-pw' }
-  it('keeps the stored one when undefined or empty', () => {
-    expect(mergeSecrets(prev, { authType: 'agent', elevation: 'other' })).toEqual({ elevationPassword: 'root-pw' })
-    expect(mergeSecrets(prev, { authType: 'agent', elevation: 'other', elevationPassword: '' })).toEqual({ elevationPassword: 'root-pw' })
-  })
-  it('clears on null and replaces with a non-empty string', () => {
-    expect(mergeSecrets(prev, { authType: 'agent', elevation: 'other', elevationPassword: null })).toEqual({})
-    expect(mergeSecrets(prev, { authType: 'agent', elevation: 'other', elevationPassword: 'new' })).toEqual({ elevationPassword: 'new' })
-    expect(mergeSecrets(undefined, { authType: 'key', elevation: 'other', elevationPassword: 'x' })).toEqual({ elevationPassword: 'x' })
-  })
-  it('drops it when the mode is not other', () => {
-    for (const elevation of ['login', 'none', undefined, 'bogus']) {
-      expect(mergeSecrets(prev, { authType: 'agent', elevation, elevationPassword: 'typed' })).toEqual({})
-    }
-    expect(mergeSecrets(prev, { authType: 'password', elevation: 'login' })).toEqual({ password: 'old' })
-  })
-  it('survives switching the auth type', () => {
-    expect(mergeSecrets(prev, { authType: 'password', elevation: 'other' })).toEqual({ password: 'old', elevationPassword: 'root-pw' })
-    expect(mergeSecrets(prev, { authType: 'key', elevation: 'other' })).toEqual({ elevationPassword: 'root-pw' })
-    expect(mergeSecrets(prev, { authType: 'agent', elevation: 'other' })).toEqual({ elevationPassword: 'root-pw' })
-  })
-  it('leaves the login password and passphrase rules as they were', () => {
-    const all = { password: 'pw', passphrase: 'pp', elevationPassword: 'ep' }
-    expect(mergeSecrets(all, { authType: 'key', elevation: 'other' })).toEqual({ passphrase: 'pp', elevationPassword: 'ep' })
-    expect(mergeSecrets(all, { authType: 'password', elevation: 'none', password: null })).toEqual({})
-  })
-})
-
 describe('host secrets allowlist', () => {
   // Required<SshHost>: a field added to SshHost makes this literal fail the typecheck
   // until it is listed here, and the assertions below then check where it ended up.
@@ -191,28 +149,13 @@ describe('host secrets allowlist', () => {
     name: 'n',
     host: 'h',
     port: 22,
-    groupId: 'grp_1',
-    authSource: 'own',
     username: 'u',
     authType: 'password',
     password: 'pw',
     privateKeyPath: '/k',
     passphrase: 'pp',
     remotePath: '/r',
-    claudePath: 'claude',
-    elevation: 'other',
-    elevationPassword: 'ep',
-    elevateCommand: 'su -',
-    favorite: true,
-    production: true,
-    tags: ['prod'],
-    notes: 'n',
-    credentialId: 'cred_1',
-    forwards: [{ id: 'f1', label: 'db', localPort: 0, remoteHost: 'localhost', remotePort: 5432 }],
-    jumpHostId: 'ssh_gw',
-    vpns: [{ id: 'v1', name: 'Client', kind: 'wireguard', target: 'wg0' }],
-    vpnId: 'v1',
-    vpnAutoUp: true
+    claudePath: 'claude'
   }
 
   it('keeps the public and secret field lists disjoint and covering every host field', () => {
@@ -226,12 +169,12 @@ describe('host secrets allowlist', () => {
   it('gives the renderer no secret, only the allowlisted fields and flags', () => {
     const pub = toPublicHost(full)
     for (const k of SECRET_FIELDS) expect(pub).not.toHaveProperty(k)
-    const allowed = new Set<string>([...PUBLIC_HOST_FIELDS, 'hasPassword', 'hasPassphrase', 'hasElevation'])
+    const allowed = new Set<string>([...PUBLIC_HOST_FIELDS, 'hasPassword', 'hasPassphrase'])
     for (const k of Object.keys(pub)) expect(allowed.has(k), k).toBe(true)
     for (const v of Object.values(pub)) {
-      for (const secret of ['pw', 'pp', 'ep']) expect(v).not.toBe(secret)
+      for (const secret of ['pw', 'pp']) expect(v).not.toBe(secret)
     }
-    expect(pub).toMatchObject({ hasPassword: true, hasPassphrase: true, hasElevation: true, elevateCommand: 'su -' })
+    expect(pub).toMatchObject({ hasPassword: true, hasPassphrase: true, claudePath: 'claude' })
   })
 
   it('drops a field it does not know, even one smuggled in at runtime', () => {
@@ -239,44 +182,10 @@ describe('host secrets allowlist', () => {
     expect(pub).not.toHaveProperty('token')
   })
 
-  it('drops an off-list elevation mode or command (a host that skipped cleanHostFields)', () => {
-    const pub = toPublicHost({ ...full, elevation: 'root', elevateCommand: 'sudo -i; id' } as unknown as SshHost)
-    expect(pub).not.toHaveProperty('elevation')
-    expect(pub).not.toHaveProperty('elevateCommand')
-  })
-
   it('stripSecrets removes every secret field', () => {
     const out = stripSecrets(full)
     for (const k of SECRET_FIELDS) expect(out).not.toHaveProperty(k)
-    expect(out).toHaveProperty('elevation', 'other')
-  })
-
-  it('hasElevation: login needs a password host with one, other needs the elevation password', () => {
-    const base = { id: 'h', name: 'n', host: 'h', port: 22, username: 'u' }
-    expect(toPublicHost({ ...base, authType: 'password', password: 'pw' }).hasElevation).toBe(true)
-    expect(toPublicHost({ ...base, authType: 'password' }).hasElevation).toBe(false)
-    expect(toPublicHost({ ...base, authType: 'password', password: 'pw', elevation: 'none' }).hasElevation).toBe(false)
-    expect(toPublicHost({ ...base, authType: 'key', elevation: 'login' }).hasElevation).toBe(false)
-    expect(toPublicHost({ ...base, authType: 'key', elevation: 'other' }).hasElevation).toBe(false)
-    expect(toPublicHost({ ...base, authType: 'agent', elevation: 'other', elevationPassword: 'ep' }).hasElevation).toBe(true)
-    expect(toPublicHost({ ...base, authType: 'password', password: 'pw', elevation: 'other' }).hasElevation).toBe(false)
-  })
-})
-
-describe('effectiveElevation / elevateCommandFor', () => {
-  it('defaults to login for password hosts and none otherwise', () => {
-    expect(effectiveElevation({ authType: 'password' })).toBe('login')
-    expect(effectiveElevation({ authType: 'key' })).toBe('none')
-    expect(effectiveElevation({ authType: 'agent', elevation: 'bogus' })).toBe('none')
-  })
-  it('treats login on a host without a login password as none', () => {
-    expect(effectiveElevation({ authType: 'key', elevation: 'login' })).toBe('none')
-    expect(effectiveElevation({ authType: 'agent', elevation: 'other' })).toBe('other')
-  })
-  it('falls back to the default command for anything off the list', () => {
-    expect(elevateCommandFor({})).toBe(DEFAULT_ELEVATE_COMMAND)
-    expect(elevateCommandFor({ elevateCommand: 'sudo su -' })).toBe('sudo su -')
-    expect(elevateCommandFor({ elevateCommand: 'sudo -i; rm -rf /' })).toBe(DEFAULT_ELEVATE_COMMAND)
+    expect(out).toHaveProperty('claudePath', 'claude')
   })
 })
 
@@ -372,54 +281,5 @@ describe('quotePosix / remoteCommandWord', () => {
     expect(remoteCommandWord('~/.local/bin/claude')).toBe("~/'.local/bin/claude'")
     expect(remoteCommandWord('~/a b/$(id)')).toBe("~/'a b/$(id)'")
     expect(remoteCommandWord('~root/claude')).toBe("'~root/claude'")
-  })
-})
-
-describe('cleanTags', () => {
-  it('trims, drops empty ones and removes duplicates ignoring case', () => {
-    expect(cleanTags([' prod ', '', '  ', 'Prod', 'db'])).toEqual(['prod', 'db'])
-  })
-
-  it('drops characters outside letters, digits, space and - _ . without failing', () => {
-    expect(cleanTags(['a;b', 'x/y$z', 'ok-1_2.3 x', 'é ñ'])).toEqual(['ab', 'xyz', 'ok-1_2.3 x', 'é ñ'])
-    expect(cleanTags(['<>', '!!!'])).toEqual([])
-  })
-
-  it('caps a tag at 32 characters and the list at 12', () => {
-    expect(cleanTags(['x'.repeat(50)])[0]).toHaveLength(32)
-    const many = Array.from({ length: 20 }, (_, i) => `t${i}`)
-    expect(cleanTags(many)).toHaveLength(12)
-  })
-
-  it('ignores anything that is not a list of strings', () => {
-    expect(cleanTags('prod')).toEqual([])
-    expect(cleanTags([1, null, 'ok'])).toEqual(['ok'])
-  })
-})
-
-describe('cleanNotes', () => {
-  it('trims and caps at 20000 characters', () => {
-    expect(cleanNotes('  hello \n')).toBe('hello')
-    expect(cleanNotes('a'.repeat(30000))).toHaveLength(20000)
-    expect(cleanNotes(42)).toBe('')
-  })
-})
-
-describe('cleanHostFields, organisation fields', () => {
-  const base = { name: 'n', host: 'h', username: 'u' }
-  it('cleans tags and notes, and drops them when empty', () => {
-    const out = cleanHostFields({ ...base, tags: [' a ', 'A', 'b;'], notes: '  x  ' })
-    expect(out.tags).toEqual(['a', 'b'])
-    expect(out.notes).toBe('x')
-    const empty = cleanHostFields({ ...base, tags: ['!!'], notes: '   ' })
-    expect('tags' in empty).toBe(false)
-    expect('notes' in empty).toBe(false)
-  })
-
-  it('reaches the renderer through toPublicHost', () => {
-    const pub = toPublicHost({
-      id: 'i', ...base, port: 22, authType: 'agent', favorite: true, production: true, tags: ['a'], notes: 'n'
-    })
-    expect(pub).toMatchObject({ favorite: true, production: true, tags: ['a'], notes: 'n' })
   })
 })
