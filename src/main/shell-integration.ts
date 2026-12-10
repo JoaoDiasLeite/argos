@@ -24,22 +24,7 @@ export function launchCommand(extraArgs: string): string {
   return `"${exe}"${appArg} ${extraArgs}`
 }
 
-export type LaunchAction = { type: 'folder'; path: string } | { type: 'new-chat' }
-
-/**
- * Parse a launch action from an argv array (process.argv on first launch, or the
- * `commandLine` of a second-instance event). `--folder` takes the next arg as the
- * path (a single argv entry even with spaces); `--new-chat` is a bare flag.
- * Returns null when neither is present.
- */
-export function extractLaunchAction(argv: string[]): LaunchAction | null {
-  const folderIdx = argv.indexOf('--folder')
-  if (folderIdx !== -1 && argv[folderIdx + 1]) {
-    return { type: 'folder', path: argv[folderIdx + 1] }
-  }
-  if (argv.includes('--new-chat')) return { type: 'new-chat' }
-  return null
-}
+export { extractLaunchAction, type LaunchAction } from './shell-integration-pure'
 
 /**
  * Whether an argv array carries `--toggle` (a bare flag, e.g. from a hotkey that
@@ -58,6 +43,8 @@ export async function syncExplorerContextMenu(
   enabled: boolean | undefined,
   opts: { removeLegacy?: boolean } = {}
 ): Promise<void> {
+  // The context menu is Windows-only; elsewhere there is no reg.exe to run.
+  if (process.platform !== 'win32') return
   const script = buildExplorerMenuReg({
     enabled,
     removeLegacy: opts.removeLegacy,

@@ -29,6 +29,7 @@ import type {
   OpsDecision,
   OpsHostRef,
   OpsLoggedPlanStep,
+  OpsRunBy,
   OpsRunbookRef,
   OpsScope,
   OpsToolName,
@@ -528,6 +529,8 @@ export interface OpsRunSummary {
   relatedRunIds?: string[]
   /** The Claude session the terminal pinned or resumed (run.start.cliSessionId). */
   cliSessionId?: string
+  /** Who ran it (run.start.by); absent on runs from before it was recorded. */
+  by?: OpsRunBy
   /** Earlier runs the operator pointed the model at mid-run (run.referenced), in order. */
   referencedRunIds?: string[]
   /** What the model read through past_interventions (history.read): run ids, and how
@@ -613,6 +616,7 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
   if (start.event.resumesRunId !== undefined) s.resumesRunId = start.event.resumesRunId
   if (start.event.relatedRunIds !== undefined && start.event.relatedRunIds.length) s.relatedRunIds = [...start.event.relatedRunIds]
   if (start.event.cliSessionId !== undefined) s.cliSessionId = start.event.cliSessionId
+  if (start.event.by !== undefined) s.by = start.event.by
   const calls = new Map<string, OpsCallSummary>()
   const callFor = (callId: string): OpsCallSummary => {
     let c = calls.get(callId)

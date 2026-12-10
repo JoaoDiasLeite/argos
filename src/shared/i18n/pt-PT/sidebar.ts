@@ -24,6 +24,7 @@ const sidebar: Record<keyof typeof en, string> = {
   'nav.assistantNotices.other': '{n} avisos por ver',
   'nav.usage': 'Utilização',
   'nav.settings': 'Definições',
+  'nav.label': 'Navegação principal',
   'nav.showChatList': 'Mostrar a lista de chats',
   'nav.hideChatList': 'Ocultar a lista de chats',
   'nav.chatsRunning.one': '{n} chat em execução',

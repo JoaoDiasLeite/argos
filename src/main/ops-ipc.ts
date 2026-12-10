@@ -10,15 +10,16 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { randomUUID } from 'crypto'
-import { resolvePolicy } from './ai-policy'
+import { CHEAP_CEILING, resolvePolicy } from './ai-policy'
 import { getEngine } from './providers/registry'
 import { collectText } from './providers/collect'
 import { buildPrompt } from './headless-prompt'
 import { buildSubprocessEnv } from './auth'
-import { opsDir, opsDirsView, providerFor } from './config'
+import { getConfig, isProviderEnabled, opsDir, opsDirsView, providerFor } from './config'
+import { decideForgeTextRun } from './forge-text-run-pure'
+import { forgeTextRefusal } from './planner-ipc'
 import { localTranscriptExists } from './claude-data'
 import { listHosts } from './ssh'
-import { providerAccountEnv } from './provider-accounts'
 import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind } from './ops-audit'
 import { earlierRunsInScope } from './ops-tools'
 import { handoverFileName } from './ops-handover-pure'
@@ -50,6 +51,7 @@ import { isBuiltinRunbookPath, isRunId, parseIntervention, type OpsIntervention 
 import type { requestOpsOperator, requestOpsSecret, requestToolApproval } from './ops-prompts'
 import { currentLanguage, t } from './i18n'
 import { notifyCompanion, send } from './main-window'
+import { writePromptFile } from './prompt-files'
 
 export interface OpsIpcDeps {
   /** The prompts a run waits on (ops-prompts.ts). */
@@ -136,26 +138,37 @@ async function baseProposalFor(runId: string): Promise<{ ok: true; proposal: Bas
 const isReportKind = (k: unknown): k is OpsReportKind => k === 'internal' || k === 'client' || k === 'handover'
 
 // The "?" on an ops approval (ops-explain-pure.ts): one command, explained by a separate
-// one-shot call that sees only its words. Same policy and provider as standup:generate;
-// no run, host or task goes with it. Answers are kept per words and language for the
-// app's life, and a second click while one is on its way waits for that one.
+// one-shot call that sees only its words. Those words come from the model and the server,
+// so the call is held as standup:generate is (forge-text-run-pure.ts): on Claude Code with
+// no tool, no settings file and no server, or not at all. No run, host or task goes with
+// it. Answers are kept per words and language for the app's life, and a second click
+// while one is on its way waits for that one.
 const OPS_EXPLAIN_TIMEOUT_MS = 45_000
 const OPS_EXPLAIN_CACHE_MAX = 200
 const opsExplainCache = new Map<string, string>()
 const opsExplainInFlight = new Map<string, Promise<{ ok: true; text: string } | { ok: false; error: string }>>()
 
 async function explainOpsCommand(argv: string[], language: OpsExplainLanguage): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const asked = getConfig().defaultModel
+  const decision = decideForgeTextRun({
+    model: asked,
+    provider: providerFor(asked),
+    place: 'local',
+    claudeEnabled: isProviderEnabled('claude'),
+    claudeModel: CHEAP_CEILING.claude
+  })
+  if (!decision.run) return { ok: false, error: forgeTextRefusal(decision) }
+  const policy = resolvePolicy({ profile: 'headless-reasoning', requestedModel: decision.model })
+  // The policy picks the provider from the model again: anything but Claude Code is not run.
+  if (providerFor(policy.model) !== 'claude') return { ok: false, error: forgeTextRefusal({ reason: 'no-claude', provider: providerFor(policy.model) }) }
   const abort = new AbortController()
   const env = buildSubprocessEnv()
   // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
   env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
-  const policy = resolvePolicy({ profile: 'headless-reasoning' })
-  const providerId = providerFor(policy.model)
-  if (providerId !== 'claude') Object.assign(env, providerAccountEnv(providerId))
   const timer = setTimeout(() => abort.abort('timeout'), OPS_EXPLAIN_TIMEOUT_MS)
   const aborted = new Promise<null>((resolve) => abort.signal.addEventListener('abort', () => resolve(null), { once: true }))
   try {
-    const stream = getEngine(providerId).run({
+    const stream = getEngine('claude').run({
       prompt: buildPrompt(buildExplainPrompt(argv, language), undefined, undefined, '') as string,
       ...policy,
       cwd: os.homedir(),
@@ -375,6 +388,7 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
     ...(relatedRunIds?.length ? { relatedRunIds } : {}),
     ...(cliSessionId ? { cliSessionId } : {}),
     model: `${provider} CLI (terminal)`,
+    by: { operator: opsOperator(), machine: os.hostname(), app: app.getVersion() },
     ledger: getOpsLedger(),
     executor: getOpsExecutor(),
     t,
@@ -405,7 +419,9 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
       if (ledgerFailureShown) return
       ledgerFailureShown = true
       notifyCompanion(t('main.opsLedger.failed.title'), t('main.opsLedger.failed.body', { error }))
-    }
+    },
+    // The model is told too, but the operator should not have to read it in the terminal.
+    onHostUnreachable: (host) => notifyCompanion(t('main.opsUnreachable.title', { host }), t('main.opsUnreachable.body', { host }))
   })
   if (!opened.ok) return { ok: false, error: opened.error }
 
@@ -749,18 +765,15 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
   // A terminal can only be typed into one line at a time (raw "\n" is not bracketed paste
   // on ConPTY), so a long prompt — the standup's board and history — is written to a file
   // under userData/prompts and the terminal is told to read it. One file per session,
-  // overwritten on each use; nothing else reads the folder.
+  // overwritten on each use; nothing else reads the folder, and old files are removed
+  // (prompt-files.ts).
   ipcMain.handle(
     'prompts:write',
     async (_, sessionId: string, text: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> => {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return { ok: false, error: t('main.ipc.prompts.invalidSessionId') }
       if (typeof text !== 'string' || text.length > 512 * 1024) return { ok: false, error: t('main.ipc.prompts.textInvalid') }
       try {
-        const dir = path.join(app.getPath('userData'), 'prompts')
-        await fs.promises.mkdir(dir, { recursive: true })
-        const file = path.join(dir, `${sessionId}.md`)
-        await fs.promises.writeFile(file, text, 'utf8')
-        return { ok: true, path: file }
+        return { ok: true, path: await writePromptFile(sessionId, text) }
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }

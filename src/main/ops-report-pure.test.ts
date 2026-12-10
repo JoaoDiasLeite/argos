@@ -354,6 +354,13 @@ describe('renderInternalReport', () => {
     expect(renderInternalReport(run([], { planText: undefined }))).toContain('_No plan recorded._')
   })
 
+  it('names who ran it, when the run recorded that', () => {
+    expect(renderInternalReport(run([], { by: { operator: 'ops-user', machine: 'laptop-01', app: '3.17.0' } }))).toContain(
+      '- Run by: ops-user on laptop-01, Argos 3.17.0'
+    )
+    expect(renderInternalReport(run([]))).toContain('- Run by: not recorded')
+  })
+
   it('flags untitled steps for the runbook author', () => {
     const out = renderInternalReport(run([call({ callId: 'n', title: undefined })]))
     expect(out).toContain('## Client report warnings')

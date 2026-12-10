@@ -123,6 +123,13 @@ export interface OpsGateResult {
  * naming any other is refused whatever the policy says. `open` lets the model reach any
  * host the policy knows, asking the operator once per host per run.
  */
+/** Who ran an intervention, as run.start records it. */
+export interface OpsRunBy {
+  operator: string
+  machine: string
+  app: string
+}
+
 export type OpsScope = { kind: 'host'; hostId: string } | { kind: 'open' }
 
 // ─── Audit ledger ────────────────────────────────────────────────────────────────
@@ -208,6 +215,9 @@ export type OpsAuditEvent =
       /** The Claude session id the terminal pinned or resumed (a UUID), so a later resume
        *  can continue the same conversation. Absent on runs from before pinning. */
       cliSessionId?: string
+      /** Who ran it: the OS account running Argos (the name the server's syslog lines
+       *  carry), the machine and the app's version. Absent on runs from before it. */
+      by?: OpsRunBy
     }
   | {
       /** The operator's answer to the first touch of a host in an open intervention. */

@@ -70,6 +70,11 @@ export function createToastWindow(): BrowserWindow {
   return toastWindow
 }
 
+/** Whether `contents` is the toast's page (the window that may answer the approvals it shows). */
+export function isToastContents(contents: unknown): boolean {
+  return !!toastWindow && !toastWindow.isDestroyed() && contents === toastWindow.webContents
+}
+
 /** Deliver an event to the toast renderer, if the window is alive. */
 export function sendToToast(channel: string, payload?: unknown): void {
   if (toastWindow && !toastWindow.isDestroyed()) {

@@ -16,6 +16,7 @@ import {
   matchSecretPrompt,
   secretForForcedSend,
   secretForPrompt,
+  secretHintFor,
   SecretSendGuard,
   stripAnsi,
   TAIL_MAX,
@@ -302,11 +303,32 @@ describe('decideSecretSend', () => {
     expect(decideSecretSend(g, 't', "joao@db01's password: ", host, false, 0)).toEqual({ reason: 'no-prompt' })
   })
 
+  it('asks before typing into a bare Password: line, and then sends without Enter', () => {
+    const g = new SecretSendGuard()
+    expect(decideSecretSend(g, 't', 'Password: ', host, false, 0)).toEqual({ reason: 'no-prompt' })
+    expect(decideSecretSend(g, 't', 'Password: ', host, true, 10)).toEqual({ write: 'fake-login' })
+  })
+
+  it('gives a bare Password: line the elevation secret first when it is forced', () => {
+    const g = new SecretSendGuard()
+    const other: SendSecretHost = { ...host, elevation: 'other', elevationPassword: 'fake-root' }
+    expect(decideSecretSend(g, 't', 'Senha: ', other, false, 0)).toEqual({ reason: 'no-prompt' })
+    expect(decideSecretSend(g, 't', 'Senha: ', other, true, 10)).toEqual({ write: 'fake-root' })
+  })
+
   it('reads force only from a real flag', () => {
     expect(wantsForce({ force: true })).toBe(true)
     expect(wantsForce({ force: 'yes' })).toBe(false)
     expect(wantsForce(null)).toBe(false)
     expect(wantsForce(true)).toBe(false)
+  })
+})
+
+describe('secretHintFor', () => {
+  it('lights the button only for a prompt that says what it wants', () => {
+    expect(secretHintFor(matchSecretPrompt('[sudo] password for joao: '))).toBe('sudo')
+    expect(secretHintFor(matchSecretPrompt('Password: '))).toBeNull()
+    expect(secretHintFor(null)).toBeNull()
   })
 })
 

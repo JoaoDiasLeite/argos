@@ -39,6 +39,9 @@ const main: Record<keyof typeof en, string> = {
   'notify.trayHint.body':
     'A aplicação continua em execução na área de notificação. Utiliza o ícone para a reabrir ou para sair.',
 
+  'startupFailed.title': 'O Argos não conseguiu arrancar',
+  'startupFailed.body': 'Algo correu mal enquanto o Argos arrancava. O que aconteceu está em {path}.',
+
   'quitGuard.title': 'Sair do Argos?',
   'quitGuard.runs.one': '{n} intervenção está a decorrer em {servers}.',
   'quitGuard.runs.other': '{n} intervenções estão a decorrer em {servers}.',
@@ -53,6 +56,10 @@ const main: Record<keyof typeof en, string> = {
   'opsLedger.failed.title': 'Não foi possível escrever no registo de auditoria',
   'opsLedger.failed.body':
     '{error}. Enquanto não for possível escrever, a intervenção não corre nenhum comando novo; um comando que já correu fica assinalado no resultado como ausente do registo.',
+
+  'opsUnreachable.title': 'O servidor {host} não está acessível',
+  'opsUnreachable.body':
+    'A ligação a {host} falhou durante a intervenção: o servidor está em baixo ou a VPN está desligada. Um comando que estava a correr pode ou não ter terminado: confirma antes de o correres de novo.',
 
   'sshTrust.storeUnreadable': 'Não foi possível ler o registo de confiança SSH. Ligação recusada.',
   'sshTrust.changed.title': 'A chave SSH do servidor foi alterada',
@@ -322,6 +329,7 @@ const main: Record<keyof typeof en, string> = {
   'terminal.noSshHost': 'Não há nenhum servidor SSH guardado com o id {id}; pode ter sido eliminado em Servidores.',
   'terminal.opsConfigUnreadable': 'Não é possível ler a configuração de intervenção em {path}.',
   'terminal.codexHomeFailed': 'Não foi possível preparar a pasta do Codex para este terminal de intervenção.',
+  'terminal.unsafeArgument': 'O terminal não foi iniciado: este valor não pode ser passado inteiro na linha de comandos: {arg}',
   'terminal.spawnFailed': 'não foi possível iniciar a shell',
 
   'wsl.windowsOnly': 'O WSL só está disponível no Windows',
@@ -405,6 +413,7 @@ const main: Record<keyof typeof en, string> = {
   'profile.assistantLocalUnreadable': 'Não foi possível ler a cópia deste computador, por isso ficou como estava.',
   'profile.assistantImportBad': 'A cópia no ficheiro está danificada, por isso não foi importada.',
   'profile.error.corrupt': 'O ficheiro do perfil está danificado e não pôde ser lido.',
+  'profile.error.tooLarge': 'O ficheiro do perfil tem mais dados do que o Argos consegue importar em segurança.',
   'profile.error.version': 'Este perfil usa o formato {version}, que esta versão do Argos não consegue ler. Atualiza o Argos e tenta de novo.',
   'profile.error.write': 'Não foi possível guardar o perfil: {error}',
   'profile.error.import': 'A importação falhou: {error}',

@@ -10,7 +10,10 @@
 # número de linhas (0, 1, 2 to 10, 11 to 100, more than 100): os valores são dados
 # do cliente, e o número exato de linhas também diz algo deles. Só
 # quando o Argos pede reveal nesta execução, depois de o operador aprovar, mostra as linhas
-# e o número exato. SHOW e EXPLAIN (sem ANALYZE) não leem linhas e saem inteiros.
+# e o número exato. SHOW sai inteiro. EXPLAIN (sem ANALYZE) não lê linhas, mas as
+# estimativas de linhas do plano (rows=, Plan Rows) também dizem algo dos dados: sem
+# reveal saem pelas mesmas faixas, e os custos, de onde se tiraria a estimativa, saem
+# como "?".
 
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -167,10 +170,18 @@ main() {
 
   echo "== Query em $db =="
   echo "$S_CLEAN;"
-  if [ "$REVEAL" = 1 ] || [ "$S_KIND" = show ] || [ "$S_KIND" = explain ]; then
+  if [ "$REVEAL" = 1 ] || [ "$S_KIND" = show ]; then
     echo "== Resultado =="
     query_input | run_psql -X -w -q -v ON_ERROR_STOP=1 -P pager=off -P footer=on -d "$db" 2>&1
     return
+  fi
+  if [ "$S_KIND" = explain ]; then
+    local rc
+    echo "== Plano (estimativas de linhas por faixas) =="
+    query_input | run_psql -X -w -q -v ON_ERROR_STOP=1 -P pager=off -P footer=on -d "$db" 2>&1 | band_rows
+    rc=${PIPESTATUS[1]}
+    echo "As estimativas de linhas saem só por faixas, e os custos não saem. Para os ver, chama de novo com reveal: o operador tem de aprovar."
+    return "$rc"
   fi
   echo "== Resultado (valores mascarados) =="
   # Sem alinhamento e com um NUL entre registos: o tr faz de cada registo uma linha (e das
@@ -204,6 +215,45 @@ main() {
     } 2>&1 1>&4 | mask_errors
     return "${PIPESTATUS[0]}"
   } 4>&1
+}
+
+# As estimativas de linhas de um plano, em qualquer formato do EXPLAIN (rows=N no texto,
+# "Plan Rows": N no JSON, Plan Rows: N no YAML, <Plan-Rows>N</Plan-Rows> no XML), trocadas
+# pela faixa do número, como a contagem de linhas de um SELECT. Os custos (cost=a..b,
+# Startup Cost, Total Cost) saem como "?": a diferença entre dois custos devolve o número.
+band_rows() {
+  awk '
+    function band(n) {
+      n += 0
+      if (n <= 1) return n
+      if (n <= 10) return "2 to 10"
+      if (n <= 100) return "11 to 100"
+      return "more than 100"
+    }
+    function no_cost(s,   key) {
+      while (match(s, /(Startup|Total) Cost"?: *[0-9][0-9.e+]*/)) {
+        key = substr(s, RSTART, RLENGTH)
+        sub(/[0-9][0-9.e+]*$/, "?", key)
+        s = substr(s, 1, RSTART - 1) key substr(s, RSTART + RLENGTH)
+      }
+      return s
+    }
+    {
+      line = $0
+      gsub(/cost=[0-9.e+]+\.\.[0-9.e+]+/, "cost=?", line)
+      line = no_cost(line)
+      gsub(/<Startup-Cost>[0-9.e+]+</, "<Startup-Cost>?<", line)
+      gsub(/<Total-Cost>[0-9.e+]+</, "<Total-Cost>?<", line)
+      out = ""
+      while (match(line, /(rows=|Plan Rows": *|Plan Rows: *|<Plan-Rows>)[0-9][0-9.e+]*/)) {
+        hit = substr(line, RSTART, RLENGTH)
+        num = hit
+        sub(/^[^0-9]*/, "", num)
+        out = out substr(line, 1, RSTART - 1) substr(hit, 1, length(hit) - length(num)) "[" band(num) "]"
+        line = substr(line, RSTART + RLENGTH)
+      }
+      print out line
+    }'
 }
 
 query_input() {

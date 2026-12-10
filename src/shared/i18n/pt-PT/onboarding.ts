@@ -3,6 +3,7 @@ import type en from '../en/onboarding'
 const onboarding: Record<keyof typeof en, string> = {
   'welcome.title': 'Bem-vindo ao Argos',
   'welcome.body': 'Um espaço de trabalho para o Claude Code, o Codex e o Antigravity: os respetivos terminais, os teus projetos, a utilização e os servidores e as distribuições WSL, tudo num só lugar.',
+  'welcome.more': 'Em Servidores, as Intervenções deixam um agente investigar um servidor por ti, só a ler e com cada comando registado. O idioma e o aspeto estão nas Definições.',
   'welcome.getStarted': 'Começar',
   'connect.title': 'Liga a tua conta',
   'connect.detected': 'Foi detetado um início de sessão do Claude Code nesta máquina.',

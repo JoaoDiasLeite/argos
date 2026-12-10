@@ -11,6 +11,8 @@ export default {
   'status.ready': 'Ready',
   'chip.authNeeded': 'auth needed',
   'remove': 'Remove',
+  'removeConfirm': 'Remove for good',
+  'details': 'Show details',
   'noTransport': 'no transport details',
   'project': 'project: {path}',
   'add.title': 'Add MCP server',

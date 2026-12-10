@@ -257,3 +257,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .remote-session-dot.connecting { animation: none; }
+}

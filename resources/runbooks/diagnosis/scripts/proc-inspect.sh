@@ -95,8 +95,8 @@ main() {
     # Sem o próprio script, cujo comando também contém o nome procurado.
     pids=$(for pid in $(pgrep -f -- "$target" 2>/dev/null); do
       case "$(ps -o cmd= -p "$pid" 2>/dev/null)" in
-        '' | *proc-inspect.sh*) ;;
-        *) echo "$pid" ;;
+        ('' | *proc-inspect.sh*) ;;
+        (*) echo "$pid" ;;
       esac
     done | head -n 5)
     echo "== Processos com '$target' no comando =="

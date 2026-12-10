@@ -21,7 +21,8 @@ export default {
   'peek.today': 'today {time}',
   'peek.yesterday': 'yesterday {time}',
   'peek.dateTime': '{date} {time}',
-  'peek.msgs': '{n} msgs',
+  'peek.msgs.one': '{n} msg',
+  'peek.msgs.other': '{n} msgs',
   'peek.notFound': 'This conversation is no longer on disk.',
   'peek.exists': 'A conversation with the same id is already there.',
   'peek.addTag': '+ tag',
@@ -71,6 +72,7 @@ export default {
   'activity.run.steps.one': '{done} of {n} step',
   'activity.run.steps.other': '{done} of {n} steps',
   'activity.run.stop': 'Stop',
+  'activity.run.stopConfirm': 'Confirm stop',
   'activity.run.endTitle': 'End this intervention: pending calls are refused, the CLI is closed and you go back to Interventions',
   'activity.run.stopTitle': "Stop this intervention: pending calls are refused and the CLI's intervention tools stop working",
 

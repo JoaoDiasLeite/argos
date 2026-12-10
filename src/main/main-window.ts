@@ -17,6 +17,7 @@ import { t } from './i18n'
 import { busyTerminals, waitingTerminals } from './terminal'
 import { hideOverlay, overlayShortcut } from './overlay'
 import {
+  chatPopoutForTerminal,
   chatPopoutInView,
   chatPopoutSpec,
   chatPopoutWindows,
@@ -28,7 +29,10 @@ import {
   type ChatPopoutSpec
 } from './chat-popout'
 import { successBadge, errorBadge, approvalBadge } from './badges'
-import { mainWindowCloseAction, shouldStartHidden, trafficLightPosition } from './main-window-pure'
+import { crashReload, mainWindowCloseAction, popoutTerminalTarget, shouldStartHidden, trafficLightPosition } from './main-window-pure'
+import { isToastContents } from './toast'
+import { appLog } from './app-log'
+import type { WindowKind } from './window-trust-pure'
 
 let mainWindow: BrowserWindow | null = null
 // True once the user (or OS) actually intends to exit — lets the close handler
@@ -42,6 +46,9 @@ let trayHintShown = false
 // The first main window decides startup visibility (--hidden, login item, start
 // minimized); one re-created later (a Dock click after it was destroyed) always shows.
 let firstWindow = true
+
+// When the main window's renderer was last reloaded after a crash (crashReload).
+let crashReloads: number[] = []
 
 /** What the window needs from index.ts: the quit guard, and the approvals toast on focus. */
 export interface MainWindowDeps {
@@ -58,6 +65,13 @@ let deps: MainWindowDeps
 
 export function getMainWindow(): BrowserWindow | null {
   return mainWindow
+}
+
+/** Which window an IPC call came from, for window-trust-pure.ts: the main one, the approvals
+ *  toast, or any other (the pill, the pet, the assistant, a popped-out chat). */
+export function senderWindowKind(sender: unknown): WindowKind {
+  if (mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents) return 'main'
+  return isToastContents(sender) ? 'toast' : 'other'
 }
 
 /** The only writer of isQuitting outside the window's own handlers. */
@@ -327,6 +341,17 @@ export function createWindow(): void {
     }
   })
 
+  // A crashed renderer leaves the window blank, perhaps while a run waits on an approval only
+  // this window shows: reload it (the pending prompts come back through ops:pending), unless it
+  // keeps crashing.
+  const created = mainWindow
+  created.webContents.on('render-process-gone', (_e, details) => {
+    appLog('error', `[main-window] renderer gone: ${details.reason} (exit code ${details.exitCode})`)
+    const next = crashReload(details.reason, crashReloads, Date.now())
+    crashReloads = next.times
+    if (next.reload && !created.isDestroyed()) created.webContents.reload()
+  })
+
   hardenWebContents(mainWindow)
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
@@ -358,8 +383,10 @@ export function sendToMainWindow(channel: string, payload?: unknown): void {
 export function send(channel: string, payload: unknown): void {
   mainWindow?.webContents.send(channel, payload)
   // A popped-out chat's terminal lives in its own window: it needs its pty's output and
-  // exit too. Each terminal filters by id, so the other windows ignore what is not theirs.
-  if (channel.startsWith('terminal:')) for (const w of chatPopoutWindows()) w.webContents.send(channel, payload)
+  // exit too, and only its own (a chatty terminal would otherwise wake every pop-out).
+  const target = popoutTerminalTarget(channel, payload)
+  if (target === 'all') for (const w of chatPopoutWindows()) w.webContents.send(channel, payload)
+  else if (target) chatPopoutForTerminal(target)?.webContents.send(channel, payload)
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────
@@ -460,18 +487,5 @@ export function registerMainWindowIpc(d: MainWindowDeps): void {
     // The window that asked: the main one, or a popped-out chat following the same setting.
     e.sender.setZoomFactor(f)
     return f
-  })
-
-  ipcMain.handle('app:notify', (_, payload: { title: string; body: string }) => {
-    if (!Notification.isSupported()) return { shown: false }
-    const n = new Notification({ title: payload.title, body: payload.body, silent: false })
-    n.on('click', () => {
-      if (mainWindow) {
-        if (mainWindow.isMinimized()) mainWindow.restore()
-        mainWindow.focus()
-      }
-    })
-    n.show()
-    return { shown: true }
   })
 }

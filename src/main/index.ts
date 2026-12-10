@@ -1,6 +1,6 @@
 // First, before anything reads userData: dev moves it aside. See dev-instance.ts.
 import { isDevInstance } from './dev-instance'
-import { app, dialog, globalShortcut, nativeTheme, powerMonitor } from 'electron'
+import { app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -90,6 +90,7 @@ import {
   mainWindowInactive,
   registerMainWindowIpc,
   sendToMainWindow,
+  senderWindowKind,
   setHasTray,
   setQuitting,
   showMainWindow
@@ -141,7 +142,10 @@ import {
 } from './companion-ipc'
 import { installMicrophonePermission, registerVoiceIpc } from './voice-ipc'
 import { applyPlannerIntent, registerPlannerIpc } from './planner-ipc'
-import { registersIpc } from './ipc-registration-pure'
+import { registersIpc, startupRole } from './ipc-registration-pure'
+import { guardRegistrar } from './window-trust-pure'
+import { appLog, appLogPath, appLogToFile } from './app-log'
+import { clearPromptFiles } from './prompt-files'
 
 // Before anything spawns a CLI: a desktop launcher hands Linux apps the session PATH,
 // which often lacks where claude, codex and gemini are installed.
@@ -173,8 +177,19 @@ if (opsMcpMode) void runOpsRelay({ exit: (code) => app.exit(code) })
 // Second launches (e.g. clicking the exe while the app lives in the tray) focus
 // the running instance instead of spawning a duplicate. The hook process does its
 // own lock handling — it uses the result to find out whether Argos is running.
+const gotLock = !notifyMode && !opsMcpMode && app.requestSingleInstanceLock()
+const role = startupRole(notifyMode, opsMcpMode, gotLock)
+
+// The app itself: an error that escapes every handler is written to logs/main.log instead
+// of vanishing (or, for an exception, stopping everything behind a modal). Not in the hook
+// roles or the relay, which keep Electron's own handling and must never show a dialog.
+if (role === 'app') {
+  process.on('uncaughtException', (err) => appLogToFile('error', '[main] uncaught exception:', err))
+  process.on('unhandledRejection', (reason) => appLogToFile('error', '[main] unhandled rejection:', reason))
+}
+
 if (!notifyMode && !opsMcpMode) {
-  if (!app.requestSingleInstanceLock()) {
+  if (!gotLock) {
     // Otherwise a second `npm run dev` just returns to the prompt, under a screen of
     // Chromium cache errors from the directory the running instance holds.
     if (isDevInstance) {
@@ -248,9 +263,33 @@ function routeLaunchAction(action: LaunchAction | null): void {
   }
 }
 
+/**
+ * The startup below threw. The hook roles exit; the app logs it and makes sure there is a
+ * window to come back to (a failure before the tray existed would otherwise leave it holding
+ * the lock with nothing on screen). If even that fails, say so and quit, which frees the lock.
+ */
+function startupFailed(err: unknown): void {
+  appLog('error', `[main] startup failed (${role}):`, err)
+  if (role !== 'app') {
+    app.exit(1)
+    return
+  }
+  try {
+    const win = getMainWindow()
+    if (!win || win.isDestroyed() || !getHasTray()) showMainWindow()
+  } catch (e) {
+    appLog('error', '[main] no window after the failed startup:', e)
+    dialog.showErrorBox(t('main.startupFailed.title'), t('main.startupFailed.body', { path: appLogPath() }))
+    app.exit(1)
+  }
+}
+
 app.whenReady().then(async () => {
   // The ops relay runs on its own from the top of this file; nothing here is for it.
-  if (opsMcpMode) return
+  if (role === 'ops-relay') return
+  // A second launch handed its argv to the running app and is quitting: nothing below is
+  // for it (it would write the same userData, registry and ledger as the running one).
+  if (role === 'duplicate') return
   // The hook roles end here. Nothing below this block runs in them: they must not
   // migrate userData, repair the CLI, or open a window.
   if (notifyMode) {
@@ -295,6 +334,8 @@ app.whenReady().then(async () => {
   ensureDirs()
   // Files an older version wrote with the default mode stop being readable by other local users.
   tightenSecretFiles(app.getPath('userData'))
+  // The long prompts the last session wrote for its chats: their CLIs are gone.
+  void clearPromptFiles()
   startSessionMigration()
   loadAuthState()
   // A Claude Code self-update that renamed the CLI but never wrote the replacement leaves every
@@ -356,6 +397,8 @@ app.whenReady().then(async () => {
     e?.preventDefault?.()
     void guardedQuit(() => app.quit())
   })
+  // Before any page loads, so none of them is ever answered by Electron's grant-all default.
+  installMicrophonePermission()
   createWindow()
   // A click that started the app (rather than focusing a running one) arrives here,
   // on this launch's own argv. sendToMainWindow tolerates a renderer that is still
@@ -408,7 +451,6 @@ app.whenReady().then(async () => {
   registerVoiceShortcut(getConfig().companion.voice, getConfig().companion.voiceShortcut)
   // After the app's own shortcuts, so Argos's summon key never takes one of theirs.
   assistantIpc.syncWindows()
-  installMicrophonePermission()
   startCompanion()
   // Keep the "run at login" entry (Windows registry, or the XDG autostart file on
   // Linux) in sync with config on every startup (covers the case where it was
@@ -448,7 +490,7 @@ app.whenReady().then(async () => {
   // wasn't already running): route it once the window exists. sendToMainWindow defers
   // until the renderer has loaded.
   routeLaunchAction(extractLaunchAction(process.argv))
-})
+}).catch(startupFailed)
 
 app.on('window-all-closed', () => {
   killAllTerminals()
@@ -631,6 +673,10 @@ let assistantIpc: AssistantIpcHandle
  * hook roles or the ops relay (ipc-registration-pure.ts), which open no window.
  */
 function registerAllIpc(): void {
+  // First: the handlers below that serve the main window only (window-trust-pure.ts) check
+  // who calls them, whichever module registers them.
+  guardRegistrar(ipcMain, senderWindowKind)
+
   // ─── The main window (main-window.ts) ───────────────────────────────────────────
 
   // Its own chrome's handlers (overlay, toast, pop-outs, title bar), and what its close and

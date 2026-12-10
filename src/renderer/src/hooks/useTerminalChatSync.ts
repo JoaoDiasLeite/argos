@@ -3,6 +3,7 @@ import type { Session } from '../types'
 import { parseWslUnc } from '../lib/project-key'
 import { sessionProvider } from '../lib/account-scope'
 import { NEW_CHAT_NAME } from '../lib/chat-name'
+import { transcriptPatch, type TranscriptRead } from '../lib/transcript-sync-pure'
 import { transcriptGrowth } from '../lib/pending-bar-pure'
 import { singleFlight } from '../lib/single-flight-pure'
 import { agyLinkDirty, codexLinkDirty } from '../lib/thread-link-dirty'
@@ -78,50 +79,37 @@ export function useTerminalChatSync({
       // unread. Nothing this tick; the next one reads it again.
       if (transcript.complete === false) continue
 
-      // The CLI's title names a chat still on the placeholder or on its first message. A
-      // conversation the CLI never titles (it does not for every session) is named from
-      // its first message instead, as Projects names it, rather than staying "New chat"
-      // until it is reopened from there.
-      const nameFromTitle =
-        transcript.title && (s.name === NEW_CHAT_NAME || s.nameFromPreview) && transcript.title !== s.name
-          ? transcript.title
-          : undefined
-      const nameFromPreview =
-        !transcript.title && s.name === NEW_CHAT_NAME && transcript.preview ? transcript.preview : undefined
-      const length = transcript.messages.length
+      const length = transcript.messageCount
       const { grew, mark } = transcriptGrowth(transcriptLengthRef.current.get(s.id), length, true)
       if (mark !== undefined) transcriptLengthRef.current.set(s.id, mark)
-      const lastAt = transcript.messages[length - 1]?.timestamp
-      const movedAt = lastAt && lastAt > s.updatedAt ? lastAt : undefined
-      const sessionIdChanged = s.claudeSessionId !== sessionId
-      // The last turn's text, on one line, for Home's "Pick up" rows.
-      const lastText = (transcript.messages[length - 1]?.text ?? '').replace(/\s+/g, ' ').trim()
-      const preview = lastText.length > 120 ? `${lastText.slice(0, 119).trimEnd()}…` : lastText
-      const previewChanged = preview !== (s.preview ?? '')
-      const markUnread = grew && !s.unread && !seenIdsRef.current.has(s.id)
-      // A tick where nothing moved would still produce a *new* session object every time
-      // this runs — and this runs on a timer, which would re-save every terminal chat
-      // forever for no reason.
-      if (!sessionIdChanged && !nameFromTitle && !nameFromPreview && !movedAt && !markUnread && !previewChanged) continue
+      // The last turn's text, already on one line, for Home's "Pick up" rows.
+      const lastText = transcript.lastText
+      const read: TranscriptRead = {
+        sessionId,
+        title: transcript.title,
+        firstMessage: transcript.preview,
+        lastAt: transcript.lastTimestamp,
+        preview: lastText.length > 120 ? `${lastText.slice(0, 119).trimEnd()}…` : lastText,
+        grew
+      }
+      // Decided against the chat as it is now, not the snapshot taken before the read: the
+      // user may have renamed it, or deleted it, while the transcript was being read. Reads
+      // seenIdsRef (not seenIds) because syncTerminalChats has no deps and would otherwise
+      // close over whichever panes were open when it was first created.
+      const now = sessionsRef.current.find((cur) => cur.id === s.id)
+      if (!now) continue
+      const seen = seenIdsRef.current.has(s.id)
+      const patch = transcriptPatch(now, read, seen)
+      if (!patch) continue
       // A popped-out chat's window shows its name too.
-      const renamedTo = nameFromTitle ?? nameFromPreview
-      if (renamedTo && poppedOutRef.current.has(s.id)) void window.electronAPI.popoutUpdate(s.id, { name: renamedTo })
+      if (patch.name && poppedOutRef.current.has(s.id)) void window.electronAPI.popoutUpdate(s.id, { name: patch.name })
 
+      // Decided once more inside the update, against the state it is applied to.
       setSessions((prev) =>
         prev.map((cur) => {
           if (cur.id !== s.id) return cur
-          return {
-            ...cur,
-            claudeSessionId: sessionId,
-            ...(nameFromTitle ? { name: nameFromTitle, nameFromPreview: undefined } : {}),
-            ...(nameFromPreview ? { name: nameFromPreview, nameFromPreview: true } : {}),
-            ...(movedAt ? { updatedAt: movedAt } : {}),
-            ...(previewChanged ? { preview } : {}),
-            // The terminal wrote new turns while this chat wasn't on screen — reads
-            // seenIdsRef (not seenIds) because syncTerminalChats has no deps and would
-            // otherwise close over whichever panes were open when it was first created.
-            ...(markUnread ? { unread: true } : {})
-          }
+          const p = transcriptPatch(cur, read, seen)
+          return p ? { ...cur, ...p } : cur
         })
       )
     }

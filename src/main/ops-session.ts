@@ -53,7 +53,7 @@ import type { OpsLedger } from './ops-audit'
 import { hostApprovalContext, hostDeniedReason, outOfScopeReason, scopeVerdict } from './ops-scope-pure'
 import { opsRunHold } from './ssh-holds-pure'
 import { maskAuditEvent } from './ops-secrets-pure'
-import type { OpsAuditEvent, OpsAuditLine, OpsHostRef, OpsLoggedPlanStep, OpsScope, OpsToolName } from './ops-types'
+import type { OpsAuditEvent, OpsAuditLine, OpsHostRef, OpsLoggedPlanStep, OpsRunBy, OpsScope, OpsToolName } from './ops-types'
 import { makeT, type TFunction } from '../shared/i18n'
 
 export type { ApprovalOpsContext } from './ops-run-pure'
@@ -157,6 +157,18 @@ export interface OpsRunContext {
    */
   skippedSteps: number[]
   skippedCommands: Set<string>
+  /** Hosts whose sudo refused the operator's password in this run, and how many times
+   *  (ops-tools.ts): the next prompt says so, and after SUDO_MAX_REFUSALS none is asked. */
+  sudoRefusals?: Map<string, number>
+  /** Hosts the operator was told are unreachable, until a call reaches them again. */
+  unreachableHosts?: Set<string>
+  /** A call found a host unreachable: for the operator (the model is told in the result). */
+  onHostUnreachable?: (hostName: string) => void
+  /** Words what the operator reads (the sudo prompt). Absent: English. */
+  t?: TFunction
+  /** Files (`hostId\0path`) this run read with values masked: a write of one that still
+   *  holds the mask is refused (ops-tools.ts). Created on first use. */
+  maskedReads?: Set<string>
   /** The last approved plan as classified, so the approval text can name steps by title. */
   planSteps?: OpsPlanStep[]
   /** canUseTool parks each decided call's id here; the tool handler takes it. */
@@ -203,6 +215,8 @@ export interface OpsSessionOptions {
   cliSessionId?: string
   /** The CLI that runs the session (the ledger's `run.start.model`). */
   model: string
+  /** Who runs it, logged on run.start. */
+  by?: OpsRunBy
   account?: string
   ledger: OpsLedger
   executor: OpsExecutor
@@ -225,6 +239,8 @@ export interface OpsSessionOptions {
    * record must come first are refused either way.
    */
   onLedgerError?: (error: string) => void
+  /** A call found a host unreachable mid-run: for the operator, once per host until it answers again. */
+  onHostUnreachable?: (hostName: string) => void
   runId?: string
   /** Leave a syslog line on the host for every execution. Absent: the ledger is the only record. */
   syslog?: OpsSyslogOptions
@@ -367,7 +383,8 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
       ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
       ...(opts.resumesRunId ? { resumesRunId: opts.resumesRunId } : {}),
       ...(opts.relatedRunIds?.length ? { relatedRunIds: opts.relatedRunIds } : {}),
-      ...(opts.cliSessionId ? { cliSessionId: opts.cliSessionId } : {})
+      ...(opts.cliSessionId ? { cliSessionId: opts.cliSessionId } : {}),
+      ...(opts.by ? { by: opts.by } : {})
     })
     if (!started.ok) return { ok: false, error: t('runbook.session.ledgerUnavailable', { error: started.error }) }
 
@@ -395,7 +412,9 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
       approvedHosts: new Set(),
       deniedHosts: new Set(),
       hostAsks: new Map(),
-      ...(opts.syslog ? { syslog: { ...opts.syslog, probes: new Map(), warned: new Set() } } : {})
+      ...(opts.syslog ? { syslog: { ...opts.syslog, probes: new Map(), warned: new Set() } } : {}),
+      ...(opts.onHostUnreachable ? { onHostUnreachable: opts.onHostUnreachable } : {}),
+      t
     }
 
     const canUseTool = makeOpsCanUseTool(ctx, opts)

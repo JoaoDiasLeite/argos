@@ -55,7 +55,7 @@ export function registerConfigIpc(deps: ConfigIpcDeps): void {
   ipcMain.handle('config:models', () => buildModelsCatalog())
   ipcMain.handle('config:set-default-model', (_, modelId: string) => {
     setDefaultModel(modelId)
-    return getConfig()
+    return { defaultModel: getConfig().defaultModel }
   })
   // Turning an agent CLI on or off (Settings, General). Answers with the switches as they
   // now stand and the default model, which moves when its own CLI was the one turned off.
