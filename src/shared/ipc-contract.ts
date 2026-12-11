@@ -7,6 +7,7 @@
  */
 import type { Language } from './i18n'
 import type { NavItemId, StartView } from './nav-items'
+import type { ScreenReaderMode } from './screen-reader'
 import type {
   ExportCandidates,
   ExportRequest,
@@ -223,6 +224,8 @@ export interface UiPrefs {
   navOrder?: NavItemId[]
   /** Where the app opens. Absent means Home. */
   startView?: StartView
+  /** Terminal screen-reader mode. Absent means Automatic: on while the system reports an assistive technology. */
+  screenReader?: ScreenReaderMode
 }
 
 /**
@@ -2138,6 +2141,10 @@ export interface ElectronAPI {
    * Returns its own unsubscribe.
    */
   onUiPrefs: (cb: (ui: UiPrefs) => void) => () => void
+  /** Whether the system reports an assistive technology (a screen reader) running. */
+  accessibilitySupport: () => Promise<boolean>
+  /** Fires in every window when that changes. Returns its own unsubscribe. */
+  onAccessibilitySupport: (cb: (on: boolean) => void) => () => void
   /** Turns the experimental features on or off; resolves to the saved value. */
   setLabs: (on: boolean) => Promise<boolean>
   /** Fires in every window when the experimental features are turned on or off. */

@@ -88,6 +88,14 @@ export function registerConfigIpc(deps: ConfigIpcDeps): void {
     }
     return ui
   })
+  // Whether the system reports an assistive technology: the terminals turn screen-reader
+  // mode on from it. A read-only boolean, so every window with a terminal may ask.
+  ipcMain.handle('accessibility:support', () => app.accessibilitySupportEnabled)
+  app.on('accessibility-support-changed', (_event, enabled) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('accessibility:support-changed', enabled)
+    }
+  })
   // The hidden "experimental features" switch. Every window hears it, so the UI it gates
   // appears or goes without a restart; main reads it at use time (labs.ts). Turning it off
   // leaves every saved host, credential, group, gateway, VPN and tunnel as it is.

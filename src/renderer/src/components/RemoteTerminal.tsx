@@ -10,6 +10,7 @@ import { registerCwdReports } from '../lib/terminal-cwd'
 import { registerTerminalLinks } from '../lib/terminal-links'
 import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
+import { useScreenReaderMode } from '../hooks/useScreenReader'
 import type { ContainerLogsOptions, RemoteContainerTarget, RemoteShellSecretHintEvent, SshHostPublic } from '../types'
 import './ChatTerminal.css'
 
@@ -107,6 +108,14 @@ export default function RemoteTerminal({
   tRef.current = t
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
+  // xterm's screen-reader mode, which costs speed, so it follows the preference and the
+  // system's signal (hooks/useScreenReader) instead of being always on.
+  const screenReader = useScreenReaderMode()
+  const screenReaderRef = useRef(screenReader)
+  screenReaderRef.current = screenReader
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.screenReaderMode = screenReader
+  }, [screenReader])
   const fitRef = useRef<FitAddon | null>(null)
   const idRef = useRef(terminalId)
   // Fixed for the tab's life; read by the create effect without making it a dependency.
@@ -154,6 +163,7 @@ export default function RemoteTerminal({
     if (!host) return
     const term = new Terminal({
       cursorBlink: true,
+      screenReaderMode: screenReaderRef.current,
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
       scrollback: isLogsRef.current ? LOGS_SCROLLBACK : SHELL_SCROLLBACK,

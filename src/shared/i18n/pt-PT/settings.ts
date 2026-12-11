@@ -119,6 +119,11 @@ const settings: Record<keyof typeof en, string> = {
   'appearance.sizes.ui.hint': 'Ajusta a escala de toda a interface, não só do texto. O conteúdo da janela redimensiona-se enquanto arrastas.',
   'appearance.sizes.code.label': 'Tamanho da letra do código',
   'appearance.sizes.code.hint': 'Apenas blocos de código, diffs e resultados de ferramentas.',
+  'appearance.screenReader.label': 'Suporte para leitores de ecrã',
+  'appearance.screenReader.hint': 'Torna os terminais legíveis por um leitor de ecrã, com algum custo de velocidade quando há muita saída. O modo automático liga-o enquanto o sistema indicar que há um leitor de ecrã ativo.',
+  'appearance.screenReader.auto': 'Automático',
+  'appearance.screenReader.on': 'Ligado',
+  'appearance.screenReader.off': 'Desligado',
 
   // Connection
   'connection.lead': 'As contas com que esta aplicação executa os chats. O Claude e o Codex iniciam sessão através da respetiva CLI; adiciona-as em Contas.',

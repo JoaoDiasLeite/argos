@@ -9,6 +9,7 @@
 // file I/O.
 
 import { isLanguage, type Language } from '../shared/i18n'
+import { isScreenReaderMode, type ScreenReaderMode } from '../shared/screen-reader'
 import {
   isDefaultNavOrder,
   isStartView,
@@ -31,6 +32,11 @@ function cleanNavPrefs(ui: UiPrefs): void {
     else ui.navOrder = order
   }
   if ('startView' in ui && (!isStartView(ui.startView) || ui.startView === 'home')) delete ui.startView
+}
+
+/** Automatic is the default and stays absent; a value no build wrote is dropped. */
+function cleanScreenReaderPref(ui: UiPrefs): void {
+  if ('screenReader' in ui && (!isScreenReaderMode(ui.screenReader) || ui.screenReader === 'auto')) delete ui.screenReader
 }
 
 /** One side of the appearance model: everything that can differ between light and dark. */
@@ -101,6 +107,8 @@ export interface UiPrefs {
   navOrder?: NavItemId[]
   /** Where the app opens. Absent means Home. */
   startView?: StartView
+  /** Terminal screen-reader mode: 'on', 'off', or absent for Automatic (follow the system). */
+  screenReader?: ScreenReaderMode
 }
 
 /**
@@ -185,6 +193,7 @@ export function migrateUiPrefs(ui: UiPrefs): UiPrefs {
   // Absent stays absent (= English); only a value no build ever wrote is dropped.
   if ('language' in next && !isLanguage(next.language)) delete next.language
   cleanNavPrefs(next)
+  cleanScreenReaderPref(next)
   if (!next.light) next.light = { palette: ui.palette }
   if (!next.dark) next.dark = { palette: ui.palette }
   return next
@@ -292,6 +301,7 @@ export function applyUiPatch(current: UiPrefs, patch: UiPrefsPatch, systemPrefer
   // The scalar spread already copied these; each list is sent whole, so a patch replaces
   // rather than merges. Cleaning here is what keeps unknown ids out of the stored config.
   cleanNavPrefs(next)
+  cleanScreenReaderPref(next)
 
   return resolveUiPrefs(next, systemPrefersDark)
 }
