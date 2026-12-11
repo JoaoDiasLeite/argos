@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ApprovalRequest, OpsIntervention, OpsOperatorRequest, OpsRunbookInfo } from '../types'
+import type { ApprovalRequest, OpsIntervention, OpsOperatorRequest, OpsRunbookInfo, SshHostPublic } from '../types'
 import ChatTerminal from '../components/ChatTerminal'
-import ActivityColumn from '../components/ActivityColumn'
+import ActivityColumn, { type RunOnServer } from '../components/ActivityColumn'
+import RemoteTerminal from '../components/RemoteTerminal'
+import { useLabs } from '../hooks/useLabs'
+import { operatorTerminalId, runOnServerHostId } from './ops/run-on-server-pure'
 import OpsHandoverDialog from '../components/OpsHandoverDialog'
 import { useOpsEvents } from '../hooks/useOpsEvents'
 import { foldOpsEvents, splitRuns, touchedHosts, type OpsRun } from '../lib/ops-timeline'
@@ -57,6 +60,14 @@ type TermState =
 type HostDot = 'checking' | 'ok' | 'error'
 
 const PANEL_OPEN_KEY = 'argos.ops.side-panel'
+
+/** The operator's own terminal on an ask's server, opened by their click on the ask's card. */
+interface ServerTerminal {
+  requestId: string
+  hostId: string
+  /** The command for its line (never sent); absent when it was not safe to type. */
+  prefill?: string
+}
 
 const clock = (iso: string | undefined, locale: string | undefined): string => {
   if (!iso) return ''
@@ -319,6 +330,49 @@ export default function OpsWorkspace({
   }, [terminalId, onTerminalVisible])
   const mine = waiting?.appSessionId === terminalId && waiting.ops && onDecide ? waiting : undefined
 
+  // ── "Run on the server" on an ask_operator card ──
+  // The operator's own remote terminal on the ask's server, in a column beside the CLI. It
+  // opens only from a click on the card (main logs it first and names the server and the
+  // command), with the experimental features on and the server a saved one; otherwise the
+  // card has no such button. The shell rides the server's pooled connection, so an open
+  // session or the run's own connection is reused rather than logging in again.
+  const labs = useLabs()
+  const askCount = operatorRequests?.length ?? 0
+  const [savedHosts, setSavedHosts] = useState<SshHostPublic[] | null>(null)
+  useEffect(() => {
+    if (!labs || askCount === 0) return
+    let cancelled = false
+    window.electronAPI
+      .sshList()
+      .then((list) => !cancelled && setSavedHosts(list))
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [labs, askCount])
+  const savedHostIds = useMemo(() => (savedHosts ? new Set(savedHosts.map((h) => h.id)) : null), [savedHosts])
+  const [serverTerm, setServerTerm] = useState<ServerTerminal | null>(null)
+  const serverTermRef = useRef(serverTerm)
+  serverTermRef.current = serverTerm
+  const runOnServer: RunOnServer | undefined = labs
+    ? {
+        serverFor: (req) => {
+          const hostId = runOnServerHostId(req, { labs, lockedHostId, savedHostIds })
+          return hostId ? (savedHosts?.find((h) => h.id === hostId)?.name ?? req.hostName ?? hostId) : null
+        },
+        open: async (req) => {
+          // Already open for this request: a second click opens nothing new and logs nothing.
+          const shown = serverTermRef.current
+          if (shown?.requestId === req.requestId) return { ok: true, typed: shown.prefill !== undefined }
+          const r = await window.electronAPI.opsOperatorTerminal(terminalId, req.askId)
+          if (!r.ok) return r
+          setServerTerm({ requestId: req.requestId, hostId: r.hostId, ...(r.prefill !== null ? { prefill: r.prefill } : {}) })
+          return { ok: true, typed: r.prefill !== null }
+        }
+      }
+    : undefined
+  const serverTermHost = serverTerm ? savedHosts?.find((h) => h.id === serverTerm.hostId) : undefined
+
   // ── The runs of this terminal ──
   const { events, loading } = useOpsEvents(terminalId)
   const launch = term.kind === 'ready' || term.kind === 'exited' ? term.launch : undefined
@@ -511,6 +565,20 @@ export default function OpsWorkspace({
             />
           )}
         </div>
+        {serverTerm && labs && (
+          <div className="ops-ws-server-term" aria-label={t('ops.workspace.serverTerminal', { host: serverTermHost?.name ?? serverTerm.hostId })}>
+            <div className="ops-ws-server-term-head">{t('ops.workspace.serverTerminal', { host: serverTermHost?.name ?? serverTerm.hostId })}</div>
+            <RemoteTerminal
+              key={serverTerm.requestId}
+              terminalId={operatorTerminalId(serverTerm.requestId)}
+              hostId={serverTerm.hostId}
+              active
+              onClose={() => setServerTerm(null)}
+              secrets={serverTermHost ?? null}
+              prefill={serverTerm.prefill}
+            />
+          </div>
+        )}
         <ActivityColumn
           terminalId={terminalId}
           runbookPath={runbookPath}
@@ -522,6 +590,7 @@ export default function OpsWorkspace({
           onDenyStop={onStop ? () => void endIntervention(onStop) : undefined}
           operatorRequests={operatorRequests}
           onOperatorAnswer={onOperatorAnswer}
+          runOnServer={runOnServer}
           collapsed={!panelOpen}
           serverLabel={label.title}
           modeLabel={builtin ? `${label.tag} · ${t('ops.label.readOnly')}` : label.tag}

@@ -328,6 +328,20 @@ export type OpsAuditEvent =
       declined?: true
     }
   | {
+      /** The operator opened their own terminal on the server of an `operator.asked`, from
+       *  its card ("Run on the server"). Neither the command nor any output is here: the
+       *  ask holds the command and `operator.answered` what was pasted back. */
+      kind: 'operator.terminal'
+      runId: string
+      askId: string
+      hostId: string
+      host: string
+      /** The command was typed on the terminal's line (never sent); false: left for the
+       *  operator to copy, because it was not safe to type in. */
+      prefilled: boolean
+      by: 'operator'
+    }
+  | {
       /** The host's syslog could not take Argos's lines (logger missing or failing); once per host per run. */
       kind: 'host.syslog-unavailable'
       runId: string

@@ -26,6 +26,9 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   ['ops:running', MAIN],
   ['ops:secret-response', MAIN],
   ['ops:operator-response', MAIN],
+  // "Run on the server" on an operator ask: opens the operator's own terminal on a server
+  // with a command on its line, so only a click in the main window, where the card is.
+  ['ops:operator-terminal', MAIN],
   ['ssh:secret-response', MAIN],
   // Files on this computer.
   ['fs:read-dir', MAIN],

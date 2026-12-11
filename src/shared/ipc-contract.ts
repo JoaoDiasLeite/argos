@@ -2758,6 +2758,17 @@ export interface ElectronAPI {
    * not live, the id is not a run id, or the run never touched a host this one may reach.
    */
   opsReference: (terminalId: string, refRunId: string) => Promise<{ ok: true; line: string } | { ok: false; error: string }>
+  /**
+   * "Run on the server" on an ask_operator card, from the operator's click (main window
+   * only): logs operator.terminal and returns the server the ask is for and the command to
+   * type on the terminal's line without Enter (null: not safe to type in, the operator
+   * copies it). Errors when the ask is no longer open, names no saved server of this
+   * intervention, the experimental features are off, or the line could not be logged.
+   */
+  opsOperatorTerminal: (
+    terminalId: string,
+    askId: string
+  ) => Promise<{ ok: true; hostId: string; prefill: string | null } | { ok: false; error: string }>
   /** Write a long prompt to userData/prompts/<sessionId>.md so a terminal can be told to read it. */
   promptFileWrite: (sessionId: string, text: string) => Promise<{ ok: true; path: string } | { ok: false; error: string }>
   sftpDisconnect: (hostId: string) => Promise<{ ok: boolean }>

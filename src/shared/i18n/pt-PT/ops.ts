@@ -348,6 +348,7 @@ const ops: Record<keyof typeof en, string> = {
   'workspace.handoverReport': 'Passagem',
   'workspace.handoverReportTitle': 'Abre a passagem de turno desta intervenção',
   'workspace.togglePanel': 'Mostrar ou esconder o painel lateral',
+  'workspace.serverTerminal': 'O teu terminal em {host}',
   'activity.referTitle': 'Aponta o modelo para uma intervenção anterior neste servidor',
   'activity.referChip': '+ Referir uma anterior',
   'activity.referSearch': 'Pesquisa pelo que foi encontrado…',

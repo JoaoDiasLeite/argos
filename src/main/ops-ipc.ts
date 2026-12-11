@@ -49,6 +49,8 @@ import { OPS_MAX_TIMEOUT_MS } from './ops-types'
 import { buildExplainPrompt, cleanExplanation, explainArgv, explainCacheKey, type OpsExplainLanguage } from './ops-explain-pure'
 import { isBuiltinRunbookPath, isRunId, liveInterventions, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
 import type { requestOpsOperator, requestOpsSecret, requestToolApproval } from './ops-prompts'
+import { operatorTerminalDecision, type OpenOperatorAsk } from './ops-operator-terminal-pure'
+import { isLabsOn } from './labs'
 import { currentLanguage, t } from './i18n'
 import { notifyCompanion, send } from './main-window'
 import { writePromptFile } from './prompt-files'
@@ -225,6 +227,11 @@ export interface TerminalOpsSession {
   abort: AbortController
 }
 const terminalOps = new Map<string, TerminalOpsSession>()
+// The ask_operator requests each terminal's run is waiting on (`<terminalId>\0<askId>`), as
+// main sent them: "Run on the server" reads the server and the command from here, never
+// from the renderer. Removed once the ask is answered, declined or its run stopped.
+const openOperatorAsks = new Map<string, OpenOperatorAsk>()
+const operatorAskKey = (terminalId: string, askId: string): string => `${terminalId}\0${askId}`
 // A second request for the same terminal while the first is still checking hosts gets
 // the first one's answer rather than a second run.
 const terminalOpsOpening = new Map<string, Promise<TerminalOpsResult>>()
@@ -416,7 +423,17 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
       }
     },
     askSecret: (req) => deps.requestOpsSecret(terminalId, req, abort.signal),
-    askOperator: (req) => deps.requestOpsOperator(terminalId, req, abort.signal),
+    askOperator: (req) => {
+      const key = operatorAskKey(terminalId, req.askId)
+      openOperatorAsks.set(key, {
+        runId: req.runId,
+        askId: req.askId,
+        cmd: req.cmd,
+        ...(req.hostId !== undefined ? { hostId: req.hostId } : {}),
+        ...(req.hostName !== undefined ? { host: req.hostName } : {})
+      })
+      return deps.requestOpsOperator(terminalId, req, abort.signal).finally(() => openOperatorAsks.delete(key))
+    },
     onEvent: (line) => send('ops:event', { appSessionId: terminalId, runId: line.event.runId, line }),
     onLedgerError: (error) => {
       if (ledgerFailureShown) return
@@ -769,6 +786,37 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     const logged = await s.ctx.log({ kind: 'run.referenced', runId: s.runId, refRunId, by: 'operator' })
     if (!logged.ok) return { ok: false, error: t('main.ipc.ops.referenceNotLogged') }
     return { ok: true, line: referenceLine(item) }
+  })
+
+  // "Run on the server" on an ask_operator card: the operator's click opens their own
+  // terminal on the ask's server, with the command typed on its line and never sent. Main
+  // window only (window-trust-pure.ts). The server and the command are main's own copy of
+  // the ask, and the click is logged as operator.terminal before the renderer may open
+  // anything, so a click that cannot be recorded opens no terminal.
+  ipcMain.handle('ops:operator-terminal', async (_, terminalId: unknown, askId: unknown) => {
+    if (typeof terminalId !== 'string' || typeof askId !== 'string') return { ok: false, error: t('main.ipc.ops.noLiveSession') }
+    const s = terminalOps.get(terminalId)
+    const decision = operatorTerminalDecision({
+      labs: isLabsOn(),
+      session: s ? { runId: s.runId, ended: s.ctx.ended, ...(s.ctx.scope ? { scope: s.ctx.scope } : {}) } : undefined,
+      ask: openOperatorAsks.get(operatorAskKey(terminalId, askId)),
+      runbookHost: (hostId) => s?.ctx.hosts.byId.get(hostId)?.host.name,
+      savedServer: (hostId) => listHosts().some((h) => h.id === hostId)
+    })
+    if (!decision.ok) {
+      const key =
+        decision.reason === 'no-session'
+          ? 'main.ipc.ops.noLiveSession'
+          : decision.reason === 'no-ask'
+            ? 'main.ipc.ops.operatorTerminalNoAsk'
+            : decision.reason === 'labs-off'
+              ? 'main.ipc.ops.operatorTerminalOff'
+              : 'main.ipc.ops.operatorTerminalNoServer'
+      return { ok: false, error: t(key) }
+    }
+    const logged = await s!.ctx.log(decision.event)
+    if (!logged.ok) return { ok: false, error: t('main.ipc.ops.operatorTerminalNotLogged') }
+    return { ok: true, hostId: decision.hostId, prefill: decision.prefill }
   })
 
   // A terminal can only be typed into one line at a time (raw "\n" is not bracketed paste
