@@ -531,6 +531,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   plannerAssist: (payload: unknown) => ipcRenderer.invoke('planner:assist', payload),
+  plannerCancel: (runId: string) => ipcRenderer.invoke('planner:cancel', runId),
 
   // Sprints (Scrum board / standups / burndown)
   sprintList: () => ipcRenderer.invoke('sprint:list'),

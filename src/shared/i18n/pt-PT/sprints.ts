@@ -113,6 +113,7 @@ const sprints: Record<keyof typeof en, string> = {
   'standup.todayButton': 'Hoje',
   'standup.generate': 'Gerar',
   'standup.generating': 'A gerar…',
+  'standup.cancelGenerate': 'Cancelar',
   'standup.generateTitle': 'Esboçar este standup a partir dos teus commits git e do quadro',
   'standup.generateTitleNoProject':
     'Esboçar a partir do quadro (define uma pasta de projeto nas Definições do sprint para incluir commits git)',
@@ -204,6 +205,7 @@ const sprints: Record<keyof typeof en, string> = {
   'backfill.add.other': 'Adicionar {n} itens',
   'backfill.addNone': 'Adicionar itens',
   'backfill.resolving': 'A carregar o MCP da forja e a procurar o repositório atribuído…',
+  'backfill.cancelRun': 'Cancelar',
   'backfill.project': 'Projeto atribuído',
   'backfill.projectPlaceholder': 'grupo/subgrupo/projeto, ou um filtro',
   'backfill.whatToImport': 'O que importar',

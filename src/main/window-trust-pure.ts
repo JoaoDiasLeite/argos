@@ -61,6 +61,9 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   ['accounts:remove', MAIN],
   ['provider-accounts:add', MAIN],
   ['provider-accounts:remove', MAIN],
+  // Stopping the Planner's and the sprint board's model runs: only the main window shows
+  // them, so only it stops one.
+  ['planner:cancel', MAIN],
   // The whole profile in or out.
   ['profile:export', MAIN],
   ['profile:import', MAIN]

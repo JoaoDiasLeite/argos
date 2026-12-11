@@ -1843,6 +1843,8 @@ export interface PlannerAssistResult {
   error?: string
   raw?: string
   costUsd: number
+  /** The user stopped the run (plannerCancel): nothing to show, not even an error. */
+  cancelled?: boolean
 }
 
 // ─── Terminal (embedded PTY) ────────────────────────────────────────────────
@@ -2463,7 +2465,12 @@ export interface ElectronAPI {
     images?: { mediaType: string; data: string }[]
     model?: string
     accountId?: string
+    /** Names the run, for plannerCancel. */
+    runId?: string
   }) => Promise<PlannerAssistResult>
+  /** Stop the planner help, standup draft or backfill run started with this `runId`; it
+   *  answers `cancelled`. False when no such run is in flight. Other runs go on. */
+  plannerCancel: (runId: string) => Promise<boolean>
 
   // Sprints (Scrum board / standups / burndown)
   sprintList: () => Promise<SprintList>
@@ -2478,10 +2485,14 @@ export interface ElectronAPI {
     boardSummary?: string
     model?: string
     accountId?: string
+    /** Names the run, for plannerCancel. */
+    runId?: string
   }) => Promise<{
     ok: boolean
     data?: { yesterday?: string; today?: string; blockers?: string }
     error?: string
+    /** The user stopped the run (plannerCancel). */
+    cancelled?: boolean
     raw?: string
     costUsd: number
     commitCount: number
@@ -2499,6 +2510,8 @@ export interface ElectronAPI {
     kind?: BackfillKind
     /** Overrides the forge derived from the project's git remote. */
     forge?: Forge
+    /** Names the run, for plannerCancel. */
+    runId?: string
   }) => Promise<{
     ok: boolean
     data?: {
@@ -2514,6 +2527,8 @@ export interface ElectronAPI {
       note?: string
     }
     error?: string
+    /** The user stopped the run (plannerCancel): nothing was read into the sprint. */
+    cancelled?: boolean
     /** The run worked, but not entirely — e.g. the forge handed back the wrong kind. */
     warning?: string
     /** Set when the run went to Claude Code instead of the model picked, and why. */
