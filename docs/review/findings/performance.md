@@ -246,10 +246,17 @@ The per-role lists of files read are not published in this version.
 - Confidence: high on the unbatched send and the all-windows broadcast; medium on the
   magnitude of the re-slice (V8 may optimise concatenation, not verified).
 
-### PERF-15 · Freshness of usage windows
+### PERF-15 · The usage "hour/session/week" windows were served from a 12-hour cache
+- Status: Fixed in #156 and #219
+- Team / role: Performance / performance
 - Severity: Low
-- Status: Partly fixed in #156
-- Summary: The Usage view now shows when its report was generated; the time windows may still be served from a long-lived cache.
+- Type: bug
+- Evidence: `claude-data.ts:1366` `USAGE_CACHE_TTL = 12 * HOUR` and `:1372-1378`; the rolling
+  windows (`win.hour`, `win.session`, `win.week`, `:1337-1345`) were computed relative to
+  `now` inside the cached report.
+- Scenario (reduced): Once Usage trusted the cache (PERF-01), the "last hour" and "5 h session" figures could be up to 12 h old.
+- Proposed fix: recompute the windows from the last days of entries at read time. Effort: S once PERF-01 exists. Risk: low.
+- Confidence: medium.
 
 ### PERF-17 · The `markdown` manual chunk may be loaded at first paint only for highlight.js
 - Status: Fixed in #201

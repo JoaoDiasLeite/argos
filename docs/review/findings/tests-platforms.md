@@ -45,8 +45,8 @@ The per-role lists of files read are not published in this version.
 
 ### TEST-04 · Test coverage of the impure layer
 - Severity: Medium
-- Status: Partly fixed in #178
-- Summary: A contract test now ties handlers, preload and types together; the rest of the impure layer still has no automated test.
+- Status: Partly fixed in #178 and #224
+- Summary: A contract test ties handlers, preload and types together, and an IPC harness with the real window guard covers three modules; a smoke test of the launched app and the handlers of the large ops module remain.
 
 ### TEST-05 · Timezone and clock are not pinned: the DST tests only mean something on the maintainer's machine
 - Status: Fixed in #154
@@ -70,8 +70,8 @@ The per-role lists of files read are not published in this version.
 
 ### TEST-08 · Assistant eval scoring and coverage
 - Severity: Medium
-- Status: Partly fixed in #180
-- Summary: The scoring gap was closed; the eval still runs outside CI and some risk classes are not covered.
+- Status: Partly fixed in #180 and #221
+- Summary: The scoring gap was closed, failed cases are listed and five injection classes were added; the eval still runs outside CI, since it needs a real model.
 
 ### TEST-09 · CI never runs the suite or a build of the app on macOS or Linux, and the mac release leg is allowed to fail
 - Status: Fixed in #154 and #192

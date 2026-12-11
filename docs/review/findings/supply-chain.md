@@ -54,8 +54,8 @@ The per-role lists of files read are not published in this version.
 
 ### SUP-05 · Trust in the opt-in CLI updater
 - Severity: Medium
-- Status: Open
-- Summary: The opt-in CLI updater relies on trust in the registries and vendors it installs from.
+- Status: Partly fixed in #216
+- Summary: The opt-in CLI updater installs an exact npm version that has been public for at least three days, never downgrades and fails closed; the vendors' own update commands, install scripts and the login shell in WSL distros remain.
 
 ### SUP-06 · The Whisper archive is unpacked before any hash is checked on it; models already on disk are loaded without re-verification
 - Status: Fixed in #192
