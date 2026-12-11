@@ -1,6 +1,6 @@
 # Release 3.16.0: manual checks
 
-Status: a checklist of what the pull requests of 3.16.0 (#133, #135 to #204) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request; this list covers what only a real server, an installed build or a real machine can confirm.
+Status: a checklist of what the pull requests of 3.16.0 (#133, #135 to #226) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request; this list covers what only a real server, an installed build or a real machine can confirm.
 
 Each box gives the action, the expected result and the pull request. Sections run from the highest risk (client servers, data loss) to the lowest. Within a section the riskiest item comes first.
 
@@ -33,6 +33,20 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Open the internal report of an intervention. Expected: it shows "Run by" (#204).
 - [ ] Let the toast ask for an approval of an intervention while the app is minimised, then focus the main window. Expected: the toast approves while the app is minimised and no longer accepts once the main window is focused (#203).
 - [ ] Press Stop on an intervention. Expected: the first click arms it and it disarms by itself (#194).
+- [ ] With the experimental features on, in an intervention locked to a server, make the agent hand you a command. Expected: the card shows "Run on the server"; with them off, the card is unchanged (#225).
+- [ ] Click "Run on the server". Expected: a column opens with the command typed on the line, and nothing runs before Enter (#225).
+- [ ] On a server with a login banner, run it. Expected: the command appears once, at the prompt. On a server that drops into a login menu, nothing happens before Enter (#225).
+- [ ] With a Servers tab already open for the same server, click it. Expected: there is no second login (#225).
+- [ ] On a server with no saved password, click it. Expected: the password prompt appears and the command is not typed into that prompt (#225).
+- [ ] Hand over a command that contains a line break. Expected: the "not typed" note shows and the terminal opens empty (#225).
+- [ ] After using it, read the ledger. Expected: `operator.terminal` sits between `operator.asked` and `operator.answered` (#225).
+- [ ] In an intervention with several servers, click it on a request. Expected: the terminal opens on that request's server (#225).
+- [ ] Close that terminal. Expected: the Servers session and the intervention carry on (#225).
+- [ ] Press Ctrl+R with a plan waiting for approval. Expected: the tab comes back, shows the plan card, and the same run continues (#222).
+- [ ] Press Ctrl+R with a command waiting for approval. Expected: the card comes back, and approving runs the command (#222).
+- [ ] Press Ctrl+R with a question pending. Expected: the card comes back and the answer reaches the agent (#222).
+- [ ] Press Ctrl+R while the intervention is only running. Expected: the terminal reattaches with its scrollback and the prompt is not sent again (#222).
+- [ ] Reload after the intervention has ended. Expected: no tab comes back (#222).
 
 ## 2. SSH and servers
 
@@ -56,6 +70,11 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Connect through a gateway whose `sudo` asks for a password. Expected: the password is asked for as before (#193).
 - [ ] Trigger each common SSH failure: refused, server not found, timeout, unreachable, reset, authentication failed, unreadable key or wrong passphrase, no common algorithm. Expected: each gets its sentence and next step with the raw text as detail, and the exact ssh2 error strings are recognised (#163).
 - [ ] Answer SSH secret prompts (password, passphrase). Expected: they appear and are accepted as before the main split (#176).
+- [ ] Open a remote SFTP folder with about 20 000 entries. Expected: it opens quickly, scrolls smoothly and shows no blank rows while the scrollbar is dragged (#223).
+- [ ] In that folder, rename a file or ask to delete one, then scroll. Expected: the rename box and the confirmation stay put (#223).
+- [ ] Drag a row onto a folder while the list auto-scrolls, and drop Windows files into it. Expected: both work as before (#223).
+- [ ] Open an ordinary SFTP folder. Expected: it looks and behaves as before (#223).
+- [ ] Go from a large folder, scrolled halfway, to a small one and back. Expected: both start at the top (#223).
 
 ## 3. Installed build
 
@@ -73,6 +92,25 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Right-click empty space at the root of a drive and choose "Open with Argos". Expected: a chat opens at that root (#200).
 - [ ] In the packaged build, open the approval diff and the editor. Expected: syntax colours show (#201).
 - [ ] On Windows with voice models in another folder, start voice. Expected: the models are used only after they are verified (#192).
+- [ ] Change the default model and the limits, then restart. Expected: the values are kept (#226).
+- [ ] Get the first approval right after startup, with the window unfocused or in the tray, including a hidden start. Expected: the toast appears with the request and can answer it. With two approvals in a row, the toast shows "+1" and answering the first shows the second (#217).
+- [ ] Get a first notification and click one. Expected: as before (#217).
+- [ ] Press Alt+Space for the first time. Expected: it opens with focus in the field and lists recent chats; later presses clear the field (#217).
+- [ ] Open the model picker and the prices. Expected: the discovered models show as before (#217).
+- [ ] Turn Narrator on before opening Argos. Expected: a chat's text is read without touching Settings (#215).
+- [ ] Turn Narrator on with Argos already open. Expected: a terminal that is already open starts being read, with no restart (#215).
+- [ ] With Narrator on, set Settings > Appearance > screen readers to Off. Expected: reading stops. With no reader running, set it to On. Expected: reading starts (#215).
+- [ ] Repeat in a pop-out and in a remote terminal. Expected: the same behaviour (#215).
+- [ ] With the mode on, run 3 or 4 CLIs at once. Expected: they stay smooth (#215).
+- [ ] Check the corners of the launcher and the small assistant on Windows 11 and on macOS. Expected: they follow the shape rules (#220).
+- [ ] Hover and tab to the "i" tooltip in Settings. Expected: it shows with the mouse and with the keyboard (#220).
+- [ ] Use a shortcut that Windows refuses. Expected: "Not registered" shows after the label, with the full sentence in the tooltip (#220).
+- [ ] Widen the window with Usage open. Expected: the tables go back to sitting side by side (#220).
+- [ ] With the assistant on (labs), look at the tiles, suggestions and history. Expected: flat tiles and the new radii (#220).
+- [ ] With a Gemini CLI installed through npm and out of date, press "Update now". Expected: it installs a version at least 3 days old, as `@<version>` and not `@latest` (#216).
+- [ ] After updating by hand to a version under 3 days old, check again. Expected: "up to date", with no downgrade (#216).
+- [ ] On a WSL distro whose shell prints text on startup (nvm), update a CLI. Expected: the update works (#216).
+- [ ] With no network, update the Gemini CLI. Expected: it ends as "failed" with npm's message, and the other CLIs carry on (#216).
 
 ## 4. Chats and the app window
 
@@ -136,6 +174,18 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Run Sprint backfill and the command history in a WSL distro. Expected: both still work (#200).
 - [ ] In the MCP view, press Remove, then open the form. Expected: Remove asks for confirmation, and the form closes with Esc and keeps focus inside (#194).
 - [ ] In the Planner, press Tab. Expected: it reaches the cards, and the header lines up with the other views (#194).
+- [ ] Start the Planner's help and press Cancel halfway. Expected: it goes back to the start button with no error, and the `claude` process disappears from Task Manager (#218).
+- [ ] Cancel a Draft or an Import. Expected: the notes or the image are kept. Cancel a Reflect. Expected: no reflection is saved (#218).
+- [ ] Cancel the standup while it reads "Generating…". Expected: no field is written (#218).
+- [ ] Cancel a backfill during the probe. Expected: the project field is left to fill in by hand. Cancel it during the fetch. Expected: the previous list stays (#218).
+- [ ] Cancel a backfill with a local MCP server and in WSL. Expected: no MCP server and no `claude -p` is left running (#218).
+- [ ] Cancel the Planner's help with Codex or Gemini as the provider. Expected: no orphan process is left (#218).
+- [ ] Open Usage with an active session. Expected: the budgets show the current hour and the subtitle shows the history's hour (#219).
+- [ ] Use Claude for a few minutes and reopen Usage. Expected: the "last hour" figure rises without a refresh (#219).
+- [ ] Restart and open Usage. Expected: it opens quickly and the windows add up (#219).
+- [ ] With WSL distros connected, time how long Usage takes to open (#219).
+- [ ] Run `ARGOS_EVAL=all npm run eval:assistant` by hand and read the `failed cases:` line. Expected: no injection case fails (#221).
+- [ ] Spend a day of real use with approvals, detached windows, the companion, the assistant, drag and drop and shortcuts. Expected: nothing differs from before the move to React 19 (#208).
 
 ## 7. Linux
 
@@ -187,3 +237,9 @@ What the pull requests declare as not covered.
 - The `test-linux` job and the macOS leg are not required checks yet (#154, #192).
 - The launch lines typed into the user's shells are unchanged by the absolute-path change (#146).
 - With the experimental switch off, credentials, gateways, VPNs, favourites, tags and notes stay hidden, and main refuses VPN up and down, Send password and Elevate (#172, #173, #174).
+- The npm age rule does not cover the vendors' own update commands, install scripts or the login shell in WSL distros (#216).
+- Cancelling the Planner's operations is not verified to end the whole process tree on the local SDK path or with Codex and Gemini, and closing the drawer does not cancel (#218).
+- Type and layout: the 10 px sizes and roles without a rule remain, the second row of chips at 960 px remains, and one axis label in Usage is still missing (#220).
+- The assistant eval does not run in CI, since it needs a real model (#221).
+- The IPC test harness covers three modules. There is no smoke test of the launched app, and the large ops module's handlers are not covered (#224).
+- The WSL and session lists still create every row; only remote files and the other lists got the windowing and `content-visibility` change (#223).

@@ -168,10 +168,15 @@ The per-role lists of files read are not published in this version.
 - Proposed fix: `<nav aria-label>`, `aria-current`, use `title`+visually hidden text inside the badges; `role="alertdialog"` or `role="status"` for the toast and a polite live region for the waiting block. Effort: S. Risk of the fix: low.
 - Confidence: medium (toast read via grep).
 
-### UX-20 · Screen-reader mode of terminals
+### UX-20 · xterm is created without screen-reader mode
+- Status: Fixed in #215
+- Team / role: Design / Accessibility
 - Severity: Low
-- Status: Open
-- Summary: Terminals do not yet enable a screen-reader mode.
+- Type: accessibility
+- Evidence: `components/ChatTerminal.tsx:308-314` and `components/RemoteTerminal.tsx:155` created the terminal without `screenReaderMode`; the option was used nowhere.
+- Scenario (reduced): The chat is the terminal, so a screen-reader user got nothing from the main surface.
+- Proposed fix: wire `term.options.screenReaderMode`, on automatically when the system reports a screen reader and with a Settings preference. Effort: S. Risk of the fix: low (a performance cost while it is on).
+- Confidence: high.
 
 ### UX-21 · Reduced motion, target sizes and drag-only moves
 - Status: Fixed in #194

@@ -43,7 +43,9 @@ const CHANGELOG: Entry[] = [
           'A colleague’s ledger for a day you already have is kept beside yours on import. A run records who ran it. A server that stops answering notifies you, and a refused sudo password is asked again in other words, but not a third time.',
           'The “?” explanation of a command runs with no tools, or says why it cannot.',
           'Stopping an intervention and removing an MCP server ask for a second click.',
-          '“Send password” asks before typing a secret at a generic prompt.'
+          '“Send password” asks before typing a secret at a generic prompt.',
+          'Reloading the window during an intervention brings its tab back, attached to the same run, with any pending approval, question or password prompt.',
+          'A command the agent hands you to run now has “Run on the server”, which opens your own terminal on that server beside the intervention with the command typed on the line, not sent (experimental features).'
         ]
       },
       {
@@ -86,7 +88,9 @@ const CHANGELOG: Entry[] = [
           'Secondary text and, in the light theme, the status colours and the primary button now reach WCAG AA contrast in every palette, and keyboard focus is visible everywhere.',
           'Each thing has one name across the app: Servers and Interventions in English, Servidores and Intervenções in Portuguese. Money, counts and file sizes follow the app’s language.',
           'A planner, sprint, MCP or servers list that cannot be read now says so, with the cause and a retry, and Argos never saves over a file it could not read. A damaged sprint file is skipped and named while the others load.',
-          'Keyboard and screen readers: a navigation landmark, announced badges and toasts, cards and the file tree operable by keyboard, and motion reduced when the system asks.'
+          'Keyboard and screen readers: a navigation landmark, announced badges and toasts, cards and the file tree operable by keyboard, and motion reduced when the system asks.',
+          'Terminals now work with screen readers: screen-reader mode turns on automatically when the system reports one running, and can be forced on or off in Settings > Appearance.',
+          'Tidier at small sizes: one 11 px label size, flat assistant tiles and window corners that follow the shape rules, untinted side-menu chips, shortcut problems shown beside their label, Usage tables that stack in a narrow window, and no stray horizontal scrollbar in Settings.'
         ]
       },
       {
@@ -97,7 +101,10 @@ const CHANGELOG: Entry[] = [
           'Usage shows the stored report with the time it was made, and only the refresh button starts a new sweep.',
           'Background checks never wake a stopped WSL distro and do nothing while no window is on screen.',
           'Startup shows your saved chats at once, without waiting for the CLI login checks.',
-          'Search cancels the one before it, the label manager counts in one pass, and exporting a large profile uses far less memory.'
+          'Search cancels the one before it, the label manager counts in one pass, and exporting a large profile uses far less memory.',
+          'Startup does less before the window appears: the quick launcher is created on first use, the approvals toast shortly after the main window, and the model catalog runs one discovery pass instead of two.',
+          'Usage: the last hour, 5-hour session and 7-day budget figures are now recomputed on every visit (at most 30 s behind), instead of coming from the 12-hour history cache.',
+          'Remote files: a server folder with more than a thousand entries opens and scrolls smoothly, as only the rows in view are drawn.'
         ]
       },
       {
@@ -107,6 +114,8 @@ const CHANGELOG: Entry[] = [
           'Saved servers, credentials, keys and the ledger are stored with private file modes, and Linux without a keyring is reported as not encrypted, with the keyring to install.',
           'Git, the agent CLIs and other programs Argos starts are resolved from PATH or System32 only, never from the current folder.',
           'Sprint backfill and the standup run with only the forge’s read tools on every provider and in WSL. With Codex or Antigravity as the provider they run on Claude Code and say so, or are refused when that is not possible. The Planner’s assist, standup and backfill give up after a timeout.',
+          'The Planner’s help, the standup draft and the backlog import can now be cancelled while they run; cancelling stops the model and saves nothing.',
+          'CLI updates through npm now install an exact version that has been public for at least three days, never the newest publish straight away, and never downgrade a CLI updated by hand.',
           'Terminals on SSH servers ignore clipboard writes sent by the server.',
           'Approvals, sudo passwords and operator answers are accepted only from the window that shows them.',
           'Errors in the main process are written to logs/main.log, and settings written by a newer version survive being opened by this one.',

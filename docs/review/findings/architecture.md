@@ -344,10 +344,19 @@ The per-role lists of files read are not published in this version.
   with `setSelected` after listing. Effort: S. Risk of the fix: low.
 - Confidence: medium-high, from effect order; not run.
 
-### ARCH-26 · Window reload during an intervention
+### ARCH-26 · A window reload during an intervention loses its tab
+- Status: Fixed in #222
+- Team / role: Architecture / Renderer state
 - Severity: Medium
-- Status: Open
-- Summary: After a window reload the intervention tab has to be reopened by hand.
+- Type: resilience
+- Evidence: `App.tsx:2609-2621` `opsWorkspace`, `opsOpen`, `opsRunning` start empty and are not
+  re-seeded on mount (approvals are, `:807-815`); ops approvals are answered only in the
+  workspace (`:3181-3185`); Home's Open falls to the start screen when `opsOpen` has no match
+  (`:2453-2456`).
+- Scenario (reduced): After a reload while a plan approval waited, the approval was listed but the tab to answer it was gone, and resuming the run did not reattach to the live one.
+- Proposed fix: an `ops:running` IPC (live ops terminal ids and their intervention) seeded on
+  mount like `terminal:busy-list`. Effort: M. Risk of the fix: main must keep the
+  `OpsIntervention` per terminal.
 
 ### ARCH-27 · `patchSession` and `renameSessionById` assume the state updater runs synchronously
 - Status: Fixed in #202
