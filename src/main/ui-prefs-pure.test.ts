@@ -333,6 +333,16 @@ describe('hidden nav rail entries', () => {
     expect('startView' in applyUiPatch(LEGACY, bad, false)).toBe(false)
   })
 
+  it('keeps a screen-reader choice other than Automatic and drops the rest', () => {
+    expect(applyUiPatch(LEGACY, { screenReader: 'on' }, false).screenReader).toBe('on')
+    const off = applyUiPatch(LEGACY, { screenReader: 'off' }, false)
+    expect(off.screenReader).toBe('off')
+    expect('screenReader' in applyUiPatch(off, { screenReader: 'auto' }, false)).toBe(false)
+    const bad = { screenReader: 'loud' } as unknown as Parameters<typeof applyUiPatch>[1]
+    expect('screenReader' in applyUiPatch(LEGACY, bad, false)).toBe(false)
+    expect('screenReader' in migrateUiPrefs({ ...LEGACY, screenReader: 'loud' } as unknown as UiPrefs)).toBe(false)
+  })
+
   it('cleans a malformed stored value on migration', () => {
     const bad = { ...LEGACY, hiddenNavItems: 'home' } as unknown as UiPrefs
     expect('hiddenNavItems' in migrateUiPrefs(bad)).toBe(false)

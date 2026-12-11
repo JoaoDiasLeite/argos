@@ -221,6 +221,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('config:ui', fn)
     return () => ipcRenderer.removeListener('config:ui', fn)
   },
+  accessibilitySupport: () => ipcRenderer.invoke('accessibility:support'),
+  onAccessibilitySupport: (cb: (on: boolean) => void) => {
+    const fn = (_: unknown, on: unknown) => cb(on === true)
+    ipcRenderer.on('accessibility:support-changed', fn)
+    return () => ipcRenderer.removeListener('accessibility:support-changed', fn)
+  },
   setSystemPrefs: (prefs: unknown) => ipcRenderer.invoke('config:set-system', prefs),
   // The hidden "experimental features" switch, and its change broadcast to every window.
   setLabs: (on: boolean) => ipcRenderer.invoke('config:set-labs', on),

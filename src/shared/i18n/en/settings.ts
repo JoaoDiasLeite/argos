@@ -119,6 +119,11 @@ export default {
   'appearance.sizes.ui.hint': 'Scales the whole interface, not just text. Expect the window to resize its contents as you drag.',
   'appearance.sizes.code.label': 'Code font size',
   'appearance.sizes.code.hint': 'Code blocks, diffs and tool output only.',
+  'appearance.screenReader.label': 'Screen reader support',
+  'appearance.screenReader.hint': 'Makes the terminals readable by a screen reader, at some cost in speed on busy output. Automatic turns it on while your system reports a screen reader running.',
+  'appearance.screenReader.auto': 'Automatic',
+  'appearance.screenReader.on': 'On',
+  'appearance.screenReader.off': 'Off',
 
   // Connection
   'connection.lead': 'Which logins this app runs chats under. Claude and Codex each sign in through their own CLI; add them under Accounts.',

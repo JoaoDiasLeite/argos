@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import { ProviderId, type HostSecretFlags, type RemoteShellSecretHintEvent } from '../types'
 import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
+import { useScreenReaderMode } from '../hooks/useScreenReader'
 import { TERMINAL_THEME } from './terminal-theme'
 import TerminalContextMenu, { terminalMenuItems } from './TerminalContextMenu'
 import { TerminalAccelContext } from './terminal-accel'
@@ -222,6 +223,14 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
+  // xterm's screen-reader mode, which costs speed, so it follows the preference and the
+  // system's signal (hooks/useScreenReader) instead of being always on.
+  const screenReader = useScreenReaderMode()
+  const screenReaderRef = useRef(screenReader)
+  screenReaderRef.current = screenReader
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.screenReaderMode = screenReader
+  }, [screenReader])
   const fitRef = useRef<FitAddon | null>(null)
   const idRef = useRef(terminalId)
   // Keep the latest resume id available to the auto-launch timer below.
@@ -312,6 +321,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
     if (!host) return
     const term = new Terminal({
       cursorBlink: true,
+      screenReaderMode: screenReaderRef.current,
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
       scrollback: 5000,

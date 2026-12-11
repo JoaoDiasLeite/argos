@@ -38,6 +38,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: 'appearance', label: 'settings.appearance.fonts.code.label', also: ['settings.appearance.type.title', 'settings.appearance.fonts.code.hint'] },
   { section: 'appearance', label: 'settings.appearance.sizes.ui.label', also: ['settings.appearance.type.title', 'settings.appearance.sizes.ui.hint'] },
   { section: 'appearance', label: 'settings.appearance.sizes.code.label', also: ['settings.appearance.type.title', 'settings.appearance.sizes.code.hint'] },
+  { section: 'appearance', label: 'settings.appearance.screenReader.label', also: ['settings.appearance.screenReader.hint'] },
 
   { section: 'general', label: 'settings.general.backgroundModel.label', also: ['settings.general.backgroundModel.hint'] },
   { section: 'general', label: 'settings.connection.accounts.label' },
