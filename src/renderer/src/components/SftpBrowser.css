@@ -154,3 +154,26 @@
 .fb-row-confirm { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 .fb-rename { flex: 1; height: 26px; }
+
+/* A very long SSH folder (past the threshold in list-window-pure) mounts only the rows near
+   the viewport (useWindowedList); an ordinary one is the plain list above, untouched. The
+   window is a block as tall as the whole list, each row placed at its index times 34 px.
+   That arithmetic needs every row exactly 32 px, so the two taller states (the rename box,
+   the delete confirmation) give up 2 px of padding to fit. */
+.fb-window { position: relative; flex-shrink: 0; }
+.fb-windowed .fb-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 32px;
+  min-height: 0;
+}
+.fb-windowed .fb-row.confirming,
+.fb-windowed .fb-row:has(> .fb-rename) { padding-top: 2px; padding-bottom: 2px; }
+
+/* The WSL list mounts every row; the browser at least skips laying out and painting the
+   ones out of view. `auto` keeps a row's real height once it has been drawn. */
+.fb-local > .fb-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 32px;
+}

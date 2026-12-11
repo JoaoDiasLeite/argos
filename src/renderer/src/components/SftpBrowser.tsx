@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { RemoteEntry } from '../types'
 import { useLanguage, useT } from '../i18n'
 import { formatBytes } from '../lib/number-format-pure'
+import { useWindowedList } from '../hooks/useWindowedList'
+import { shouldWindow } from '../lib/list-window-pure'
 import './SftpBrowser.css'
 
 interface Props {
@@ -37,6 +39,10 @@ function posixBasename(p: string): string {
 
 /** dataTransfer type carrying the remote path of a row being dragged within the browser. */
 const ROW_DRAG_TYPE = 'application/x-argos-sftp-path'
+
+/** Every row is this tall in the windowed list (SftpBrowser.css pins it), 2 px apart. */
+const ROW_HEIGHT = 32
+const ROW_PITCH = ROW_HEIGHT + 2
 
 function formatDate(ms: number, locale?: string): string {
   if (!ms) return ''
@@ -98,6 +104,22 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
   /** Directory a drag is currently hovering — the list itself (cwd), a folder row, or the parent. */
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+
+  // A server folder can hold tens of thousands of entries, so past a threshold only the
+  // rows near the viewport are mounted; an ordinary folder stays a plain list. The row
+  // being renamed or asked about stays mounted wherever the list is scrolled: tearing its
+  // input down could commit a half-typed name. So does the row holding keyboard focus,
+  // which would otherwise drop to the page when wheeled away.
+  const windowed = shouldWindow(entries.length)
+  const [focusPath, setFocusPath] = useState<string | null>(null)
+  const pinnedPaths = windowed ? [renaming?.path, confirmDelete?.path, focusPath].filter((p): p is string => !!p) : []
+  const rowWindow = useWindowedList<HTMLDivElement>({
+    enabled: windowed,
+    count: entries.length,
+    pitch: ROW_PITCH,
+    rowHeight: ROW_HEIGHT,
+    pinned: pinnedPaths.map((p) => entries.findIndex((e) => e.path === p))
+  })
 
   const parent = cwd === '/' ? null : posixDirname(cwd)
 
@@ -368,7 +390,9 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
       {uploading && <p className="fb-status">{t('remote.sftp.uploading')}</p>}
 
       <div
-        className={`fb-list ${dropTarget === cwd ? 'drop-target' : ''}`}
+        ref={rowWindow.ref}
+        onScroll={rowWindow.onScroll}
+        className={`fb-list ${windowed ? 'fb-windowed ' : ''}${dropTarget === cwd ? 'drop-target' : ''}`}
         onDragOver={(e) => dragOver(e, cwd)}
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null)
@@ -377,105 +401,143 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
       >
         {loading && entries.length === 0 && <p className="fb-empty">{t('common.loading')}</p>}
         {!loading && entries.length === 0 && !error && <p className="fb-empty">{t('remote.sftp.empty')}</p>}
-        {entries.map((entry) => (
-          <div
-            key={entry.path}
-            className={`fb-row ${busyPath === entry.path ? 'busy' : ''} ${dropTarget === entry.path ? 'drop-target' : ''} ${
-              confirmDelete?.path === entry.path ? 'confirming' : ''
-            }`}
-            draggable={renaming?.path !== entry.path}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(ROW_DRAG_TYPE, entry.path)
-              e.dataTransfer.effectAllowed = 'move'
-            }}
-            onDragOver={entry.type === 'directory' ? (e) => dragOver(e, entry.path) : undefined}
-            onDrop={entry.type === 'directory' ? (e) => dropInto(e, entry.path) : undefined}
-          >
-            {renaming?.path === entry.path ? (
-              <input
-                className="text-input mono fb-rename"
-                autoFocus
-                aria-label={t('remote.sftp.renameAria', { name: entry.name })}
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') doRename()
-                  if (e.key === 'Escape') setRenaming(null)
+        {entries.length > 0 && (
+          <RowWindow windowed={windowed} height={rowWindow.totalHeight} onFocusPath={setFocusPath}>
+            {(windowed ? rowWindow.indices : entries.map((_, i) => i)).map((i) => [i, entries[i]] as const).map(([i, entry]) => (
+              <div
+                key={entry.path}
+                role={windowed ? 'listitem' : undefined}
+                data-path={windowed ? entry.path : undefined}
+                aria-posinset={windowed ? i + 1 : undefined}
+                aria-setsize={windowed ? entries.length : undefined}
+                style={windowed ? { top: i * ROW_PITCH } : undefined}
+                className={`fb-row ${busyPath === entry.path ? 'busy' : ''} ${dropTarget === entry.path ? 'drop-target' : ''} ${
+                  confirmDelete?.path === entry.path ? 'confirming' : ''
+                }`}
+                draggable={renaming?.path !== entry.path}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(ROW_DRAG_TYPE, entry.path)
+                  e.dataTransfer.effectAllowed = 'move'
                 }}
-                onBlur={doRename}
-              />
-            ) : (
-              <>
-                <div className="fb-row-main" onDoubleClick={() => openEntry(entry)} title={entry.path}>
-                  <span className="fb-row-icon">{entryIcon(entry.type)}</span>
-                  <span className="fb-row-name">{entry.name}</span>
-                </div>
-                {confirmDelete?.path === entry.path ? (
-                  <div className="fb-row-confirm">
-                    <button type="button" className="btn-ghost small" onClick={() => setConfirmDelete(null)} autoFocus>
-                      {t('remote.sftp.keep')}
-                    </button>
-                    <button type="button" className="btn-primary small danger" onClick={() => doDelete(entry)}>
-                      {t('common.delete')}
-                    </button>
-                  </div>
+                onDragOver={entry.type === 'directory' ? (e) => dragOver(e, entry.path) : undefined}
+                onDrop={entry.type === 'directory' ? (e) => dropInto(e, entry.path) : undefined}
+              >
+                {renaming?.path === entry.path ? (
+                  <input
+                    className="text-input mono fb-rename"
+                    autoFocus
+                    aria-label={t('remote.sftp.renameAria', { name: entry.name })}
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') doRename()
+                      if (e.key === 'Escape') setRenaming(null)
+                    }}
+                    onBlur={doRename}
+                  />
                 ) : (
                   <>
-                    <span className="fb-row-meta">
-                      {[entry.type === 'file' ? formatBytes(entry.size, locale) : '', formatDate(entry.mtime, locale)].filter(Boolean).join(' · ')}
-                    </span>
-                    <div className="fb-row-actions">
-                      {entry.type === 'directory' && (
-                        <button
-                          type="button"
-                          className="fb-row-btn"
-                          title={t('remote.sftp.cdHere')}
-                          aria-label={t('remote.sftp.cdAria', { name: entry.name })}
-                          onClick={() => onCdTerminal(entry.path)}
-                        >
-                          <FbIcon.terminal />
-                        </button>
-                      )}
-                      {entry.type === 'file' && (
-                        <button
-                          type="button"
-                          className="fb-row-btn"
-                          title={t('remote.sftp.download')}
-                          aria-label={t('remote.sftp.downloadAria', { name: entry.name })}
-                          onClick={() => window.electronAPI.sftpDownload(hostId, entry.path)}
-                        >
-                          <FbIcon.download />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="fb-row-btn"
-                        title={t('common.rename')}
-                        aria-label={t('remote.sftp.renameAria', { name: entry.name })}
-                        onClick={() => {
-                          setRenaming(entry)
-                          setRenameValue(entry.name)
-                        }}
-                      >
-                        <FbIcon.rename />
-                      </button>
-                      <button
-                        type="button"
-                        className="fb-row-btn danger"
-                        title={t('common.delete')}
-                        aria-label={t('remote.sftp.deleteAria', { name: entry.name })}
-                        onClick={() => setConfirmDelete(entry)}
-                      >
-                        <FbIcon.trash />
-                      </button>
+                    <div className="fb-row-main" onDoubleClick={() => openEntry(entry)} title={entry.path}>
+                      <span className="fb-row-icon">{entryIcon(entry.type)}</span>
+                      <span className="fb-row-name">{entry.name}</span>
                     </div>
+                    {confirmDelete?.path === entry.path ? (
+                      <div className="fb-row-confirm">
+                        <button type="button" className="btn-ghost small" onClick={() => setConfirmDelete(null)} autoFocus>
+                          {t('remote.sftp.keep')}
+                        </button>
+                        <button type="button" className="btn-primary small danger" onClick={() => doDelete(entry)}>
+                          {t('common.delete')}
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="fb-row-meta">
+                          {[entry.type === 'file' ? formatBytes(entry.size, locale) : '', formatDate(entry.mtime, locale)].filter(Boolean).join(' · ')}
+                        </span>
+                        <div className="fb-row-actions">
+                          {entry.type === 'directory' && (
+                            <button
+                              type="button"
+                              className="fb-row-btn"
+                              title={t('remote.sftp.cdHere')}
+                              aria-label={t('remote.sftp.cdAria', { name: entry.name })}
+                              onClick={() => onCdTerminal(entry.path)}
+                            >
+                              <FbIcon.terminal />
+                            </button>
+                          )}
+                          {entry.type === 'file' && (
+                            <button
+                              type="button"
+                              className="fb-row-btn"
+                              title={t('remote.sftp.download')}
+                              aria-label={t('remote.sftp.downloadAria', { name: entry.name })}
+                              onClick={() => window.electronAPI.sftpDownload(hostId, entry.path)}
+                            >
+                              <FbIcon.download />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="fb-row-btn"
+                            title={t('common.rename')}
+                            aria-label={t('remote.sftp.renameAria', { name: entry.name })}
+                            onClick={() => {
+                              setRenaming(entry)
+                              setRenameValue(entry.name)
+                            }}
+                          >
+                            <FbIcon.rename />
+                          </button>
+                          <button
+                            type="button"
+                            className="fb-row-btn danger"
+                            title={t('common.delete')}
+                            aria-label={t('remote.sftp.deleteAria', { name: entry.name })}
+                            onClick={() => setConfirmDelete(entry)}
+                          >
+                            <FbIcon.trash />
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
-              </>
-            )}
-          </div>
-        ))}
+              </div>
+            ))}
+          </RowWindow>
+        )}
       </div>
+    </div>
+  )
+}
+
+/** In a windowed list, the block as tall as every row that the mounted rows sit in, which
+ *  also notes the row holding focus so it stays mounted. A plain list gets no wrapper. */
+function RowWindow({
+  windowed,
+  height,
+  onFocusPath,
+  children
+}: {
+  windowed: boolean
+  height: number
+  onFocusPath: (path: string | null) => void
+  children: ReactNode
+}) {
+  if (!windowed) return <>{children}</>
+  return (
+    <div
+      className="fb-window"
+      role="list"
+      style={{ height }}
+      onFocus={(e) => onFocusPath((e.target as HTMLElement).closest<HTMLElement>('[data-path]')?.dataset.path ?? null)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusPath(null)
+      }}
+    >
+      {children}
     </div>
   )
 }

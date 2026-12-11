@@ -425,3 +425,10 @@
   margin: 4px 10px 12px;
 }
 .sidebar-explore svg { flex-shrink: 0; }
+
+/* The flat search list shows every matching chat: rows out of view skip layout and paint.
+   `auto` keeps a row's real height once drawn (a delete confirmation wraps taller). */
+.session-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 32px;
+}
