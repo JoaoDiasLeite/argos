@@ -38,6 +38,12 @@ describe('senderMayUse', () => {
     expect(senderMayUse('ops:running', 'other')).toBe(false)
   })
 
+  it("opens the operator's terminal from an ask only for the main window", () => {
+    expect(senderMayUse('ops:operator-terminal', 'main')).toBe(true)
+    expect(senderMayUse('ops:operator-terminal', 'toast')).toBe(false)
+    expect(senderMayUse('ops:operator-terminal', 'other')).toBe(false)
+  })
+
   it('leaves a channel outside the list open to every window', () => {
     for (const kind of ['main', 'toast', 'other'] as WindowKind[]) expect(senderMayUse('clipboard:read', kind)).toBe(true)
   })

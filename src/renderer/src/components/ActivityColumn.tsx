@@ -47,6 +47,10 @@ interface Props {
   operatorRequests?: OpsOperatorRequest[]
   /** Answer one with the pasted output; null declines. */
   onOperatorAnswer?: (requestId: string, output: string | null) => void
+  /** "Run on the server" on those requests, given by the workspace when it can open the
+   *  operator's own terminal. Without it, or for a request it gives no server for, the card
+   *  is as it always was. */
+  runOnServer?: RunOnServer
   /** The header's panel toggle hid the panel (an approval or a card still shows it). */
   collapsed?: boolean
   /** The Context section's chips: the server and the mode the intervention runs in. */
@@ -55,6 +59,15 @@ interface Props {
   /** "Hand over to a runbook…" in the footer: given only for a diagnosis that can. */
   onHandover?: () => void
   handoverDisabled?: boolean
+}
+
+/** The workspace's side of "Run on the server" on an ask_operator card. */
+export interface RunOnServer {
+  /** The server's name when the card may offer the button, else null. */
+  serverFor: (req: OpsOperatorRequest) => string | null
+  /** The operator's click: opens their terminal on the request's server. `typed`: the
+   *  command is on its line; false, it was not safe to type and is left to copy. */
+  open: (req: OpsOperatorRequest) => Promise<{ ok: true; typed: boolean } | { ok: false; error: string }>
 }
 
 interface ScriptInfo {
@@ -638,10 +651,34 @@ const askDrafts = new Map<string, string>()
  * it in their own SSH session and paste the output back, or to decline. The model's tool
  * call is blocked until then.
  */
-function OperatorCard({ req, onAnswer }: { req: OpsOperatorRequest; onAnswer: (requestId: string, output: string | null) => void }) {
+function OperatorCard({
+  req,
+  onAnswer,
+  runOnServer
+}: {
+  req: OpsOperatorRequest
+  onAnswer: (requestId: string, output: string | null) => void
+  runOnServer?: RunOnServer
+}) {
   const t = useT()
   const [text, setText] = useState(() => askDrafts.get(req.requestId) ?? '')
   const [copied, setCopied] = useState(false)
+  const server = runOnServer?.serverFor(req) ?? null
+  // What the last "Run on the server" click came to, shown under the command.
+  const [opened, setOpened] = useState<{ note: string; bad?: boolean } | null>(null)
+  const [opening, setOpening] = useState(false)
+  const runIt = async (): Promise<void> => {
+    if (!runOnServer || opening) return
+    setOpening(true)
+    try {
+      const r = await runOnServer.open(req)
+      setOpened(
+        r.ok ? { note: r.typed ? t('sessions.activity.ask.typed') : t('sessions.activity.ask.notTyped') } : { note: r.error, bad: true }
+      )
+    } finally {
+      setOpening(false)
+    }
+  }
   useEffect(() => {
     if (!copied) return
     const id = setTimeout(() => setCopied(false), 1500)
@@ -677,8 +714,24 @@ function OperatorCard({ req, onAnswer }: { req: OpsOperatorRequest; onAnswer: (r
         <button type="button" className="ac-btn" onClick={copy}>
           {copied ? t('sessions.activity.ask.copied') : t('sessions.activity.ask.copy')}
         </button>
+        {server && (
+          <button
+            type="button"
+            className="ac-btn"
+            disabled={opening}
+            onClick={() => void runIt()}
+            title={t('sessions.activity.ask.runOnServerTitle', { host: server })}
+          >
+            {t('sessions.activity.ask.runOnServer')}
+          </button>
+        )}
       </div>
-      {req.expect && <div className="ac-wait-reason">{t('sessions.activity.ask.expect', { expect: req.expect })}</div>}
+      {opened && (
+        <div className={opened.bad ? 'ac-run-error' : 'ac-wait-reason'} role="status">
+          {opened.note}
+        </div>
+      )}
+      {req.expect &&<div className="ac-wait-reason">{t('sessions.activity.ask.expect', { expect: req.expect })}</div>}
       <textarea
         className="ac-op-paste"
         placeholder={t('sessions.activity.ask.paste')}
@@ -814,6 +867,7 @@ export default function ActivityColumn({
   onDenyStop,
   operatorRequests,
   onOperatorAnswer,
+  runOnServer,
   collapsed,
   serverLabel,
   modeLabel,
@@ -1006,7 +1060,7 @@ export default function ActivityColumn({
           {cards.length > 0 && onOperatorAnswer && (
             <div className="ac-op-wrap">
               {cards.map((r) => (
-                <OperatorCard key={r.requestId} req={r} onAnswer={onOperatorAnswer} />
+                <OperatorCard key={r.requestId} req={r} onAnswer={onOperatorAnswer} runOnServer={runOnServer} />
               ))}
             </div>
           )}

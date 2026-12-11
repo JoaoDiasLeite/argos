@@ -347,6 +347,7 @@ export default {
   'workspace.handoverReport': 'Handover',
   'workspace.handoverReportTitle': 'Open the handover of this intervention',
   'workspace.togglePanel': 'Show or hide the side panel',
+  'workspace.serverTerminal': 'Your terminal on {host}',
   'activity.referTitle': 'Point the model at an earlier intervention on this server',
   'activity.referChip': '+ Refer an earlier one',
   'activity.referSearch': 'Search by what was found…',

@@ -710,6 +710,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // The operator points a live run at an earlier intervention: logs run.referenced and
   // returns the one line to type into the CLI.
   opsReference: (terminalId: string, refRunId: string) => ipcRenderer.invoke('ops:reference', terminalId, refRunId),
+  // The operator's click on "Run on the server": logs operator.terminal and returns the
+  // ask's server and the command to type (never sent) in the terminal it opens.
+  opsOperatorTerminal: (terminalId: string, askId: string) => ipcRenderer.invoke('ops:operator-terminal', terminalId, askId),
   promptFileWrite: (sessionId: string, text: string) => ipcRenderer.invoke('prompts:write', sessionId, text),
   sftpDisconnect: (hostId: string) => ipcRenderer.invoke('sftp:disconnect', hostId),
 

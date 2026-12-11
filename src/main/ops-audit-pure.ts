@@ -697,6 +697,10 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
       case 'run.referenced':
         ;(s.referencedRunIds ??= []).push(e.refRunId)
         break
+      // The operator's own terminal, opened from an ask's card: the ask and its answer are
+      // what the report reads, this line only says where the operator ran it.
+      case 'operator.terminal':
+        break
       case 'history.read': {
         const r = (s.historyReads ??= { runIds: [], lists: 0 })
         // The same run read twice is one run read: the report lists what was seen.
