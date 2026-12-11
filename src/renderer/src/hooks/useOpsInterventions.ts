@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApprovalRequest, OpsIntervention, OpsOperatorRequest, SshHostPublic } from '../types'
 import type { View } from '../components/NavRail'
 import type { OpsTabItem } from '../components/OpsTabs'
@@ -8,7 +8,15 @@ import { opsTerminalIdFor } from '../lib/ops-terminal'
 import { distinctTitles, interventionLabel, type OpsLabelInfo } from '../lib/intervention-label'
 import { samePath, useBaseRunbook, useBuiltinRunbook } from '../lib/builtin-runbook'
 import { useSshHostNames } from '../lib/ssh-host-names'
-import { markOpsEnded, markOpsRunning, summarizeOpsRunning, type OpsRunningSet } from '../lib/ops-running'
+import {
+  markOpsEnded,
+  markOpsRunning,
+  restorableOps,
+  restoreOpsOpen,
+  restoreOpsRunning,
+  summarizeOpsRunning,
+  type OpsRunningSet
+} from '../lib/ops-running'
 
 /**
  * The interventions of this app run: the start screen's host, the workspace on screen,
@@ -56,7 +64,36 @@ export function useOpsInterventions({
   // the user navigates away while its pty keeps going.
   const [opsRunning, setOpsRunning] = useState<OpsRunningSet>(new Set())
   const reportOpsRunning = useCallback((id: string) => setOpsRunning((prev) => markOpsRunning(prev, id)), [])
-  useEffect(() => window.electronAPI.onTerminalExit((e) => setOpsRunning((prev) => markOpsEnded(prev, e.id))), [])
+  // The ops terminals heard ending since this window started listening, so the list read
+  // back from main below (a snapshot) does not reopen one that ended while it was on its way.
+  const endedSinceRef = useRef<Set<string>>(new Set())
+  useEffect(
+    () =>
+      window.electronAPI.onTerminalExit((e) => {
+        endedSinceRef.current.add(e.id)
+        setOpsRunning((prev) => markOpsEnded(prev, e.id))
+      }),
+    []
+  )
+  // A reload (or a crashed renderer) loses the tabs while main keeps the runs going: reopen
+  // each intervention main still runs, as a tab, so its workspace and the prompts it waits
+  // on can be reached again. The view stays where it is.
+  useEffect(() => {
+    let cancelled = false
+    window.electronAPI
+      .opsLiveInterventions()
+      .then((live) => {
+        if (cancelled) return
+        const restorable = restorableOps(live, endedSinceRef.current)
+        if (restorable.length === 0) return
+        setOpsRunning((prev) => restoreOpsRunning(prev, restorable))
+        setOpsOpen((prev) => restoreOpsOpen(prev, restorable))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const opsSummary = summarizeOpsRunning(opsRunning, approvalQueue)
   // The tabs: every running intervention, plus the one on screen even once it has ended
   // (Stop keeps it there, greyed); it drops out when the operator leaves it.
@@ -135,6 +172,7 @@ export function useOpsInterventions({
   // keeps it on screen (its tab stays, greyed, until the operator leaves); an × (the
   // terminal's or a tab's) closes it, and leaves its workspace when it is the one on screen.
   const endOpsWorkspace = (terminalId: string, leave: boolean) => {
+    endedSinceRef.current.add(terminalId)
     setOpsRunning((prev) => markOpsEnded(prev, terminalId))
     if (!leave) return
     setOpsOpen((prev) => prev.filter((iv) => opsTerminalIdFor(iv) !== terminalId))

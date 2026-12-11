@@ -21,6 +21,9 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   // password or an operator ask.
   ['agent:approval-response', MAIN_AND_TOAST],
   ['ops:pending', MAIN_AND_TOAST],
+  // The interventions still running, read back by a reloaded main window: their tasks and
+  // the terminals their prompts are keyed by. The toast shows approvals, not workspaces.
+  ['ops:running', MAIN],
   ['ops:secret-response', MAIN],
   ['ops:operator-response', MAIN],
   ['ssh:secret-response', MAIN],

@@ -32,6 +32,12 @@ describe('senderMayUse', () => {
     expect(senderMayUse('agent:approval-response', 'other')).toBe(false)
   })
 
+  it('serves the running interventions to the main window only', () => {
+    expect(senderMayUse('ops:running', 'main')).toBe(true)
+    expect(senderMayUse('ops:running', 'toast')).toBe(false)
+    expect(senderMayUse('ops:running', 'other')).toBe(false)
+  })
+
   it('leaves a channel outside the list open to every window', () => {
     for (const kind of ['main', 'toast', 'other'] as WindowKind[]) expect(senderMayUse('clipboard:read', kind)).toBe(true)
   })
