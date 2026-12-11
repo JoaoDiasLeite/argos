@@ -26,6 +26,7 @@ import AccountPicker, { AccountPickerItem } from '../components/AccountPicker'
 import LoadError from '../components/LoadError'
 import { loadErrorCause } from '../lib/load-error-pure'
 import { upsertStandup, type StandupPatch } from '../lib/sprint-standup-pure'
+import { ModelRuns } from '../lib/model-runs-pure'
 import './views.css'
 import './SprintBoard.css'
 
@@ -293,6 +294,9 @@ export default function SprintBoard({
   const [genError, setGenError] = useState<string | null>(null)
   // Main ran the draft on Claude Code instead of the model picked, and says why.
   const [genNotice, setGenNotice] = useState<string | null>(null)
+  // The standup draft the Cancel button stops, and the drafts the user stopped (dropped).
+  const [genRuns] = useState(() => new ModelRuns())
+  const genRunIdRef = useRef<string | null>(null)
   const [saveError, setSaveError] = useState(false)
   // One pending save per sprint id; flushed (not dropped) on unmount and when the window hides.
   const saver = useDebouncedSaver<Sprint>({
@@ -634,14 +638,21 @@ export default function SprintBoard({
     ]
       .filter(Boolean)
       .join('\n')
+    const runId = genRuns.begin()
+    genRunIdRef.current = runId
     const res = await window.electronAPI.standupGenerate({
       projectPath: active.projectPath,
       date,
       boardSummary,
       model: runModel,
-      accountId: runAccountId
+      accountId: runAccountId,
+      runId
     })
+    // Stopped by the user: the panel went back already, and no draft is written.
+    if (!genRuns.settle(runId)) return
+    if (genRunIdRef.current === runId) genRunIdRef.current = null
     setGenBusy(false)
+    if (res.cancelled) return
     setGenNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setGenError(res.error || t('sprints.standup.generateFailed'))
@@ -659,6 +670,15 @@ export default function SprintBoard({
         Date.now()
       )
     )
+  }
+
+  // Stop the draft in flight: the panel goes back as it was before Generate, with no error.
+  const cancelStandup = () => {
+    const runId = genRunIdRef.current
+    if (!genRuns.cancel(runId)) return
+    genRunIdRef.current = null
+    setGenBusy(false)
+    void window.electronAPI.plannerCancel(runId!).catch(() => {})
   }
 
   // Open a light chat to talk through the day, seeded with the standup + board context.
@@ -902,6 +922,7 @@ export default function SprintBoard({
               onSave={(patch) => patchStandup(standupDate, patch)}
               onDelete={() => deleteStandup(standupDate)}
               onGenerate={generateStandup}
+              onCancelGenerate={cancelStandup}
               genBusy={genBusy}
               genError={genError}
               genNotice={genNotice}
@@ -1313,6 +1334,8 @@ function StandupPanel(props: {
   onSave: (patch: StandupFields) => void
   onDelete: () => void
   onGenerate: () => void
+  /** Stop the draft in flight. */
+  onCancelGenerate: () => void
   genBusy: boolean
   genError: string | null
   genNotice: string | null
@@ -1384,6 +1407,11 @@ function StandupPanel(props: {
             }
           >
             {props.genBusy ? t('sprints.standup.generating') : t('sprints.standup.generate')}
+          </button>
+        )}
+        {!props.locked && props.genBusy && (
+          <button type="button" className="btn-ghost small" onClick={props.onCancelGenerate}>
+            {t('sprints.standup.cancelGenerate')}
           </button>
         )}
       </div>
@@ -2067,6 +2095,11 @@ function BacklogBackfillSheet(props: {
   )
   const isDup = (title: string) => existing.has(title.trim().toLowerCase())
   const busy = resolving || fetching
+  // The probe or fetch the Cancel button stops, and the runs the user stopped (dropped).
+  const [runs] = useState(() => new ModelRuns())
+  const runIdRef = useRef<string | null>(null)
+  // Whether a list had come in before the fetch in flight: a stopped fetch goes back to it.
+  const hadFetchedRef = useRef(false)
 
   // Pre-select fetched rows that aren't already on the board (skip duplicates).
   const preselect = (rows: { title: string }[]) =>
@@ -2075,20 +2108,29 @@ function BacklogBackfillSheet(props: {
   const resolveProject = async () => {
     setResolving(true)
     setResolveError(null)
+    const runId = runs.begin()
+    runIdRef.current = runId
     let res: Awaited<ReturnType<typeof window.electronAPI.sprintBackfill>>
     try {
       res = await window.electronAPI.sprintBackfill({
         projectPath: props.sprint.projectPath,
         probe: true,
         model: props.model,
-        accountId: props.accountId
+        accountId: props.accountId,
+        runId
       })
     } catch (e) {
+      if (!runs.settle(runId)) return
+      if (runIdRef.current === runId) runIdRef.current = null
+      setResolving(false)
       setResolveError(e instanceof Error ? e.message : t('sprints.backfill.loadFailed'))
       return
-    } finally {
-      setResolving(false)
     }
+    // Stopped by the user: the sheet went back already (the project typed by hand instead).
+    if (!runs.settle(runId)) return
+    if (runIdRef.current === runId) runIdRef.current = null
+    setResolving(false)
+    if (res.cancelled) return
     setRunNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
       setResolveError(res.error || t('sprints.backfill.loadFailed'))
@@ -2112,10 +2154,13 @@ function BacklogBackfillSheet(props: {
   }, [])
 
   const fetchIssues = async (which: BackfillKind = kind) => {
+    hadFetchedRef.current = hasFetched
     setFetching(true)
     setFetchError(null)
     setFetchWarning(null)
     setHasFetched(false)
+    const runId = runs.begin()
+    runIdRef.current = runId
     let res: Awaited<ReturnType<typeof window.electronAPI.sprintBackfill>>
     try {
       res = await window.electronAPI.sprintBackfill({
@@ -2124,15 +2169,25 @@ function BacklogBackfillSheet(props: {
         model: props.model,
         accountId: props.accountId,
         kind: which,
-        forge
+        forge,
+        runId
       })
     } catch (e) {
+      if (!runs.settle(runId)) return
+      if (runIdRef.current === runId) runIdRef.current = null
       setFetching(false)
       setHasFetched(true)
       setFetchError(e instanceof Error ? e.message : t('sprints.backfill.fetchFailed', { what: kindNoun(t, forge, which) }))
       return
     }
+    // Stopped by the user: the list on screen stays, and nothing is cached on the sprint.
+    if (!runs.settle(runId)) return
+    if (runIdRef.current === runId) runIdRef.current = null
     setFetching(false)
+    if (res.cancelled) {
+      setHasFetched(hadFetchedRef.current)
+      return
+    }
     setHasFetched(true)
     setRunNotice(res.notice ?? null)
     if (!res.ok || !res.data) {
@@ -2159,6 +2214,19 @@ function BacklogBackfillSheet(props: {
       forge,
       items: fetched
     })
+  }
+
+  // Stop the probe or the fetch in flight: the sheet goes back to where it was, with no error.
+  const cancelRun = () => {
+    const runId = runIdRef.current
+    if (!runs.cancel(runId)) return
+    runIdRef.current = null
+    if (resolving) setResolving(false)
+    if (fetching) {
+      setFetching(false)
+      setHasFetched(hadFetchedRef.current)
+    }
+    void window.electronAPI.plannerCancel(runId!).catch(() => {})
   }
 
   const changeKind = (next: BackfillKind) => {
@@ -2219,6 +2287,9 @@ function BacklogBackfillSheet(props: {
           <div className="sb-loading">
             <div className="view-spinner" />
             <span>{t('sprints.backfill.resolving')}</span>
+            <button type="button" className="btn-ghost small" onClick={cancelRun}>
+              {t('sprints.backfill.cancelRun')}
+            </button>
           </div>
         ) : (
           <>
@@ -2272,6 +2343,9 @@ function BacklogBackfillSheet(props: {
             <span>
               {t('sprints.backfill.reading', { what: kindNoun(t, forge, kind), forge: forgeName })}
             </span>
+            <button type="button" className="btn-ghost small" onClick={cancelRun}>
+              {t('sprints.backfill.cancelRun')}
+            </button>
           </div>
         )}
         {fetchError && !fetching && <div className="block err sb-msg">{fetchError}</div>}

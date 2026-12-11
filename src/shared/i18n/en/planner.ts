@@ -101,6 +101,8 @@ export default {
   'assist.imageDrop': 'Paste, drop, or click to upload',
   'assist.clear': 'Clear',
   'assist.thinking': 'Claude is thinking through your week…',
+  // Stops the run in flight; the drawer stays open.
+  'assist.cancel': 'Cancel',
   'assist.watchOut': 'Watch out',
   'assist.suggestions': 'Suggestions',
   'assist.saveReview': 'Save review to week',

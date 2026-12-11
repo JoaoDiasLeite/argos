@@ -4,7 +4,7 @@ import * as fs from 'fs'
 import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
-import { oneShotCommand, oneShotStdin, wslExecArgs, type OneShotOptions } from './wsl-oneshot-pure'
+import { oneShotCommand, oneShotStdin, stopChildTree, wslExecArgs, type OneShotOptions } from './wsl-oneshot-pure'
 import { claudeHelpConfinesRun } from './forge-text-run-pure'
 import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, resolveRunning } from './wsl-list-pure'
 
@@ -446,32 +446,45 @@ export function wslClaudeConfinesRun(distro: string): Promise<boolean> {
  * that one server (`mcpServers`) and the tools in `allowedTools`, and nothing of the
  * distro's own configuration (see oneShotCommand). Call wslClaudeConfinesRun first: a CLI
  * that does not know those flags is not to be given the run.
- * Returns the concatenated assistant text (or the final result string).
+ * Returns the concatenated assistant text (or the final result string). `signal` stops the
+ * run (and everything under wsl.exe) when it aborts, as the bound does.
  */
 export function runWslOneShot(
   distro: string,
   prompt: string,
-  opts: OneShotOptions & { mcpServers: Record<string, unknown>; timeoutMs?: number }
+  opts: OneShotOptions & { mcpServers: Record<string, unknown>; timeoutMs?: number; signal?: AbortSignal }
 ): Promise<{ ok: boolean; text: string; error?: string }> {
   if (!isWindows) return Promise.resolve({ ok: false, text: '', error: t('main.wsl.windowsOnly') })
+  if (opts.signal?.aborted) return Promise.resolve({ ok: false, text: '', error: String(opts.signal.reason) })
   return new Promise((resolve) => {
     const cmd = oneShotCommand(opts)
     const child = spawn(systemExe('wsl.exe'), wslExecArgs(distro, ['bash', CLAUDE_SHELL_FLAG, cmd]), {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
+    const stop = () =>
+      stopChildTree(child, process.platform, (args) =>
+        spawn(systemExe('taskkill.exe'), args, { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
+      )
     let out = ''
     let stderr = ''
     let done = false
+    const onAbort = () => {
+      stop()
+      finish({ ok: false, text: '', error: String(opts.signal?.reason) })
+    }
     const finish = (r: { ok: boolean; text: string; error?: string }) => {
       if (done) return
       done = true
+      clearTimeout(timer)
+      opts.signal?.removeEventListener('abort', onAbort)
       resolve(r)
     }
     const timer = setTimeout(() => {
-      child.kill()
+      stop()
       finish({ ok: false, text: '', error: t('main.wsl.timedOut', { s: (opts.timeoutMs ?? 120000) / 1000 }) })
     }, opts.timeoutMs ?? 120000)
+    opts.signal?.addEventListener('abort', onAbort, { once: true })
 
     child.stdout?.on('data', (d: Buffer) => (out += d.toString('utf8')))
     child.stderr?.on('data', (d: Buffer) => (stderr += d.toString('utf8')))

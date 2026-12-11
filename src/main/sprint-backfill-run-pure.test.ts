@@ -17,7 +17,10 @@ import {
   forgeReadToolNames,
   forgeServerConfig,
   remoteForPrompt,
-  withTimeout
+  withTimeout,
+  CANCEL_REASON,
+  TIMEOUT_REASON,
+  HeadlessRuns
 } from './sprint-backfill-run-pure'
 
 const FORGE_CONFIG = { command: 'npx', args: ['-y', 'some-gitlab-mcp'] }
@@ -132,28 +135,127 @@ describe('withTimeout', () => {
 
   it('answers with the work when it settles in time', async () => {
     const abort = new AbortController()
-    await expect(withTimeout(Promise.resolve('done'), abort, 1000)).resolves.toBe('done')
+    await expect(withTimeout(Promise.resolve('done'), abort, 1000)).resolves.toEqual({ status: 'done', value: 'done' })
     expect(abort.signal.aborted).toBe(false)
   })
 
-  it('aborts and answers null when the work hangs past the bound', async () => {
+  it('aborts and reads as timed out when the work hangs past the bound', async () => {
     vi.useFakeTimers()
     const abort = new AbortController()
     const hung = new Promise<string>(() => {})
     const res = withTimeout(hung, abort, 5000)
     await vi.advanceTimersByTimeAsync(5000)
-    await expect(res).resolves.toBeNull()
+    await expect(res).resolves.toEqual({ status: 'timed-out' })
     expect(abort.signal.aborted).toBe(true)
-    expect(abort.signal.reason).toBe('timeout')
+    expect(abort.signal.reason).toBe(TIMEOUT_REASON)
   })
 
-  it('answers null at once when the controller was already aborted', async () => {
+  it('reads as cancelled at once when the controller was already stopped', async () => {
     const abort = new AbortController()
-    abort.abort()
-    await expect(withTimeout(new Promise<string>(() => {}), abort, 60_000)).resolves.toBeNull()
+    abort.abort(CANCEL_REASON)
+    await expect(withTimeout(new Promise<string>(() => {}), abort, 60_000)).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('reads as cancelled when the user stops a hanging run, before the bound', async () => {
+    vi.useFakeTimers()
+    const abort = new AbortController()
+    const res = withTimeout(new Promise<string>(() => {}), abort, 60_000)
+    abort.abort(CANCEL_REASON)
+    await expect(res).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('reads as cancelled, not as an error, when the work fails because it was stopped', async () => {
+    const abort = new AbortController()
+    // A fake engine: it throws as soon as its controller is aborted, as a killed process does.
+    const work = new Promise<string>((_, reject) => abort.signal.addEventListener('abort', () => reject(new Error('aborted'))))
+    const res = withTimeout(work, abort, 60_000)
+    abort.abort(CANCEL_REASON)
+    await expect(res).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('keeps an answer that came before the stop', async () => {
+    const abort = new AbortController()
+    const res = await withTimeout(Promise.resolve('done'), abort, 60_000)
+    abort.abort(CANCEL_REASON)
+    expect(res).toEqual({ status: 'done', value: 'done' })
   })
 
   it('passes a rejection through', async () => {
     await expect(withTimeout(Promise.reject(new Error('boom')), new AbortController(), 1000)).rejects.toThrow('boom')
+  })
+})
+
+describe('HeadlessRuns', () => {
+  it('a cancel stops the run it names, with the user reason', () => {
+    const runs = new HeadlessRuns()
+    const { abort } = runs.start('a')
+    expect(runs.cancel('a')).toBe(true)
+    expect(abort.signal.aborted).toBe(true)
+    expect(abort.signal.reason).toBe(CANCEL_REASON)
+  })
+
+  it('a cancel never reaches another run', () => {
+    const runs = new HeadlessRuns()
+    const a = runs.start('a')
+    const b = runs.start('b')
+    runs.cancel('a')
+    expect(a.abort.signal.aborted).toBe(true)
+    expect(b.abort.signal.aborted).toBe(false)
+  })
+
+  it('a cancel for a run already over, or unknown, does nothing', () => {
+    const runs = new HeadlessRuns()
+    const { abort, end } = runs.start('a')
+    end()
+    expect(runs.cancel('a')).toBe(false)
+    expect(runs.cancel('nope')).toBe(false)
+    expect(abort.signal.aborted).toBe(false)
+    expect(runs.size).toBe(0)
+  })
+
+  it('run: a cancel sent before the work first awaits anything still stops it', async () => {
+    const runs = new HeadlessRuns()
+    let seen: AbortSignal | undefined
+    const done = runs.run('a', async (abort) => {
+      seen = abort.signal
+      await Promise.resolve()
+      return abort.signal.aborted ? 'stopped' : 'ran'
+    })
+    expect(runs.cancel('a')).toBe(true)
+    await expect(done).resolves.toBe('stopped')
+    expect(seen?.reason).toBe(CANCEL_REASON)
+  })
+
+  it('run: forgets the run once it answers, and once it throws', async () => {
+    const runs = new HeadlessRuns()
+    await expect(runs.run('a', async () => 'ok')).resolves.toBe('ok')
+    expect(runs.size).toBe(0)
+    expect(runs.cancel('a')).toBe(false)
+    await expect(runs.run('b', async () => { throw new Error('boom') })).rejects.toThrow('boom')
+    expect(runs.size).toBe(0)
+    expect(runs.cancel('b')).toBe(false)
+  })
+
+  it('a run with no id is bounded but not kept', () => {
+    const runs = new HeadlessRuns()
+    const { abort, end } = runs.start()
+    expect(runs.size).toBe(0)
+    end()
+    expect(abort.signal.aborted).toBe(false)
+  })
+
+  it('the bound and a cancel race: the first one decides', async () => {
+    vi.useFakeTimers()
+    try {
+      const runs = new HeadlessRuns()
+      const { abort } = runs.start('a')
+      const res = withTimeout(new Promise<string>(() => {}), abort, 5000)
+      await vi.advanceTimersByTimeAsync(5000)
+      // A cancel after the bound changes nothing about how the run ended.
+      runs.cancel('a')
+      await expect(res).resolves.toEqual({ status: 'timed-out' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
