@@ -806,6 +806,8 @@ export default function UsageView() {
           <div className="us-sec">
             <div className="us-sec-head">
               <span className="eyebrow">{t('usage.budgets.title')}</span>
+              {/* The windows are fresher than the history above: they carry their own time. */}
+              <span className="us-muted">{t('usage.updated', { when: relTime(t, locale, report.windowsAt) })}</span>
               <span className="us-grow" />
               <button className="btn-ghost small" onClick={() => setEditingLimits((v) => !v)}>
                 {editingLimits ? t('settings.sheet.done') : t('common.edit')}

@@ -850,7 +850,10 @@ export interface UsageWindows {
 export interface UsageReport {
   entries: UsageEntry[]
   windows: UsageWindows
+  /** When the history (`entries`) was swept. */
   generatedAt: number
+  /** When the transcripts behind `windows` were last checked; the windows are summed at request time. */
+  windowsAt: number
 }
 
 // Real plan usage from Anthropic's (undocumented) oauth/usage endpoint — the same

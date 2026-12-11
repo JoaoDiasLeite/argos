@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { app } from 'electron'
 import { costFromUsage, splitCacheWrite } from './providers/cost'
 import { iterJsonl, iterJsonlEntries, sniffCwd } from './jsonl'
 import {
@@ -45,6 +46,19 @@ import { getAccounts } from './accounts'
 import { getProviderAccounts } from './provider-accounts'
 import { encodeProjectPath } from './codex-data-pure'
 import { InFlight, isUsageCacheFresh } from './usage-pure'
+import {
+  FileWindowState,
+  HOUR,
+  TAIL_CHECK_BYTES,
+  UsageEvent,
+  emptyWindows,
+  parseWindowStates,
+  planRead,
+  pruneEvents,
+  takeLines,
+  windowsCheckDue,
+  windowsFrom
+} from './usage-windows-pure'
 import {
   CodexSource,
   codexProjects,
@@ -1412,18 +1426,48 @@ export interface UsageWindows {
 export interface UsageReport {
   entries: UsageEntry[]
   windows: UsageWindows
+  /** When the history (`entries`) was swept. */
   generatedAt: number
+  /** When the transcripts behind `windows` were last checked; the windows are summed at request time. */
+  windowsAt: number
 }
 
-const HOUR = 3600_000
-const SESSION = 5 * HOUR
-const WEEK = 7 * 24 * HOUR
+interface AssistantUsage {
+  key: string | null
+  ts: number
+  model: string
+  inTok: number
+  outTok: number
+  cacheTok: number
+  costUsd: number
+}
+
+/** The usage one transcript line carries, or null when it carries none. */
+function assistantUsage(obj: any): AssistantUsage | null {
+  if (obj?.type !== 'assistant' || !obj.message?.usage) return null
+  const u = obj.message.usage
+  const { write5m, write1h } = splitCacheWrite(u)
+  const model = obj.message.model ?? 'unknown'
+  return {
+    // Resume re-logs the same assistant message 2–3× (same message.id / requestId,
+    // different uuid). Count each real API response once or usage inflates ~2.3×.
+    key: obj.message?.id ?? obj.requestId ?? obj.uuid ?? null,
+    ts: parseTimestamp(obj.timestamp),
+    model,
+    inTok: u.input_tokens ?? 0,
+    outTok: u.output_tokens ?? 0,
+    cacheTok: write5m + write1h + (u.cache_read_input_tokens ?? 0),
+    costUsd: costFromUsage(model, u)
+  }
+}
+
+// Only assistant messages carry usage; the raw prefilter keeps the parse off the ~95% of
+// lines that can't contribute, which matters because the sweep reads every transcript.
+const mayCarryUsage = (raw: string): boolean => raw.includes('"usage"')
 
 async function collectUsage(
   src: ClaudeSource,
   agg: Map<string, UsageEntry>,
-  win: UsageWindows,
-  now: number,
   seen: Set<string>
 ): Promise<void> {
   // Codex records no per-message token usage in its rollouts — its plan usage comes
@@ -1450,66 +1494,32 @@ async function collectUsage(
     }
     for (const file of files) {
       try {
-        // Only assistant messages carry usage; the raw prefilter keeps the parse off
-        // the ~95% of lines that can't contribute, which matters because this sweeps
-        // every transcript in every project.
-        const usageOnly = { match: (raw: string) => raw.includes('"usage"') }
-        for await (const obj of iterJsonl(path.join(dir, file), usageOnly)) {
-          if (obj.type !== 'assistant' || !obj.message?.usage) continue
-          // Resume re-logs the same assistant message 2–3× (same message.id / requestId,
-          // different uuid). Count each real API response once or usage inflates ~2.3×.
-          const dedupKey = obj.message?.id ?? obj.requestId ?? obj.uuid
-          if (dedupKey) {
-            if (seen.has(dedupKey)) continue
-            seen.add(dedupKey)
+        for await (const obj of iterJsonl(path.join(dir, file), { match: mayCarryUsage })) {
+          const a = assistantUsage(obj)
+          if (!a) continue
+          if (a.key) {
+            if (seen.has(a.key)) continue
+            seen.add(a.key)
           }
-          const u = obj.message.usage
-          const inTok = u.input_tokens ?? 0
-          const outTok = u.output_tokens ?? 0
-          const { write5m, write1h } = splitCacheWrite(u)
-          const cacheRead = u.cache_read_input_tokens ?? 0
-          const cacheTok = write5m + write1h + cacheRead
-          const model = obj.message.model ?? 'unknown'
-          const cost = costFromUsage(model, u)
-          const tokens = inTok + outTok
-          const ts = parseTimestamp(obj.timestamp)
-          const day = ts ? new Date(ts).toISOString().slice(0, 10) : 'unknown'
-
-          const key = `${src.id}|${day}|${model}|${projectName}`
+          const day = a.ts ? new Date(a.ts).toISOString().slice(0, 10) : 'unknown'
+          const key = `${src.id}|${day}|${a.model}|${projectName}`
           const e = agg.get(key)
           if (e) {
-            e.inputTokens += inTok
-            e.outputTokens += outTok
-            e.cacheTokens += cacheTok
-            e.costUsd += cost
+            e.inputTokens += a.inTok
+            e.outputTokens += a.outTok
+            e.cacheTokens += a.cacheTok
+            e.costUsd += a.costUsd
           } else {
             agg.set(key, {
               day,
-              model,
+              model: a.model,
               project: projectName,
               source: src.id,
-              inputTokens: inTok,
-              outputTokens: outTok,
-              cacheTokens: cacheTok,
-              costUsd: cost
+              inputTokens: a.inTok,
+              outputTokens: a.outTok,
+              cacheTokens: a.cacheTok,
+              costUsd: a.costUsd
             })
-          }
-
-          // Rolling windows (need message-level timestamps).
-          if (ts) {
-            const age = now - ts
-            if (age <= HOUR) {
-              win.hour.costUsd += cost
-              win.hour.tokens += tokens
-            }
-            if (age <= SESSION) {
-              win.session.costUsd += cost
-              win.session.tokens += tokens
-            }
-            if (age <= WEEK) {
-              win.week.costUsd += cost
-              win.week.tokens += tokens
-            }
           }
         }
       } catch {
@@ -1531,31 +1541,236 @@ const USAGE_CACHE_VERSION = 3
 // a second click on refresh) joins it, forced or not, rather than re-reading everything.
 const usageSweep = new InFlight<UsageReport>()
 
+/**
+ * The history comes from the long cache; the hour / session / week windows never do. They
+ * are summed on every request, with the request's clock, from per-file events that are at
+ * most WINDOWS_CHECK_MS behind the transcripts on disk.
+ */
 export async function getUsage(force = false): Promise<UsageReport> {
+  let report: UsageReport | null = null
   if (!force) {
     const cached = storeGet<{ report: UsageReport; at: number; v?: number } | null>('usageCache', null)
-    if (cached && isUsageCacheFresh(cached, Date.now(), USAGE_CACHE_TTL, USAGE_CACHE_VERSION)) return cached.report
+    if (cached && isUsageCacheFresh(cached, Date.now(), USAGE_CACHE_TTL, USAGE_CACHE_VERSION)) report = cached.report
   }
-  return usageSweep.run(computeUsage)
+  if (!report) report = await usageSweep.run(computeUsage)
+  const { windows, at } = await usageWindows(force)
+  return { ...report, windows, windowsAt: at }
 }
 
 async function computeUsage(): Promise<UsageReport> {
   const now = Date.now()
   const agg = new Map<string, UsageEntry>()
-  const win: UsageWindows = {
-    hour: { costUsd: 0, tokens: 0 },
-    session: { costUsd: 0, tokens: 0 },
-    week: { costUsd: 0, tokens: 0 }
-  }
   const seen = new Set<string>()
   for (const src of await getSources()) {
     try {
-      await collectUsage(src, agg, win, now, seen)
+      await collectUsage(src, agg, seen)
     } catch {
       // skip unreadable source
     }
   }
-  const report: UsageReport = { entries: [...agg.values()], windows: win, generatedAt: now }
+  // The stored windows are never shown (getUsage sums fresh ones); the field stays so the
+  // stored shape, and its version, do not change.
+  const report: UsageReport = { entries: [...agg.values()], windows: emptyWindows(), generatedAt: now, windowsAt: now }
   storeSet('usageCache', { report, at: now, v: USAGE_CACHE_VERSION })
   return report
+}
+
+// ─── Usage windows ───────────────────────────────────────────────────────────
+
+// How far behind the transcripts the windows may be. A check costs a readdir per project
+// and a stat per transcript, plus reading what was appended since the last one; the sums
+// themselves are redone on every request. 30 s keeps "last hour" within 1% of the truth
+// while a view that is re-opened, or polls, does not walk every project each time.
+const WINDOWS_CHECK_MS = 30_000
+const WINDOWS_STATE_VERSION = 1
+const READ_CHUNK = 1024 * 1024
+
+let windowFiles = new Map<string, FileWindowState>()
+let windowStateLoaded = false
+let windowsCheckedAt = 0
+const windowsCheck = new InFlight<void>()
+
+function windowStatePath(): string {
+  return path.join(app.getPath('userData'), 'usage-windows.json')
+}
+
+function loadWindowState(): void {
+  if (windowStateLoaded) return
+  windowStateLoaded = true
+  try {
+    windowFiles = parseWindowStates(readJsonFile(windowStatePath()), WINDOWS_STATE_VERSION)
+  } catch {
+    // Missing or unreadable: every recent transcript is simply read once.
+  }
+}
+
+function saveWindowState(): void {
+  const p = windowStatePath()
+  const tmp = `${p}.${process.pid}.tmp`
+  try {
+    // Compact, unlike writeJsonFileAtomic: a week of events is the bulk of this file.
+    fs.writeFileSync(tmp, JSON.stringify({ v: WINDOWS_STATE_VERSION, files: Object.fromEntries(windowFiles) }), 'utf-8')
+    fs.renameSync(tmp, p)
+  } catch {
+    try {
+      fs.unlinkSync(tmp)
+    } catch {
+      // never made
+    }
+  }
+}
+
+async function usageWindows(force: boolean): Promise<{ windows: UsageWindows; at: number }> {
+  if (force || windowsCheckDue(windowsCheckedAt, Date.now(), WINDOWS_CHECK_MS)) {
+    await windowsCheck.run(checkWindowFiles)
+  }
+  const files = [...windowFiles.values()].flatMap((s) => [s.events, s.pending])
+  return { windows: windowsFrom(files, Date.now()), at: windowsCheckedAt }
+}
+
+/** Every Claude transcript the sweep would read, across sources. */
+async function usageTranscripts(): Promise<string[]> {
+  const out: string[] = []
+  for (const src of await getSources()) {
+    if (src.provider === 'codex') continue
+    let dirs: fs.Dirent[]
+    try {
+      dirs = await fs.promises.readdir(src.projectsDir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const d of dirs) {
+      if (!d.isDirectory()) continue
+      const dir = path.join(src.projectsDir, d.name)
+      try {
+        for (const f of await fs.promises.readdir(dir)) if (f.endsWith('.jsonl')) out.push(path.join(dir, f))
+      } catch {
+        // unreadable project folder
+      }
+    }
+  }
+  return out
+}
+
+async function checkWindowFiles(): Promise<void> {
+  const now = Date.now()
+  loadWindowState()
+  const next = new Map<string, FileWindowState>()
+  let changed = false
+  // Stat everything at once (the thread pool overlaps them; one by one is ~5× slower on
+  // a few thousand transcripts), then read only what changed, one file at a time.
+  const files = await usageTranscripts()
+  const stats = await Promise.all(files.map((f) => fs.promises.stat(f).catch(() => null)))
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
+    const st = stats[i]
+    if (!st) continue
+    const prev = windowFiles.get(file)
+    const updated = await updateWindowFile(file, prev, st, now)
+    if (!updated) continue
+    if (updated !== prev) changed = true
+    next.set(file, updated)
+  }
+  if (next.size !== windowFiles.size) changed = true
+  windowFiles = next
+  windowsCheckedAt = now
+  if (changed) saveWindowState()
+}
+
+/**
+ * One transcript's state after a check: the same object when nothing changed, a new one
+ * when it was read (only the appended part, when the file grew and the bytes before the
+ * old end are unchanged), or null when it is too old to count or could not be read.
+ * Exported for tests.
+ */
+export async function updateWindowFile(
+  file: string,
+  prev: FileWindowState | undefined,
+  st: { mtimeMs: number; size: number },
+  now: number
+): Promise<FileWindowState | null> {
+  const plan = planRead(prev, st, now)
+  if (plan.kind === 'skip') return null
+  if (plan.kind === 'keep' && prev) {
+    const events = pruneEvents(prev.events, now)
+    const pending = pruneEvents(prev.pending, now)
+    return events === prev.events && pending === prev.pending ? prev : { ...prev, events, pending }
+  }
+  try {
+    if (plan.kind === 'append' && prev) {
+      const more = await readUsageEvents(file, plan.from, st.size, prev.tail)
+      if (more) {
+        return {
+          ...more,
+          mtimeMs: st.mtimeMs,
+          size: st.size,
+          events: pruneEvents(prev.events.concat(more.events), now)
+        }
+      }
+      // The bytes before the old end changed: rewritten, not appended to. Read it all.
+    }
+    const all = await readUsageEvents(file, 0, st.size, null)
+    if (!all) return null
+    return { ...all, mtimeMs: st.mtimeMs, size: st.size, events: pruneEvents(all.events, now) }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The usage events in bytes [from, end) of a transcript, `end` being the size the caller
+ * stat'ed (so what was read matches that stamp). With `expectTail`, first checks that the
+ * bytes just before `from` are still the ones seen last time, and returns null if not.
+ */
+async function readUsageEvents(
+  file: string,
+  from: number,
+  end: number,
+  expectTail: string | null
+): Promise<Omit<FileWindowState, 'mtimeMs' | 'size'> | null> {
+  const fh = await fs.promises.open(file, 'r')
+  try {
+    if (expectTail !== null) {
+      const want = Buffer.from(expectTail, 'base64')
+      const got = Buffer.alloc(want.length)
+      const { bytesRead } = await fh.read(got, 0, want.length, from - want.length)
+      if (bytesRead !== want.length || !got.equals(want)) return null
+    }
+    const events: UsageEvent[] = []
+    const toEvent = (line: string): void => {
+      if (!line || !mayCarryUsage(line)) return
+      let obj: unknown
+      try {
+        obj = JSON.parse(line)
+      } catch {
+        return // partial write or corrupt line
+      }
+      const a = assistantUsage(obj)
+      if (a && a.ts) events.push({ ts: a.ts, costUsd: a.costUsd, tokens: a.inTok + a.outTok, key: a.key })
+    }
+    let pos = from
+    let rest = Buffer.alloc(0)
+    while (pos < end) {
+      const chunk = Buffer.alloc(Math.min(READ_CHUNK, end - pos))
+      const { bytesRead } = await fh.read(chunk, 0, chunk.length, pos)
+      if (!bytesRead) break
+      pos += bytesRead
+      const buf = rest.length ? Buffer.concat([rest, chunk.subarray(0, bytesRead)]) : chunk.subarray(0, bytesRead)
+      const { lines, used } = takeLines(buf)
+      for (const line of lines) toEvent(line)
+      rest = buf.subarray(used)
+    }
+    const consumed = pos - rest.length
+    // A last line without its newline is either still being written or the file's final
+    // line: count what it parses to now, and read it again with whatever follows it.
+    const mark = events.length
+    toEvent(rest.toString('utf-8').trim())
+    const pending = events.splice(mark)
+    const tailLen = Math.min(TAIL_CHECK_BYTES, consumed)
+    const tail = Buffer.alloc(tailLen)
+    if (tailLen) await fh.read(tail, 0, tailLen, consumed - tailLen)
+    return { consumed, tail: tail.toString('base64'), events, pending }
+  } finally {
+    await fh.close()
+  }
 }
