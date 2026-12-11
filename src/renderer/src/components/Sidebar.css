@@ -395,7 +395,6 @@
    something. Only shown when the row diverges from the defaults (or in a search). */
 .session-chip {
   font-family: var(--font-mono);
-  font-size: 10.5px;
   font-weight: 400;
   max-width: 90px;
   overflow: hidden;

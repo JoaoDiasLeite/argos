@@ -38,7 +38,7 @@
   flex-shrink: 0;
   padding: 3px 9px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-size: 11.5px;
   color: var(--text-2);
   background: transparent;
@@ -141,7 +141,7 @@
 .ctr-port {
   padding: 0 6px;
   border-radius: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
 }
@@ -254,6 +254,6 @@
 .ctr-note-close:hover { color: var(--text-0); }
 
 /* CPU and memory at the last refresh. */
-.ctr-stats { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2); margin-top: 1px; }
+.ctr-stats { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); margin-top: 1px; }
 .ctr-stats.warn { color: var(--warn); }
 .ctr-stats.bad { color: var(--error); }

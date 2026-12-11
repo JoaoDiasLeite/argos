@@ -10,7 +10,7 @@
   box-sizing: border-box;
   background: var(--bg-1);
   border: 1px solid var(--border-light);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   overflow: hidden;
 }
 

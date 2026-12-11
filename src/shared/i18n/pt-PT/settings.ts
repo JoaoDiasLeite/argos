@@ -16,6 +16,8 @@ const settings: Record<keyof typeof en, string> = {
 
   'row.actionAria': '{action} {label}',
   'shortcut.busy': '{wanted} está ocupado. Em uso: {shortcut}',
+  'shortcut.notRegistered': 'Não registado',
+  'shortcut.using': 'A usar {shortcut}',
 
   'general.backgroundModel.label': 'Modelo para tarefas em segundo plano',
   'general.backgroundModel.hint': 'Executa o trabalho sem interface: standup, preenchimento de sprints e assistente do planeador.',

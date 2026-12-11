@@ -321,7 +321,6 @@
 .pv-model {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 10.5px;
   font-weight: 500;
 }
 .pv-sess-msgs,

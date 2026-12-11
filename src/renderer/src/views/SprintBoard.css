@@ -147,7 +147,7 @@
   white-space: nowrap;
 }
 .sb-item-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.chip.sb-ref { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; }
+.chip.sb-ref { font-family: var(--font-mono); font-weight: 500; }
 .sb-blocked-since { font-size: 11.5px; color: var(--warn); }
 
 /* Hover actions: hidden until the item is hovered or holds focus. */
