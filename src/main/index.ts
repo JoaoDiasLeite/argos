@@ -40,8 +40,8 @@ import {
   listTerminals,
   killAllTerminals
 } from './terminal'
-import { createOverlayWindow, toggleOverlay, registerOverlayShortcut, overlayShortcut } from './overlay'
-import { createToastWindow } from './toast'
+import { toggleOverlay, registerOverlayShortcut, overlayShortcut } from './overlay'
+import { warmToastWindow } from './toast'
 import { createTray } from './tray'
 import { companionStore } from './companion-store'
 import { registerAssistantIpc, type AssistantIpcHandle } from './assistant-ipc'
@@ -284,6 +284,9 @@ function startupFailed(err: unknown): void {
   }
 }
 
+/** How long after the main window's page is ready the approvals toast is created. */
+const TOAST_WARMUP_MS = 2000
+
 app.whenReady().then(async () => {
   // The ops relay runs on its own from the top of this file; nothing here is for it.
   if (role === 'ops-relay') return
@@ -338,11 +341,6 @@ app.whenReady().then(async () => {
   void clearPromptFiles()
   startSessionMigration()
   loadAuthState()
-  // A Claude Code self-update that renamed the CLI but never wrote the replacement leaves every
-  // launch failing with a raw shell error (most visibly in a chat terminal). Put it back before
-  // anything tries to run it.
-  const cliRepair = repairClaudeCliIfBroken()
-  if (cliRepair.detail) console.log(`[claude-cli] ${cliRepair.detail}`)
   loadAccounts()
   loadProviderAccounts()
   loadConfig()
@@ -356,10 +354,6 @@ app.whenReady().then(async () => {
     const { ui, changed } = reresolveUiPrefs()
     if (changed) broadcastUiPrefs(ui)
   })
-  // Fire and forget: builds the merged model catalog (bundled + models.json +
-  // live discovery) and publishes it to config.ts, so pricing for a model we
-  // only learn about at runtime is in place before the first turn is costed.
-  buildModelsCatalog().catch(() => {})
   // Bring the agent CLIs up to date when that is switched on (Settings, General). A few
   // seconds in, so it does not compete with the window coming up.
   // Only this run tells the user when something failed: after "Update now" the Settings row
@@ -400,13 +394,28 @@ app.whenReady().then(async () => {
   // Before any page loads, so none of them is ever answered by Electron's grant-all default.
   installMicrophonePermission()
   createWindow()
+  // A Claude Code self-update that renamed the CLI but never wrote the replacement leaves every
+  // launch failing with a raw shell error (most visibly in a chat terminal). Put it back before
+  // anything tries to run it: right after createWindow, in the same synchronous stretch, so
+  // the window's page starts loading first but nothing that starts a CLI (the page's IPC, the
+  // timers and services set up below) can run before the repair is done.
+  const cliRepair = repairClaudeCliIfBroken()
+  if (cliRepair.detail) console.log(`[claude-cli] ${cliRepair.detail}`)
+  // Fire and forget: builds the merged model catalog (bundled + models.json +
+  // live discovery) and publishes it to config.ts, so pricing for a model we
+  // only learn about at runtime is in place before the first turn is costed. The page's
+  // own first read joins this pass rather than starting a second one.
+  buildModelsCatalog().catch(() => {})
   // A click that started the app (rather than focusing a running one) arrives here,
   // on this launch's own argv. sendToMainWindow tolerates a renderer that is still
   // loading, so this is safe before the window has finished painting.
   const launchTarget = extractDeepLink(process.argv)
   if (launchTarget) openSessionTarget(launchTarget)
-  createOverlayWindow()
-  createToastWindow()
+  // The approvals toast is created ahead of its first use, but after the main window's page
+  // is ready rather than alongside it. ready-to-show, not show: a launch that starts hidden
+  // in the tray is the one that needs the toast most. A request before then creates it
+  // itself (toast.ts). The quick launcher is created on its first summon (overlay.ts).
+  getMainWindow()?.once('ready-to-show', () => setTimeout(warmToastWindow, TOAST_WARMUP_MS))
   // No-op in dev (see updater.ts) — schedules its own delayed first check + interval.
   // The "update ready" click opens Settings, where the install button is; it never quits.
   initUpdater(sendToMainWindow, () => {
