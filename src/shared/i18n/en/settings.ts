@@ -35,7 +35,7 @@ export default {
   'general.providers.gemini.label': 'Antigravity',
   'general.providers.gemini.hint': 'Offers Antigravity, Google’s agentic CLI for Gemini models, launched with agy. Off hides it when starting a chat, in the account pickers, in Accounts and among the models; its chats stay. At least one CLI stays on.',
   'general.cliUpdates.auto.label': 'Update them when Argos opens',
-  'general.cliUpdates.auto.hint': 'Brings the CLIs that are on up to date in the background each time Argos opens, on this machine and in each WSL distro it reads chats from; every account there shares the same install. Claude Code, Codex and Antigravity update themselves; the Gemini CLI is reinstalled with npm when npm installed it. SSH servers are left alone.',
+  'general.cliUpdates.auto.hint': 'Brings the CLIs that are on up to date in the background each time Argos opens, on this machine and in each WSL distro it reads chats from; every account there shares the same install. Claude Code, Codex and Antigravity update themselves; the Gemini CLI is reinstalled with npm when npm installed it. A version from npm is only installed a few days after it was published. SSH servers are left alone.',
   'general.cliUpdates.now.label': 'CLI updates',
   'general.cliUpdates.now.action': 'Update now',
   'general.cliUpdates.running': 'Updating…',

@@ -35,7 +35,7 @@ const settings: Record<keyof typeof en, string> = {
   'general.providers.gemini.label': 'Antigravity',
   'general.providers.gemini.hint': 'Disponibiliza o Antigravity, a CLI agêntica da Google para os modelos Gemini, iniciada com agy. Desligado, deixa de aparecer ao iniciar um chat, nos seletores de conta, em Contas e entre os modelos; os chats mantêm-se. Pelo menos uma CLI fica ligada.',
   'general.cliUpdates.auto.label': 'Atualizá-las quando o Argos abre',
-  'general.cliUpdates.auto.hint': 'Atualiza em segundo plano as CLIs ligadas sempre que o Argos abre, nesta máquina e em cada distribuição WSL de onde lê chats; todas as contas aí partilham a mesma instalação. O Claude Code, o Codex e o Antigravity atualizam-se a si próprios; a Gemini CLI é reinstalada com o npm quando foi o npm a instalá-la. Os servidores SSH ficam como estão.',
+  'general.cliUpdates.auto.hint': 'Atualiza em segundo plano as CLIs ligadas sempre que o Argos abre, nesta máquina e em cada distribuição WSL de onde lê chats; todas as contas aí partilham a mesma instalação. O Claude Code, o Codex e o Antigravity atualizam-se a si próprios; a Gemini CLI é reinstalada com o npm quando foi o npm a instalá-la. Uma versão do npm só é instalada alguns dias depois de publicada. Os servidores SSH ficam como estão.',
   'general.cliUpdates.now.label': 'Atualizações das CLIs',
   'general.cliUpdates.now.action': 'Atualizar agora',
   'general.cliUpdates.running': 'A atualizar…',

@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   cliBusy,
   cliFailureNotice,
+  compareVersions,
+  isPrerelease,
+  NPM_MIN_AGE_DAYS,
+  parseNpmTimes,
+  pickAgedVersion,
   failureSignature,
   clisFor,
   lastLine,
@@ -28,6 +33,15 @@ function fake(table: Record<string, RunOutput | RunOutput[]>): { run: Runner; as
 
 const ok = (output = ''): RunOutput => ({ ok: true, output })
 const fail = (output = ''): RunOutput => ({ ok: false, output })
+
+/** A fixed clock for the npm age rule, and the registry's answer with each version that many days old. */
+const NOW = Date.parse('2026-12-11T12:00:00.000Z')
+const clock = (): number => NOW
+function registryTimes(daysOld: Record<string, number>): string {
+  const times: Record<string, string> = { created: new Date(NOW - 400 * 86_400_000).toISOString() }
+  for (const [v, d] of Object.entries(daysOld)) times[v] = new Date(NOW - d * 86_400_000).toISOString()
+  return JSON.stringify(times, null, 2)
+}
 
 describe('parseVersion', () => {
   it('reads the version out of what each CLI prints', () => {
@@ -100,50 +114,192 @@ describe('updateCli', () => {
       from: '0.163.0',
       detail: 'Error: could not replace codex.exe'
     })
-    expect(asked).not.toContain('npm install -g @openai/codex@latest')
+    expect(asked.some((l) => l.startsWith('npm install'))).toBe(false)
   })
 
   // An older Codex has no `codex update`: the fake runner answers it with "command not found".
-  it('reinstalls an older Codex with npm when npm installed it', async () => {
+  it('reinstalls an older Codex with npm, by the exact version old enough to trust', async () => {
     const { run, asked } = fake({
       'codex --version': [ok('codex-cli 0.50.0'), ok('codex-cli 0.51.0')],
       'npm ls -g --depth=0 @openai/codex': ok(),
-      'npm view @openai/codex version': ok('0.51.0'),
-      'npm install -g @openai/codex@latest': ok()
+      'npm view @openai/codex version': ok('0.52.0'),
+      'npm view @openai/codex time --json': ok(registryTimes({ '0.50.0': 30, '0.51.0': 5, '0.52.0': 1 })),
+      'npm install -g @openai/codex@0.51.0': ok()
     })
-    expect(await updateCli(run, 'local', 'codex')).toMatchObject({ status: 'updated', from: '0.50.0', to: '0.51.0' })
-    expect(asked).toContain('npm install -g @openai/codex@latest')
+    expect(await updateCli(run, 'local', 'codex', clock)).toMatchObject({ status: 'updated', from: '0.50.0', to: '0.51.0' })
+    expect(asked).toContain('npm install -g @openai/codex@0.51.0')
+    expect(asked.some((l) => l.includes('@latest'))).toBe(false)
   })
 
-  it('does not reinstall an older Codex that is already the newest on npm', async () => {
+  it('does not reinstall a CLI that already has the version old enough to trust', async () => {
     const { run, asked } = fake({
       'codex --version': ok('codex-cli 0.51.0'),
       'npm ls -g --depth=0 @openai/codex': ok(),
-      'npm view @openai/codex version': ok('0.51.0')
+      'npm view @openai/codex version': ok('0.52.0'),
+      'npm view @openai/codex time --json': ok(registryTimes({ '0.51.0': 5, '0.52.0': 1 }))
     })
-    expect(await updateCli(run, 'local', 'codex')).toEqual({ env: 'local', cli: 'codex', status: 'current', from: '0.51.0', to: '0.51.0' })
-    expect(asked).not.toContain('npm install -g @openai/codex@latest')
+    expect(await updateCli(run, 'local', 'codex', clock)).toEqual({ env: 'local', cli: 'codex', status: 'current', from: '0.51.0', to: '0.51.0' })
+    expect(asked.some((l) => l.startsWith('npm install'))).toBe(false)
+  })
+
+  it('never takes back a version updated by hand, even one too fresh to install', async () => {
+    const { run, asked } = fake({
+      'gemini --version': ok('0.52.0'),
+      'npm ls -g --depth=0 @google/gemini-cli': ok(),
+      'npm view @google/gemini-cli version': ok('0.52.0'),
+      'npm view @google/gemini-cli time --json': ok(registryTimes({ '0.51.0': 5, '0.52.0': 1 }))
+    })
+    expect(await updateCli(run, 'local', 'gemini', clock)).toEqual({ env: 'local', cli: 'gemini', status: 'current', from: '0.52.0', to: '0.52.0' })
+    expect(asked.some((l) => l.startsWith('npm install'))).toBe(false)
+  })
+
+  it('installs nothing when the publish dates cannot be read', async () => {
+    for (const time of [fail('npm error network request failed'), ok('not json'), ok('[]')]) {
+      const { run, asked } = fake({
+        'gemini --version': ok('0.50.0'),
+        'npm ls -g --depth=0 @google/gemini-cli': ok(),
+        'npm view @google/gemini-cli version': ok('0.52.0'),
+        'npm view @google/gemini-cli time --json': time
+      })
+      const r = await updateCli(run, 'local', 'gemini', clock)
+      expect(r).toMatchObject({ env: 'local', cli: 'gemini', status: 'failed', from: '0.50.0' })
+      expect(r.detail).toBeTruthy()
+      expect(asked.some((l) => l.startsWith('npm install'))).toBe(false)
+    }
+  })
+
+  it('installs nothing when the registry does not say which version is the newest', async () => {
+    const { run, asked } = fake({
+      'gemini --version': ok('0.50.0'),
+      'npm ls -g --depth=0 @google/gemini-cli': ok(),
+      'npm view @google/gemini-cli version': fail('npm error code ENOTFOUND')
+    })
+    expect(await updateCli(run, 'local', 'gemini', clock)).toMatchObject({ status: 'failed', detail: 'npm error code ENOTFOUND' })
+    expect(asked.some((l) => l.startsWith('npm install'))).toBe(false)
+  })
+
+  it('a failed date lookup in one place does not stop the next CLI', async () => {
+    const { run } = fake({
+      'gemini --version': ok('0.50.0'),
+      'npm ls -g --depth=0 @google/gemini-cli': ok(),
+      'npm view @google/gemini-cli version': ok('0.52.0'),
+      'npm view @google/gemini-cli time --json': ok('garbage'),
+      'agy --version': [ok('1.4.4'), ok('1.4.11')],
+      'agy update': ok()
+    })
+    const results = await updateEnv(run, 'local', ['gemini', 'agy'])
+    expect(results.map((r) => r.status)).toEqual(['failed', 'updated'])
   })
 
   it('leaves a CLI alone that npm did not install', async () => {
     const { run, asked } = fake({ 'gemini --version': ok('0.51.0'), 'npm ls -g --depth=0 @google/gemini-cli': fail() })
     expect(await updateCli(run, 'local', 'gemini')).toEqual({ env: 'local', cli: 'gemini', status: 'skipped', from: '0.51.0' })
-    expect(asked).not.toContain('npm install -g @google/gemini-cli@latest')
+    expect(asked.some((l) => l.startsWith('npm install'))).toBe(false)
   })
 
   it('reports a failed update with the last line it printed', async () => {
     const { run } = fake({
       'codex --version': ok('0.50.0'),
       'npm ls -g --depth=0 @openai/codex': ok(),
-      'npm install -g @openai/codex@latest': fail('npm error code EACCES\nnpm error permission denied')
+      'npm view @openai/codex version': ok('0.51.0'),
+      'npm view @openai/codex time --json': ok(registryTimes({ '0.51.0': 10 })),
+      'npm install -g @openai/codex@0.51.0': fail('npm error code EACCES\nnpm error permission denied')
     })
-    expect(await updateCli(run, 'Ubuntu', 'codex')).toEqual({
+    expect(await updateCli(run, 'Ubuntu', 'codex', clock)).toEqual({
       env: 'Ubuntu',
       cli: 'codex',
       status: 'failed',
       from: '0.50.0',
       detail: 'npm error permission denied'
     })
+  })
+})
+
+describe('compareVersions', () => {
+  it('orders versions as semver does', () => {
+    expect(compareVersions('1.2.3', '1.2.3')).toBe(0)
+    expect(compareVersions('1.10.0', '1.9.9')).toBeGreaterThan(0)
+    expect(compareVersions('0.51.0', '0.100.0')).toBeLessThan(0)
+    expect(compareVersions('2.0.0', '1.99.99')).toBeGreaterThan(0)
+  })
+
+  it('puts a release after its own pre-releases', () => {
+    expect(compareVersions('1.0.0-beta.2', '1.0.0')).toBeLessThan(0)
+    expect(compareVersions('1.0.0-beta.2', '1.0.0-beta.10')).toBeLessThan(0)
+    expect(compareVersions('1.0.0-alpha', '1.0.0-beta')).toBeLessThan(0)
+    expect(compareVersions('1.0.0-1', '1.0.0-alpha')).toBeLessThan(0)
+    expect(compareVersions('1.0.0-alpha', '1.0.0-alpha.1')).toBeLessThan(0)
+    expect(compareVersions('1.0.1-beta.1', '1.0.0')).toBeGreaterThan(0)
+  })
+
+  it('cannot compare what is not a version', () => {
+    expect(compareVersions('latest', '1.0.0')).toBeUndefined()
+  })
+})
+
+describe('isPrerelease', () => {
+  it('tells releases from pre-releases', () => {
+    expect(isPrerelease('0.51.0')).toBe(false)
+    expect(isPrerelease('0.52.0-preview.1')).toBe(true)
+    expect(isPrerelease('0.52.0-nightly.20261210')).toBe(true)
+  })
+})
+
+describe('parseNpmTimes', () => {
+  it('reads the dates, past what a shell printed first', () => {
+    const out = 'Now using node v20.11.1\n{\n  "created": "2025-01-01T00:00:00.000Z",\n  "1.0.0": "2026-12-01T10:00:00.000Z"\n}\n'
+    expect(parseNpmTimes(out)).toEqual({ created: Date.parse('2025-01-01T00:00:00.000Z'), '1.0.0': Date.parse('2026-12-01T10:00:00.000Z') })
+  })
+
+  it('gives nothing for an answer that is not a JSON object', () => {
+    expect(parseNpmTimes('')).toBeUndefined()
+    expect(parseNpmTimes('npm error 404')).toBeUndefined()
+    expect(parseNpmTimes('{ broken')).toBeUndefined()
+    expect(parseNpmTimes('["1.0.0"]')).toBeUndefined()
+  })
+
+  it('skips dates it cannot read', () => {
+    expect(parseNpmTimes('{"1.0.0": "yesterday", "1.0.1": 5}')).toEqual({})
+  })
+})
+
+describe('pickAgedVersion', () => {
+  const now = Date.parse('2026-12-11T12:00:00.000Z')
+  const daysAgo = (d: number): number => now - d * 24 * 60 * 60_000
+
+  it('picks the newest release that is old enough', () => {
+    const times = { created: daysAgo(400), '1.0.0': daysAgo(40), '1.1.0': daysAgo(4), '1.2.0': daysAgo(1) }
+    expect(pickAgedVersion(times, '1.2.0', now, 3)).toBe('1.1.0')
+  })
+
+  it('counts exactly the minimum age as old enough', () => {
+    expect(pickAgedVersion({ '1.0.0': daysAgo(3) }, '1.0.0', now, 3)).toBe('1.0.0')
+    expect(pickAgedVersion({ '1.0.0': daysAgo(3) + 1 }, '1.0.0', now, 3)).toBeUndefined()
+  })
+
+  it('never picks a pre-release, however old', () => {
+    const times = { '1.0.0': daysAgo(30), '1.1.0-beta.1': daysAgo(20) }
+    expect(pickAgedVersion(times, '1.1.0-beta.1', now, 3)).toBe('1.0.0')
+  })
+
+  it('never picks a version above the latest tag', () => {
+    const times = { '1.0.0': daysAgo(30), '2.0.0': daysAgo(20), '1.1.0': daysAgo(10) }
+    expect(pickAgedVersion(times, '1.1.0', now, 3)).toBe('1.1.0')
+  })
+
+  it('compares as semver, not as text', () => {
+    const times = { '0.9.0': daysAgo(30), '0.10.0': daysAgo(20) }
+    expect(pickAgedVersion(times, '0.10.0', now, 3)).toBe('0.10.0')
+  })
+
+  it('gives nothing when no release is old enough or the latest tag is unreadable', () => {
+    expect(pickAgedVersion({ '1.0.0': daysAgo(1) }, '1.0.0', now, 3)).toBeUndefined()
+    expect(pickAgedVersion({ '1.0.0': daysAgo(30) }, 'nope', now, 3)).toBeUndefined()
+    expect(pickAgedVersion({}, '1.0.0', now, 3)).toBeUndefined()
+  })
+
+  it('waits the days the constant says', () => {
+    expect(NPM_MIN_AGE_DAYS).toBe(3)
   })
 })
 

@@ -18,6 +18,12 @@
  *   updates itself with `agy update`, and the Gemini CLI that background tasks use. `agy`
  *   also updates on its own while it runs, and answers "update already in progress" when
  *   asked meanwhile; that is its updater at work, not a failure.
+ * - What npm installs is never "latest": it is the newest stable release that has been
+ *   public for at least NPM_MIN_AGE_DAYS, picked here from the registry's publish dates, and
+ *   installed by its exact version. A bad publish is usually caught and pulled within days;
+ *   this keeps one from reaching every machine and distro at the next launch. The npm inside
+ *   a distro may be too old for `--before` or a minimum-age setting, so the choice is ours.
+ *   The CLIs' own update commands are their vendors' business and are not held back.
  */
 import type { ProviderId } from '../shared/providers'
 
@@ -118,6 +124,103 @@ export function lastLine(output: string): string | undefined {
   return last ? last.slice(0, 200) : undefined
 }
 
+/** How long a version must have been on npm before Argos installs it. */
+export const NPM_MIN_AGE_DAYS = 3
+
+const DAY_MS = 24 * 60 * 60_000
+
+interface SemVer {
+  core: [number, number, number]
+  pre: string[]
+}
+
+/** The x.y.z and pre-release of a version, ignoring build metadata and anything after. */
+function parseSemver(v: string): SemVer | undefined {
+  const m = v.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/)
+  if (!m) return undefined
+  return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split('.') : [] }
+}
+
+/** A version with a pre-release part (`1.2.0-beta.1`, `0.5.0-nightly`). */
+export function isPrerelease(v: string): boolean {
+  const s = parseSemver(v)
+  return !s || s.pre.length > 0
+}
+
+/**
+ * Semver order: negative when a < b, 0 when equal, positive when a > b. A release sorts
+ * after its own pre-releases; pre-release fields compare as numbers when both are numeric,
+ * numbers before words, and a shorter list first. Undefined when either is not a version.
+ */
+export function compareVersions(a: string, b: string): number | undefined {
+  const x = parseSemver(a)
+  const y = parseSemver(b)
+  if (!x || !y) return undefined
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i]
+  if (!x.pre.length || !y.pre.length) return y.pre.length - x.pre.length
+  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i]
+    const q = y.pre[i]
+    if (p === q) continue
+    const pn = /^\d+$/.test(p)
+    const qn = /^\d+$/.test(q)
+    if (pn && qn) return Number(p) - Number(q)
+    if (pn !== qn) return pn ? -1 : 1
+    return p < q ? -1 : 1
+  }
+  return x.pre.length - y.pre.length
+}
+
+/**
+ * The publish dates `npm view <pkg> time --json` printed: version → epoch ms. Undefined when
+ * there is no JSON object to read. In a distro the shell's startup files may print before
+ * the JSON, so it is read from the first `{` to the last `}`.
+ */
+export function parseNpmTimes(output: string): Record<string, number> | undefined {
+  const start = output.indexOf('{')
+  const end = output.lastIndexOf('}')
+  if (start < 0 || end <= start) return undefined
+  let raw: unknown
+  try {
+    raw = JSON.parse(output.slice(start, end + 1))
+  } catch {
+    return undefined
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const times: Record<string, number> = {}
+  for (const [version, when] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof when !== 'string') continue
+    const ms = Date.parse(when)
+    if (Number.isFinite(ms)) times[version] = ms
+  }
+  return times
+}
+
+/**
+ * The version to install: the newest one that is a plain release, was published at least
+ * `minAgeDays` before `now`, and is not above `latest` (the registry's latest tag; anything
+ * above it was published under another tag). Undefined when none qualifies. The `created`
+ * and `modified` entries of npm's answer are not versions and drop out here.
+ */
+export function pickAgedVersion(
+  times: Readonly<Record<string, number>>,
+  latest: string,
+  now: number,
+  minAgeDays: number
+): string | undefined {
+  if (!parseSemver(latest)) return undefined
+  const cutoff = now - minAgeDays * DAY_MS
+  let best: string | undefined
+  for (const [version, published] of Object.entries(times)) {
+    // Only a plain x.y.z, installed exactly as the registry lists it.
+    if (isPrerelease(version) || !/^\d+\.\d+\.\d+$/.test(version)) continue
+    if (published > cutoff) continue
+    if ((compareVersions(version, latest) ?? 1) > 0) continue
+    if (!best || (compareVersions(version, best) ?? 0) > 0) best = version
+  }
+  return best
+}
+
 /** `<bin> --version`, or undefined when the CLI is not there or will not start. */
 async function readVersion(run: Runner, bin: string): Promise<string | undefined> {
   const r = await run(`${bin} --version`, VERSION_TIMEOUT_MS)
@@ -127,8 +230,14 @@ async function readVersion(run: Runner, bin: string): Promise<string | undefined
 /** The CLI's own background updater holds the lock: it is being taken care of. */
 const inProgress = (output: string): boolean => /already in progress/i.test(output)
 
-/** Brings one CLI up to date in one environment and says what happened. */
-export async function updateCli(run: Runner, env: string, cli: UpdatableCli): Promise<CliUpdateResult> {
+/** Brings one CLI up to date in one environment and says what happened. `now` is the clock
+    the npm publish dates are measured against. */
+export async function updateCli(
+  run: Runner,
+  env: string,
+  cli: UpdatableCli,
+  now: () => number = Date.now
+): Promise<CliUpdateResult> {
   const spec = CLI_UPDATE_SPECS[cli]
   const from = await readVersion(run, spec.bin)
   if (!from) return { env, cli, status: 'missing' }
@@ -148,12 +257,26 @@ export async function updateCli(run: Runner, env: string, cli: UpdatableCli): Pr
       if (selfFailed) return { env, cli, status: 'failed', from, detail: lastLine(selfFailed.output) }
       return { env, cli, status: 'skipped', from }
     }
-    // Ask the registry first: reinstalling a package that is already the newest would
-    // download and rewrite it at every launch. When the registry cannot be asked, the
-    // install is tried anyway and reports for itself.
+    // Ask the registry which version is old enough to trust, and compare against that one,
+    // not the newest: comparing against the newest would try to install at every launch
+    // while it is still too fresh. When the registry cannot be asked or its dates cannot
+    // be read, nothing is installed.
     const latest = await run(`npm view ${spec.npmPackage} version`, VERSION_TIMEOUT_MS)
-    if (latest.ok && parseVersion(latest.output) === from) return { env, cli, status: 'current', from, to: from }
-    update = await run(`npm install -g ${spec.npmPackage}@latest`, UPDATE_TIMEOUT_MS)
+    const latestVersion = latest.ok ? parseVersion(latest.output) : undefined
+    if (!latestVersion) {
+      return { env, cli, status: 'failed', from, detail: (latest.ok ? undefined : lastLine(latest.output)) ?? `npm did not say the newest ${spec.npmPackage}` }
+    }
+    const timeOut = await run(`npm view ${spec.npmPackage} time --json`, VERSION_TIMEOUT_MS)
+    const times = timeOut.ok ? parseNpmTimes(timeOut.output) : undefined
+    if (!times) {
+      const said = timeOut.ok ? undefined : lastLine(timeOut.output)
+      return { env, cli, status: 'failed', from, detail: said ?? `npm gave no publish dates for ${spec.npmPackage}` }
+    }
+    const target = pickAgedVersion(times, latestVersion, now(), NPM_MIN_AGE_DAYS)
+    // Nothing old enough yet, or what is installed is already that or newer (a manual
+    // update to a fresher release is never undone).
+    if (!target || (compareVersions(from, target) ?? -1) >= 0) return { env, cli, status: 'current', from, to: from }
+    update = await run(`npm install -g ${spec.npmPackage}@${target}`, UPDATE_TIMEOUT_MS)
   }
   if (!update) return { env, cli, status: 'skipped', from }
   if (!update.ok) {
