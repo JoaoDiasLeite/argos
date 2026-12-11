@@ -16,6 +16,8 @@ export default {
 
   'row.actionAria': '{action} {label}',
   'shortcut.busy': '{wanted} is taken. In use: {shortcut}',
+  'shortcut.notRegistered': 'Not registered',
+  'shortcut.using': 'Using {shortcut}',
 
   'general.backgroundModel.label': 'Model for background tasks',
   'general.backgroundModel.hint': 'Runs headless work: standup, sprint backfill and planner assist.',

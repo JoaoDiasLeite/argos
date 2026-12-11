@@ -262,6 +262,7 @@ interface MenuPos {
  *  keyboard use isn't stranded in a detached portal. */
 function HomeSelect({
   value,
+  title,
   ariaLabel,
   className,
   items,
@@ -271,6 +272,8 @@ function HomeSelect({
   onFooter
 }: {
   value: ReactNode
+  /** The whole value as text, for the tooltip: a narrow window cuts the value short. */
+  title: string
   ariaLabel: string
   className: string
   items: SelectItem[]
@@ -354,6 +357,7 @@ function HomeSelect({
         type="button"
         className={`home-select ${className}`}
         onClick={toggle}
+        title={title}
         aria-label={ariaLabel}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -595,6 +599,7 @@ export default function HomeView({
             <div className="home-start-row">
               <HomeSelect
                 value={projectLabel}
+                title={projectLabel}
                 ariaLabel={t('home.start.project')}
                 className="project"
                 items={projectItems}
@@ -605,6 +610,7 @@ export default function HomeView({
               />
               <HomeSelect
                 value={cliLabel}
+                title={cliLabel}
                 ariaLabel={t('home.start.cli')}
                 className="cli"
                 items={cliItems}
@@ -619,6 +625,7 @@ export default function HomeView({
                       {chosenAccount?.detail && <span className="home-select-detail"> · {chosenAccount.detail}</span>}
                     </>
                   }
+                  title={chosenAccount?.detail ? `${accountLabel} · ${chosenAccount.detail}` : accountLabel}
                   ariaLabel={t('home.start.account')}
                   className="account"
                   items={accountItems}
