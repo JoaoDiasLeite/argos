@@ -6,6 +6,7 @@ import OpsHandoverDialog from '../components/OpsHandoverDialog'
 import { useOpsEvents } from '../hooks/useOpsEvents'
 import { foldOpsEvents, splitRuns, touchedHosts, type OpsRun } from '../lib/ops-timeline'
 import { opsTerminalIdFor, type OpsTerminalProvider, type OpsTerminalSessionResult } from '../lib/ops-terminal'
+import { reattachesLiveRun } from '../lib/ops-running'
 import { interventionLabel, type OpsLabelInfo } from '../lib/intervention-label'
 import { samePath, useBaseRunbook, useBuiltinRunbook } from '../lib/builtin-runbook'
 import { useSshHostNames } from '../lib/ssh-host-names'
@@ -215,8 +216,25 @@ export default function OpsWorkspace({
             setTerm({ kind: 'ready', launch: known, key: ++keyRef.current })
             return
           }
-          // Alive but nothing remembered (the renderer reloaded): end it and start a new
-          // run, rather than hold a terminal whose Restart would come back ungated.
+          // Alive but nothing remembered (the renderer reloaded): when main still runs this
+          // terminal's intervention, ask for its session again with the intervention main
+          // holds, which hands back the same launch, and reattach as above. Only a reply
+          // for that same run counts.
+          if (alive) {
+            const live = (await window.electronAPI.opsLiveInterventions()).find((l) => l.terminalId === terminalId)
+            if (seq !== startSeqRef.current) return
+            if (live) {
+              const res = await window.electronAPI.opsTerminalSession(terminalId, live.intervention)
+              if (seq !== startSeqRef.current) return
+              if (reattachesLiveRun(live, res)) {
+                launches.set(terminalId, res)
+                setTerm({ kind: 'ready', launch: res, key: ++keyRef.current })
+                return
+              }
+            }
+          }
+          // Otherwise end it and start a new run, rather than hold a terminal whose Restart
+          // would come back ungated.
           launches.delete(terminalId)
           if (alive) await window.electronAPI.terminalKill(terminalId)
         }

@@ -47,7 +47,7 @@ import { removeOpsMcpConfig, writeOpsMcpConfig } from './ops-mcp-config'
 import { opsRelayCommand, type OpsCli } from './ops-mcp-config-pure'
 import { OPS_MAX_TIMEOUT_MS } from './ops-types'
 import { buildExplainPrompt, cleanExplanation, explainArgv, explainCacheKey, type OpsExplainLanguage } from './ops-explain-pure'
-import { isBuiltinRunbookPath, isRunId, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
+import { isBuiltinRunbookPath, isRunId, liveInterventions, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
 import type { requestOpsOperator, requestOpsSecret, requestToolApproval } from './ops-prompts'
 import { currentLanguage, t } from './i18n'
 import { notifyCompanion, send } from './main-window'
@@ -200,6 +200,9 @@ export interface TerminalOpsSession {
   runbookPath: string
   /** The intervention as asked for, so a remount with the same one reattaches. */
   interventionKey: string
+  /** That intervention as checked here, handed back to a reloaded window (ops:running) so it
+   *  can reopen the workspace and reattach with the same key. */
+  intervention: OpsIntervention
   initialPrompt: string
   /** The Claude session the CLI continues (a resume whose transcript is on disk) or
    *  creates under; exactly one is set. Logged as run.start.cliSessionId. */
@@ -451,6 +454,7 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
       runId: ctx.runId,
       runbookPath,
       interventionKey,
+      intervention,
       initialPrompt:
         resumesRunId && cli.resumeSessionId
           ? interventionPrompt(task, { ...promptOpts, resume: { runId: resumesRunId, conversation: true } })
@@ -715,6 +719,11 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     if (!r.ok) return r
     return { ok: true, events: r.lines.map((line) => ({ appSessionId, runId: line.event.runId, line })) }
   })
+
+  // The interventions still running, for a main window that reloaded while they ran: it
+  // reopens their tabs and its workspace reattaches to each live session. Read-only; no
+  // token or config goes with them.
+  ipcMain.handle('ops:running', () => liveInterventions(terminalOps))
 
   // The timeline's "Stop run" for a terminal's ops session (plan H4). endTerminalOps aborts
   // the session's controller (a pending approval or sudo prompt, any exec in flight on a

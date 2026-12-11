@@ -1678,6 +1678,15 @@ export interface OpsPending {
   toastApprovalIds: string[]
 }
 
+/** An intervention main is still running (`ops:running`), for a reloaded main window to
+ *  reopen: its terminal (the id its prompts and events carry), its run, and the
+ *  intervention as main opened it. */
+export interface OpsLiveIntervention {
+  terminalId: string
+  runId: string
+  intervention: OpsIntervention
+}
+
 export interface OpsOperatorRequest {
   appSessionId: string
   runId: string
@@ -2689,6 +2698,8 @@ export interface ElectronAPI {
   opsOperatorResponse: (payload: { requestId: string; output: string | null }) => Promise<{ ok: true }>
   /** Every ops prompt still pending in main, as sent on its channel; pulled on mount after a reload. */
   opsPending: () => Promise<OpsPending>
+  /** The interventions main is still running; pulled on mount after a reload. Main window only. */
+  opsLiveInterventions: () => Promise<OpsLiveIntervention[]>
   /**
    * Open the ops run of a terminal (one run per CLI launch; run.end when the pty exits
    * or the terminal is closed). Idempotent while that run is open: the same terminal id

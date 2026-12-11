@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import * as path from 'path'
 import type { TFunction } from '../shared/i18n'
-import { isBuiltinRunbookPath, isRunId, parseIntervention } from './ops-intervention-pure'
+import { isBuiltinRunbookPath, isRunId, liveInterventions, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
 
 // The key comes back as the message, so a test can tell which refusal it got.
 const t = ((key: string) => key) as TFunction
@@ -76,5 +76,43 @@ describe('parseIntervention', () => {
     expect(parse({ ...BASE, onBase: true })).toMatchObject({ onBase: true })
     expect(parse({ ...BASE, onBase: 'yes' })).not.toHaveProperty('onBase')
     expect(parse({ ...BASE, runbookPath: builtinDir('diagnosis'), onBase: true })).not.toHaveProperty('onBase')
+  })
+})
+
+describe('parseIntervention on its own output', () => {
+  // A reloaded window hands back the intervention main stored; checked again, it must give
+  // the same intervention, or the live session would not be the one it reattaches to.
+  it('gives the same intervention back', () => {
+    const first = parse({
+      ...BASE,
+      task: '  restart nginx  ',
+      ticket: ' T-1 ',
+      client: ' CM ',
+      parentRunId: '3f2a9c1e-0b7d-4e55-9a10-6c2d8e4f1a2b',
+      resumesRunId: 'run_1',
+      relatedRunIds: ['run_2', 'run_1', '../x', 'run_2'],
+      onBase: true
+    })
+    expect(parse(first)).toEqual(first)
+  })
+})
+
+describe('liveInterventions', () => {
+  const iv = (task: string): OpsIntervention => ({ runbookPath: '/runbooks/web', scope: { kind: 'open' }, task })
+  it('lists the sessions whose run has not ended, with their terminal and run', () => {
+    const sessions = new Map([
+      ['opsterm_a', { runId: 'r1', intervention: iv('a'), ctx: { ended: false }, token: 'secret' }],
+      ['opsterm_b', { runId: 'r2', intervention: iv('b'), ctx: { ended: true }, token: 'secret' }],
+      ['opsterm_c', { runId: 'r3', intervention: iv('c'), ctx: { ended: false }, token: 'secret' }]
+    ])
+    expect(liveInterventions(sessions)).toEqual([
+      { terminalId: 'opsterm_a', runId: 'r1', intervention: iv('a') },
+      { terminalId: 'opsterm_c', runId: 'r3', intervention: iv('c') }
+    ])
+  })
+
+  it('never hands back anything but the terminal, the run and the intervention', () => {
+    const out = liveInterventions(new Map([['opsterm_a', { runId: 'r1', intervention: iv('a'), ctx: { ended: false }, token: 'secret' }]]))
+    expect(Object.keys(out[0]).sort()).toEqual(['intervention', 'runId', 'terminalId'])
   })
 })
