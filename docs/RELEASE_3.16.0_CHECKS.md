@@ -1,6 +1,6 @@
 # Release 3.16.0: manual checks
 
-Status: a checklist of what the pull requests of 3.16.0 (#133, #135 to #226) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request; this list covers what only a real server, an installed build or a real machine can confirm.
+Status: a checklist of what the pull requests of 3.16.0 (#133, #135 to #228) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request; this list covers what only a real server, an installed build or a real machine can confirm.
 
 Each box gives the action, the expected result and the pull request. Sections run from the highest risk (client servers, data loss) to the lowest. Within a section the riskiest item comes first.
 
@@ -93,6 +93,9 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] In the packaged build, open the approval diff and the editor. Expected: syntax colours show (#201).
 - [ ] On Windows with voice models in another folder, start voice. Expected: the models are used only after they are verified (#192).
 - [ ] Change the default model and the limits, then restart. Expected: the values are kept (#226).
+- [ ] With the app in Portuguese, open What’s new. Expected: 3.16.0 shows its section titles and items in Portuguese, and 3.15.1 and older stay in English (#228).
+- [ ] With the app in English, open What’s new. Expected: everything reads as before (#228).
+- [ ] Change the language in Settings with What’s new open. Expected: the list follows the new language (#228).
 - [ ] Get the first approval right after startup, with the window unfocused or in the tray, including a hidden start. Expected: the toast appears with the request and can answer it. With two approvals in a row, the toast shows "+1" and answering the first shows the second (#217).
 - [ ] Get a first notification and click one. Expected: as before (#217).
 - [ ] Press Alt+Space for the first time. Expected: it opens with focus in the field and lists recent chats; later presses clear the field (#217).
