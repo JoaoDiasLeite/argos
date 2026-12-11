@@ -169,6 +169,121 @@ function clampInt(value: unknown, min: number, max: number): number | undefined 
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
+// ─── What a patch, or the file, may hold ─────────────────────────────────────
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** null and undefined clear an optional setting, as the settings screen sends them. */
+const isClear = (v: unknown): v is null | undefined => v === undefined || v === null
+const oneOf =
+  (...values: string[]) =>
+  (v: unknown): boolean =>
+    typeof v === 'string' && values.includes(v)
+const isPaletteId = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '' && v.length <= 64
+const isFiniteNumber = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v)
+const clearOr =
+  (check: (v: unknown) => boolean) =>
+  (v: unknown): boolean =>
+    isClear(v) || check(v)
+
+/**
+ * Each top-level key of a patch and the values it may carry. Kept as a record of every key
+ * of UiPrefs, so a new setting does not typecheck until it says what it accepts here. The
+ * lists only check the type: clamping and cleaning the contents stay in applyUiPatch.
+ */
+const PATCH_FIELDS: Record<keyof UiPrefs, (v: unknown) => boolean> = {
+  theme: oneOf('dark', 'light'),
+  palette: isPaletteId,
+  density: oneOf('comfortable', 'compact'),
+  fontSize: oneOf('sm', 'md', 'lg'),
+  onboarded: (v) => typeof v === 'boolean',
+  showWeekPlanner: (v) => typeof v === 'boolean',
+  mode: oneOf('system', 'light', 'dark'),
+  // Merged a level deeper, by cleanSidePatch.
+  light: isPlainObject,
+  dark: isPlainObject,
+  fonts: clearOr(isPlainObject),
+  uiFontSize: clearOr(isFiniteNumber),
+  codeFontSize: clearOr(isFiniteNumber),
+  language: clearOr(isLanguage),
+  hiddenNavItems: clearOr(Array.isArray),
+  navOrder: clearOr(Array.isArray),
+  startView: clearOr(isStartView),
+  screenReader: clearOr(isScreenReaderMode)
+}
+
+/** One side of a patch, keeping only the keys it knows with a value of the right type. */
+function cleanSidePatch(side: Record<string, unknown>): ThemeSettingsPatch {
+  const out: Record<string, unknown> = {}
+  if (isPaletteId(side.palette)) out.palette = side.palette
+  for (const key of ['accent', 'background', 'foreground'] as const) {
+    if (key in side && (isClear(side[key]) || side[key] === '' || isHexColor(side[key]))) out[key] = side[key]
+  }
+  if ('contrast' in side && clearOr(isFiniteNumber)(side.contrast)) out.contrast = side.contrast
+  if ('translucentSidebar' in side && clearOr((v) => typeof v === 'boolean')(side.translucentSidebar)) {
+    out.translucentSidebar = side.translucentSidebar
+  }
+  return out as ThemeSettingsPatch
+}
+
+/**
+ * What a window sent to `config:set-ui`, cut to the keys this build knows, each with a value
+ * of the type it takes. Anything else is dropped key by key: an unknown key, a wrong type,
+ * a patch that is not an object at all. A dropped key leaves the saved value as it was.
+ */
+export function cleanUiPatch(raw: unknown): UiPrefsPatch {
+  if (!isPlainObject(raw)) return {}
+  const out: Record<string, unknown> = {}
+  for (const [key, valid] of Object.entries(PATCH_FIELDS)) {
+    if (!(key in raw) || !valid(raw[key])) continue
+    const value = raw[key]
+    if (key === 'light' || key === 'dark') out[key] = cleanSidePatch(value as Record<string, unknown>)
+    else if (key === 'fonts' && isPlainObject(value)) {
+      const fonts: Record<string, unknown> = {}
+      for (const slot of ['ui', 'content', 'code'] as const) {
+        if (slot in value && (isClear(value[slot]) || typeof value[slot] === 'string')) fonts[slot] = value[slot]
+      }
+      out.fonts = fonts
+    } else out[key] = value
+  }
+  return out as UiPrefsPatch
+}
+
+/**
+ * The `ui` section of config.json, as it is read at startup: only the keys this build knows,
+ * each of the right type (a wrong one is left out, so the default stands in), numbers
+ * clamped, a side without a palette of its own given the top-level one. A file written by an
+ * older or a broken build loads; what was left out is carried (config-carry-pure.ts).
+ */
+export function cleanStoredUi(raw: unknown): Partial<UiPrefs> {
+  const clean = cleanUiPatch(raw) as Record<string, unknown>
+  for (const [key, value] of Object.entries(clean)) if (isClear(value)) delete clean[key]
+  for (const side of ['light', 'dark'] as const) {
+    const s = clean[side] as Record<string, unknown> | undefined
+    if (!s) continue
+    for (const [key, value] of Object.entries(s)) if (isClear(value) || value === '') delete s[key]
+    if (typeof s.contrast === 'number') s.contrast = clampInt(s.contrast, 0, 100)
+    if (typeof s.accent === 'string') s.accent = s.accent.toLowerCase()
+    if (typeof s.background === 'string') s.background = s.background.toLowerCase()
+    if (typeof s.foreground === 'string') s.foreground = s.foreground.toLowerCase()
+    if (s.palette === undefined) {
+      if (typeof clean.palette === 'string') s.palette = clean.palette
+      else delete clean[side]
+    }
+  }
+  if (isPlainObject(clean.fonts)) {
+    const fonts = clean.fonts
+    for (const key of Object.keys(fonts)) {
+      const value = fonts[key]
+      if (typeof value !== 'string' || !value.trim()) delete fonts[key]
+      else fonts[key] = value.trim().slice(0, 64)
+    }
+    if (!Object.keys(fonts).length) delete clean.fonts
+  }
+  if (typeof clean.uiFontSize === 'number') clean.uiFontSize = clampInt(clean.uiFontSize, UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX)
+  if (typeof clean.codeFontSize === 'number') clean.codeFontSize = clampInt(clean.codeFontSize, CODE_FONT_SIZE_MIN, CODE_FONT_SIZE_MAX)
+  return clean as Partial<UiPrefs>
+}
+
 /**
  * Bring a config written before this system up to the current model, without changing
  * what the user sees.
@@ -252,7 +367,9 @@ export function resolveUiPrefs(ui: UiPrefs, systemPrefersDark: boolean): UiPrefs
  * directly — would appear to do nothing, because resolution runs last and would put
  * both fields straight back.
  */
-export function applyUiPatch(current: UiPrefs, patch: UiPrefsPatch, systemPrefersDark: boolean): UiPrefs {
+export function applyUiPatch(current: UiPrefs, rawPatch: UiPrefsPatch, systemPrefersDark: boolean): UiPrefs {
+  // The patch comes from a window: what it holds is checked here, not trusted from its type.
+  const patch = cleanUiPatch(rawPatch)
   const base = migrateUiPrefs(current)
   // light/dark are pulled out of the spread: they are merged a level deeper, below.
   const { light: _light, dark: _dark, ...scalars } = patch

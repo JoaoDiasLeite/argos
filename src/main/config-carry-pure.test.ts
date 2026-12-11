@@ -20,6 +20,12 @@ describe('carriedKeys', () => {
     expect(carriedKeys({ ui: { workMode: 'chat', defaultChatView: 'x' }, ops: 'nonsense', providers: [true] }, { ui: {} })).toEqual({})
   })
 
+  it('carries the limits a newer build wrote, now that only the three known ones are loaded', () => {
+    expect(carriedKeys({ limits: { hourUsd: 1, monthUsd: 40 } }, { limits: { hourUsd: 1, sessionUsd: 0, weekUsd: 0 } })).toEqual({
+      limits: { monthUsd: 40 }
+    })
+  })
+
   it('carries nothing from top-level keys (they are kept as they are)', () => {
     expect(carriedKeys({ futureTopLevel: true }, {})).toEqual({})
   })

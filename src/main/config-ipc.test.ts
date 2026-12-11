@@ -115,6 +115,42 @@ describe('appearance', () => {
   })
 })
 
+describe('values of the wrong type', () => {
+  it('drops them from an appearance change, keeps the saved ones, and pushes nothing invalid', async () => {
+    await invoke('config:set-ui', { density: 'compact', uiFontSize: 16 })
+    const ui = (await invoke('config:set-ui', { density: 42, uiFontSize: 'big', fontSize: 'huge', bogus: true, showWeekPlanner: true })) as Record<string, unknown>
+    expect(ui).toMatchObject({ density: 'compact', uiFontSize: 16, showWeekPlanner: true })
+    expect(ui.fontSize).not.toBe('huge')
+    expect('bogus' in ui).toBe(false)
+    expect(onDisk().ui).toMatchObject({ density: 'compact', uiFontSize: 16 })
+    expect('bogus' in onDisk().ui).toBe(false)
+    for (const w of [windows.main, windows.toast, windows.other]) expect(w.webContents.received('config:ui').at(-1)).toEqual(ui)
+  })
+
+  it('keeps the valid limits of a change and the saved value of the rest', async () => {
+    await invoke('config:set-limits', { hourUsd: 5, sessionUsd: 10, weekUsd: 50 })
+    const limits = await invoke('config:set-limits', { hourUsd: 'lots', sessionUsd: -3, weekUsd: 80, other: { x: 1 } })
+    expect(limits).toEqual({ hourUsd: 5, sessionUsd: 10, weekUsd: 80 })
+    expect(onDisk().limits).toEqual({ hourUsd: 5, sessionUsd: 10, weekUsd: 80 })
+  })
+
+  it('keeps the saved default model when the new one is not a model id', async () => {
+    expect(await invoke('config:set-default-model', 'claude-opus-5-5')).toEqual({ defaultModel: 'claude-opus-5-5' })
+    expect(await invoke('config:set-default-model', { not: 'a string' })).toEqual({ defaultModel: 'claude-opus-5-5' })
+    expect(await invoke('config:set-default-model', '')).toEqual({ defaultModel: 'claude-opus-5-5' })
+    expect(onDisk().defaultModel).toBe('claude-opus-5-5')
+  })
+
+  it('leaves the default model and the limits to the main window', async () => {
+    await invoke('config:set-default-model', 'claude-opus-5-5')
+    await invoke('config:set-limits', { hourUsd: 5 })
+    await expect(from(windows.other).invoke('config:set-default-model', 'gpt-5')).rejects.toThrow(REFUSED_MESSAGE)
+    await expect(from(windows.toast).invoke('config:set-limits', { hourUsd: 1 })).rejects.toThrow(REFUSED_MESSAGE)
+    expect(onDisk().defaultModel).toBe('claude-opus-5-5')
+    expect(onDisk().limits.hourUsd).toBe(5)
+  })
+})
+
 describe('switches', () => {
   it('stores only a real true, and every window hears the switch', async () => {
     expect(await invoke('config:set-labs', true)).toBe(true)

@@ -67,6 +67,10 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   ['accounts:remove', MAIN],
   ['provider-accounts:add', MAIN],
   ['provider-accounts:remove', MAIN],
+  // The default model every new chat starts on, and the spending limits: set from the main
+  // window's settings and usage view only.
+  ['config:set-default-model', MAIN],
+  ['config:set-limits', MAIN],
   // Stopping the Planner's and the sprint board's model runs: only the main window shows
   // them, so only it stops one.
   ['planner:cancel', MAIN],
