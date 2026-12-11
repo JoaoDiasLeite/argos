@@ -231,11 +231,15 @@ function reachable(entry: string, files: SourceMap): string[] {
 }
 
 describe('guarded channels against the source', () => {
+  // Both read and parse the whole source tree: seconds alone, more with the suite running
+  // beside them, so they get more room than the default five seconds.
+  const SCAN_TIMEOUT_MS = 30_000
+
   it('names only channels main registers', () => {
     const registered = new Set(scanMain(readTree('src/main')).registrations.map((r) => r.channel))
     const unknown = [...GUARDED_CHANNELS.keys()].filter((c) => !registered.has(c))
     expect(unknown, 'a guarded channel no handler registers (renamed or removed?)').toEqual([])
-  })
+  }, SCAN_TIMEOUT_MS)
 
   it('none is called from a window that may not use it', () => {
     const members = preloadMemberChannels()
@@ -261,5 +265,5 @@ describe('guarded channels against the source', () => {
       }
     }
     expect([...new Set(bad)], 'a small window calls a channel served to the main window only').toEqual([])
-  })
+  }, SCAN_TIMEOUT_MS)
 })
