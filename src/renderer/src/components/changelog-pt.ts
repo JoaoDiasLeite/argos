@@ -1,0 +1,111 @@
+// The pt-PT text of "What's new", for the version in progress and the ones after it.
+// Keyed by version, then by the English section title in ChangelogModal.tsx; each section
+// lists its items in the same order and number as the English ones (a test checks it).
+// Older versions have no entry here and show in English.
+import type { ChangelogTranslations } from '../lib/changelog-pure'
+
+export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.16.0': {
+    Interventions: {
+      title: 'Intervenções',
+      items: [
+        'Quando termina uma intervenção que alterou alguma coisa, o Argos escreve sozinho o relatório para o cliente, num ficheiro da pasta de relatórios chamado <date>-<runId>-cliente.md. Um diagnóstico só de leitura, uma execução ainda aberta e uma execução interrompida no arranque não têm relatório, e um ficheiro que já exista nunca é substituído.',
+        'As intervenções arrancam a CLI só com as ferramentas de que precisam, e uma CLI que não o permita é recusada com uma frase clara, em vez de arrancar.',
+        'Os comandos que acedem à rede, como uma verificação de TLS ou uma resolução de nomes, perguntam-te primeiro, mesmo durante um diagnóstico só de leitura.',
+        'Os segredos de um comando (palavras-passe, tokens, chaves, credenciais em URLs) são mascarados na linha de syslog do servidor e no registo das intervenções. Ambos levam um hash curto, para que os dois registos continuem a bater certo.',
+        'Os scripts que leem uma base de dados ou o ambiente só mostram ao modelo a forma do que encontram: os nomes das colunas e o número de linhas, se uma variável está definida, as consultas sem os valores. Para ver os valores reais, o Argos pergunta-te sempre primeiro, diga o runbook o que disser.',
+        'Uma consulta mascarada à base de dados indica o número de linhas por intervalo (0, 1, 2 a 10, 11 a 100, mais de 100) e uma variável mascarada indica o comprimento por intervalo; os valores exatos só aparecem se aprovares que sejam mostrados.',
+        'Um comando que aprovaste corre uma só vez: a palavra-passe sudo só é pedida quando o sudo recusou antes de correr o que quer que fosse.',
+        'Um comando que o agente te propõe para correres é verificado pelo que realmente corre, através de wrappers e shells, e um comando que esconda o que corre é recusado.',
+        'As palavras-passe na linha de comandos de mais clientes de bases de dados, de diretórios e de registries são mascaradas na linha de syslog e no registo das intervenções.',
+        'Permitir um comando funciona da mesma maneira em todos os sítios onde se aprova: espera um instante depois de o pedido aparecer e ignora uma tecla que já estava premida, enquanto recusar é sempre imediato.',
+        'O registo das intervenções guarda um manifesto por dia, assinala as escritas interrompidas e recusa correr um comando cuja decisão não foi possível registar.',
+        'Escrever ficheiros num servidor é mais seguro: um ficheiro novo só aparece quando está completo, um que já exista é escrito no mesmo sítio e mantém o dono, as permissões e a etiqueta SELinux, uma escrita falhada indica a cópia de segurança a repor, e cada chamada SFTP tem um limite de tempo e termina com Parar.',
+        'O ecrã inicial das Intervenções já não inicia sessão em todos os servidores guardados quando abre. Um servidor é verificado quando o escolhes ou premes Verificar, e o resultado fica guardado durante pouco tempo.',
+        'Se o Argos for fechado, atualizado ou encerrado durante uma intervenção, pergunta primeiro; se confirmares que queres sair, as execuções terminam de forma limpa, e as que uma sessão anterior deixou abertas ficam fechadas no registo das intervenções como interrompidas.',
+        'O que um servidor devolve (a saída de comandos e scripts, os ficheiros lidos) é mascarado antes de o modelo e o registo das intervenções o verem, a não ser que tenhas aprovado que fosse mostrado. As estimativas do plano numa consulta mascarada vêm por intervalos.',
+        'Ao importar, o registo das intervenções de um colega para um dia que já tens fica guardado ao lado do teu. Cada execução regista quem a correu. Um servidor que deixa de responder avisa-te, e uma palavra-passe sudo recusada é pedida outra vez com outras palavras, mas não uma terceira vez.',
+        'A explicação de um comando no «?» corre sem ferramentas, ou diz porque não consegue.',
+        'Parar uma intervenção e remover um servidor MCP pedem um segundo clique.',
+        '«Enviar palavra-passe» pergunta antes de escrever um segredo num prompt genérico.',
+        'Recarregar a janela durante uma intervenção traz de volta o separador dela, ligado à mesma execução, com a aprovação, a pergunta ou o pedido de palavra-passe que estiver pendente.',
+        'Um comando que o agente te entrega para correres tem agora «Correr no servidor», que abre o teu próprio terminal nesse servidor ao lado da intervenção, com o comando escrito na linha mas não enviado (funcionalidades experimentais).'
+      ]
+    },
+    Servers: {
+      title: 'Servidores',
+      items: [
+        'Os grupos de servidores e a etiqueta PROD deixaram de ser experimentais: agrupa os teus servidores por cliente e marca os de produção.',
+        'Os túneis deixaram de ser experimentais: inicia um túnel a partir da sessão de um servidor, e os que estão configurados para arrancar sozinhos abrem quando ele liga.',
+        'Os logs dos containers, o CPU e a memória em tempo real, e iniciar, parar e reiniciar (um container ou um projeto compose) deixaram de ser experimentais.',
+        'A sessão de um servidor tem um painel Estado ao lado de Ficheiros, Histórico e Containers: carga e uptime, memória e swap, discos com um aviso a partir de 80% e um alerta a partir de 90%, unidades systemd com falha e os serviços que vigias. Lê os dados quando o abres e em Atualizar, e uma secção a que o servidor não conseguiu responder diz isso mesmo. A lista de serviços a vigiar está no formulário do servidor.',
+        'Um gateway pode ser uma VM Windows (experimental): uma VPN do novo tipo «Comandos próprios (Windows, PowerShell)» corre as tuas próprias linhas de ligar, desligar e estado no Windows PowerShell do gateway, sem sh e sem sudo.',
+        'Um servidor cuja chave mudou já pode ser tratado no Argos: o diálogo mostra lado a lado a impressão digital confiável e a apresentada, recusa por omissão e pode substituir a chave. O ecrã Chaves SSH lista todas as chaves de servidor confiáveis e permite esquecer uma.',
+        'A ligação SSH a um servidor mantém-se aberta enquanto alguma coisa ainda a usar, como uma intervenção a correr um comando depois de fechares o último separador de sessão remota.',
+        'Uma ligação SSH que falha é explicada numa frase, com o passo seguinte (recusada, servidor não encontrado, tempo esgotado, autenticação, chave ilegível, entre outros).'
+      ]
+    },
+    Chats: {
+      title: 'Chats',
+      items: [
+        'A lista de chats pode ser usada com o teclado: as setas, Home e End mudam de chat, Enter abre, F2 muda o nome e Delete elimina. Cada linha também diz o seu estado por palavras, para os leitores de ecrã.',
+        'Eliminar um chat que está a correr ou à espera de uma aprovação pergunta primeiro.',
+        'A paleta de comandos, eliminar um chat e fechar separadores de servidores atuam sobre o que está no ecrã nesse momento, e uma aprovação já respondida deixa de voltar depois de recarregar a janela.',
+        'Quando a CLI de que um chat precisa não está instalada, o terminal diz qual é e mostra o comando que a instala.',
+        'O Antigravity pergunta antes de correr o instalador, mostra o comando exato e lembra-se da tua resposta se aceitares.',
+        'Abrir o Início já não acumula processos git nem janelas de consola em branco no Windows.',
+        'Um prompt ou uma pasta com caracteres invulgares chega à CLI tal como foi escrito, ou o arranque é recusado.'
+      ]
+    },
+    'Profile export': {
+      title: 'Exportação do perfil',
+      items: [
+        'A janela de exportação pergunta para quem é o ficheiro. Um ficheiro de equipa leva os servidores, os grupos e os chats que marcares, sem chaves, segredos, credenciais, contas, definições nem registo das intervenções, e não precisa de frase-passe.',
+        'Numa exportação pessoal, o registo das intervenções passa a viajar só dentro da parte protegida pela frase-passe; sem frase-passe fica de fora, e a janela avisa disso.',
+        'Importar um ficheiro é mais rigoroso: as definições são juntadas uma a uma, as pastas em caminhos de rede são recusadas e listadas, e os servidores, as chaves de servidor e os ids de chats a que o ficheiro não podia ter direito ficam de fora e são contados no resultado.',
+        'Uma importação que, ao descomprimir, passaria de um limite é recusada.'
+      ]
+    },
+    'Accessibility and language': {
+      title: 'Acessibilidade e idioma',
+      items: [
+        'O texto secundário e, no tema claro, as cores de estado e o botão principal atingem agora o contraste WCAG AA em todas as paletas, e o foco do teclado é visível em todo o lado.',
+        'Cada coisa tem um só nome em toda a aplicação: Servers e Interventions em inglês, Servidores e Intervenções em português. Os valores em dinheiro, as contagens e os tamanhos de ficheiros seguem o idioma da aplicação.',
+        'Quando não é possível ler o Planeador, um sprint, a lista de MCP ou a de servidores, a aplicação passa a dizê-lo, com a causa e a opção de tentar outra vez, e o Argos nunca grava por cima de um ficheiro que não conseguiu ler. Um ficheiro de sprint danificado é posto de parte e indicado pelo nome, enquanto os outros carregam.',
+        'Teclado e leitores de ecrã: uma região de navegação, contadores e notificações anunciados, cartões e árvore de ficheiros utilizáveis com o teclado, e menos movimento quando o sistema o pede.',
+        'Os terminais funcionam agora com leitores de ecrã: o suporte para leitores de ecrã liga-se sozinho quando o sistema indica que há um ativo, e pode ser forçado a ligado ou desligado em Definições > Aspeto.',
+        'Mais arrumado em tamanhos pequenos: um só tamanho de 11 px para as etiquetas, mosaicos do assistente planos e cantos de janela que seguem as regras de forma, chips do menu lateral sem cor, problemas de atalhos mostrados ao lado da respetiva etiqueta, tabelas da Utilização que se empilham numa janela estreita, e nenhuma barra de deslocamento horizontal a mais nas Definições.',
+        'As novidades aparecem em português quando a aplicação está em português, a partir desta versão; as versões anteriores ficam em inglês.'
+      ]
+    },
+    Performance: {
+      title: 'Desempenho',
+      items: [
+        'A saída dos terminais chega à janela em lotes, por isso um terminal com muita atividade fica mais fluido.',
+        'A sincronização dos chats reaproveita uma transcrição que não mudou e faz uma passagem de cada vez.',
+        'A Utilização mostra o relatório guardado com a hora a que foi feito, e só o botão de atualizar inicia uma nova recolha.',
+        'As verificações em segundo plano nunca acordam uma distro WSL parada e não fazem nada enquanto não houver nenhuma janela no ecrã.',
+        'O arranque mostra logo os teus chats guardados, sem esperar pelas verificações de início de sessão das CLIs.',
+        'Uma pesquisa cancela a anterior, o gestor de etiquetas conta numa só passagem, e exportar um perfil grande gasta muito menos memória.',
+        'O arranque faz menos antes de a janela aparecer: o lançador rápido é criado quando o usas pela primeira vez, a notificação das aprovações pouco depois da janela principal, e o catálogo de modelos faz uma passagem de descoberta em vez de duas.',
+        'Utilização: os valores da última hora, da sessão de 5 horas e do orçamento de 7 dias passam a ser recalculados em cada visita (com 30 s de atraso, no máximo), em vez de virem da cache de histórico de 12 horas.',
+        'Ficheiros remotos: uma pasta de um servidor com mais de mil entradas abre e desliza com fluidez, porque só são desenhadas as linhas visíveis.'
+      ]
+    },
+    'Linux and security': {
+      title: 'Linux e segurança',
+      items: [
+        'No Linux, o Argos encontra as CLIs instaladas através dos ficheiros rc da tua shell (nvm, fnm, volta, asdf), mesmo quando é aberto a partir de um lançador ou de uma AppImage.',
+        'Os servidores, as credenciais, as chaves e o registo das intervenções guardados ficam com permissões de ficheiro privadas, e um Linux sem keyring é indicado como não cifrado, com o keyring que deves instalar.',
+        'O Git, as CLIs dos agentes e os outros programas que o Argos arranca são procurados só no PATH ou em System32, nunca na pasta atual.',
+        'O preenchimento de sprints e o standup correm só com as ferramentas de leitura da forja, em todos os fornecedores e no WSL. Com o Codex ou o Antigravity como fornecedor, correm no Claude Code e dizem-no, ou são recusados quando isso não é possível. O assistente do Planeador, o standup e o preenchimento desistem ao fim de um limite de tempo.',
+        'A ajuda do Planeador, o rascunho do standup e a importação do backlog já podem ser cancelados enquanto correm; cancelar interrompe o modelo e não guarda nada.',
+        'As atualizações das CLIs pelo npm instalam agora uma versão exata que é pública há pelo menos três dias, nunca a publicação mais recente de imediato, e nunca fazem recuar uma CLI que atualizaste à mão.',
+        'Os terminais em servidores SSH ignoram as escritas na área de transferência enviadas pelo servidor.',
+        'As aprovações, as palavras-passe sudo e as respostas do operador só são aceites a partir da janela que as mostra.',
+        'Os erros do processo principal ficam escritos em logs/main.log, e as definições escritas por uma versão mais recente sobrevivem a ser abertas por esta.',
+        'As versões publicadas trazem um ficheiro SHA256SUMS.'
+      ]
+    }
+  }
+}

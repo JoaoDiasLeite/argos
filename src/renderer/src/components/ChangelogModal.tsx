@@ -2,8 +2,10 @@ import { useRef } from 'react'
 import { useModalA11y } from '../hooks/useModalA11y'
 import { backdropClose } from '../lib/backdrop-close'
 import './ChangelogModal.css'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
 import type { MessageKey } from '../../../shared/i18n'
+import { sectionsToShow } from '../lib/changelog-pure'
+import { CHANGELOG_PT } from './changelog-pt'
 
 interface Props {
   onClose: () => void
@@ -90,7 +92,8 @@ const CHANGELOG: Entry[] = [
           'A planner, sprint, MCP or servers list that cannot be read now says so, with the cause and a retry, and Argos never saves over a file it could not read. A damaged sprint file is skipped and named while the others load.',
           'Keyboard and screen readers: a navigation landmark, announced badges and toasts, cards and the file tree operable by keyboard, and motion reduced when the system asks.',
           'Terminals now work with screen readers: screen-reader mode turns on automatically when the system reports one running, and can be forced on or off in Settings > Appearance.',
-          'Tidier at small sizes: one 11 px label size, flat assistant tiles and window corners that follow the shape rules, untinted side-menu chips, shortcut problems shown beside their label, Usage tables that stack in a narrow window, and no stray horizontal scrollbar in Settings.'
+          'Tidier at small sizes: one 11 px label size, flat assistant tiles and window corners that follow the shape rules, untinted side-menu chips, shortcut problems shown beside their label, Usage tables that stack in a narrow window, and no stray horizontal scrollbar in Settings.',
+          'What’s new is in Portuguese when the app is, from this version on; older versions stay in English.'
         ]
       },
       {
@@ -1707,7 +1710,9 @@ const CHANGELOG: Entry[] = [
   },
 ]
 
-// The release notes themselves stay English; only the headings that recur in them are translated.
+// The headings that recur in the release notes. From 3.16.0 on, the version in progress is
+// translated in full in changelog-pt.ts (its headings included); older notes stay English
+// and keep these translated headings only.
 const SECTION_TITLES: Record<string, MessageKey> = {
   Fixes: 'settings.changelog.section.fixes',
   Features: 'settings.changelog.section.features',
@@ -1721,6 +1726,7 @@ const SECTION_TITLES: Record<string, MessageKey> = {
 
 export default function ChangelogModal({ onClose }: Props) {
   const t = useT()
+  const { language } = useLanguage()
   const dialogRef = useRef<HTMLDivElement>(null)
   useModalA11y(dialogRef, onClose)
 
@@ -1750,9 +1756,11 @@ export default function ChangelogModal({ onClose }: Props) {
                 <span className="cl-date">{entry.date}</span>
               </div>
 
-              {entry.sections.map((section) => (
-                <div key={section.title} className="cl-section">
-                  <div className="cl-section-title">{SECTION_TITLES[section.title] ? t(SECTION_TITLES[section.title]) : section.title}</div>
+              {sectionsToShow(entry, language, CHANGELOG_PT).map((section) => (
+                <div key={section.key} className="cl-section">
+                  <div className="cl-section-title">
+                    {section.title ?? (SECTION_TITLES[section.key] ? t(SECTION_TITLES[section.key]) : section.key)}
+                  </div>
                   <ul className="cl-list">
                     {section.items.map((item, i) => (
                       <li key={i} className="cl-item">{item}</li>
