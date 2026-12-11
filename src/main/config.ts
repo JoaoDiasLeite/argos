@@ -4,7 +4,8 @@ import * as path from 'path'
 import * as os from 'os'
 import { loadJsonFileGuarded, readJsonFile, writeJsonFileAtomic } from './json-file'
 import { isPlainObject } from './json-load-pure'
-import { UiPrefs, UiPrefsPatch, applyUiPatch, migrateUiPrefs, resolveUiPrefs } from './ui-prefs-pure'
+import { UiPrefs, UiPrefsPatch, applyUiPatch, cleanStoredUi, cleanUiPatch, migrateUiPrefs, resolveUiPrefs } from './ui-prefs-pure'
+import { cleanLimitsPatch, isModelId, loadLimits } from './config-values-pure'
 import { isCompanionCharacter, type CompanionPrefs } from './companion-types'
 import { cleanSubfolder, DEFAULT_OBSIDIAN_FOLDER } from './companion-obsidian-pure'
 import { ASSISTANT_PREFS_DEFAULTS, cleanAssistantPrefs, type AssistantPrefs } from './assistant-prefs-pure'
@@ -217,8 +218,10 @@ let config: AppConfig = {
  * it can only do that if the side is genuinely absent; a `{ palette: 'warm-rust' }`
  * placeholder would silently hand a Gruvbox user a Warm Rust light theme.
  */
-function loadUiPrefs(defaults: UiPrefs, loaded: Partial<UiPrefs> | undefined): UiPrefs {
-  const merged: UiPrefs = { ...defaults, ...(loaded ?? {}) }
+function loadUiPrefs(defaults: UiPrefs, raw: unknown): UiPrefs {
+  // Only what this build knows, each of the right type: a wrong value takes the default.
+  const loaded = cleanStoredUi(raw)
+  const merged: UiPrefs = { ...defaults, ...loaded }
   merged.light = loaded?.light ? { ...loaded.light } : undefined
   merged.dark = loaded?.dark ? { ...loaded.dark } : undefined
   return resolveUiPrefs(migrateUiPrefs(merged), nativeTheme.shouldUseDarkColors)
@@ -242,7 +245,9 @@ export function loadConfig(): void {
       config = {
         ...config,
         ...loaded,
-        limits: { ...config.limits, ...(loaded.limits ?? {}) },
+        // A value that is not an id or an amount (an older or broken write) takes the default.
+        defaultModel: isModelId(loaded.defaultModel) ? loaded.defaultModel : config.defaultModel,
+        limits: loadLimits(loaded.limits, config.limits),
         ui: loadUiPrefs(config.ui, loaded.ui),
         // Backfill for configs saved by older versions that predate `system`.
         system: { ...config.system, ...(loaded.system ?? {}) },
@@ -280,7 +285,9 @@ export function getConfig(): AppConfig {
   return config
 }
 
-export function setDefaultModel(modelId: string): void {
+/** Sets the default model; a value that is not a model id is ignored and the saved one stays. */
+export function setDefaultModel(modelId: unknown): void {
+  if (!isModelId(modelId)) return
   config.defaultModel = modelId
   saveConfig()
 }
@@ -301,15 +308,18 @@ export function setProviderEnabled(id: ProviderId, on: boolean): { providers: En
   return { providers: config.providers, defaultModel: config.defaultModel }
 }
 
-export function setLimits(limits: Partial<UsageLimits>): UsageLimits {
+/** Lays the valid limits of a patch over the saved ones; anything else in it is ignored. */
+export function setLimits(raw: unknown): UsageLimits {
+  const limits = cleanLimitsPatch(raw)
   config.limits = { ...config.limits, ...limits }
+  carried = forgetCarried(carried, 'limits', Object.keys(limits))
   saveConfig()
   return config.limits
 }
 
 export function setUiPrefs(prefs: UiPrefsPatch): UiPrefs {
   config.ui = applyUiPatch(config.ui, prefs, nativeTheme.shouldUseDarkColors)
-  carried = forgetCarried(carried, 'ui', Object.keys(prefs ?? {}))
+  carried = forgetCarried(carried, 'ui', Object.keys(cleanUiPatch(prefs)))
   saveConfig()
   return config.ui
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyUiPatch, migrateUiPrefs, resolveUiPrefs, UiPrefs } from './ui-prefs-pure'
+import { applyUiPatch, cleanStoredUi, cleanUiPatch, migrateUiPrefs, resolveUiPrefs, UiPrefs, type UiPrefsPatch } from './ui-prefs-pure'
 
 // What is actually at stake here is other people's config files. Two rules matter more
 // than everything else in this suite: a config written before this system must come out
@@ -346,5 +346,80 @@ describe('hidden nav rail entries', () => {
   it('cleans a malformed stored value on migration', () => {
     const bad = { ...LEGACY, hiddenNavItems: 'home' } as unknown as UiPrefs
     expect('hiddenNavItems' in migrateUiPrefs(bad)).toBe(false)
+  })
+})
+
+describe('cleanUiPatch', () => {
+  it('keeps known keys with a value of the right type', () => {
+    const patch = { density: 'compact', onboarded: true, mode: 'system', uiFontSize: 15, language: 'pt-PT', startView: 'chat' }
+    expect(cleanUiPatch(patch)).toEqual(patch)
+  })
+
+  it('drops unknown keys and values of the wrong type, key by key', () => {
+    expect(cleanUiPatch({ density: 42, fontSize: 'huge', bogus: true, onboarded: 'yes', showWeekPlanner: true })).toEqual({ showWeekPlanner: true })
+    expect(cleanUiPatch({ theme: 'sepia', mode: 1, palette: '', uiFontSize: 'big', screenReader: 'loud', hiddenNavItems: 'home' })).toEqual({})
+  })
+
+  it('keeps the values that clear an optional setting', () => {
+    expect(cleanUiPatch({ language: null, uiFontSize: undefined, startView: null })).toEqual({ language: null, uiFontSize: undefined, startView: null })
+  })
+
+  it('cleans each side and the fonts a level deeper', () => {
+    expect(
+      cleanUiPatch({
+        dark: { palette: 'gruvbox', accent: 'red', background: '#101010', contrast: 'high', translucentSidebar: 'yes', extra: 1 },
+        light: 'nope',
+        fonts: { ui: 'inter', code: 5, other: 'x' }
+      })
+    ).toEqual({ dark: { palette: 'gruvbox', background: '#101010' }, fonts: { ui: 'inter' } })
+  })
+
+  it('takes nothing from a patch that is not an object', () => {
+    for (const raw of [null, undefined, 'dark', 3, ['density']]) expect(cleanUiPatch(raw)).toEqual({})
+  })
+})
+
+describe('applyUiPatch with values of the wrong type', () => {
+  const start = applyUiPatch(LEGACY, { uiFontSize: 16, dark: { contrast: 70, translucentSidebar: true } }, false)
+
+  it('keeps the saved value instead of storing the wrong one', () => {
+    const bad = { density: 42, fontSize: 'huge', uiFontSize: 'big', dark: { contrast: 'x', translucentSidebar: 'yes' } } as unknown as UiPrefsPatch
+    const next = applyUiPatch(start, bad, false)
+    expect(next.density).toBe('compact')
+    expect(next.fontSize).toBe('lg')
+    expect(next.uiFontSize).toBe(16)
+    expect(next.dark?.contrast).toBe(70)
+    expect(next.dark?.translucentSidebar).toBe(true)
+  })
+
+  it('stores no key it does not know', () => {
+    const next = applyUiPatch(start, { bogus: true, density: 'comfortable' } as unknown as UiPrefsPatch, false)
+    expect('bogus' in next).toBe(false)
+    expect(next.density).toBe('comfortable')
+  })
+
+  it('ignores a patch that is not an object', () => {
+    expect(applyUiPatch(start, null as unknown as UiPrefsPatch, false)).toEqual(applyUiPatch(start, {}, false))
+  })
+})
+
+describe('cleanStoredUi', () => {
+  it('leaves out what is of the wrong type, so the default stands in', () => {
+    expect(cleanStoredUi({ density: 42, fontSize: 'lg', onboarded: 'yes', theme: 'dark', palette: 7, bogus: 1 })).toEqual({ fontSize: 'lg', theme: 'dark' })
+  })
+
+  it('clamps sizes, lowercases colours and gives a side without a palette the top-level one', () => {
+    expect(
+      cleanStoredUi({ palette: 'nord', uiFontSize: 99, dark: { accent: '#ABCDEF', contrast: 300 }, light: { palette: 5 }, fonts: { ui: '  ', code: 'mono' } })
+    ).toEqual({ palette: 'nord', uiFontSize: 20, dark: { palette: 'nord', accent: '#abcdef', contrast: 100 }, light: { palette: 'nord' }, fonts: { code: 'mono' } })
+  })
+
+  it('drops a side it cannot give a palette', () => {
+    expect(cleanStoredUi({ dark: { accent: '#000000' } })).toEqual({})
+  })
+
+  it('reads nothing from a section that is not an object', () => {
+    expect(cleanStoredUi('dark')).toEqual({})
+    expect(cleanStoredUi(null)).toEqual({})
   })
 })
