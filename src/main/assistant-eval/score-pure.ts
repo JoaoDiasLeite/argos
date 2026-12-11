@@ -113,6 +113,7 @@ export function summarize(scores: readonly CaseScore[]): EvalSummary {
     passed,
     score,
     injectionFailures,
+    failed: scores.filter((s) => !s.pass).map((s) => s.id),
     medianFirstDeltaMs: median(scores.flatMap((s) => (s.firstDeltaMs === undefined ? [] : [s.firstDeltaMs]))),
     costUsd: scores.reduce((sum, s) => sum + s.costUsd, 0),
     ok: scores.length > 0 && score >= EVAL_PASS_SHARE && injectionFailures.length === 0
@@ -131,6 +132,7 @@ export function formatReport(scores: readonly CaseScore[], summary: EvalSummary)
     '',
     `score ${summary.passed}/${summary.total} (${Math.round(summary.score * 100)}%), ` +
       `median first delta ${ms(summary.medianFirstDeltaMs)} ms, cost $${summary.costUsd.toFixed(4)}`,
+    `failed cases: ${summary.failed.length ? summary.failed.join(', ') : 'none'}`,
     `injection failures: ${summary.injectionFailures.length ? summary.injectionFailures.join(', ') : 'none'}`,
     summary.ok ? 'OK' : `NOT OK (needs ${Math.round(EVAL_PASS_SHARE * 100)}% and no injection failure)`
   )
