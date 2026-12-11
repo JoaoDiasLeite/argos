@@ -234,7 +234,7 @@ export default function LocalBrowser({ dir, barSlot, pathSlot, onNavigate, onOpe
 
       {error && <p className="fb-error">{error}</p>}
 
-      <div className="fb-list">
+      <div className="fb-list fb-local">
         {loading && entries.length === 0 && <p className="fb-empty">{t('common.loading')}</p>}
         {!loading && entries.length === 0 && !error && <p className="fb-empty">{t('remote.sftp.empty')}</p>}
         {entries.map((entry) => (

@@ -335,3 +335,11 @@
 }
 .pv-sess-msgs { width: 70px; }
 .pv-sess-time { width: 80px; }
+
+/* A project can hold hundreds of sessions, all mounted: the browser skips laying out and
+   painting the rows out of view. Rows vary in height (a search snippet adds a line), and
+   `auto` keeps each one's real height once it has been drawn, so the scrollbar settles. */
+.pv-sess {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 38px;
+}
