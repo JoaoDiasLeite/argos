@@ -27,6 +27,18 @@ let root: string
 let rbDir: string
 let ledger: OpsLedger
 
+/**
+ * Waits for `done` to hold, checking every few ms, and fails with `what` past a deadline
+ * under the test's own timeout, so a wait that never ends says what it was waiting for.
+ */
+async function until(done: () => boolean, what: string, ms = 4000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
 async function loadFixture(dir: string): Promise<LoadRunbookResult> {
   const scriptsDir = path.join(dir, 'scripts')
   const scriptHashes: Record<string, string> = {}
@@ -255,7 +267,7 @@ describe('ops bridge', () => {
     c.send({ id: 'b', token, kind: 'call', tool: 'run', args: { hostId: 'h1', cmd: 'systemctl status nginx' } })
     // A frame of a kind this bridge does not know is ignored, not a reason to hang up.
     c.send({ id: 'z', token, kind: 'progress' })
-    while (seen.length === 0) await new Promise((r) => setTimeout(r, 5))
+    await until(() => seen.length > 0, 'the call to reach the prompt')
     c.send({ id: 'a', token, kind: 'cancel' })
     expect(await c.next()).toMatchObject({ id: 'a', ok: true, result: { isError: true, text: expect.stringContaining('Cancelled') } })
     expect(await c.next()).toMatchObject({ id: 'b', ok: true, result: { isError: false } })
@@ -278,9 +290,9 @@ describe('ops bridge', () => {
     c.send({ id: 'p', token, kind: 'call', tool: 'propose_plan', args: { steps: ['restart'] } })
     await c.next()
     c.send({ id: 'a', token, kind: 'call', tool: 'run', args: { hostId: 'h1', cmd: 'systemctl restart nginx' } })
-    while (seen.length === 0) await new Promise((r) => setTimeout(r, 5))
+    await until(() => seen.length > 0, 'the call to reach the prompt')
     c.end()
-    while (!seen[0].aborted) await new Promise((r) => setTimeout(r, 5))
+    await until(() => seen[0].aborted, 'the call to be withdrawn')
     expect(fake.calls.filter((x) => x.kind === 'exec')).toEqual([])
     revokeToken(token)
   })
@@ -470,9 +482,9 @@ describe('ops relay', () => {
     // Request id 3 (initialize 1, propose_plan 2): never answered once cancelled.
     let answered = false
     void mcp.request('tools/call', { name: 'run', arguments: { hostId: 'h1', cmd: 'systemctl restart nginx', why: 'reload the config' } }).then(() => (answered = true))
-    while (seen.length === 0) await new Promise((r) => setTimeout(r, 5))
+    await until(() => seen.length > 0, 'the call to reach the prompt')
     stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 3, reason: 'Esc' } })}\n`)
-    while (!seen[0].aborted) await new Promise((r) => setTimeout(r, 5))
+    await until(() => seen[0].aborted, 'the call to be withdrawn')
 
     const next = await mcp.request('tools/call', { name: 'run', arguments: { hostId: 'h1', cmd: 'systemctl status nginx', why: 'check it' } })
     expect(next.result).toMatchObject({ isError: false })

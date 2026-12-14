@@ -93,7 +93,6 @@ function opsHostRefs(): { id: string; name: string; host: string }[] {
   return listHosts().map((h) => ({ id: h.id, name: h.name, host: h.host }))
 }
 
-/** `user@host:port` for the approval modal's header. */
 /** The operator named in each host's syslog line: the OS account running Argos. */
 export function opsOperator(): string {
   try {
@@ -103,6 +102,7 @@ export function opsOperator(): string {
   }
 }
 
+/** `user@host:port` for the approval modal's header. */
 function opsHostAddress(hostId: string): string {
   const h = listHosts().find((x) => x.id === hostId)
   return h ? `${h.username}@${h.host}:${h.port}` : hostId

@@ -191,7 +191,7 @@ export function useChatActions({
   )
 
   // The quick launcher and the tray: a terminal where the active chat runs, on its CLI and
-  // account. The overlay's old `quick` flag is ignored.
+  // account.
   const startOverlayPrompt = (payload: { prompt: string }) => {
     const prompt = payload.prompt.trim()
     if (!prompt) return
