@@ -3,7 +3,8 @@
  * search, archive, move, tags and labels), the matching of Codex and Antigravity chats to
  * their threads, and the global MCP servers. No state of its own.
  */
-import { ipcMain } from 'electron'
+import * as path from 'path'
+import { app, ipcMain } from 'electron'
 import { isProviderEnabled } from './config'
 import {
   getAllProjects,
@@ -44,6 +45,7 @@ import { listCodexThreads } from './codex-threads'
 import { listAgyThreads } from './agy-threads'
 import { pickThreadsForChats, titleForThread, type LinkableChat } from './codex-thread-link-pure'
 import { getPlanUsageForIpc } from './plan-usage'
+import { enableTranscriptIndex } from './transcript-index'
 import { stateLoadText } from './json-load-pure'
 
 export interface CcIpcDeps {
@@ -53,6 +55,10 @@ export interface CcIpcDeps {
 
 /** Registers the handlers; called once, from index.ts as it loads. */
 export function registerCcIpc(deps: CcIpcDeps): void {
+  // What the session lists learned about unchanged transcripts, kept across restarts. Read
+  // in the background: a listing that comes first simply reads its transcripts itself.
+  void enableTranscriptIndex(path.join(app.getPath('userData'), 'transcript-index.json'), app.getVersion())
+
   // ─── Claude Code data (real projects / sessions / usage, local + WSL) ──────────
 
   ipcMain.handle('cc:sources', () => listSources())

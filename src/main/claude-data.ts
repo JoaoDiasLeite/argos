@@ -40,6 +40,8 @@ import {
 } from './store'
 import { readJsonFile } from './json-file'
 import { StatCache } from './transcript-cache-pure'
+import { persistedStatCache } from './transcript-index'
+import { goneFrom } from './transcript-index-pure'
 import { ChatTail, chatTail } from './chat-status-pure'
 import { FileSearchResult, SearchDepth, SearchMemo, SearchRun, SearchRuns } from './search-cache-pure'
 import { getAccounts } from './accounts'
@@ -729,7 +731,9 @@ export async function getAllProjects(): Promise<CCProject[]> {
 }
 
 // What one transcript pass yields, kept per file so an unchanged transcript is not read
-// again each time a project is opened. Bounded; see StatCache.
+// again each time a project is opened, nor after a restart (see transcript-index.ts).
+// Bounded; see StatCache. Only what the list shows is kept: the titles, the opening line
+// cut to the preview's length, the tags, and counts and times.
 interface TranscriptMeta {
   title: string
   customTitle: string
@@ -740,7 +744,16 @@ interface TranscriptMeta {
   lastMessageAt: number
   tags: string[]
 }
-const transcriptMetaCache = new StatCache<TranscriptMeta>(3000)
+const transcriptMetaCache = persistedStatCache<TranscriptMeta>('claude-sessions', 3000, {
+  title: 'string',
+  customTitle: 'string',
+  preview: 'string',
+  model: 'string?',
+  messageCount: 'number',
+  createdAt: 'number',
+  lastMessageAt: 'number',
+  tags: 'string[]'
+})
 
 export async function listSessions(
   sourceId: string,
@@ -771,6 +784,9 @@ export async function listSessions(
   } catch {
     return []
   }
+  // The folder was just listed, so what the cache holds for files no longer in it can go.
+  const present = new Set(files.map((f) => path.join(dir, f)))
+  transcriptMetaCache.prune((f) => goneFrom(f, dir, present, path.sep))
   for (const file of files) {
     const sessionId = file.replace(/\.jsonl$/, '')
     const full = path.join(dir, file)
