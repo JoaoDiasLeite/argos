@@ -144,7 +144,8 @@ describe('runScript upload', () => {
     const ctl = new AbortController()
     const hooks = { uploaded: vi.fn(async () => undefined), removed: vi.fn(async () => undefined) }
     const running = backend.runScript('h1', 'check.sh', Buffer.from('x'), [], opts(ctl.signal), hooks)
-    await new Promise((r) => setTimeout(r, 10))
+    // Stopped once the upload is really stalled mid-write, however slow the machine is.
+    await vi.waitFor(() => expect(state.sftps[0]?.ops.some((o) => o.startsWith('write '))).toBe(true))
     ctl.abort()
     const r = await running
     expect(r).toMatchObject({ ok: false, error: 'aborted while uploading the script' })
