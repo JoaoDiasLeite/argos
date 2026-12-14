@@ -7,7 +7,7 @@ import { useLabs } from '../hooks/useLabs'
 import { operatorTerminalId, runOnServerHostId } from './ops/run-on-server-pure'
 import OpsHandoverDialog from '../components/OpsHandoverDialog'
 import { useOpsEvents } from '../hooks/useOpsEvents'
-import { foldOpsEvents, splitRuns, touchedHosts, type OpsRun } from '../lib/ops-timeline'
+import { foldOpsEvents, splitRuns, touchedHosts, unreachableNotices, type OpsRun } from '../lib/ops-timeline'
 import { opsTerminalIdFor, type OpsTerminalProvider, type OpsTerminalSessionResult } from '../lib/ops-terminal'
 import { reattachesLiveRun } from '../lib/ops-running'
 import { interventionLabel, type OpsLabelInfo } from '../lib/intervention-label'
@@ -73,6 +73,56 @@ const clock = (iso: string | undefined, locale: string | undefined): string => {
   if (!iso) return ''
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+}
+
+type Recheck = 'checking' | 'ok' | 'down'
+
+/**
+ * A server the run lost mid-intervention, said to the operator where they work (the model
+ * is told in the call's result, and an OS notification goes out as it happens): what
+ * dropped, the command whose outcome is unknown when it could change the server, and a
+ * check of the connection on request. It goes once a later call reaches the server again.
+ */
+function UnreachableNotice({
+  notice,
+  onReachable
+}: {
+  notice: { hostId: string; host: string; at: string; interrupted?: string }
+  onReachable: (hostId: string, ok: boolean) => void
+}) {
+  const t = useT()
+  const [check, setCheck] = useState<Recheck | null>(null)
+  // A new drop of the same server starts from no check.
+  useEffect(() => setCheck(null), [notice.hostId, notice.at])
+  const recheck = (): void => {
+    setCheck('checking')
+    window.electronAPI
+      .sshTest(notice.hostId, true)
+      .then((r) => r.ok)
+      .catch(() => false)
+      .then((ok) => {
+        setCheck(ok ? 'ok' : 'down')
+        onReachable(notice.hostId, ok)
+      })
+  }
+  return (
+    <div className="ops-ws-down" role="alert">
+      <div className="ops-ws-down-text">
+        <strong>{t('ops.workspace.unreachable.title', { host: notice.host })}</strong>
+        <span>{t('ops.workspace.unreachable.body')}</span>
+        {notice.interrupted && (
+          <span>
+            {t('ops.workspace.unreachable.unknown', { what: notice.interrupted })}
+          </span>
+        )}
+        {check === 'down' && <span>{t('ops.workspace.unreachable.stillDown')}</span>}
+        {check === 'ok' && <span>{t('ops.workspace.unreachable.back', { host: notice.host })}</span>}
+      </div>
+      <button type="button" className="ops-ws-btn" disabled={check === 'checking'} onClick={recheck}>
+        {check === 'checking' ? t('ops.workspace.unreachable.checking') : t('ops.workspace.unreachable.check')}
+      </button>
+    </div>
+  )
 }
 
 /** A ticking clock while `on`, for the header's elapsed time. */
@@ -382,6 +432,19 @@ export default function OpsWorkspace({
     [events, launch?.runId]
   )
 
+  const downNotices = useMemo(() => (current ? unreachableNotices(current) : []), [current])
+  // The locked server's dot follows what the run found, not only the probe at mount.
+  const downKey = downNotices.map((n) => `${n.hostId}@${n.at}`).join('\n')
+  useEffect(() => {
+    if (lockedHostId && downKey.split('\n').some((k) => k.startsWith(`${lockedHostId}@`))) setHostDot('error')
+  }, [downKey, lockedHostId])
+  const onRecheck = useCallback(
+    (hostId: string, ok: boolean) => {
+      if (hostId === lockedHostId) setHostDot(ok ? 'ok' : 'error')
+    },
+    [lockedHostId]
+  )
+
   // The last run of this terminal, which Retomar continues: the launch's, else the newest seen.
   const lastRunId = launch?.runId ?? current?.runId ?? earlier[0]?.runId
 
@@ -537,6 +600,10 @@ export default function OpsWorkspace({
           </svg>
         </button>
       </div>
+
+      {downNotices.map((n) => (
+        <UnreachableNotice key={n.hostId} notice={n} onReachable={onRecheck} />
+      ))}
 
       <div className="ops-ws-body">
         <div className="ops-ws-main">

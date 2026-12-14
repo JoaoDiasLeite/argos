@@ -350,6 +350,16 @@ export type OpsAuditEvent =
       reason: string
     }
   | {
+      /** A call lost its connection to the host (`host.unreachable`, with the call whose
+       *  outcome is now unknown), or a later call reached it again (`host.reachable`).
+       *  Once per change: a host already down is not logged down again. */
+      kind: 'host.unreachable' | 'host.reachable'
+      runId: string
+      hostId: string
+      host: string
+      callId?: string
+    }
+  | {
       /** A diagnosis handed over to a runbook intervention, logged in the diagnosis's run
        *  just before it ends. The intervention's run.start names this run as parentRunId. */
       kind: 'run.handover'

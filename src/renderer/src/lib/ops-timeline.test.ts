@@ -10,7 +10,8 @@ import {
   rowTone,
   runCounts,
   splitRuns,
-  touchedHosts
+  touchedHosts,
+  unreachableNotices
 } from './ops-timeline'
 import type { OpsLiveEvent } from '../types'
 import { makeT } from '../../../shared/i18n'
@@ -245,6 +246,31 @@ describe('intervention fields and host answers', () => {
       expect.objectContaining({ hostId: 'h3', answer: 'denied', beforeCall: 1 })
     ])
     expect(touchedHosts(run)).toEqual(['db1', 'web1'])
+  })
+
+  it('keeps a host that stopped answering until a later call reaches it', () => {
+    const down = ev({ kind: 'host.unreachable', hostId: 'h1', host: 'web1', callId: 'c1' })
+    const lost = foldOpsEvents([start, decided('c1', 'allow'), down, ev({ kind: 'host.unreachable', hostId: 'h2', host: 'db1' })])[0]
+    expect(lost.unreachable).toEqual([
+      { hostId: 'h1', host: 'web1', callId: 'c1', at: down.line.at },
+      expect.objectContaining({ hostId: 'h2', host: 'db1' })
+    ])
+    const back = foldOpsEvents([start, down, ev({ kind: 'host.reachable', hostId: 'h1', host: 'web1', callId: 'c2' })])[0]
+    expect(back.unreachable).toBeUndefined()
+  })
+
+  it('names the cut-off command only when it could change the server', () => {
+    const run = foldOpsEvents([
+      start,
+      decided('c1', 'allow'),
+      decided('c2', 'allow', { hostId: 'h2', host: 'db1', class: 'mutate', argv: ['systemctl', 'restart', 'postgresql'] }),
+      ev({ kind: 'host.unreachable', hostId: 'h1', host: 'web1', callId: 'c1' }),
+      ev({ kind: 'host.unreachable', hostId: 'h2', host: 'db1', callId: 'c2' })
+    ])[0]
+    expect(unreachableNotices(run)).toEqual([
+      { hostId: 'h1', host: 'web1', at: expect.any(String) },
+      { hostId: 'h2', host: 'db1', at: expect.any(String), interrupted: 'systemctl restart postgresql' }
+    ])
   })
 
   it('marks asked calls and stamps the decision time', () => {

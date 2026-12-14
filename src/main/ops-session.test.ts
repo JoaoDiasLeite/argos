@@ -1836,11 +1836,31 @@ describe('a server that becomes unreachable mid-run', () => {
     expect(told).toEqual(['web-01', 'web-01'])
   })
 
+  it('logs the lost connection with the call whose outcome is unknown, and when it answers again', async () => {
+    let down = true
+    const { call } = await start({
+      exec: () => (down ? { ok: false, exitCode: null, stdout: '', stderr: '', error: 'connection closed before the command finished' } : { stdout: 'ok' })
+    })
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    down = false
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
+    const all = await lines()
+    const finished = all.filter((l) => l.event.kind === 'call.finished').map((l) => (l.event as { callId: string }).callId)
+    const marks = all.filter((l) => l.event.kind === 'host.unreachable' || l.event.kind === 'host.reachable').map((l) => l.event)
+    expect(marks).toEqual([
+      { kind: 'host.unreachable', runId: 'run-1', hostId: 'h1', host: 'web-01', callId: finished[0] },
+      { kind: 'host.reachable', runId: 'run-1', hostId: 'h1', host: 'web-01', callId: finished[2] }
+    ])
+  })
+
   it('a command that fails on its own is not a connection failure', async () => {
     const told: string[] = []
     const { call } = await start({ exec: () => ({ exitCode: 1, stderr: 'No such file or directory' }) }, undefined, { onHostUnreachable: (h) => told.push(h) })
     await call('run', { hostId: 'h1', cmd: 'systemctl status nginx' })
     expect(told).toEqual([])
+    expect((await lines()).some((l) => l.event.kind === 'host.unreachable')).toBe(false)
   })
 })
 
