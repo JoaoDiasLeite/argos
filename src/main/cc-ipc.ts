@@ -44,6 +44,7 @@ import { listCodexThreads } from './codex-threads'
 import { listAgyThreads } from './agy-threads'
 import { pickThreadsForChats, titleForThread, type LinkableChat } from './codex-thread-link-pure'
 import { getPlanUsageForIpc } from './plan-usage'
+import { stateLoadText } from './json-load-pure'
 
 export interface CcIpcDeps {
   /** Folders a run is working in right now: a project move refuses while one is. */
@@ -239,15 +240,25 @@ export function registerCcIpc(deps: CcIpcDeps): void {
 
   // ─── MCP ────────────────────────────────────────────────────────────────────
 
-  ipcMain.handle('mcp:list', () => listMcpServers())
+  // ~/.claude.json that is there but could not be read refuses the list and every change;
+  // the window shows why in the operator's language.
+  const claudeJsonText = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run()
+    } catch (e) {
+      const said = stateLoadText(e, t, { damaged: 'main.load.claudeJson.damaged', unreadable: 'main.load.claudeJson.unreadable' }, { file: '~/.claude.json' })
+      throw said === null ? e : new Error(said)
+    }
+  }
+  ipcMain.handle('mcp:list', () => claudeJsonText(() => listMcpServers()))
   // Written into the user's ~/.claude.json, which every CLI reads: a name that is not an
   // ordinary key, or settings that are not an object, are refused before the file is read.
   ipcMain.handle('mcp:upsert', (_, name: unknown, cfg: unknown) => {
     if (!isMcpServerName(name) || !isMcpServerConfig(cfg)) throw new Error(t('main.ipc.mcp.invalidServer'))
-    return upsertGlobalMcpServer(name, cfg)
+    return claudeJsonText(() => upsertGlobalMcpServer(name, cfg))
   })
   ipcMain.handle('mcp:remove', (_, name: unknown) => {
     if (!isMcpServerName(name)) throw new Error(t('main.ipc.mcp.invalidServer'))
-    return removeGlobalMcpServer(name)
+    return claudeJsonText(() => removeGlobalMcpServer(name))
   })
 }

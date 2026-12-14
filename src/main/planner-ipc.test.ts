@@ -69,7 +69,7 @@ vi.mock('./wsl', () => ({
 
 import { from, invoke, windows } from './test-support/ipc-harness'
 import { REFUSED_MESSAGE } from './window-trust-pure'
-import { loadConfig } from './config'
+import { loadConfig, setUiPrefs } from './config'
 import { registerPlannerIpc } from './planner-ipc'
 
 const WEEK = '2026-12-07'
@@ -114,6 +114,23 @@ describe('the week', () => {
     expect(fs.readdirSync(plannerDir)).toEqual([`${WEEK}.json`])
     const read = (await invoke('planner:get', WEEK)) as { tasks: { title: string }[] }
     expect(read.tasks.map((t) => t.title)).toEqual(['Write the report'])
+  })
+
+  it("says why a damaged week could not be read, in the operator's language, and leaves it on disk", async () => {
+    const damaged = path.join(plannerDir, '2026-11-30.json')
+    fs.mkdirSync(plannerDir, { recursive: true })
+    fs.writeFileSync(damaged, '{ not json')
+    setUiPrefs({ language: 'pt-PT' })
+    try {
+      await expect(invoke('planner:get', '2026-11-30')).rejects.toThrow(
+        'O plano da semana de 2026-11-30 está danificado e não foi possível lê-lo'
+      )
+      expect(fs.readFileSync(damaged, 'utf8')).toBe('{ not json')
+    } finally {
+      setUiPrefs({ language: 'en' })
+      // The folder goes back to the one saved week the other tests count on.
+      for (const f of fs.readdirSync(plannerDir)) if (f.startsWith('2026-11-30.json')) fs.rmSync(path.join(plannerDir, f))
+    }
   })
 
   it('tells the companion when a sprint is saved or deleted', async () => {

@@ -179,6 +179,12 @@ export default {
   'sftp.invalidRemotePath': 'Invalid remote path',
   'sftp.invalidLocalPaths': 'Invalid local files',
   'sftp.fileNotFound': 'File not found',
+  'sftp.statFailed': 'Could not read the file on the server',
+  // A state file that is there but could not be used; the system's error code follows.
+  'load.week.damaged': 'The plan for the week of {week} is damaged and could not be read',
+  'load.week.unreadable': 'The plan for the week of {week} could not be read',
+  'load.claudeJson.damaged': "Claude Code's settings file {file} is damaged and could not be read",
+  'load.claudeJson.unreadable': "Claude Code's settings file {file} could not be read",
   'sftp.dirMayNotBeEmpty': '{error} (directory may not be empty)',
   'sftp.dialog.save': 'Save file',
   'sftp.dialog.upload': 'Upload files',

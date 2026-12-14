@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { classifyJsonRead, isPlainObject, resolveStateLoad, staleCorruptCopies } from './json-load-pure'
+import { classifyJsonRead, isPlainObject, resolveStateLoad, staleCorruptCopies, stateLoadText } from './json-load-pure'
+import { makeT } from '../shared/i18n'
 import { isStrictlyInside } from './path-contain-pure'
 
 const errno = (code: string): Error => Object.assign(new Error(code), { code })
@@ -81,5 +82,38 @@ describe('resolveStateLoad', () => {
   it('a locked file throws with its code', () => {
     const error = Object.assign(new Error('busy'), { code: 'EBUSY' })
     expect(() => resolveStateLoad({ kind: 'unreadable', error }, () => 0, (v: number) => v, 'The week')).toThrow('could not be read (EBUSY)')
+  })
+})
+
+describe('stateLoadText', () => {
+  const keys = { damaged: 'main.load.week.damaged', unreadable: 'main.load.week.unreadable' } as const
+  const thrown = (load: Parameters<typeof resolveStateLoad>[0]): unknown => {
+    try {
+      resolveStateLoad(load, () => 0, () => 0, 'The week')
+    } catch (e) {
+      return e
+    }
+    return null
+  }
+
+  it('words a damaged file in the language it is given', () => {
+    const e = thrown({ kind: 'corrupt' })
+    expect(stateLoadText(e, makeT('pt-PT'), keys, { week: '2026-12-07' })).toBe(
+      'O plano da semana de 2026-12-07 está danificado e não foi possível lê-lo'
+    )
+    expect(stateLoadText(e, makeT('en'), keys, { week: '2026-12-07' })).toBe(
+      'The plan for the week of 2026-12-07 is damaged and could not be read'
+    )
+  })
+
+  it("keeps the system's error code of a locked file", () => {
+    const e = thrown({ kind: 'unreadable', error: Object.assign(new Error('busy'), { code: 'EBUSY' }) })
+    expect(stateLoadText(e, makeT('pt-PT'), keys, { week: '2026-12-07' })).toBe(
+      'Não foi possível ler o plano da semana de 2026-12-07 (EBUSY)'
+    )
+  })
+
+  it('leaves any other error alone', () => {
+    expect(stateLoadText(new Error('something else'), makeT('pt-PT'), keys)).toBeNull()
   })
 })
