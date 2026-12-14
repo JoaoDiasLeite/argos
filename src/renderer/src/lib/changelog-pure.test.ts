@@ -144,7 +144,8 @@ describe('the pt-PT changelog', () => {
 
   it('reads the changelog from the modal', () => {
     expect(changelog.length).toBeGreaterThan(10)
-    expect(changelog[0].sections.length).toBeGreaterThan(0)
+    // A version that was only just opened has no sections yet.
+    expect(changelog.slice(0, 2).some((entry) => entry.sections.length > 0)).toBe(true)
   })
 
   it('translates the newest version in full, item for item', () => {
