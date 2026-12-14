@@ -5,7 +5,8 @@
  * terminal ops sessions; index.ts's quit guard and the terminal handlers read those through
  * the functions exported here. The prompts a run asks come in through registerOpsIpc.
  */
-import { app, ipcMain, clipboard, shell } from 'electron'
+import { app, ipcMain, shell } from 'electron'
+import { writeClipboardText } from './clipboard-read'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -603,7 +604,7 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     if (!r.proposal) return { ok: false, error: t('main.ipc.ops.nothingToPropose') }
     // The issue is in English like the rest of its body, whatever the UI language.
     const { url, viaClipboard } = issueUrl(r.proposal, 'The proposal was too long for the link: Argos copied it to the clipboard, paste it here.')
-    if (viaClipboard) clipboard.writeText(r.proposal.body)
+    if (viaClipboard) await writeClipboardText(r.proposal.body)
     await shell.openExternal(url)
     return { ok: true, viaClipboard }
   })

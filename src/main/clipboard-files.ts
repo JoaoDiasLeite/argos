@@ -1,4 +1,5 @@
-import { clipboard } from 'electron'
+import { readClipboardBytes } from './clipboard-read'
+import { firstFileNameW, osClipboardFormat, pathsFromUriList } from './clipboard-read-pure'
 import { execFile } from 'child_process'
 import { powershellExe } from './local-exe'
 
@@ -7,18 +8,24 @@ const TIMEOUT_MS = 5000
 /**
  * The files on the clipboard — what Explorer's Copy leaves there — or an empty list.
  *
- * Electron has no reader for a file list. What it can read is `FileNameW`, the shell's
- * single-name format, which Explorer sets alongside the real list but which only ever
- * carries the first file. So it serves as the cheap "are there files at all?" check —
- * a paste with none must not pay for a spawn — and the whole list then comes from
- * .NET's `GetFileDropList` through PowerShell. Should that fail, the one name we
- * already have is still better than pasting nothing.
+ * The clipboard offers the list as `text/uri-list`, one `file:` URI a line, and that
+ * is read first. Should it be missing while files are there, the older way still
+ * applies: `FileNameW`, the shell's single-name format, which Explorer sets alongside
+ * the real list but which only ever carries the first file, serves as the cheap "are
+ * there files at all?" check — a paste with none must not pay for a spawn — and the
+ * whole list then comes from .NET's `GetFileDropList` through PowerShell. Should that
+ * fail too, the one name we already have is still better than pasting nothing.
  *
  * Windows only: elsewhere the formats differ, and no terminal here has asked for them.
  */
 export async function readClipboardFiles(): Promise<string[]> {
   if (process.platform !== 'win32') return []
-  const first = clipboard.readBuffer('FileNameW').toString('ucs2').replace(/\0+$/, '').split('\0')[0]
+  const listed = await readClipboardBytes('text/uri-list')
+  const fromList = listed ? pathsFromUriList(listed.toString('utf8')) : []
+  if (fromList.length) return fromList
+
+  const name = await readClipboardBytes(osClipboardFormat('FileNameW'))
+  const first = name ? firstFileNameW(name) : ''
   if (!first) return []
 
   const script =

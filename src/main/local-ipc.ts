@@ -2,7 +2,7 @@
  * What the renderer asks of this computer: WSL distros, the sidebar's project names, git,
  * the local file browser and the clipboard. No state of its own.
  */
-import { clipboard, dialog, ipcMain } from 'electron'
+import { dialog, ipcMain } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -10,6 +10,7 @@ import { listDistros, testDistro, testDistroClaude, wslHistory, wslHome, listWsl
 import { getHiddenDistros, setDistroHidden, getProjectNames, setProjectName } from './store'
 import { getStatus, getRepoName, getFileDiff } from './git'
 import { readClipboardFiles } from './clipboard-files'
+import { readClipboardPng, readClipboardText, writeClipboardText } from './clipboard-read'
 import { readTextFile, fsWriteFile, fsMkdir, fsRename, fsDelete } from './local-fs'
 import { posixToWslUnc } from './local-fs-pure'
 import { getMainWindow } from './main-window'
@@ -81,11 +82,11 @@ export function registerLocalIpc(): void {
    * carry no text of their own, so without this such a paste did nothing at all.
    */
   ipcMain.handle('clipboard:read', async () => {
-    const image = clipboard.readImage()
-    if (!image.isEmpty()) {
-      return { image: { mediaType: 'image/png', data: image.toPNG().toString('base64') } }
+    const png = await readClipboardPng()
+    if (png) {
+      return { image: { mediaType: 'image/png', data: png.toString('base64') } }
     }
-    const text = clipboard.readText()
+    const text = await readClipboardText()
     if (text) return { text }
     const files = await readClipboardFiles()
     return files.length ? { text, files } : { text }
@@ -97,8 +98,8 @@ export function registerLocalIpc(): void {
    * renderer's own `navigator.clipboard.writeText` wants a user gesture, and a sequence
    * arriving from the pty is not one.
    */
-  ipcMain.handle('clipboard:write', (_e, text: string) => {
-    clipboard.writeText(text)
+  ipcMain.handle('clipboard:write', async (_e, text: string) => {
+    await writeClipboardText(text)
   })
 
   /**
@@ -122,8 +123,8 @@ export function registerLocalIpc(): void {
     'clipboard:image-to-file',
     async (_, wslDistro?: string, remoteHostId?: string) => {
       if (remoteHostId) return { ok: false as const, error: 'remote' as const }
-      const image = clipboard.readImage()
-      if (image.isEmpty()) return { ok: false as const, error: 'no-image' as const }
+      const png = await readClipboardPng()
+      if (!png) return { ok: false as const, error: 'no-image' as const }
       const name = `argos-paste-${Date.now()}.png`
       try {
         if (wslDistro) {
@@ -132,11 +133,11 @@ export function registerLocalIpc(): void {
           // so the distro never interpolated — and `\t` as a tab. The write failed
           // every time, and the failure looked exactly like "no image on the clipboard".
           const posix = `/tmp/${name}`
-          await fs.promises.writeFile(posixToWslUnc(wslDistro, posix, wslShareRoot(wslDistro)), image.toPNG())
+          await fs.promises.writeFile(posixToWslUnc(wslDistro, posix, wslShareRoot(wslDistro)), png)
           return { ok: true as const, path: posix }
         }
         const full = path.join(os.tmpdir(), name)
-        await fs.promises.writeFile(full, image.toPNG())
+        await fs.promises.writeFile(full, png)
         return { ok: true as const, path: full }
       } catch (e) {
         return { ok: false as const, error: 'failed' as const, message: (e as Error).message }
