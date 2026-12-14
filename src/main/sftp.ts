@@ -21,7 +21,7 @@ import {
   withSessionSecrets,
   type SessionSecrets
 } from './connect-auth-pure'
-import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
+import { isLocalPathList, isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
 import { ConnectionHolds, REMOTE_SESSION_HOLD } from './ssh-holds-pure'
 import {
   atomicWrite,
@@ -733,6 +733,7 @@ export async function sftpUpload(
   localPaths?: string[]
 ): Promise<{ ok: boolean; uploaded?: string[]; error?: string }> {
   if (!isSafeRemotePath(remoteDir)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
+  if (!isLocalPathList(localPaths)) return { ok: false, error: t('main.sftp.invalidLocalPaths') }
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
 

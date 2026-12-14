@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
+import { isLocalPathList, isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
 
 type R = { ok: true; value: string } | { ok: false; error: string }
 
@@ -190,5 +190,18 @@ describe('parseHistoryLines', () => {
 
   it('returns an empty array for empty input', () => {
     expect(parseHistoryLines('')).toEqual([])
+  })
+})
+
+describe('isLocalPathList', () => {
+  it('takes no list (main asks) or a list of paths', () => {
+    expect(isLocalPathList(undefined)).toBe(true)
+    expect(isLocalPathList(null)).toBe(true)
+    expect(isLocalPathList([])).toBe(true)
+    expect(isLocalPathList(['C:\\Users\\me\\a.txt', '/home/me/b.txt'])).toBe(true)
+  })
+
+  it('refuses anything else', () => {
+    for (const v of ['a.txt', [''], [1], [{ path: 'a' }], { 0: 'a' }]) expect(isLocalPathList(v)).toBe(false)
   })
 })

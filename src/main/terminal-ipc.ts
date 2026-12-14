@@ -5,7 +5,7 @@
  * needs from its ops session, the companion and the chat records comes in through
  * registerTerminalIpc; the secret-hint sink is set there too.
  */
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import * as path from 'path'
 import {
   busyTerminals,
@@ -28,6 +28,8 @@ import { readJsonFile } from './json-file'
 import { isLabsOn } from './labs'
 import { labsActionAllowed } from './labs-pure'
 import type { endTerminalOps, liveOpsFor } from './ops-ipc'
+import { opsLaunchFromWindow } from './terminal-ops-pure'
+import { t } from './i18n'
 import { flagAttention, getMainWindow, send, updateRunIndicators } from './main-window'
 
 export interface TerminalIpcDeps {
@@ -159,12 +161,16 @@ export function registerTerminalIpc(d: TerminalIpcDeps): void {
       // renderer controls the ordering itself and can replay history before any live chunk.
       // A resumed ops intervention's create-step fallback message is main's own, from the
       // terminal's ops session, never the renderer's (see TerminalOpsSession).
+      // The window only relays what ops:terminal-session answered: a config main did not
+      // write for this terminal is refused, and of the env only the ops names reach the pty.
+      const relayed = opts?.ops !== undefined ? opsLaunchFromWindow(opts.ops, id, path.join(app.getPath('userData'), 'ops-mcp')) : undefined
+      if (relayed === null) return { ok: false, error: t('main.terminal.invalidOpsLaunch') }
       const live = opts?.ops ? deps.liveOpsFor(id) : undefined
       const fallback =
         live && !live.ctx.ended && live.resumeSessionId && live.resumeSessionId === opts.resumeSessionId ? live.resumeFallbackPrompt : undefined
       // Whether the CLI also gets the base intervention's folder is main's own too: it comes
       // from the live ops session, whatever the renderer sent.
-      const ops = opts?.ops ? { env: opts.ops.env, mcpConfigPath: opts.ops.mcpConfigPath, onBase: !!(live && !live.ctx.ended && live.onBase) } : undefined
+      const ops = relayed ? { env: relayed.env, mcpConfigPath: relayed.mcpConfigPath, onBase: !!(live && !live.ctx.ended && live.onBase) } : undefined
       const r = await createTerminal(
         id,
         { ...opts, ...(ops ? { ops } : {}), resumeFallbackPrompt: fallback },

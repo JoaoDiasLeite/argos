@@ -140,6 +140,7 @@ const main: Record<keyof typeof en, string> = {
   'ipc.ai.noForgeMcp':
     'Não foi encontrado nenhum servidor MCP do GitLab ou do GitHub (verificados local e WSL). Configura um na CLI e tenta novamente.',
   'ipc.ai.wslBackfillFailed': 'A execução de preenchimento no WSL falhou.',
+  'ipc.mcp.invalidServer': 'O nome ou a configuração deste servidor MCP não são válidos.',
   'ipc.ai.forgeText.movedToClaude':
     'Isto correu no Claude Code e não no {provider}: lê texto escrito por outras pessoas no GitLab ou no GitHub, e o {provider} não pode ser limitado a só ler.',
   'ipc.ai.forgeText.noClaude':
@@ -175,6 +176,7 @@ const main: Record<keyof typeof en, string> = {
   'files.noHomeDir': 'Não foi possível determinar a pasta pessoal',
 
   'sftp.invalidRemotePath': 'Caminho remoto inválido',
+  'sftp.invalidLocalPaths': 'Ficheiros locais inválidos',
   'sftp.fileNotFound': 'Ficheiro não encontrado',
   'sftp.dirMayNotBeEmpty': '{error} (a pasta pode não estar vazia)',
   'sftp.dialog.save': 'Guardar ficheiro',
