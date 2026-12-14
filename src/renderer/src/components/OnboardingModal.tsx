@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { AuthStatus, AuthMode } from '../types'
 import { useModalA11y } from '../hooks/useModalA11y'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
+import { isLanguage, LANGUAGES } from '../../../shared/i18n'
+import { modLabel } from '../lib/shortcuts'
 import ArgosMark from './ArgosMark'
+import Select from './Select'
 import './OnboardingModal.css'
 
 interface Props {
@@ -11,6 +14,7 @@ interface Props {
 
 export default function OnboardingModal({ onFinish }: Props) {
   const t = useT()
+  const { language } = useLanguage()
   const [step, setStep] = useState(0)
   const [auth, setAuth] = useState<AuthStatus | null>(null)
   const [key, setKey] = useState('')
@@ -76,11 +80,47 @@ export default function OnboardingModal({ onFinish }: Props) {
             <h2 id="onboarding-modal-title">{t('onboarding.welcome.title')}</h2>
             <p>{t('onboarding.welcome.body')}</p>
             <p>{t('onboarding.welcome.more')}</p>
+            {/* First, so everything after it is read in the chosen language. Main sends the
+                new prefs to every window, this one included, so the text follows at once. */}
+            <label className="ob-lang">
+              <span>{t('settings.general.language.label')}</span>
+              <Select
+                value={language}
+                onChange={(e) => {
+                  if (isLanguage(e.target.value)) void window.electronAPI.setUiPrefs({ language: e.target.value })
+                }}
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.id} value={l.id} lang={l.id}>
+                    {l.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
             <button className="btn-primary" onClick={() => setStep(1)}>{t('onboarding.welcome.getStarted')}</button>
           </div>
         )}
 
+        {/* What a newcomer would not find alone: where interventions start, where runbooks
+            come from, and the switch for session notifications. Pointers only: nothing here
+            writes a setting. */}
         {step === 1 && (
+          <div className="ob-step">
+            <h3 id="onboarding-modal-title">{t('onboarding.tour.title')}</h3>
+            <ul className="ob-tour">
+              <li>{t('onboarding.tour.interventions')}</li>
+              <li>{t('onboarding.tour.runbooks')}</li>
+              <li>{t('onboarding.tour.notifications')}</li>
+              <li>{t('onboarding.tour.shortcuts', { keys: modLabel('/') })}</li>
+            </ul>
+            <div className="ob-actions">
+              <div className="ob-spacer" />
+              <button className="btn-primary" onClick={() => setStep(2)}>{t('onboarding.tour.continue')}</button>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
           <div className="ob-step">
             <h3 id="onboarding-modal-title">{t('onboarding.connect.title')}</h3>
             <div className={`ob-detect ${detected ? 'ok' : 'warn'}`}>
