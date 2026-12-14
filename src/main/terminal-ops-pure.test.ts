@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import * as os from 'os'
+import * as path from 'path'
 import {
   agyEnsured,
   agyLaunch,
@@ -12,6 +14,7 @@ import {
   initialPromptArg,
   initialPromptValue,
   isOpsLaunch,
+  opsLaunchFromWindow,
   nativeArgProblem,
   OPS_LOCAL_ONLY_ERROR,
   OPS_NO_ANTIGRAVITY_ERROR,
@@ -569,5 +572,33 @@ describe('safeResumeId', () => {
 
   it('refuses anything that is not a short run of letters, digits and dashes', () => {
     for (const v of ['', 'a b', 'a;b', 'a'.repeat(129), 42, null, undefined]) expect(safeResumeId(v)).toBeNull()
+  })
+})
+
+describe('opsLaunchFromWindow', () => {
+  const root = path.join(os.tmpdir(), 'argos-user', 'ops-mcp')
+  const config = path.join(root, 't1', 'run-1', 'claude.json')
+  const env = { ARGOS_OPS_PIPE: 'pipe', ARGOS_OPS_TOKEN: 'tok', MCP_TOOL_TIMEOUT: '1800000' }
+
+  it('lets through a launch whose config main wrote for this terminal', () => {
+    expect(opsLaunchFromWindow({ env, mcpConfigPath: config }, 't1', root)).toEqual({ env, mcpConfigPath: config })
+    expect(opsLaunchFromWindow({ env, mcpConfigPath: config, onBase: true }, 't1', root)).toEqual({ env, mcpConfigPath: config, onBase: true })
+  })
+
+  it('hands the CLI only the names an ops session gives out', () => {
+    const r = opsLaunchFromWindow({ env: { ...env, SOMETHING_ELSE: 'x' }, mcpConfigPath: config }, 't1', root)
+    expect(r?.env).toEqual(env)
+  })
+
+  it('refuses a config main did not write for this terminal', () => {
+    expect(opsLaunchFromWindow({ env, mcpConfigPath: path.join(root, 't2', 'run-1', 'claude.json') }, 't1', root)).toBeNull()
+    expect(opsLaunchFromWindow({ env, mcpConfigPath: path.join(root, 't1', '..', 't2', 'claude.json') }, 't1', root)).toBeNull()
+    expect(opsLaunchFromWindow({ env, mcpConfigPath: path.join(os.tmpdir(), 'elsewhere.json') }, 't1', root)).toBeNull()
+    expect(opsLaunchFromWindow({ env, mcpConfigPath: 'claude.json' }, 't1', root)).toBeNull()
+  })
+
+  it('refuses what is not a launch at all', () => {
+    expect(opsLaunchFromWindow({ env: { A: 1 }, mcpConfigPath: config }, 't1', root)).toBeNull()
+    expect(opsLaunchFromWindow(null, 't1', root)).toBeNull()
   })
 })

@@ -36,6 +36,8 @@ import {
   setLabelColor
 } from './labels'
 import { listMcpServers, upsertGlobalMcpServer, removeGlobalMcpServer } from './mcp'
+import { isMcpServerConfig, isMcpServerName } from './mcp-args-pure'
+import { t } from './i18n'
 import { getFavoriteProjects, setProjectFavorite, setProjectArchived } from './store'
 import { providerAccountConfigDir } from './provider-accounts'
 import { listCodexThreads } from './codex-threads'
@@ -238,8 +240,14 @@ export function registerCcIpc(deps: CcIpcDeps): void {
   // ─── MCP ────────────────────────────────────────────────────────────────────
 
   ipcMain.handle('mcp:list', () => listMcpServers())
-  ipcMain.handle('mcp:upsert', (_, name: string, cfg: Record<string, unknown>) =>
-    upsertGlobalMcpServer(name, cfg)
-  )
-  ipcMain.handle('mcp:remove', (_, name: string) => removeGlobalMcpServer(name))
+  // Written into the user's ~/.claude.json, which every CLI reads: a name that is not an
+  // ordinary key, or settings that are not an object, are refused before the file is read.
+  ipcMain.handle('mcp:upsert', (_, name: unknown, cfg: unknown) => {
+    if (!isMcpServerName(name) || !isMcpServerConfig(cfg)) throw new Error(t('main.ipc.mcp.invalidServer'))
+    return upsertGlobalMcpServer(name, cfg)
+  })
+  ipcMain.handle('mcp:remove', (_, name: unknown) => {
+    if (!isMcpServerName(name)) throw new Error(t('main.ipc.mcp.invalidServer'))
+    return removeGlobalMcpServer(name)
+  })
 }

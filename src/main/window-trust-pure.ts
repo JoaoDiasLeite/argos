@@ -71,9 +71,16 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   // window's settings and usage view only.
   ['config:set-default-model', MAIN],
   ['config:set-limits', MAIN],
-  // Stopping the Planner's and the sprint board's model runs: only the main window shows
-  // them, so only it stops one.
+  // The Planner's and the sprint board's model runs (paid, and the backlog import reads the
+  // forge through the user's own MCP server), and stopping one; the week and the sprints
+  // as saved. Only the main window shows the Planner, so only it starts, stops or saves.
+  ['planner:assist', MAIN],
+  ['standup:generate', MAIN],
+  ['sprint:backfill', MAIN],
   ['planner:cancel', MAIN],
+  ['planner:save', MAIN],
+  ['sprint:save', MAIN],
+  ['sprint:delete', MAIN],
   // The whole profile in or out.
   ['profile:export', MAIN],
   ['profile:import', MAIN]

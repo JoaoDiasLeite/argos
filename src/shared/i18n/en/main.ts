@@ -142,6 +142,7 @@ export default {
   'ipc.ai.noForgeMcp':
     'No GitLab or GitHub MCP server was found (checked local and WSL). Configure one in the CLI, then try again.',
   'ipc.ai.wslBackfillFailed': 'The WSL backfill run failed.',
+  'ipc.mcp.invalidServer': 'That MCP server’s name or settings are not valid.',
   'ipc.ai.forgeText.movedToClaude':
     'This ran on Claude Code, not {provider}: it reads text other people wrote on GitLab or GitHub, and {provider} cannot be limited to reading only.',
   'ipc.ai.forgeText.noClaude':
@@ -176,6 +177,7 @@ export default {
   'files.noHomeDir': 'Could not resolve home directory',
 
   'sftp.invalidRemotePath': 'Invalid remote path',
+  'sftp.invalidLocalPaths': 'Invalid local files',
   'sftp.fileNotFound': 'File not found',
   'sftp.dirMayNotBeEmpty': '{error} (directory may not be empty)',
   'sftp.dialog.save': 'Save file',

@@ -6,6 +6,8 @@
  * Nothing here touches node-pty, the filesystem or Electron, so all of it is testable
  * as plain strings. terminal.ts does the spawning.
  */
+import * as path from 'path'
+import { isStrictlyInside } from './path-contain-pure'
 
 export type ShellKind = 'pwsh' | 'powershell' | 'cmd' | 'unix' | 'wsl' | 'ssh'
 
@@ -505,4 +507,21 @@ export function isOpsLaunch(v: unknown): v is OpsTerminalLaunch {
   if (o.onBase !== undefined && typeof o.onBase !== 'boolean') return false
   if (!o.env || typeof o.env !== 'object') return false
   return Object.values(o.env as Record<string, unknown>).every((x) => typeof x === 'string')
+}
+
+/** The env an ops session hands its terminal's CLI (ops-ipc.ts): where Argos listens, the
+ *  run's token, and how long an MCP call may take. */
+const OPS_LAUNCH_ENV_NAMES: ReadonlySet<string> = new Set(['ARGOS_OPS_PIPE', 'ARGOS_OPS_TOKEN', 'MCP_TOOL_TIMEOUT'])
+
+/**
+ * The ops launch a window relays for terminal `terminalId`, as main lets it through: its
+ * config must be one main wrote for that terminal (under `opsRoot/<terminalId>/`), and of
+ * its env only the names an ops session hands out reach the CLI. Null for anything that
+ * is not such a launch, which the caller refuses rather than start a CLI without the gate.
+ */
+export function opsLaunchFromWindow(raw: unknown, terminalId: string, opsRoot: string): OpsTerminalLaunch | null {
+  if (!isOpsLaunch(raw)) return null
+  if (!isStrictlyInside(path.join(opsRoot, terminalId), raw.mcpConfigPath)) return null
+  const env = Object.fromEntries(Object.entries(raw.env).filter(([k]) => OPS_LAUNCH_ENV_NAMES.has(k)))
+  return { env, mcpConfigPath: raw.mcpConfigPath, ...(raw.onBase !== undefined ? { onBase: raw.onBase } : {}) }
 }

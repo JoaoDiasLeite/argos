@@ -16,6 +16,14 @@ export function isSafeRemotePath(p: unknown): boolean {
 }
 
 /**
+ * The local files an upload was handed (dropped on the file browser): none, so main asks
+ * with its own dialog, or a list of paths. Anything else is not what the window sends.
+ */
+export function isLocalPathList(v: unknown): v is string[] | undefined | null {
+  return v === undefined || v === null || (Array.isArray(v) && v.every((p) => typeof p === 'string' && p.length > 0))
+}
+
+/**
  * Keyed single-flight cache for long-lived connections: it stores the *promise* of an
  * open, not the opened value, so concurrent callers for the same key share one attempt
  * in flight instead of each dialing in (and the losers leaking). A failed open (a result
