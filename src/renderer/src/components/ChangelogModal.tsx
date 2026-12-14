@@ -23,7 +23,14 @@ const CHANGELOG: Entry[] = [
     version: '3.17.0',
     date: '2026-12-14',
     tag: 'new',
-    sections: []
+    sections: [
+      {
+        title: 'Under the hood',
+        items: [
+          'Argos now runs on Electron 45 (Chromium 156, Node 24).'
+        ]
+      }
+    ]
   },
   {
     version: '3.16.0',

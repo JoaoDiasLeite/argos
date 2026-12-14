@@ -6,8 +6,9 @@
  * from the ops sessions, the terminals, the deep links and the chat records comes in through
  * registerCompanionIpc.
  */
-import { clipboard, ipcMain, Menu, MenuItemConstructorOptions, Notification } from 'electron'
+import { ipcMain, Menu, MenuItemConstructorOptions, Notification } from 'electron'
 import * as os from 'os'
+import { readClipboardText } from './clipboard-read'
 import { randomUUID } from 'crypto'
 import { resolvePolicy } from './ai-policy'
 import { getEngine } from './providers/registry'
@@ -743,7 +744,7 @@ export function registerCompanionIpc(d: CompanionIpcDeps): void {
     }
     // "guarda isto" (plan §13.3, T4): what is on the clipboard, as a note. Nothing there: nothing saved.
     if (isSaveThisCommand(text)) {
-      const clip = clipboard.readText().trim()
+      const clip = (await readClipboardText()).trim()
       if (!clip) return null
       text = `nota: ${clip.slice(0, 2000)}`
     }

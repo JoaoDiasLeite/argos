@@ -5,7 +5,12 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
-  '3.17.0': {},
+  '3.17.0': {
+    'Under the hood': {
+      title: 'Nos bastidores',
+      items: ['O Argos corre agora sobre o Electron 45 (Chromium 156, Node 24).']
+    }
+  },
   '3.16.0': {
     Interventions: {
       title: 'Intervenções',
