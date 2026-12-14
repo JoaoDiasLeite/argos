@@ -74,8 +74,15 @@ export interface OpsLedger {
    * Run summaries for the history list, newest first: only those about `hostId` when
    * given, at most `limit`. Day files are read newest first until `limit` runs are found,
    * up to LIST_SCAN_MAX_FILES of them, so a quiet month does not hide an older run.
+   * `next`, when there may be older runs, is where the following page starts: pass it back
+   * as `cursor` (with the same `hostId`) to read on, a page at a time, as far back as the
+   * ledger goes.
    */
-  listRuns(opts?: { hostId?: string; limit?: number }): Promise<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string }>
+  listRuns(opts?: {
+    hostId?: string
+    limit?: number
+    cursor?: OpsRunsCursor
+  }): Promise<{ ok: true; runs: OpsRunListItem[]; next?: OpsRunsCursor } | { ok: false; error: string }>
   report(
     runId: string,
     kind: OpsReportKind,
@@ -99,6 +106,17 @@ export interface OpsLedger {
   closeInterruptedRuns(isLive: (runId: string) => boolean, at?: Date): Promise<{ ok: true; closed: string[] } | { ok: false; error: string }>
 }
 
+/**
+ * Where a page of listRuns starts: a day file, and how many of that day's listed runs
+ * (newest first, after the host filter) earlier pages already gave. A run started since
+ * on that same day shifts the count, so a page can repeat a run already listed, never
+ * skip one.
+ */
+export interface OpsRunsCursor {
+  day: string
+  skip: number
+}
+
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TAIL_CHUNK = 64 * 1024
@@ -106,6 +124,9 @@ const TAIL_CHUNK = 64 * 1024
 export const SESSION_SCAN_FILES = 30
 /** The most day files listRuns reads to fill its list: a year of days with interventions. */
 export const LIST_SCAN_MAX_FILES = 366
+/** Newer day files a later page of listRuns also reads, for the lines of a run that
+ *  started on its first day and went on past it (its end, its last calls). */
+export const LIST_PAGE_OVERLAP_FILES = 3
 /** listRuns' default and ceiling for `limit`. */
 export const RUN_LIST_DEFAULT = 50
 export const RUN_LIST_MAX = 500
@@ -441,37 +462,92 @@ export function createLedger(dir: string, t: TFunction = makeT('en')): OpsLedger
             typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0
               ? Math.min(Math.floor(opts.limit), RUN_LIST_MAX)
               : RUN_LIST_DEFAULT
+          const days = (await dayFiles()).map((f) => f.slice(0, 10)).reverse()
           // Newest day first. A run's later lines sit in newer files, read before its start,
           // so once a day is read every run that starts in it is whole, and every run in a
           // day not yet read started earlier than all of these: the list can stop there.
-          const files = (await dayFiles()).reverse().slice(0, LIST_SCAN_MAX_FILES)
+          let from = 0
+          let skip = 0
+          if (opts.cursor) {
+            from = days.findIndex((d) => d <= opts.cursor!.day)
+            if (from < 0) return { ok: true as const, runs: [] }
+            if (days[from] === opts.cursor.day) skip = opts.cursor.skip
+          }
           // Lines grouped by run, in file order, so each run is folded from its own lines only.
           const byRun = new Map<string, OpsAuditLine[]>()
-          const runs: OpsRunListItem[] = []
-          for (const file of files) {
-            if (runs.length >= limit) break
-            const dayByRun = new Map<string, OpsAuditLine[]>()
-            const starts: { runId: string; appSessionId: string }[] = []
-            for (const l of await readDay(file.slice(0, 10))) {
-              const id = l.event.runId
-              let group = dayByRun.get(id)
-              if (!group) dayByRun.set(id, (group = []))
-              group.push(l)
-              if (l.event.kind === 'run.start') starts.push({ runId: id, appSessionId: l.event.appSessionId })
-            }
-            // An older day's lines go before the newer ones already read.
+          // An older day's lines go before the newer ones already read.
+          const merge = (dayByRun: Map<string, OpsAuditLine[]>): void => {
             for (const [id, lines] of dayByRun) byRun.set(id, [...lines, ...(byRun.get(id) ?? [])])
-            for (const { runId, appSessionId } of starts) {
-              const s = summarizeRun(byRun.get(runId) ?? [], runId)
-              if (!s) continue
-              if (opts.hostId !== undefined && !runTouchesHost(s, opts.hostId)) continue
-              const f = foldNotes(byRun.get(runId) ?? [], runId)
-              const headline = runHeadline(f)
-              runs.push(runListItem(s, appSessionId, { ...(headline ? { headline } : {}), findings: f.findings.length, hypotheses: f.hypotheses.length, openHypotheses: f.hypotheses.filter((h) => h.status === 'open').length, followUps: f.actions.length, unansweredAsks: unansweredAskCount(f) }))
+          }
+          const group = (lines: OpsAuditLine[]): Map<string, OpsAuditLine[]> => {
+            const dayByRun = new Map<string, OpsAuditLine[]>()
+            for (const l of lines) {
+              let g = dayByRun.get(l.event.runId)
+              if (!g) dayByRun.set(l.event.runId, (g = []))
+              g.push(l)
+            }
+            return dayByRun
+          }
+          // A later page: the few newer days first, for the runs that went on past its first
+          // day. Their own runs were listed by an earlier page.
+          for (const day of days.slice(Math.max(0, from - LIST_PAGE_OVERLAP_FILES), from)) merge(group(await readDay(day)))
+          const itemFor = (runId: string, appSessionId: string): OpsRunListItem | null => {
+            const s = summarizeRun(byRun.get(runId) ?? [], runId)
+            if (!s) return null
+            if (opts.hostId !== undefined && !runTouchesHost(s, opts.hostId)) return null
+            const f = foldNotes(byRun.get(runId) ?? [], runId)
+            const headline = runHeadline(f)
+            return runListItem(s, appSessionId, { ...(headline ? { headline } : {}), findings: f.findings.length, hypotheses: f.hypotheses.length, openHypotheses: f.hypotheses.filter((h) => h.status === 'open').length, followUps: f.actions.length, unansweredAsks: unansweredAskCount(f) })
+          }
+          const runs: OpsRunListItem[] = []
+          let next: OpsRunsCursor | undefined
+          for (let i = from; i < days.length; i++) {
+            if (i - from >= LIST_SCAN_MAX_FILES) {
+              next = { day: days[i], skip: 0 }
+              break
+            }
+            const lines = await readDay(days[i])
+            merge(group(lines))
+            const dayRuns: OpsRunListItem[] = []
+            for (const l of lines) {
+              if (l.event.kind !== 'run.start') continue
+              const item = itemFor(l.event.runId, l.event.appSessionId)
+              if (item) dayRuns.push(item)
+            }
+            dayRuns.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0))
+            const first = i === from ? skip : 0
+            const taken = dayRuns.slice(first, first + (limit - runs.length))
+            runs.push(...taken)
+            if (first + taken.length < dayRuns.length) {
+              next = { day: days[i], skip: first + taken.length }
+              break
+            }
+            if (runs.length >= limit) {
+              if (i + 1 < days.length) next = { day: days[i + 1], skip: 0 }
+              break
             }
           }
-          runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0))
-          return { ok: true as const, runs: runs.slice(0, limit) }
+          // A run on a later page still open after the overlap may have gone on for longer
+          // (left open, or closed at the next start by closeInterruptedRuns): its lines are
+          // looked for further on, as far as readSession looks, before it is listed as open.
+          const open = new Set(runs.filter((r) => r.endedAt === undefined).map((r) => r.runId))
+          const further = days.slice(Math.max(0, from - SESSION_SCAN_FILES), Math.max(0, from - LIST_PAGE_OVERLAP_FILES)).reverse()
+          for (const day of further) {
+            if (open.size === 0) break
+            for (const l of await readDay(day)) {
+              const id = l.event.runId
+              if (!open.has(id)) continue
+              byRun.get(id)?.push(l)
+              if (l.event.kind === 'run.end') open.delete(id)
+            }
+          }
+          if (further.length && runs.some((r) => r.endedAt === undefined)) {
+            for (let i = 0; i < runs.length; i++) {
+              if (runs[i].endedAt !== undefined) continue
+              runs[i] = itemFor(runs[i].runId, runs[i].appSessionId) ?? runs[i]
+            }
+          }
+          return { ok: true as const, runs, ...(next ? { next } : {}) }
         } catch (e) {
           return { ok: false as const, error: t('runbook.audit.readFailed', { error: message(e) }) }
         }

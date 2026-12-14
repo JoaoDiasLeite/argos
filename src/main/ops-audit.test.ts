@@ -333,6 +333,65 @@ describe('listRuns', () => {
       ['crossing', '2026-03-06T00:00:10.000Z']
     ])
   })
+
+  it('pages back through the whole ledger, a day at a time, without losing or repeating a run', async () => {
+    const ledger = createLedger(ldir)
+    // Three runs on one day, so a page can end in the middle of it.
+    await ledger.append(startOf('a1'), new Date('2026-03-01T08:00:00.000Z'))
+    await ledger.append(startOf('a2'), new Date('2026-03-01T09:00:00.000Z'))
+    await ledger.append(startOf('a3'), new Date('2026-03-01T10:00:00.000Z'))
+    // A run that starts before a page boundary and ends after it.
+    await ledger.append(startOf('crossing'), new Date('2026-03-05T23:59:00.000Z'))
+    await ledger.append({ kind: 'run.end', runId: 'crossing', ok: true, costUsd: 0 }, new Date('2026-03-06T00:00:10.000Z'))
+    await ledger.append(startOf('b1'), new Date('2026-03-06T09:00:00.000Z'))
+    await ledger.append(startOf('b2'), new Date('2026-03-06T10:00:00.000Z'))
+
+    const seen: string[] = []
+    const ended: Record<string, string | undefined> = {}
+    let cursor: { day: string; skip: number } | undefined
+    let pages = 0
+    do {
+      const page = await ledger.listRuns({ limit: 2, ...(cursor ? { cursor } : {}) })
+      if (!page.ok) throw new Error(page.error)
+      for (const r of page.runs) {
+        seen.push(r.runId)
+        ended[r.runId] = r.endedAt
+      }
+      cursor = page.next
+      pages++
+    } while (cursor && pages < 10)
+    expect(seen).toEqual(['b2', 'b1', 'crossing', 'a3', 'a2', 'a1'])
+    expect(ended.crossing).toBe('2026-03-06T00:00:10.000Z')
+    expect(pages).toBe(3)
+  })
+
+  it('a later page still finds the end of a run that went on for many days', async () => {
+    const ledger = createLedger(ldir)
+    await ledger.append(startOf('long'), new Date('2026-03-01T10:00:00.000Z'))
+    for (let d = 1; d <= 6; d++) await ledger.append(startOf(`day-${d}`), new Date(Date.parse('2026-03-01T10:00:00.000Z') + d * 86_400_000))
+    await ledger.append({ kind: 'run.end', runId: 'long', ok: false, aborted: true, costUsd: 0 }, new Date('2026-03-08T10:00:00.000Z'))
+    const first = await ledger.listRuns({ limit: 6 })
+    expect(first.ok && first.runs.map((r) => r.runId)).not.toContain('long')
+    const second = await ledger.listRuns({ limit: 6, cursor: first.ok ? first.next : undefined })
+    expect(second.ok && second.runs.map((r) => [r.runId, r.endedAt])).toEqual([['long', '2026-03-08T10:00:00.000Z']])
+  })
+
+  it('pages one server at a time, and has no next page once the ledger is read to its start', async () => {
+    const ledger = createLedger(ldir)
+    await ledger.append(startOf('web-old', { hosts: [HOST], scope: { kind: 'host', hostId: 'h1' } }), new Date('2026-02-01T10:00:00.000Z'))
+    await ledger.append(startOf('db', { hosts: [DB], scope: { kind: 'host', hostId: 'h2' } }), new Date('2026-02-02T10:00:00.000Z'))
+    await ledger.append(startOf('web-new', { hosts: [HOST], scope: { kind: 'host', hostId: 'h1' } }), new Date('2026-02-03T10:00:00.000Z'))
+    const first = await ledger.listRuns({ hostId: 'h1', limit: 1 })
+    expect(first.ok && first.runs.map((r) => r.runId)).toEqual(['web-new'])
+    const next = first.ok ? first.next : undefined
+    expect(next).toEqual({ day: '2026-02-02', skip: 0 })
+    const second = await ledger.listRuns({ hostId: 'h1', limit: 1, cursor: next })
+    expect(second).toEqual({ ok: true, runs: [expect.objectContaining({ runId: 'web-old' })] })
+    const all = await ledger.listRuns()
+    expect(all.ok && all.next).toBeUndefined()
+    // A cursor older than the oldest day is an empty page, not an error.
+    expect(await ledger.listRuns({ cursor: { day: '2025-01-01', skip: 0 } })).toEqual({ ok: true, runs: [] })
+  })
 })
 
 describe('report of a resumed run', () => {

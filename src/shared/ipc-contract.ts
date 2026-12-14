@@ -1563,6 +1563,13 @@ export interface OpsIntervention {
   onBase?: boolean
 }
 
+/** Where the next page of `ops:runs` starts: a ledger day, and how many of that day's
+ *  runs the earlier pages gave. Opaque to the renderer: it passes back what it got. */
+export interface OpsRunsCursor {
+  day: string
+  skip: number
+}
+
 /** One run in the history list (`ops:runs`), newest first. */
 export interface OpsRunListItem {
   runId: string
@@ -2728,7 +2735,13 @@ export interface ElectronAPI {
     | { ok: false; error: string }
   >
   /** Run summaries from the ledger (newest 30 day files), newest first, only those about `hostId` when given. */
-  opsRuns: (opts: { hostId?: string; limit?: number }) => Promise<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string }>
+  /** History, newest first, a page at a time: pass a page's `next` back as `cursor` (with
+   *  the same `hostId`) for the runs before it; no `next` means the ledger has no older. */
+  opsRuns: (opts: {
+    hostId?: string
+    limit?: number
+    cursor?: OpsRunsCursor
+  }) => Promise<{ ok: true; runs: OpsRunListItem[]; next?: OpsRunsCursor } | { ok: false; error: string }>
   /** Open a valid runbook's RUNBOOK.md or policy.json in the system's default app. */
   opsOpenRunbookFile: (dir: string, which: 'RUNBOOK.md' | 'policy.json') => Promise<{ ok: true } | { ok: false; error: string }>
   /**

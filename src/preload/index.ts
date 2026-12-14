@@ -18,6 +18,7 @@ import type {
   HostSecretRequest,
   OpsLiveEvent,
   OpsOperatorRequest,
+  OpsRunsCursor,
   OpsSecretRequest,
   PlanUsageReport,
   RemoteShellDataEvent,
@@ -697,8 +698,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       onBase?: boolean
     }
   ) => ipcRenderer.invoke('ops:terminal-session', terminalId, intervention),
-  // The start screen's history: run summaries from the ledger, newest first.
-  opsRuns: (opts: { hostId?: string; limit?: number }) => ipcRenderer.invoke('ops:runs', opts),
+  // The start screen's history: run summaries from the ledger, newest first, a page at a time.
+  opsRuns: (opts: { hostId?: string; limit?: number; cursor?: OpsRunsCursor }) => ipcRenderer.invoke('ops:runs', opts),
   // Open a valid runbook's RUNBOOK.md or policy.json in the system's editor.
   opsOpenRunbookFile: (dir: string, which: 'RUNBOOK.md' | 'policy.json') =>
     ipcRenderer.invoke('ops:open-runbook-file', dir, which),

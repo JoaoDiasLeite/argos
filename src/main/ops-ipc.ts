@@ -21,7 +21,7 @@ import { decideForgeTextRun } from './forge-text-run-pure'
 import { forgeTextRefusal } from './planner-ipc'
 import { localTranscriptExists } from './claude-data'
 import { listHosts } from './ssh'
-import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind } from './ops-audit'
+import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind, type OpsRunsCursor } from './ops-audit'
 import { earlierRunsInScope } from './ops-tools'
 import { handoverFileName } from './ops-handover-pure'
 import { reportFileName } from './ops-report-pure'
@@ -575,12 +575,20 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     return error ? { ok: false, error } : { ok: true }
   })
 
-  // The start screen's "Earlier on <server>": run summaries from the ledger, newest first.
-  ipcMain.handle('ops:runs', async (_, opts?: { hostId?: string; limit?: number }) => {
+  // The start screen's "Earlier on <server>": run summaries from the ledger, newest first,
+  // a page at a time: `cursor` is the `next` of the page before (only a well-formed one is
+  // taken; anything else reads from the newest day).
+  ipcMain.handle('ops:runs', async (_, opts?: { hostId?: string; limit?: number; cursor?: OpsRunsCursor }) => {
     const o = opts && typeof opts === 'object' ? opts : {}
+    const c = o.cursor
+    const cursor =
+      c && typeof c === 'object' && typeof c.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.day) && Number.isSafeInteger(c.skip) && c.skip >= 0
+        ? { day: c.day, skip: c.skip }
+        : undefined
     return getOpsLedger().listRuns({
       ...(typeof o.hostId === 'string' && o.hostId !== '' ? { hostId: o.hostId } : {}),
-      ...(typeof o.limit === 'number' ? { limit: o.limit } : {})
+      ...(typeof o.limit === 'number' ? { limit: o.limit } : {}),
+      ...(cursor ? { cursor } : {})
     })
   })
 
