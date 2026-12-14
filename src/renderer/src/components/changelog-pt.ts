@@ -6,6 +6,44 @@ import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
   '3.17.0': {
+    Interventions: {
+      title: 'Intervenções',
+      items: [
+        'O histórico das Intervenções chega agora até ao início do registo: «Carregar intervenções mais antigas» lê a página seguinte, e o histórico de um servidor mostra mais do que as últimas 15.',
+        'Quando um servidor deixa de responder a meio de uma intervenção (VPN caída, servidor em baixo), o espaço de trabalho avisa por cima do terminal, diz qual o comando cujo resultado ficou desconhecido e deixa-te verificar de novo a ligação.'
+      ]
+    },
+    Planner: {
+      title: 'Planeador',
+      items: [
+        'Fechar a ajuda do Planeador ou a importação do backlog para a execução do modelo que começou. Uma reflexão continua até ao fim e é guardada na sua semana.',
+        'Parar uma execução do modelo no Codex ou no Gemini também termina, no Windows, os processos que ela arrancou, ao cancelar e ao esgotar o tempo.'
+      ]
+    },
+    Performance: {
+      title: 'Desempenho',
+      items: [
+        'Abrir um projeto depois de reiniciares o Argos já não volta a ler todas as transcrições: o que a lista de sessões mostra fica guardado, em privado, para as transcrições que não mudaram (Claude Code e Codex).',
+        'As pastas WSL muito grandes no explorador de ficheiros passam a desenhar só as linhas visíveis, como as pastas remotas.',
+        'WSL: ao abrir Projetos, todas as distros são consultadas ao mesmo tempo, e uma distro que não responde já não atrasa cada atualização duas vezes.'
+      ]
+    },
+    'Language and first run': {
+      title: 'Língua e primeiro arranque',
+      items: [
+        'Primeiro arranque: escolhes o idioma logo no primeiro ecrã, e um passo novo mostra onde começam as Intervenções, de onde vêm os runbooks e como ligar as notificações de sessão.',
+        'Os erros de ficheiros remotos, de um plano da semana danificado ou do ficheiro de definições do Claude Code aparecem em português quando a app está em português.',
+        'Linux e macOS: as mensagens do microfone, do atalho, da porta local e da importação deixam de apontar para definições ou limites do Windows.',
+        'Utilização: numa janela estreita, o gráfico já não esconde a etiqueta do dia ao lado do destacado.'
+      ]
+    },
+    Security: {
+      title: 'Segurança',
+      items: [
+        'Um terminal de intervenção só arranca com a configuração que o Argos escreveu para ele, e adicionar um servidor MCP, enviar ficheiros e gravar o Planeador só aceitam pedidos bem formados, vindos da janela que os mostra.',
+        'As versões são construídas com um npm fixo e trazem uma atestação de proveniência da build; o instalador deixa de levar em duplicado as bibliotecas do terminal e do markdown.'
+      ]
+    },
     'Under the hood': {
       title: 'Nos bastidores',
       items: ['O Argos corre agora sobre o Electron 45 (Chromium 156, Node 24).']
