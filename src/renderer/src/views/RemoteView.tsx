@@ -546,7 +546,7 @@ export default function RemoteView({
   const pickVpn = (value: string): string | undefined =>
     value === INHERIT_VPN ? undefined : value === NO_VPN ? (editingGroup?.vpnId ? '' : undefined) : value
 
-  // With the features off the gateway, VPN and login controls are hidden, but a group still
+  // With the features off the VPN and login controls are hidden, but a group still
   // carries them. A server that logs in with its group's credential keeps its group (another
   // could leave it with no login and no way to pick one), and a change of group that moves
   // the server onto a gateway, or off one, says so under the select.
@@ -785,10 +785,10 @@ export default function RemoteView({
         ))}
         <span className="rv-row-right">
           {failed && <span className="rv-row-err">{t('remote.list.couldNotConnect')}</span>}
-          {labs && h.jumpHostName && (
+          {h.jumpHostName && (
             <span className="rv-row-meta" title={t('remote.viaTitle', { name: h.jumpHostName })}>
               {t('remote.via', { name: h.jumpHostName })}
-              {h.vpnName && h.jumpViaId && h.vpnViaId && (
+              {labs && h.vpnName && h.jumpViaId && h.vpnViaId && (
                 <span title={t('remote.vpn.rowTitle', { name: h.vpnName })}>
                   {' · '}
                   <VpnDot ev={vpnStates[vpnKey(h.jumpViaId, h.vpnViaId)]} />
@@ -797,7 +797,7 @@ export default function RemoteView({
               )}
             </span>
           )}
-          {labs && h.jumpMissing && <span className="rv-row-err">{t('remote.col.gatewayMissing')}</span>}
+          {h.jumpMissing && <span className="rv-row-err">{t('remote.col.gatewayMissing')}</span>}
           {labs && h.vpnMissing && <span className="rv-row-err">{t('remote.vpn.missingRow')}</span>}
           <span className="rv-row-meta">
             {h.username}@{h.host}:{h.port}
@@ -1037,7 +1037,7 @@ export default function RemoteView({
                     </>
                   )
                 )}
-                {labs && (selHost.jumpHostName || selHost.jumpMissing) && (
+                {(selHost.jumpHostName || selHost.jumpMissing) && (
                   <>
                     <dt>{t('remote.col.gateway')}</dt>
                     <dd>
@@ -1545,9 +1545,7 @@ export default function RemoteView({
               {groupLocked && <p className="help">{t('remote.form.groupLocked')}</p>}
               {routeNote && <p className="help">{routeNote}</p>}
             </div>
-            {labs && (
-              <>
-                <div className="form-group">
+            <div className="form-group">
                   <label>{t('remote.form.jump')}</label>
                   <Select
                     value={jumpValue}
@@ -1572,8 +1570,8 @@ export default function RemoteView({
                   ) : (
                     <p className="help">{isGateway ? t('remote.form.jumpIsGateway') : t('remote.form.jumpHelp')}</p>
                   )}
-                </div>
-                {(formGateway || editing.vpnId) && (
+            </div>
+            {labs && (formGateway || editing.vpnId) && (
                   <VpnNeededField
                     gateway={formGateway}
                     value={vpnValue}
@@ -1589,8 +1587,6 @@ export default function RemoteView({
                       setEditing({ ...editing, vpnId, vpnAutoUp: vpnId ? autoUp : undefined })
                     }}
                   />
-                )}
-              </>
             )}
             {labs && (
               <div className="form-group">

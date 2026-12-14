@@ -137,7 +137,8 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
     void save()
   }
 
-  // The route a group gives its servers, as one line for the form with the features off.
+  // The route a group gives its servers, as one line: with the features off the VPN it
+  // needs has no control of its own in the form.
   const readOnlyRoute = (g: SshGroupInput): string => {
     const gateway = hosts.find((h) => h.id === g.jumpHostId)
     const name = gateway?.name ?? t('remote.form.jumpMissing')
@@ -181,15 +182,14 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
               autoFocus
             />
           </div>
-          {!labs && (editing.credentialId || editing.jumpHostId) && (
+          {!labs && (editing.credentialId || editing.vpnId) && (
             // Set up with the features on: shown, not editable, and saved as it is.
             <div className="form-group">
               {saved?.credentialName && <p className="help">{t('remote.groups.carries', { name: saved.credentialName })}</p>}
-              {editing.jumpHostId && <p className="help">{readOnlyRoute(editing)}</p>}
+              {editing.jumpHostId && editing.vpnId && <p className="help">{readOnlyRoute(editing)}</p>}
             </div>
           )}
           {labs && (
-            <>
               <div className="form-group">
                 <label>
                   {t('remote.groups.credential')}
@@ -212,7 +212,8 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
                   </p>
                 )}
               </div>
-              <div className="form-group">
+          )}
+          <div className="form-group">
                 <label>
                   {t('remote.form.jump')}
                   <span className="optional">{t('remote.form.optional')}</span>
@@ -229,9 +230,7 @@ export default function GroupsSheet({ start, groups, credentials, hosts, onClose
                   ))}
                 </Select>
                 <p className="help">{t('remote.groups.jumpHelp')}</p>
-              </div>
-            </>
-          )}
+          </div>
           {labs && editing.jumpHostId && (
             <VpnNeededField
               gateway={hosts.find((h) => h.id === editing.jumpHostId)}

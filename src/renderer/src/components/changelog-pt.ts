@@ -6,6 +6,12 @@ import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
   '3.17.0': {
+    Servers: {
+      title: 'Servidores',
+      items: [
+        'Ligar um servidor através de outro servidor guardado (um gateway) já não precisa do menu Alpha: a escolha «Ligar através de» está em todos os formulários de servidor e de grupo.'
+      ]
+    },
     Interventions: {
       title: 'Intervenções',
       items: [

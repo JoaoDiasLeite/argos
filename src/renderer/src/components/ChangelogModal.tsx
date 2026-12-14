@@ -25,6 +25,12 @@ const CHANGELOG: Entry[] = [
     tag: 'new',
     sections: [
       {
+        title: 'Servers',
+        items: [
+          'Connecting a server through another saved server (a gateway) no longer needs the Alpha menu: the "Connect through" choice is in every server and group form.',
+        ],
+      },
+      {
         title: 'Interventions',
         items: [
           'The interventions history now reaches back as far as the ledger goes: “Load older interventions” reads the next page, and a server’s history shows more than its latest 15.',
