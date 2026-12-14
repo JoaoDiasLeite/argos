@@ -112,6 +112,7 @@ export default {
   // The panel in the main window (CompanionView.tsx).
   'panel.sub': 'Summon Argos with {shortcut}, anywhere in Windows.',
   'panel.subMac': 'Summon Argos with {shortcut}, anywhere on your Mac.',
+  'panel.subOther': 'Summon Argos with {shortcut}.',
   'panel.subNoShortcut': 'Argos has no summon shortcut right now. Pick one in Settings.',
   'panel.tabs.aria': 'Tasks or notes',
   'panel.tab.todos': 'Tasks',
@@ -211,6 +212,9 @@ export default {
   'voice.deniedMac': 'macOS is not letting Argos use the microphone. Turn Argos on in the microphone privacy settings.',
   'voice.noDeviceMac': 'No microphone found. Plug one in, or pick an input in System Settings → Sound.',
   'voice.micFailedMac': 'The microphone did not start. Check that Argos is allowed in the microphone privacy settings.',
+  'voice.deniedOther': 'Your system is blocking the microphone. Check its sound and privacy settings.',
+  'voice.noDeviceOther': "No microphone found. Plug one in, or pick an input in your system's sound settings.",
+  'voice.micFailedOther': "The microphone did not start. Check the input in your system's sound settings.",
   'voice.openMicSettings': 'Open settings',
   'voice.transcribeFailed': "Couldn't transcribe that. Try again.",
   'voice.needsModel': 'Dictation needs the speech model (564 MB), downloaded once.',
