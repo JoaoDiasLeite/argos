@@ -20,7 +20,8 @@ import type {
   CompanionTodo
 } from '../types'
 import { useLanguage, useT } from '../i18n'
-import { IS_DARWIN, displayAccelerator } from '../lib/platform'
+import { PLATFORM, displayAccelerator } from '../lib/platform'
+import { byPlatform } from '../../../shared/platform-text'
 import { plural } from '../../../shared/i18n'
 import { useLingering } from '../hooks/useLingering'
 import {
@@ -367,7 +368,9 @@ export default function CompanionView({ onOpenSprint }: { onOpenSprint?: () => v
     shortcut === null
       ? null
       : shortcut
-        ? t(IS_DARWIN ? 'companion.panel.subMac' : 'companion.panel.sub', { shortcut: displayAccelerator(shortcut) })
+        ? t(byPlatform(PLATFORM, { windows: 'companion.panel.sub', mac: 'companion.panel.subMac', other: 'companion.panel.subOther' }), {
+            shortcut: displayAccelerator(shortcut)
+          })
         : t('companion.panel.subNoShortcut')
   ]
     .filter((s): s is string => !!s)

@@ -55,7 +55,8 @@ import Select from '../components/Select'
 import { migrateRecentRunbooks } from '../lib/runbook-library'
 import { useT } from '../i18n'
 import { useAssistant } from '../hooks/useLabs'
-import { IS_DARWIN, displayAccelerator } from '../lib/platform'
+import { IS_DARWIN, PLATFORM, displayAccelerator } from '../lib/platform'
+import { byPlatform } from '../../../shared/platform-text'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
 import { useEnabledProviders } from '../lib/cli-providers'
 import { PROVIDER_IDS, isLastEnabledProvider } from '../../../shared/providers'
@@ -1187,7 +1188,15 @@ export default function SettingsView({
                         <span className="srow-label">
                           {t('settings.companion.shortcut.label')}
                           {shortcutStatus(companion.shortcut || AUTO_COMPANION_SHORTCUT, companionShortcut, t('settings.companion.shortcut.failed'))}
-                          <Hint text={t(IS_DARWIN ? 'settings.companion.shortcut.hintMac' : 'settings.companion.shortcut.hint')} />
+                          <Hint
+                            text={t(
+                              byPlatform(PLATFORM, {
+                                windows: 'settings.companion.shortcut.hint',
+                                mac: 'settings.companion.shortcut.hintMac',
+                                other: 'settings.companion.shortcut.hintOther'
+                              })
+                            )}
+                          />
                         </span>
                       </div>
                       {/* Never Ctrl+Shift+A: Teams takes it to accept a call (companion-window.ts). */}
