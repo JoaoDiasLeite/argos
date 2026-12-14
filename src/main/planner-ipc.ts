@@ -44,6 +44,7 @@ import type { PlannerIntent } from './assistant-proposals-pure'
 import { moveSprintItem, plannerDayIndex, withPlannerTask } from '../shared/assistant-planner'
 import { buildAssistPrompt, buildStandupPrompt, extractJson, type PlannerAssistMode } from './planner-ai-pure'
 import { t } from './i18n'
+import { stateLoadText } from './json-load-pure'
 import { sendToMainWindow } from './main-window'
 
 export interface PlannerIpcDeps {
@@ -137,7 +138,16 @@ function forgeTextNotice(d: Extract<ForgeTextRunDecision, { run: true }>): strin
 export function registerPlannerIpc(d: PlannerIpcDeps): void {
   deps = d
 
-  ipcMain.handle('planner:get', (_, weekStart: string) => getWeek(weekStart))
+  // A week that is there but could not be read is reported in the operator's language;
+  // getWeek's own message stays English for the assistant's tool, which reads it too.
+  ipcMain.handle('planner:get', (_, weekStart: string) => {
+    try {
+      return getWeek(weekStart)
+    } catch (e) {
+      const said = stateLoadText(e, t, { damaged: 'main.load.week.damaged', unreadable: 'main.load.week.unreadable' }, { week: weekStart })
+      throw said === null ? e : new Error(said)
+    }
+  })
 
   ipcMain.handle('planner:save', (_, week: WeekPlan) => plannerSave(week))
 

@@ -671,7 +671,7 @@ export function setClaudePermissions(raw: unknown): WriteResult & { permissions?
   try {
     perms = coercePermissions(raw)
   } catch (e) {
-    return { ok: false, error: String(e) }
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 
   // Merge only allow/deny/ask; preserve all other sub-keys (additionalDirectories, defaultMode, …)
@@ -758,7 +758,7 @@ export function setClaudeHooks(raw: unknown): WriteResult & { hooks?: ClaudeHook
   try {
     incomingHooks = coerceHooks(raw)
   } catch (e) {
-    return { ok: false, error: String(e) }
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 
   // Merge incoming hooks with existing ones, preserving any event keys the UI

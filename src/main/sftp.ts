@@ -169,7 +169,7 @@ function keyParseError(keyPath: string, passphrase?: string): string | undefined
 // fresh instead of hanging off a dead client.
 async function openSession(hostId: string, evict: () => void, interactive: boolean): Promise<SessionResult> {
   const saved = getHost(hostId)
-  if (!saved) return { ok: false, error: 'Host not found' }
+  if (!saved) return { ok: false, error: t('main.ssh.hostNotFound') }
   // Before anything is asked: a host whose shared credential is gone has no login to ask for.
   if (saved.credentialMissing) return { ok: false, error: t('main.ssh.credentialMissing') }
 
@@ -520,7 +520,7 @@ export async function sftpList(
   dir: string,
   opts: ConnectOpts = {}
 ): Promise<{ ok: boolean; entries?: RemoteEntry[]; error?: string }> {
-  if (!isSafeRemotePath(dir)) return { ok: false, error: 'Invalid remote path' }
+  if (!isSafeRemotePath(dir)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, opts.interactive === true)
   if (!res.ok) return { ok: false, error: res.error }
   return new Promise((resolve) => {
@@ -554,7 +554,7 @@ export async function sftpRead(
   maxBytes = DEFAULT_MAX_READ_BYTES,
   opts: ConnectOpts = {}
 ): Promise<{ ok: boolean; content?: string; tooLarge?: boolean; binary?: boolean; error?: string }> {
-  if (!isSafeRemotePath(filePath)) return { ok: false, error: 'Invalid remote path' }
+  if (!isSafeRemotePath(filePath)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, opts.interactive === true)
   if (!res.ok) return { ok: false, error: res.error }
   const sftp = res.session.sftp
@@ -562,7 +562,7 @@ export async function sftpRead(
   const size = await new Promise<number | null>((resolve) => {
     sftp.stat(filePath, (err, stats) => resolve(err ? null : stats.size))
   })
-  if (size === null) return { ok: false, error: 'Could not stat file' }
+  if (size === null) return { ok: false, error: t('main.sftp.statFailed') }
   if (size > maxBytes) return { ok: true, tooLarge: true }
 
   return new Promise((resolve) => {

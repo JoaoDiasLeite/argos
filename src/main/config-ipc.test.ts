@@ -186,4 +186,14 @@ describe("Claude Code's permissions", () => {
     expect(await invoke('config:set-permissions', { allow: 'Bash' })).toMatchObject({ ok: false })
     expect(fs.readFileSync(claudeSettings, 'utf8')).toBe(before)
   })
+
+  it('says why a list or hook was refused in plain words, with no error class in front', async () => {
+    const perms = (await invoke('config:set-permissions', { allow: 'Bash' })) as { ok: boolean; error: string }
+    const hooks = (await invoke('config:set-hooks', 'not hooks')) as { ok: boolean; error: string }
+    for (const r of [perms, hooks]) {
+      expect(r.ok).toBe(false)
+      expect(r.error).not.toMatch(/^\w*Error:/)
+      expect(r.error.length).toBeGreaterThan(0)
+    }
+  })
 })

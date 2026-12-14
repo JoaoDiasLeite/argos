@@ -1,3 +1,5 @@
+import type { MessageKey, MessageParams, TFunction } from '../shared/i18n'
+
 /**
  * How to react to the outcome of reading a JSON state file. Pure (no fs, no electron) so
  * the decision is testable on its own; json-file.ts feeds it the real reader.
@@ -43,6 +45,21 @@ export function staleCorruptCopies(names: string[], base: string, keep: number):
   return copies.slice(0, Math.max(0, copies.length - keep))
 }
 
+/** Why a state file that is there could not be used. */
+export type StateLoadFailure = { kind: 'corrupt' } | { kind: 'unreadable'; code?: string }
+
+/**
+ * Thrown by resolveStateLoad. The message is English, for logs and for a model that reads
+ * the store; the IPC handler that serves the file to a window words it again in the
+ * operator's language from `failure` (see stateLoadText).
+ */
+export class StateLoadError extends Error {
+  constructor(message: string, readonly failure: StateLoadFailure) {
+    super(message)
+    this.name = 'StateLoadError'
+  }
+}
+
 /**
  * Turn a load into a value, or throw when the file is there but could not be used.
  * For a store whose callers cannot tell "nothing saved yet" from "could not read what
@@ -61,10 +78,27 @@ export function resolveStateLoad<T, V>(
     case 'ok':
       return fromValue(load.value)
     case 'corrupt':
-      throw new Error(`${what} is damaged and could not be read`)
+      throw new StateLoadError(`${what} is damaged and could not be read`, { kind: 'corrupt' })
     case 'unreadable': {
       const code = (load.error as NodeJS.ErrnoException | null)?.code
-      throw new Error(`${what} could not be read${code ? ` (${code})` : ''}`)
+      throw new StateLoadError(`${what} could not be read${code ? ` (${code})` : ''}`, { kind: 'unreadable', code })
     }
   }
+}
+
+/**
+ * The words for a StateLoadError a window shows: `damaged` or `unreadable` filled with
+ * `params`, then the system's error code when there is one. Anything else comes back as
+ * null, to be passed on as it was.
+ */
+export function stateLoadText(
+  e: unknown,
+  t: TFunction,
+  keys: { damaged: MessageKey; unreadable: MessageKey },
+  params: MessageParams = {}
+): string | null {
+  if (!(e instanceof StateLoadError)) return null
+  if (e.failure.kind === 'corrupt') return t(keys.damaged, params)
+  const text = t(keys.unreadable, params)
+  return e.failure.code ? `${text} (${e.failure.code})` : text
 }
