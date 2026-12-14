@@ -40,9 +40,10 @@ function posixBasename(p: string): string {
 /** dataTransfer type carrying the remote path of a row being dragged within the browser. */
 const ROW_DRAG_TYPE = 'application/x-argos-sftp-path'
 
-/** Every row is this tall in the windowed list (SftpBrowser.css pins it), 2 px apart. */
-const ROW_HEIGHT = 32
-const ROW_PITCH = ROW_HEIGHT + 2
+/** Every row is this tall in the windowed list (SftpBrowser.css pins it), 2 px apart.
+ *  The WSL list (LocalBrowser) draws the same rows and uses the same numbers. */
+export const ROW_HEIGHT = 32
+export const ROW_PITCH = ROW_HEIGHT + 2
 
 function formatDate(ms: number, locale?: string): string {
   if (!ms) return ''
@@ -515,7 +516,7 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
 
 /** In a windowed list, the block as tall as every row that the mounted rows sit in, which
  *  also notes the row holding focus so it stays mounted. A plain list gets no wrapper. */
-function RowWindow({
+export function RowWindow({
   windowed,
   height,
   onFocusPath,
