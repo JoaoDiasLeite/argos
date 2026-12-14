@@ -129,7 +129,8 @@ describe('the transcript index', () => {
     // A home that cannot be read (a distro not running) is not a home whose transcripts are gone.
     const away = { ...src, sessionsDir: path.join(tmp, 'not-there') }
     await r.codex.scanCodexRollouts(away, true)
-    fs.renameSync(path.join(home, 'sessions'), path.join(tmp, 'moved'))
+    // Retried: on Windows a folder that was just read can refuse to go for a moment.
+    fs.rmSync(path.join(home, 'sessions'), { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
     await r.codex.scanCodexRollouts(src, true)
     r.index.saveTranscriptIndex()
     expect(fs.readFileSync(indexFile, 'utf-8')).toContain(SESSION_A)
