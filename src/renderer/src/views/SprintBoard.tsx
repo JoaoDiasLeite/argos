@@ -2153,6 +2153,15 @@ function BacklogBackfillSheet(props: {
     else resolveProject()
   }, [])
 
+  // Closing the sheet (Cancel, its X, Esc, a click outside) stops the probe or the fetch in
+  // flight: nothing it would answer is shown or cached once the sheet is gone.
+  useEffect(
+    () => () => {
+      for (const runId of runs.cancelAll()) void window.electronAPI.plannerCancel(runId).catch(() => {})
+    },
+    [runs]
+  )
+
   const fetchIssues = async (which: BackfillKind = kind) => {
     hadFetchedRef.current = hasFetched
     setFetching(true)

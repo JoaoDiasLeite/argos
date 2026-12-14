@@ -8,7 +8,7 @@ import AccountPicker from '../components/AccountPicker'
 import Sheet from '../components/Sheet'
 import LoadError from '../components/LoadError'
 import { loadErrorCause } from '../lib/load-error-pure'
-import { withReflection } from '../lib/planner-assist-pure'
+import { stopsWhenClosed, withReflection } from '../lib/planner-assist-pure'
 import { ModelRuns } from '../lib/model-runs-pure'
 import { useDebouncedSaver } from '../hooks/useDebouncedSaver'
 import { cleanPlannerTitle, withPlannerTask } from '../../../shared/assistant-planner'
@@ -177,6 +177,8 @@ export default function PlannerView({
   // The assist run the Cancel button stops, and the runs the user stopped (their answers are dropped).
   const [assistRuns] = useState(() => new ModelRuns())
   const assistRunIdRef = useRef<string | null>(null)
+  // The mode of that run, which decides whether closing the drawer stops it.
+  const assistRunModeRef = useRef<PlannerAssistMode | null>(null)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
 
   const [saveError, setSaveError] = useState(false)
@@ -330,13 +332,15 @@ export default function PlannerView({
     setNeedNotes(false)
     setNeedImage(false)
     setAssistBusy(true)
-    // The run takes seconds, and the drawer can be closed and the planner moved to another
-    // week, or another run started, before it answers. Its result is shown only while it is
-    // still the latest run, and a reflection goes to the week it read, wherever that is now.
+    // The run takes seconds, and the drawer can be closed (which stops any run but a
+    // reflection) and the planner moved to another week, or another run started, before it
+    // answers. Its result is shown only while it is still the latest run, and a reflection
+    // goes to the week it read, wherever that is now.
     const seq = ++assistSeqRef.current
     const forWeek = week.weekStart
     const runId = assistRuns.begin()
     assistRunIdRef.current = runId
+    assistRunModeRef.current = mode
     const res = await window.electronAPI.plannerAssist({
       mode,
       week,
@@ -388,6 +392,25 @@ export default function PlannerView({
     setNeedImage(assistMode === 'import')
     void window.electronAPI.plannerCancel(runId!).catch(() => {})
   }
+
+  // Closing the drawer (its X, Esc, a click outside) stops the run in flight unless it is
+  // a reflection, which is saved to its week wherever the planner is when it answers.
+  const dismissAssist = () => {
+    const mode = assistRunModeRef.current
+    if (assistRunIdRef.current && mode && stopsWhenClosed(mode)) cancelAssist()
+    closeAssist()
+  }
+
+  // Leaving the planner does the same for a run still in flight.
+  useEffect(
+    () => () => {
+      const runId = assistRunIdRef.current
+      const mode = assistRunModeRef.current
+      if (!runId || !mode || !stopsWhenClosed(mode) || !assistRuns.cancel(runId)) return
+      void window.electronAPI.plannerCancel(runId).catch(() => {})
+    },
+    [assistRuns]
+  )
 
   // Open the drawer for any mode WITHOUT running — the user picks account/model and then
   // presses Start (draft collects notes, import collects an image first).
@@ -793,7 +816,7 @@ export default function PlannerView({
           onApplyDraft={applyDraft}
           onApplyRebalance={applyRebalance}
           onSaveReview={saveReview}
-          onClose={closeAssist}
+          onClose={dismissAssist}
           priorityById={priorityById}
           tasksById={(id: string) => week.tasks.find((t) => t.id === id)}
           accounts={accounts}

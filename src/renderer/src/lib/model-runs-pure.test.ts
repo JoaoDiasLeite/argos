@@ -44,6 +44,18 @@ describe('ModelRuns', () => {
     expect(r.settle(first)).toBe(false)
   })
 
+  it('stops every run in flight when the view goes away, and their answers are dropped', () => {
+    const r = runs()
+    const done = r.begin()
+    r.settle(done)
+    const a = r.begin()
+    const b = r.begin()
+    expect(r.cancelAll()).toEqual([a, b])
+    expect(r.settle(a)).toBe(false)
+    expect(r.settle(b)).toBe(false)
+    expect(r.cancelAll()).toEqual([])
+  })
+
   it('a stop with no run in flight does nothing', () => {
     const r = runs()
     expect(r.cancel(null)).toBe(false)
