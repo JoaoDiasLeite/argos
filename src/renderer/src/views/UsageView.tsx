@@ -7,6 +7,7 @@ import './UsageView.css'
 import { useLanguage, useT } from '../i18n'
 import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
 import { formatCompact, formatUsd, formatUsdWhole } from '../lib/number-format-pure'
+import { estimateLabelWidth, visibleTicks } from '../lib/chart-ticks-pure'
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
@@ -200,6 +201,19 @@ function ChartIcon() {
 
 type Bucket = { key: string; label: string; cost: number; from: string; to: string }
 
+/** The chart labels' size in `.us-chart-label`. */
+const CHART_LABEL_PX = 9
+let labelCanvas: CanvasRenderingContext2D | null | undefined
+
+/** The drawn width of a chart label, in the app's sans serif at the labels' size. */
+function measureLabel(text: string): number {
+  if (labelCanvas === undefined) labelCanvas = document.createElement('canvas').getContext('2d')
+  const family = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim()
+  if (!labelCanvas || !family) return estimateLabelWidth(text, CHART_LABEL_PX)
+  labelCanvas.font = `${CHART_LABEL_PX}px ${family}`
+  return labelCanvas.measureText(text).width
+}
+
 /**
  * Cost per day (per week past 92 days) as plain SVG bars, drawn in pixels against the
  * measured width so the 9 px labels stay 9 px. The highlighted bar (the selected one, or
@@ -247,6 +261,21 @@ function CostChart({
   const hiX = hiIdx >= 0 ? cx(hiIdx) : 0
   const hiAnchor = hiX > width - 70 ? 'end' : hiX < left + 50 ? 'start' : 'middle'
   const labelOf = (b: Bucket) => (weekly ? dayMonth(loc, b.from) : shortDay(loc, b.from))
+  const hiText = hiIdx >= 0 ? `${labelOf(buckets[hiIdx])} · ${formatUsd(buckets[hiIdx].cost, locale)}` : ''
+  const hiLabelX = hiAnchor === 'end' ? width : hiAnchor === 'start' ? left : hiX
+  // A tick is left out only where its text would touch the highlighted label or the tick
+  // before it, measured in the labels' own font.
+  const ticks = new Set(
+    width > 0
+      ? visibleTicks({
+          centers: buckets.map((_, i) => cx(i)),
+          labels: buckets.map(labelOf),
+          every: tickEvery,
+          highlight: hiIdx >= 0 ? { index: hiIdx, x: hiLabelX, anchor: hiAnchor, text: hiText } : null,
+          measure: measureLabel
+        })
+      : []
+  )
 
   return (
     <div className="us-chart" ref={ref}>
@@ -283,15 +312,15 @@ function CostChart({
             )
           })}
           {buckets.map((b, i) =>
-            i % tickEvery === 0 && i !== hiIdx && Math.abs(cx(i) - hiX) > 80 ? (
+            ticks.has(i) ? (
               <text key={b.key} className="us-chart-label" x={cx(i)} y={H - 3} textAnchor="middle">
                 {labelOf(b)}
               </text>
             ) : null
           )}
           {hiIdx >= 0 && (
-            <text className="us-chart-label hi" x={hiAnchor === 'end' ? width : hiAnchor === 'start' ? left : hiX} y={H - 3} textAnchor={hiAnchor}>
-              {labelOf(buckets[hiIdx])} · {formatUsd(buckets[hiIdx].cost, locale)}
+            <text className="us-chart-label hi" x={hiLabelX} y={H - 3} textAnchor={hiAnchor}>
+              {hiText}
             </text>
           )}
         </svg>
