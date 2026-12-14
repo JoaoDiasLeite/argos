@@ -25,6 +25,44 @@ const CHANGELOG: Entry[] = [
     tag: 'new',
     sections: [
       {
+        title: 'Interventions',
+        items: [
+          'The interventions history now reaches back as far as the ledger goes: “Load older interventions” reads the next page, and a server’s history shows more than its latest 15.',
+          'When a server stops answering in the middle of an intervention (a dropped VPN, a server down), the workspace says so above the terminal, names the command whose outcome is unknown, and lets you check the connection again.'
+        ]
+      },
+      {
+        title: 'Planner',
+        items: [
+          'Closing the Planner’s help drawer or the backlog import stops the model run it started. A reflection still finishes and is saved to its week.',
+          'Stopping a model run on Codex or Gemini also ends, on Windows, the processes it started, on cancel and on timeout.'
+        ]
+      },
+      {
+        title: 'Performance',
+        items: [
+          'Opening a project after restarting Argos no longer reads every transcript again: what the session list shows is kept, privately, for transcripts that have not changed (Claude Code and Codex).',
+          'Very large WSL folders in the file browser now draw only the rows in view, like remote folders.',
+          'WSL: opening Projects asks every distro at once, and a distro that does not answer no longer holds up each refresh twice.'
+        ]
+      },
+      {
+        title: 'Language and first run',
+        items: [
+          'First run: pick the language on the first screen, and a new step shows where interventions start, where runbooks come from and how to turn on session notifications.',
+          'Errors from remote files, a damaged week plan or Claude Code’s settings file now show in Portuguese when the app is in Portuguese.',
+          'Linux and macOS: microphone, shortcut, local port and import messages no longer point at Windows settings or Windows limits.',
+          'Usage: in a narrow window the chart no longer drops the label of the day next to the highlighted one.'
+        ]
+      },
+      {
+        title: 'Security',
+        items: [
+          'An intervention terminal starts only with the configuration Argos wrote for it, and adding an MCP server, uploading files and saving the Planner accept only well-formed requests from the window that shows them.',
+          'Releases are built with a pinned npm and carry a build provenance attestation; the installer no longer ships the terminal and markdown libraries twice.'
+        ]
+      },
+      {
         title: 'Under the hood',
         items: [
           'Argos now runs on Electron 45 (Chromium 156, Node 24).'
