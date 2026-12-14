@@ -4,7 +4,8 @@
 }
 
 .ob-step { padding: 26px 28px 22px; display: flex; flex-direction: column; gap: 14px; }
-.ob-step h3 { font-size: 17px; font-weight: 600; }
+/* The section-title size, as a sheet's title (SYSTEM-DESIGN.md §4). */
+.ob-step h3 { font-size: 15px; font-weight: 650; }
 
 .ob-welcome { align-items: center; text-align: center; gap: 16px; padding: 40px 32px 32px; }
 .ob-logo {
@@ -15,6 +16,14 @@
 .ob-welcome h2 { font-size: 22px; font-weight: 700; }
 .ob-welcome p { color: var(--text-1); line-height: 1.6; max-width: 380px; }
 .ob-welcome .btn-primary { margin-top: 8px; padding: 10px 22px; font-size: 14px; }
+
+/* The language choice on the welcome step: label and select on one line, centred. */
+.ob-lang { display: flex; align-items: center; gap: 10px; color: var(--text-1); }
+.ob-lang .select { width: 220px; }
+
+/* The pointers step: one short paragraph per thing, no bullets. */
+.ob-tour { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ob-tour li { color: var(--text-1); line-height: 1.55; }
 
 .ob-detect {
   display: flex; align-items: center; gap: 8px;

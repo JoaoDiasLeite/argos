@@ -125,7 +125,8 @@
   border: 1px solid var(--border-light);
   border-radius: 3px;
   padding: 0 4px;
-  font-size: 10px;
+  /* The footer's own 11 px: a key name reads at the size of the words around it. */
+  font-size: 11px;
   font-family: var(--font-sans);
 }
 .overlay-shortcut {
