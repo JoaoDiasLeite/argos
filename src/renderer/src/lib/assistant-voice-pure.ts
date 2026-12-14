@@ -1,4 +1,5 @@
 import type { MessageKey } from '../../../shared/i18n'
+import { byPlatform } from '../../../shared/platform-text'
 
 // Push-to-talk to Argos (phase 6), the state machine with no audio and no window in it: what a
 // press, a release and a cancel do, and the short moment the user has to cancel before what
@@ -113,17 +114,30 @@ export function joinDraft(draft: string, text: string): string {
   return d ? `${d} ${t}` : t
 }
 
-/** The i18n key for a notice (macOS has its own wording for the OS settings). */
-export function noticeKey(n: VoiceNotice, darwin: boolean): MessageKey {
+/** The i18n key for a notice. Windows and macOS each name their own settings; any other
+ *  platform gets wording that points at no particular OS. */
+export function noticeKey(n: VoiceNotice, platform: string): MessageKey {
   switch (n) {
     case 'none':
       return 'app.assistant.voice.none'
     case 'denied':
-      return darwin ? 'companion.voice.deniedMac' : 'companion.voice.denied'
+      return byPlatform(platform, {
+        windows: 'companion.voice.denied',
+        mac: 'companion.voice.deniedMac',
+        other: 'companion.voice.deniedOther'
+      })
     case 'noDevice':
-      return darwin ? 'companion.voice.noDeviceMac' : 'companion.voice.noDevice'
+      return byPlatform(platform, {
+        windows: 'companion.voice.noDevice',
+        mac: 'companion.voice.noDeviceMac',
+        other: 'companion.voice.noDeviceOther'
+      })
     case 'micFailed':
-      return darwin ? 'companion.voice.micFailedMac' : 'companion.voice.micFailed'
+      return byPlatform(platform, {
+        windows: 'companion.voice.micFailed',
+        mac: 'companion.voice.micFailedMac',
+        other: 'companion.voice.micFailedOther'
+      })
     case 'needsModel':
       return 'companion.voice.needsModel'
     case 'unsupported':
