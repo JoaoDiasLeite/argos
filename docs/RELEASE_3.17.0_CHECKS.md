@@ -22,6 +22,7 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] In the companion, say or type "guarda isto" with text on the clipboard. Expected: a note with that text (#236).
 - [ ] Open the base proposal of an intervention whose body is too long for a link. Expected: the body is on the clipboard and the page says so (#236).
 - [ ] Open an intervention, the companion's voice and a remote session in the installed build. Expected: all start; the installer no longer carries the terminal and markdown libraries as separate folders, and nothing misses them (#237).
+- [ ] Open a folder picker, an import and an export without a remembered folder. Expected: each opens somewhere sensible; since Electron 43 a dialog with no starting folder opens in Downloads (#236).
 - [ ] With the profile folder holding non-ASCII characters: SSH reads its known hosts file and a proxy command from the app's data folder, the companion's voice loads its models, and bracketed paste behaves in the terminal. Expected: all three work.
 
 ## 3. Planner
@@ -56,7 +57,8 @@ Each box gives the action, the expected result and the pull request. Sections ru
 
 ## 7. Release pipeline
 
-- [ ] After the tag, before publishing the draft: `gh attestation verify <installer> --repo JoaoDiasLeite/argos`. Expected: verified. The attestation step has never run; a failure does not stop the release, so look at the run's log (#238).
+- [ ] After the tag, and before the draft is published: `gh attestation verify <installer> --repo JoaoDiasLeite/argos`. Expected: verified. Do not publish the draft until it is: the README promises the attestation from this version on, the step has never run, and a failure in it does not stop the workflow, so the run's log has to be read (#238).
+- [ ] Before the tag, run the release workflow by hand and download the three installers it builds. Expected: Windows, Linux and macOS all build; none has been built since the move to Electron 45, the packaging change and the npm pin (#236, #237, #238).
 - [ ] Check the release run used the pinned npm. Expected: the version in the workflow, not a newer one (#238).
 
 ## Known limits, not checks

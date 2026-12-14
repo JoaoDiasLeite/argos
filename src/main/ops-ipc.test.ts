@@ -8,6 +8,7 @@
  * calling the session's tools directly (callOpsTool), as the bridge would.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { opsLaunchFromWindow } from './terminal-ops-pure'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -452,6 +453,25 @@ describe('ops:terminal-session', () => {
     expect(liveOpsFor(id)).toBeUndefined()
     expect(fs.existsSync(path.join(dir, 'ops-mcp', id))).toBe(false)
     expect(await kinds(id)).toEqual([])
+  })
+
+  // The window relays this answer to terminal:create, which lets through only a launch
+  // main wrote for that terminal: the two handlers have to agree on where that is.
+  it('answers with a launch that the terminal of the same id is allowed to start', async () => {
+    const id = nextTerminalId()
+    const res = (await invoke('ops:terminal-session', id, { runbookPath: rbDir, scope: { kind: 'host', hostId: 'h1' }, task: 'reload nginx' })) as {
+      ok: boolean
+      env: Record<string, string>
+      mcpConfigPath: string
+    }
+    expect(res.ok).toBe(true)
+    const root = path.join(dir, 'ops-mcp')
+    const launch = opsLaunchFromWindow({ env: res.env, mcpConfigPath: res.mcpConfigPath }, id, root)
+    expect(launch).toEqual({ env: res.env, mcpConfigPath: res.mcpConfigPath })
+    expect(Object.keys(res.env).length).toBeGreaterThan(0)
+    // Another terminal cannot start with it.
+    expect(opsLaunchFromWindow({ env: res.env, mcpConfigPath: res.mcpConfigPath }, nextTerminalId(), root)).toBeNull()
+    await invoke('ops:stop', id)
   })
 
   it('opens one run for two requests at once, and hands a remount the same run', async () => {
