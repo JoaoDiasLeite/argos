@@ -107,6 +107,18 @@ export interface OpsRun {
   summary?: string
   /** Its recommended actions (`note` kind action), in ledger order. */
   actions?: { text: string; when: 'now' | 'later' }[]
+  /** Hosts a call lost the connection to and no later call has reached (`host.unreachable`
+   *  until `host.reachable`), in the order they went down. */
+  unreachable?: OpsUnreachableHost[]
+}
+
+/** A host that stopped answering mid-run, and the call whose outcome that left unknown. */
+export interface OpsUnreachableHost {
+  hostId: string
+  host: string
+  callId?: string
+  /** ISO time of the host.unreachable line. */
+  at: string
 }
 
 /** A pointer to an earlier run: the model read it (`history.read`; no refRunId is the list)
@@ -405,6 +417,18 @@ export function foldOpsEvents(events: OpsLiveEvent[]): OpsRun[] {
         })
         break
       }
+      case 'host.unreachable':
+      case 'host.reachable': {
+        const hostId = str(e.hostId)
+        if (!hostId) break
+        const rest = (run.unreachable ?? []).filter((u) => u.hostId !== hostId)
+        if (e.kind === 'host.unreachable') {
+          const callId = str(e.callId)
+          rest.push({ hostId, host: str(e.host) ?? run.hostNames?.[hostId] ?? hostId, ...(callId ? { callId } : {}), at: ev.line.at })
+        }
+        run.unreachable = rest.length ? rest : undefined
+        break
+      }
       case 'run.end': {
         run.endedAt = ev.line.at
         run.ended = {
@@ -585,6 +609,19 @@ export function runCounts(run: OpsRun): { calls: number; ran: number; asked: num
     if (c.status === 'denied' || c.status === 'stopped') notAllowed++
   }
   return { calls: run.calls.length, ran, asked, notAllowed }
+}
+
+/**
+ * The hosts the run lost and, for each, the command that was cut off when that call could
+ * change the server: its words, for "the outcome of … is unknown". A call that only read
+ * leaves nothing to check, so it is not named.
+ */
+export function unreachableNotices(run: OpsRun): { hostId: string; host: string; at: string; interrupted?: string }[] {
+  return (run.unreachable ?? []).map((u) => {
+    const row = u.callId ? run.calls.find((c) => c.callId === u.callId) : undefined
+    const words = row && row.class !== 'read' ? row.argv?.join(' ') || [row.tool, row.path].filter(Boolean).join(' ') : ''
+    return { hostId: u.hostId, host: u.host, at: u.at, ...(words ? { interrupted: words } : {}) }
+  })
 }
 
 /** Host names the run reached (approved hosts, then hosts of calls not refused), first seen first. */

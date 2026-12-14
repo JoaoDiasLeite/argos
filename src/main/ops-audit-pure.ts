@@ -687,6 +687,10 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
       case 'host.syslog-unavailable':
         ;(s.syslogUnavailable ??= []).push({ hostId: e.hostId, host: e.host, reason: e.reason })
         break
+      // The call itself carries its failure; these lines are for the operator's notice.
+      case 'host.unreachable':
+      case 'host.reachable':
+        break
       case 'host.approved':
       case 'host.denied':
         ;(s.hostAnswers ??= []).push({ hostId: e.hostId, host: e.host, answer: e.kind === 'host.approved' ? 'approved' : 'denied' })

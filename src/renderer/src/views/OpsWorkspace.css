@@ -194,6 +194,24 @@
 }
 .ops-ws-state.bad { color: var(--error); }
 
+/* A server the run lost mid-intervention: above the terminal, until a call reaches it again. */
+.ops-ws-down {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+.ops-ws-down-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.ops-ws-down-text strong { color: var(--warn); font-weight: 600; }
+.ops-ws-down .ops-ws-btn { flex: none; }
+
 /* The operator's own terminal on an ask's server, opened from the ask's card: a column
    between the CLI and the activity panel, gone with its close button. */
 .ops-ws-server-term {
