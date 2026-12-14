@@ -14,8 +14,16 @@ const { dir, home, engine } = vi.hoisted(() => {
   return {
     dir: fs.mkdtempSync(path.join(os.tmpdir(), 'argos-planner-ipc-')),
     home: fs.mkdtempSync(path.join(os.tmpdir(), 'argos-planner-ipc-home-')),
-    /** What the fake engine answers each run with; null holds the run until it is stopped. */
-    engine: { reply: null as string | null, started: 0 }
+    /** What the fake engine answers each run with; null holds the run until it is stopped.
+     *  The controller of each run it was handed, the forge servers found, and the stop
+     *  signal each WSL run was given. */
+    engine: {
+      reply: null as string | null,
+      started: 0,
+      controllers: [] as AbortController[],
+      servers: [] as { name: string; source: string; config?: Record<string, unknown> }[],
+      wslSignals: [] as (AbortSignal | undefined)[]
+    }
   }
 })
 
@@ -30,6 +38,7 @@ vi.mock('./providers/registry', () => ({
   getEngine: () => ({
     run: (opts: { abortController: AbortController }) => {
       engine.started++
+      engine.controllers.push(opts.abortController)
       const reply = engine.reply
       return (async function* () {
         if (reply !== null) {
@@ -47,9 +56,16 @@ vi.mock('./providers/registry', () => ({
 vi.mock('./auth', () => ({ buildSubprocessEnv: () => ({}) }))
 vi.mock('./accounts', () => ({ accountConfigDir: () => undefined }))
 vi.mock('./provider-accounts', () => ({ providerAccountEnv: () => ({}) }))
-vi.mock('./mcp', () => ({ listMcpServers: () => [], mcpServersForProject: () => [] }))
+vi.mock('./mcp', () => ({ listMcpServers: async () => engine.servers, mcpServersForProject: () => ({}) }))
 vi.mock('./git', () => ({ getLog: async () => [], getRemoteUrl: async () => null }))
-vi.mock('./wsl', () => ({ runWslOneShot: async () => ({}), wslClaudeConfinesRun: () => false }))
+vi.mock('./wsl', () => ({
+  // Held until stopped, as a WSL run still reading the forge.
+  runWslOneShot: (_distro: string, _prompt: string, opts: { signal?: AbortSignal }) => {
+    engine.wslSignals.push(opts.signal)
+    return new Promise((resolve) => opts.signal?.addEventListener('abort', () => resolve({ ok: false, text: '' }), { once: true }))
+  },
+  wslClaudeConfinesRun: async () => true
+}))
 
 import { from, invoke, windows } from './test-support/ipc-harness'
 import { REFUSED_MESSAGE } from './window-trust-pure'
@@ -157,5 +173,75 @@ describe('stopping a model run', () => {
   it('ignores a stop that does not name a run', async () => {
     expect(await invoke('planner:cancel', 42)).toBe(false)
     expect(await invoke('planner:cancel', 'no-such-run')).toBe(false)
+  })
+})
+
+describe('a stopped run stops its process', () => {
+  // The engine is handed the run's controller, and the stop aborts it: that abort is what
+  // ends the CLI and what it started (the SDK for Claude Code, stop-on-abort for the others).
+  it('aborts the controller the Planner help gave the engine', async () => {
+    engine.reply = null
+    engine.controllers = []
+    const pending = invoke('planner:assist', { mode: 'review', week: week('x'), runId: 'stop-assist' })
+    await settle()
+    expect(engine.controllers).toHaveLength(1)
+    expect(engine.controllers[0].signal.aborted).toBe(false)
+    expect(await invoke('planner:cancel', 'stop-assist')).toBe(true)
+    expect(await pending).toMatchObject({ cancelled: true })
+    expect(engine.controllers[0].signal.aborted).toBe(true)
+  })
+
+  it('aborts the controller the standup draft gave the engine', async () => {
+    engine.reply = null
+    engine.controllers = []
+    const pending = invoke('standup:generate', { date: '2026-12-08', runId: 'stop-standup' })
+    await vi.waitFor(() => expect(engine.controllers).toHaveLength(1))
+    expect(await invoke('planner:cancel', 'stop-standup')).toBe(true)
+    expect(await pending).toMatchObject({ cancelled: true })
+    expect(engine.controllers[0].signal.aborted).toBe(true)
+  })
+
+  it('aborts the controller a local backlog import gave the engine', async () => {
+    engine.reply = null
+    engine.controllers = []
+    engine.servers = [{ name: 'gitlab', source: 'local', config: { command: 'gitlab-mcp' } }]
+    const pending = invoke('sprint:backfill', { forge: 'gitlab', runId: 'stop-local' })
+    await vi.waitFor(() => expect(engine.controllers).toHaveLength(1))
+    expect(await invoke('planner:cancel', 'stop-local')).toBe(true)
+    expect(await pending).toMatchObject({ cancelled: true })
+    expect(engine.controllers[0].signal.aborted).toBe(true)
+    engine.servers = []
+  })
+
+  it('hands a WSL backlog import the stop signal, and aborts it', async () => {
+    engine.wslSignals = []
+    engine.servers = [{ name: 'gitlab', source: 'Ubuntu', config: { command: 'gitlab-mcp' } }]
+    const pending = invoke('sprint:backfill', { forge: 'gitlab', runId: 'stop-wsl' })
+    await vi.waitFor(() => expect(engine.wslSignals).toHaveLength(1))
+    expect(engine.wslSignals[0]?.aborted).toBe(false)
+    expect(await invoke('planner:cancel', 'stop-wsl')).toBe(true)
+    expect(await pending).toMatchObject({ cancelled: true })
+    expect(engine.wslSignals[0]?.aborted).toBe(true)
+    engine.servers = []
+  })
+})
+
+describe('which windows reach the Planner', () => {
+  it('starts a model run, and saves a week or a sprint, for the main window only', async () => {
+    engine.started = 0
+    const sprint = { id: 's-guard', name: 'S', goal: '', startDate: '2026-12-07', endDate: '2026-12-18', status: 'active', items: [], createdAt: 1, updatedAt: 1 }
+    for (const w of [windows.toast, windows.other]) {
+      await expect(from(w).invoke('planner:assist', { mode: 'review', week: week('x') })).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('standup:generate', { date: '2026-12-08' })).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('sprint:backfill', { forge: 'gitlab' })).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('planner:save', week('from elsewhere'))).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('sprint:save', sprint)).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('sprint:delete', 's-guard')).rejects.toThrow(REFUSED_MESSAGE)
+    }
+    expect(engine.started).toBe(0)
+    // Reading stays open: nothing changes by it.
+    expect(await from(windows.other).invoke('sprint:list')).toBeTruthy()
+    const read = (await invoke('planner:get', WEEK)) as { tasks: { title: string }[] }
+    expect(read.tasks.map((t) => t.title)).not.toContain('from elsewhere')
   })
 })

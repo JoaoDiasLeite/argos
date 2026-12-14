@@ -29,4 +29,12 @@ export class ModelRuns {
   settle(id: string): boolean {
     return this.live.delete(id)
   }
+
+  /** The view that showed the runs went away: every run still in flight is stopped, as a
+   *  cancel stops one, and their ids come back for main to be told. */
+  cancelAll(): string[] {
+    const ids = [...this.live]
+    this.live.clear()
+    return ids
+  }
 }
