@@ -9,6 +9,7 @@ import OpsReportSheet from '../components/OpsReportSheet'
 import { interventionLabel } from '../lib/intervention-label'
 import { runNotes, runStatus } from '../lib/ops-run-status'
 import { chainIsEmpty, chainsOf, type RunChain } from '../lib/ops-chains'
+import { appendRunPage, type OpsRunPages } from '../lib/ops-run-pages-pure'
 import { IvsDropdown, RunbookField, runbookHostProblem, useRunbookPicker, type InfoState } from '../components/RunbookPicker'
 import { plural, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
@@ -30,7 +31,8 @@ import './InterventionStart.css'
  * default and is not remembered; an intervention with a runbook is chosen on purpose.
  */
 
-/** Every run is fetched once; the rail groups them by server, the history shows the newest. */
+/** Runs are fetched a page at a time: the rail groups them by server, the history shows the
+ *  newest, and "Load older" reads the next page from the ledger. */
 const RUNS_FETCHED = 200
 const HISTORY_LIMIT = 15
 /** Rows of the Recent table on the start screen when no server is picked. */
@@ -244,7 +246,21 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
     // ownInfo: the picker re-read the runbook, so the merge is read again too.
   }, [onBase, runbookPath, ownInfo])
 
-  const [runs, setRuns] = useState<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string } | 'loading'>('loading')
+  const [runs, setRuns] = useState<OpsRunPages | { ok: false; error: string } | 'loading'>('loading')
+  /** An older page on its way, or why the last one could not be read. */
+  const [older, setOlder] = useState<'idle' | 'loading' | { error: string }>('idle')
+  const loadOlder = (): void => {
+    if (runs === 'loading' || !runs.ok || !runs.next || older === 'loading') return
+    setOlder('loading')
+    window.electronAPI
+      .opsRuns({ limit: RUNS_FETCHED, cursor: runs.next })
+      .then((page) => {
+        if (!page.ok) return setOlder({ error: page.error })
+        setRuns((prev) => (prev === 'loading' || !prev.ok ? prev : appendRunPage(prev, page)))
+        setOlder('idle')
+      })
+      .catch((e) => setOlder({ error: e instanceof Error ? e.message : String(e) }))
+  }
   /** Earlier runs toggled with Refer: they go into onStart as relatedRunIds. */
   const [related, setRelated] = useState<OpsRunListItem[]>([])
   const [reportFor, setReportFor] = useState<{ runId: string; runbookPath?: string; appSessionId?: string } | null>(null)
@@ -305,10 +321,11 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
   const [showAllRecent, setShowAllRecent] = useState(false)
   const isEmptyRun = (r: OpsRunListItem): boolean => !!r.endedAt && r.calls === 0 && !r.headline && !r.findings && !r.hypotheses
   const emptyCount = useMemo(() => shownRuns.filter(isEmptyRun).length, [shownRuns])
-  const timeline = useMemo(
-    () => buildTimeline(showEmpty ? shownRuns : shownRuns.filter((r) => !isEmptyRun(r))).slice(0, HISTORY_LIMIT),
-    [shownRuns, showEmpty]
-  )
+  /** How many history rows are on screen: "Show more" adds HISTORY_LIMIT, a new server resets it. */
+  const [historyShown, setHistoryShown] = useState(HISTORY_LIMIT)
+  useEffect(() => setHistoryShown(HISTORY_LIMIT), [hostId])
+  const fullTimeline = useMemo(() => buildTimeline(showEmpty ? shownRuns : shownRuns.filter((r) => !isEmptyRun(r))), [shownRuns, showEmpty])
+  const timeline = fullTimeline.slice(0, historyShown)
 
   // A run that is not on the newly chosen server's list is no longer one to refer to.
   useEffect(() => {
@@ -335,6 +352,21 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
   const filterLabelId = useId()
 
   const liveHere = hostId ? live.filter((l) => l.hostId === hostId) : []
+
+  /** Under a list that shows everything loaded: the next page of the ledger, when there is one. */
+  const olderControls =
+    runs !== 'loading' && runs.ok && runs.next ? (
+      <>
+        <button type="button" className="ivs-empty-toggle" disabled={older === 'loading'} onClick={loadOlder}>
+          {older === 'loading' ? t('common.loading') : t('ops.start.loadOlder')}
+        </button>
+        {typeof older === 'object' && (
+          <p className="ivs-error" role="alert">
+            {t('ops.start.loadOlderFailed', { error: older.error })}
+          </p>
+        )}
+      </>
+    ) : null
 
   const info: InfoState | undefined = !activePath ? undefined : onBase ? mergedInfos[activePath] : infos[activePath]
   const loaded = info && info !== 'loading' ? info : undefined
@@ -683,7 +715,7 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
                 ) : !runs.ok ? (
                   <p className="ivs-error">{runs.error}</p>
                 ) : recentAll.length === 0 ? (
-                  ongoingCount === 0 && <p className="ivs-help">{t('ops.start.none')}</p>
+                  ongoingCount === 0 && !runs.next && <p className="ivs-help">{t('ops.start.none')}</p>
                 ) : recent.length === 0 ? (
                   <p className="ivs-help">{t('ops.start.noMatch')}</p>
                 ) : (
@@ -747,6 +779,7 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
                     {showAllRecent ? t('ops.start.showLess') : t('ops.start.showMore', { n: recent.length - RECENT_LIMIT })}
                   </button>
                 )}
+                {(showAllRecent || recent.length <= RECENT_LIMIT) && olderControls}
               </section>
             </>
           ) : (
@@ -882,9 +915,12 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
             ) : !runs.ok ? (
               <p className="ivs-error">{runs.error}</p>
             ) : timeline.length === 0 ? (
-              <p className="ivs-help">
-                {selectedHost ? t('ops.start.noneOn', { name: selectedHost.name }) : t('ops.start.none')}
-              </p>
+              // With older pages still unread, "none yet" would not be true: only the button shows.
+              !runs.next && (
+                <p className="ivs-help">
+                  {selectedHost ? t('ops.start.noneOn', { name: selectedHost.name }) : t('ops.start.none')}
+                </p>
+              )
             ) : (
               <div className="ivs-runs">
                 {timeline.map(({ run: r, resumedBy, lineTop, lineBottom }) => {
@@ -956,6 +992,13 @@ export default function InterventionStart({ initialHostId, onStart, onResume, li
               <button type="button" className="ivs-empty-toggle" onClick={() => setShowEmpty((v) => !v)}>
                 {showEmpty ? t('ops.start.hideEmpty') : plural(t, 'ops.start.emptyHidden', emptyCount)}
               </button>
+            )}
+            {fullTimeline.length > historyShown ? (
+              <button type="button" className="ivs-empty-toggle" onClick={() => setHistoryShown((n) => n + HISTORY_LIMIT)}>
+                {t('ops.start.showMore', { n: Math.min(HISTORY_LIMIT, fullTimeline.length - historyShown) })}
+              </button>
+            ) : (
+              runs !== 'loading' && runs.ok && hostId && olderControls
             )}
           </section>
             </>

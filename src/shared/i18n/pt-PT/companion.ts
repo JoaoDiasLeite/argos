@@ -99,7 +99,6 @@ const companion: Record<keyof typeof en, string> = {
 
   'panel.sub': 'Chama o Argos com {shortcut}, em qualquer parte do Windows.',
   'panel.subMac': 'Chama o Argos com {shortcut}, em qualquer parte do teu Mac.',
-  'panel.subOther': 'Chama o Argos com {shortcut}.',
   'panel.subNoShortcut': 'O Argos não tem atalho para o chamar. Escolhe um nas Definições.',
   'panel.tabs.aria': 'Tarefas ou notas',
   'panel.tab.todos': 'Tarefas',
@@ -197,9 +196,6 @@ const companion: Record<keyof typeof en, string> = {
   'voice.deniedMac': 'O macOS não está a deixar o Argos usar o microfone. Liga o Argos nas definições de privacidade do microfone.',
   'voice.noDeviceMac': 'Não encontrei um microfone. Liga um, ou escolhe uma entrada em Definições do Sistema → Som.',
   'voice.micFailedMac': 'O microfone não arrancou. Vê se o Argos tem permissão nas definições de privacidade do microfone.',
-  'voice.deniedOther': 'O teu sistema está a bloquear o microfone. Vê as definições de som e de privacidade.',
-  'voice.noDeviceOther': 'Não encontrei um microfone. Liga um, ou escolhe uma entrada nas definições de som do teu sistema.',
-  'voice.micFailedOther': 'O microfone não arrancou. Vê a entrada nas definições de som do teu sistema.',
   'voice.openMicSettings': 'Abrir definições',
   'voice.transcribeFailed': 'Não consegui transcrever. Tenta outra vez.',
   'voice.needsModel': 'O ditado precisa do modelo de voz (564 MB), descarregado uma vez.',

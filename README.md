@@ -99,7 +99,7 @@ own updates: when a new version is out it says so and opens the download page.
 The Windows installer is not code-signed either, so SmartScreen may warn on first run
 (More info → Run anyway). Updates are downloaded over HTTPS from GitHub Releases and
 checked against the sha512 in `latest.yml`, not against a publisher signature.
-Each release also lists a `SHA256SUMS` file; check a download with `sha256sum -c SHA256SUMS`. From 3.17.0 on, each file also carries a build provenance attestation, which ties it to the workflow run that built it: `gh attestation verify <file> --repo JoaoDiasLeite/argos`.
+Each release also lists a `SHA256SUMS` file; check a download with `sha256sum -c SHA256SUMS`.
 
 **Linux.** Make the AppImage executable (`chmod +x Argos-*.AppImage`) and run it. Some
 distributions (Ubuntu 23.10 and later, for one) restrict unprivileged user namespaces, and

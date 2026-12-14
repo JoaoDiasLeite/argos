@@ -4,8 +4,6 @@ import {
   distrosToProbe,
   parseDistroList,
   parseRunningNames,
-  probeAll,
-  probeCache,
   resolveRunning
 } from './wsl-list-pure'
 
@@ -84,81 +82,5 @@ describe('distrosToProbe', () => {
   })
   it('a user action may touch stopped ones too', () => {
     expect(distrosToProbe(d, { ...opts, wake: true }).map((x) => x.name)).toEqual(['Ubuntu', 'Debian'])
-  })
-})
-
-describe('probeCache', () => {
-  const setup = (answers: Record<string, string | null>) => {
-    let clock = 0
-    const calls: string[] = []
-    const cached = probeCache(
-      async (distro: string) => {
-        calls.push(distro)
-        return answers[distro] ?? null
-      },
-      { okMs: 60_000, failMs: 30_000, now: () => clock }
-    )
-    return { cached, calls, advance: (ms: number) => (clock += ms) }
-  }
-
-  it('keeps an answer for its lifetime and asks again after it', async () => {
-    const { cached, calls, advance } = setup({ Ubuntu: '/home/me' })
-    expect(await cached('Ubuntu')).toBe('/home/me')
-    advance(59_000)
-    expect(await cached('Ubuntu')).toBe('/home/me')
-    expect(calls).toEqual(['Ubuntu'])
-    advance(2_000)
-    await cached('Ubuntu')
-    expect(calls).toEqual(['Ubuntu', 'Ubuntu'])
-  })
-
-  it('does not wait on a distro that just failed, and retries it after a short while', async () => {
-    const { cached, calls, advance } = setup({})
-    expect(await cached('Broken')).toBeNull()
-    advance(10_000)
-    expect(await cached('Broken')).toBeNull()
-    expect(calls).toEqual(['Broken'])
-    advance(25_000)
-    await cached('Broken')
-    expect(calls).toEqual(['Broken', 'Broken'])
-  })
-
-  it('treats a probe that throws as a failure', async () => {
-    const cached = probeCache(
-      async () => {
-        throw new Error('boom')
-      },
-      { okMs: 60_000, failMs: 30_000 }
-    )
-    expect(await cached('Ubuntu')).toBeNull()
-  })
-
-  it('callers asking at the same time share one probe', async () => {
-    const { cached, calls } = setup({ Ubuntu: '/home/me', Debian: '/home/d' })
-    const got = await Promise.all([cached('Ubuntu'), cached('Ubuntu'), cached('Debian')])
-    expect(got).toEqual(['/home/me', '/home/me', '/home/d'])
-    expect(calls).toEqual(['Ubuntu', 'Debian'])
-  })
-})
-
-describe('probeAll', () => {
-  it('starts every probe before any answers, and keeps the listing order', async () => {
-    const started: string[] = []
-    const release = new Map<string, (v: string) => void>()
-    const run = probeAll([{ name: 'A' }, { name: 'B' }, { name: 'C' }], (name) => {
-      started.push(name)
-      return new Promise<string>((resolve) => release.set(name, resolve))
-    })
-    await Promise.resolve()
-    expect(started).toEqual(['A', 'B', 'C'])
-    // Answers arrive last-first; the result still follows the distros' order.
-    release.get('C')!('c')
-    release.get('B')!('b')
-    release.get('A')!('a')
-    expect((await run).map((r) => [r.distro.name, r.value])).toEqual([
-      ['A', 'a'],
-      ['B', 'b'],
-      ['C', 'c']
-    ])
   })
 })

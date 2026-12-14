@@ -4,21 +4,12 @@ import { backdropClose } from '../lib/backdrop-close'
 import { useLanguage, useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import type { ImportPreview, ImportProjectPreview, ImportSkip } from '../../../shared/profile-transfer'
-import { byPlatform } from '../../../shared/platform-text'
-import { PLATFORM } from '../lib/platform'
 import './ImportProfileModal.css'
 
 interface Props {
   preview: ImportPreview
   onClose: () => void
 }
-
-// The name length limit applies on every system; only the Windows wording names Windows.
-const TOO_LONG = byPlatform(PLATFORM, {
-  windows: 'settings.import.status.tooLong',
-  mac: 'settings.import.status.tooLongOther',
-  other: 'settings.import.status.tooLongOther'
-})
 
 function statusOf(p: ImportProjectPreview): 'exists' | 'missing' | 'skipped' | 'tooLong' {
   if (p.unresolved) return 'skipped'
@@ -152,7 +143,7 @@ export default function ImportProfileModal({ preview, onClose }: Props) {
                     </span>
                     <span className="import-row-side">
                       <span className="import-row-meta">{plural(t, 'settings.transfer.chats', p.transcripts)}</span>
-                      <span className={`import-status ${st}`}>{t(st === 'tooLong' ? TOO_LONG : `settings.import.status.${st}`)}</span>
+                      <span className={`import-status ${st}`}>{t(`settings.import.status.${st}`)}</span>
                     </span>
                   </div>
                 )

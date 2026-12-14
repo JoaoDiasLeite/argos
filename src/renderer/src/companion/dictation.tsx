@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CompanionVoiceStatus } from '../types'
 import { useT } from '../i18n'
-import { IS_DARWIN, PLATFORM } from '../lib/platform'
-import { noticeKey } from '../lib/assistant-voice-pure'
+import { IS_DARWIN } from '../lib/platform'
 import { MicrophoneError, startRecording, type MicError, type Recording } from './recorder'
 import { MAX_RECORD_MS, createSilenceGate, formatElapsed, meterLevel } from '../../../shared/companion-wav'
 
@@ -317,12 +316,12 @@ export function DictationPanel({ dictation }: { dictation: Dictation }) {
       return (
         <div className="help bq-err">
           {state.error === 'denied'
-            ? t(noticeKey('denied', PLATFORM))
+            ? t('companion.voice.denied')
             : state.error === 'no-device'
-              ? t(noticeKey('noDevice', PLATFORM))
+              ? t(IS_DARWIN ? 'companion.voice.noDeviceMac' : 'companion.voice.noDevice')
               : state.error === 'transcribe'
                 ? t('companion.voice.transcribeFailed')
-                : t(noticeKey('micFailed', PLATFORM))}
+                : t(IS_DARWIN ? 'companion.voice.micFailedMac' : 'companion.voice.micFailed')}
         </div>
       )
     case 'needs-model':

@@ -51,7 +51,6 @@ import { isDevModeOn } from './labs'
 import { mayAskAssistant } from './assistant-pure'
 import { reloadStore } from './store'
 import { listDistros, wslHome, wslShareRoot } from './wsl'
-import { byPlatform } from '../shared/platform-text'
 import {
   ASSISTANT_DIR,
   ASSISTANT_FACTS_FILE,
@@ -1385,12 +1384,7 @@ async function applyLine(ctx: ImportContext, line: BundleLine, projects: Map<num
     const plan = await planProject(ctx, line)
     const state: ProjectState = { plan, failure: null, firstError: '', failed: 0 }
     if (plan.preview.tooLong) {
-      const reason = byPlatform(process.platform, {
-        windows: 'main.profile.skip.tooLong',
-        mac: 'main.profile.skip.tooLongOther',
-        other: 'main.profile.skip.tooLongOther'
-      })
-      state.failure = { name: plan.preview.toPath, reason: t(reason, { max: MAX_NAME_LENGTH }) }
+      state.failure = { name: plan.preview.toPath, reason: t('main.profile.skip.tooLong', { max: MAX_NAME_LENGTH }) }
       skipped.push(state.failure)
     }
     projects.set(line.index, state)

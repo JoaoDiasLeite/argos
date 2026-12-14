@@ -173,15 +173,9 @@ describe('keys and text', () => {
     expect(joinDraft('', ' hello ')).toBe('hello')
     expect(joinDraft('and ', 'hello')).toBe('and hello')
   })
-  it('names the companion strings, with each OS its own wording', () => {
-    expect(noticeKey('denied', 'win32')).toBe('companion.voice.denied')
-    expect(noticeKey('denied', 'darwin')).toBe('companion.voice.deniedMac')
-    expect(noticeKey('none', 'darwin')).toBe('app.assistant.voice.none')
-  })
-  it('never points a Linux user at Windows settings', () => {
-    expect(noticeKey('denied', 'linux')).toBe('companion.voice.deniedOther')
-    expect(noticeKey('noDevice', 'linux')).toBe('companion.voice.noDeviceOther')
-    expect(noticeKey('micFailed', 'linux')).toBe('companion.voice.micFailedOther')
-    expect(noticeKey('micFailed', 'win32')).toBe('companion.voice.micFailed')
+  it('names the companion strings, with the macOS wording', () => {
+    expect(noticeKey('denied', false)).toBe('companion.voice.denied')
+    expect(noticeKey('denied', true)).toBe('companion.voice.deniedMac')
+    expect(noticeKey('none', true)).toBe('app.assistant.voice.none')
   })
 })

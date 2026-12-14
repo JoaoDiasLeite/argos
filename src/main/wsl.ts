@@ -6,7 +6,7 @@ import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
 import { oneShotCommand, oneShotStdin, stopChildTree, wslExecArgs, type OneShotOptions } from './wsl-oneshot-pure'
 import { claudeHelpConfinesRun } from './forge-text-run-pure'
-import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, probeAll, probeCache, resolveRunning } from './wsl-list-pure'
+import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, resolveRunning } from './wsl-list-pure'
 
 export interface WslDistro {
   name: string
@@ -184,12 +184,11 @@ export async function getWslCredentialsPaths(
 export async function getWslClaudeRoots(wake = true): Promise<WslClaudeRoot[]> {
   if (!isWindows) return []
   const distros = await listDistros()
-  // `wake` false is a background poll: a stopped distro is left alone, since resolving its
-  // $HOME or touching its share would boot it. Only a user action passes true. The homes
-  // are resolved side by side (see probeAll).
-  const probed = distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })
   const roots: WslClaudeRoot[] = []
-  for (const { distro: d, value: home } of await probeAll(probed, sourceHome)) {
+  // `wake` false is a background poll: a stopped distro is left alone, since resolving its
+  // $HOME or touching its share would boot it. Only a user action passes true.
+  for (const d of distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })) {
+    const home = await sourceHome(d.name)
     if (!home) continue
     const unc = `${wslShareRoot(d.name)}${home.replace(/\//g, '\\')}`
     const projectsDir = `${unc}\\.claude\\projects`
@@ -207,12 +206,17 @@ export async function getWslClaudeRoots(wake = true): Promise<WslClaudeRoot[]> {
 /**
  * $HOME per distro for the source probes, kept a minute. `getSources` asks for the
  * Claude Code roots and the Codex homes back to back, and each `wslHome` boots a
- * `wsl.exe`; without this every refresh paid that twice per distro. A distro that failed
- * to answer is remembered for half a minute: long enough that the second read of the same
- * refresh does not wait out its timeout again, short enough that starting it by hand shows
- * its chats on the next refresh.
+ * `wsl.exe`; without this every refresh paid that twice per distro. Only an answer is
+ * kept, so a distro that failed to start is asked again next time.
  */
-const sourceHome = probeCache(wslHome, { okMs: 60_000, failMs: 30_000 })
+const sourceHomeCache = new Map<string, { home: string; at: number }>()
+async function sourceHome(distro: string): Promise<string | null> {
+  const cached = sourceHomeCache.get(distro)
+  if (cached && Date.now() - cached.at < 60_000) return cached.home
+  const home = await wslHome(distro)
+  if (home) sourceHomeCache.set(distro, { home, at: Date.now() })
+  return home
+}
 
 export interface WslCodexHome {
   distro: string
@@ -229,9 +233,9 @@ export interface WslCodexHome {
 export async function getWslCodexHomes(wake = true): Promise<WslCodexHome[]> {
   if (!isWindows) return []
   const distros = await listDistros()
-  const probed = distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })
   const out: WslCodexHome[] = []
-  for (const { distro: d, value: home } of await probeAll(probed, sourceHome)) {
+  for (const d of distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })) {
+    const home = await sourceHome(d.name)
     if (!home) continue
     const codexHome = `${wslShareRoot(d.name)}${home.replace(/\//g, '\\')}\\.codex`
     try {
