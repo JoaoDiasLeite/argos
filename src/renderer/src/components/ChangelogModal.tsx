@@ -28,6 +28,7 @@ const CHANGELOG: Entry[] = [
         title: 'Servers',
         items: [
           'Generate key in the SSH keys sheet takes an optional passphrase, with a confirmation, to encrypt the new private key. Save it in the server\'s form so Argos can connect with the key.',
+          'A chat on a server waits for you to answer what ssh asks (a passphrase, a password, a code) before it starts the CLI, and shows the question at once. The start line no longer lands on that question.',
         ],
       },
       {

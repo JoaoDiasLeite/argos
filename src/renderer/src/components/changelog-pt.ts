@@ -9,7 +9,8 @@ export const CHANGELOG_PT: ChangelogTranslations = {
     Servers: {
       title: 'Servidores',
       items: [
-        'Gerar chave, na folha das chaves SSH, aceita uma frase-passe opcional, com confirmação, para cifrar a nova chave privada. Guarda-a no formulário do servidor para o Argos ligar com a chave.'
+        'Gerar chave, na folha das chaves SSH, aceita uma frase-passe opcional, com confirmação, para cifrar a nova chave privada. Guarda-a no formulário do servidor para o Argos ligar com a chave.',
+        'Um chat num servidor espera que respondas ao que o ssh pergunta (uma frase-passe, uma palavra-passe, um código) antes de arrancar o CLI, e mostra a pergunta de imediato. A linha de arranque deixa de cair nessa pergunta.'
       ]
     },
     Performance: {

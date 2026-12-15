@@ -9,7 +9,11 @@ import {
   LOGIN_WINDOW_MS,
   LoginAutoAnswer,
   LoginChain,
+  LAUNCH_QUIET_MS,
+  LAUNCH_SHELL_QUIET_MS,
+  LaunchHold,
   LoginHold,
+  endsOnQuestion,
   type LoginHostSecrets,
   type LoginStep,
   loginPromptSecret,
@@ -674,5 +678,160 @@ describe('LoginChain (a login through a gateway)', () => {
     const typed = new LoginChain([step('gw'), step('tg')], T0)
     typed.disarm()
     expect(typed.answer(T0, appendTail('', JUMP_PROMPT), of)).toBeNull()
+  })
+})
+
+describe('endsOnQuestion', () => {
+  it('is true on a line that waits for an answer', () => {
+    expect(endsOnQuestion("Enter passphrase for key '/home/ana/.ssh/id_ed25519': ")).toBe(true)
+    expect(endsOnQuestion('Verification code: ')).toBe(true)
+    expect(endsOnQuestion('Are you sure you want to continue connecting (yes/no/[fingerprint])? ')).toBe(true)
+  })
+
+  it('is false on finished lines and on a shell prompt', () => {
+    expect(endsOnQuestion('Authorised use only:\r\n')).toBe(false)
+    expect(endsOnQuestion('Last login: Mon Dec 14 10:00:00 2026\r\n[ana@web01 ~]$ ')).toBe(false)
+    expect(endsOnQuestion('')).toBe(false)
+  })
+})
+
+describe('LaunchHold', () => {
+  const LAUNCH = "clear; PROMPT_COMMAND='exit $?'; claude; exit $?\n"
+  const ASK = "Enter passphrase for key '/home/ana/.ssh/id_ed25519': "
+  /** Feeds chunks as the pty would, keeping the tail, and returns what was released. */
+  function feed(h: LaunchHold, state: { tail: string }, chunk: string, now: number): string[] | null {
+    state.tail = appendTail(state.tail, chunk)
+    return h.output(chunk, state.tail, now)
+  }
+
+  it('types the line at once when the shell says it is ready', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    expect(h.write(LAUNCH)).toBe(false)
+    expect(feed(h, s, 'Last login: Mon\r\n\x1b[?2004h[ana@web01 ~]$ ', 700)).toEqual([LAUNCH])
+    expect(h.open).toBe(true)
+    expect(h.write('later')).toBe(true)
+  })
+
+  it('lets a line through that arrives after the shell was seen', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    expect(feed(h, s, '\x1b[?2004h$ ', 300)).toEqual([])
+    expect(h.write(LAUNCH)).toBe(true)
+  })
+
+  it('waits a short quiet time at a shell prompt that announces nothing', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    expect(feed(h, s, 'Last login: Mon\r\n[ana@web01 ~]$ ', 1000)).toBeNull()
+    expect(h.dueIn(1000)).toBe(LAUNCH_SHELL_QUIET_MS)
+    expect(h.settle(1000 + LAUNCH_SHELL_QUIET_MS - 1)).toBeNull()
+    expect(h.settle(1000 + LAUNCH_SHELL_QUIET_MS)).toEqual([LAUNCH])
+  })
+
+  it('holds the line with no output at all', () => {
+    const h = new LaunchHold()
+    h.write(LAUNCH)
+    expect(h.dueIn(5000)).toBeNull()
+    expect(h.settle(5000)).toBeNull()
+  })
+
+  it('keeps the line off a passphrase question that follows a banner', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    expect(feed(h, s, 'Authorised use only.\r\n', 400)).toBeNull()
+    expect(h.dueIn(400)).toBe(LAUNCH_QUIET_MS)
+    expect(feed(h, s, ASK, 520)).toBeNull()
+    expect(h.dueIn(520)).toBeNull()
+    expect(h.settle(60_000)).toBeNull()
+    // The passphrase, key by key, then Enter: none of it is held, and none of it releases.
+    h.userWrote('s')
+    h.userWrote('3')
+    expect(h.settle(60_000)).toBeNull()
+    h.userWrote('\r')
+    expect(feed(h, s, '\r\n', 9000)).toBeNull()
+    expect(feed(h, s, 'Last login: Mon\r\n[ana@web01 ~]$ ', 9300)).toBeNull()
+    expect(h.settle(9300 + LAUNCH_SHELL_QUIET_MS)).toEqual([LAUNCH])
+  })
+
+  it('holds a line that arrives while the question is already showing', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    expect(feed(h, s, ASK, 200)).toBeNull()
+    expect(h.write(LAUNCH)).toBe(false)
+    expect(h.dueIn(600)).toBeNull()
+  })
+
+  it('keeps waiting when the answer is refused and asked again', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    feed(h, s, ASK, 200)
+    h.userWrote('wrong\r')
+    expect(feed(h, s, '\r\n', 3000)).toBeNull()
+    expect(feed(h, s, ASK, 3010)).toBeNull()
+    expect(h.settle(3010 + LAUNCH_QUIET_MS)).toBeNull()
+    h.userWrote('right\r')
+    expect(feed(h, s, '\r\n\x1b[?2004h$ ', 8000)).toEqual([LAUNCH])
+  })
+
+  it('does not take a refusal for the shell', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    feed(h, s, "ana@web01's password: ", 200)
+    h.userWrote('wrong\r')
+    expect(feed(h, s, '\r\nPermission denied, please try again.\r\n', 3000)).toBeNull()
+    expect(h.dueIn(3000)).toBeNull()
+    expect(h.settle(3000 + LAUNCH_QUIET_MS)).toBeNull()
+  })
+
+  it('waits through a gateway question, a banner and the server question', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    feed(h, s, "ops@gateway's password: ", 300)
+    h.userWrote('one\r')
+    expect(feed(h, s, '\r\nWelcome to the gateway.\r\n', 2000)).toBeNull()
+    expect(feed(h, s, "ana@web01's password: ", 2200)).toBeNull()
+    expect(h.settle(2200 + LAUNCH_QUIET_MS)).toBeNull()
+    h.userWrote('two\r')
+    expect(feed(h, s, '\r\n[ana@web01 ~]$ ', 5000)).toBeNull()
+    expect(h.settle(5000 + LAUNCH_SHELL_QUIET_MS)).toEqual([LAUNCH])
+  })
+
+  it('is not released by the echo of an answer typed slowly', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    feed(h, s, 'Are you sure you want to continue connecting (yes/no/[fingerprint])? ', 200)
+    h.userWrote('y')
+    expect(feed(h, s, 'y', 900)).toBeNull()
+    expect(h.settle(900 + LAUNCH_QUIET_MS)).toBeNull()
+    h.userWrote('es\r')
+    expect(feed(h, s, 'es\r\nWarning: Permanently added.\r\n', 5000)).toBeNull()
+    expect(h.settle(5000 + LAUNCH_QUIET_MS - 1)).toBeNull()
+    expect(h.settle(5000 + LAUNCH_QUIET_MS)).toEqual([LAUNCH])
+  })
+
+  it('moves on when a line that looked like a question was only half a line', () => {
+    const h = new LaunchHold()
+    const s = { tail: '' }
+    h.write(LAUNCH)
+    expect(feed(h, s, 'Last login:', 300)).toBeNull()
+    expect(h.dueIn(300)).toBeNull()
+    expect(feed(h, s, ' Mon Dec 14\r\n[ana@web01 ~]$ ', 320)).toBeNull()
+    expect(h.settle(320 + LAUNCH_SHELL_QUIET_MS)).toEqual([LAUNCH])
+  })
+
+  it('lets the line go when the window ends, except at a password prompt', () => {
+    const a = new LaunchHold()
+    a.write(LAUNCH)
+    expect(a.expire(true)).toBeNull()
+    expect(a.open).toBe(false)
+    expect(a.expire(false)).toEqual([LAUNCH])
+    expect(a.expire(false)).toBeNull()
   })
 })
