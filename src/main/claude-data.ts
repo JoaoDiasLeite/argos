@@ -44,6 +44,14 @@ import { persistedStatCache } from './transcript-index'
 import { goneFrom } from './transcript-index-pure'
 import { ChatTail, chatTail } from './chat-status-pure'
 import { FileSearchResult, SearchDepth, SearchMemo, SearchRun, SearchRuns } from './search-cache-pure'
+import { TrigramCollector, inGoneProject, mayContain, queryWindows } from './search-index-pure'
+import {
+  pruneSignatures,
+  rememberSignature,
+  searchIndexReady,
+  signatureFor,
+  wouldKeepSignature
+} from './search-index'
 import { getAccounts } from './accounts'
 import { getProviderAccounts } from './provider-accounts'
 import { encodeProjectPath } from './codex-data-pure'
@@ -935,13 +943,15 @@ const SNIPPETS_PER_SESSION = 3
 
 /**
  * One transcript, searched. Null when nothing in it matched, undefined when `run` was
- * cancelled part-way (a partial answer, which nothing may remember).
+ * cancelled part-way (a partial answer, which nothing may remember). `windows`, when
+ * given, is fed every line the search looks at, for the transcript's signature.
  */
 async function searchOneSession(
   full: string,
   query: string,
   segmentsOf: (obj: any) => Segment[],
-  run?: SearchRun
+  run?: SearchRun,
+  windows?: TrigramCollector
 ): Promise<FileSearchResult | null | undefined> {
   const prefilter = rawPrefilterable(query)
   const lower = query.toLowerCase()
@@ -962,7 +972,11 @@ async function searchOneSession(
     // Building segments for a line that cannot match is most of what a sweep over
     // every transcript would spend its time on. The test is a superset one — see
     // rawPrefilterable for the queries it is not allowed to be used for.
-    if (prefilter && !raw.toLowerCase().includes(lower)) continue
+    // The signature is taken of the very text the raw test below looks at, for every
+    // line, whatever this query is (see search-index-pure.ts).
+    const rawLower = prefilter || windows ? raw.toLowerCase() : ''
+    windows?.addLine(rawLower)
+    if (prefilter && !rawLower.includes(lower)) continue
     const m = collectMatches(segmentsOf(obj), query, { snippetCap: SNIPPETS_PER_SESSION - snippets.length })
     matchCount += m.matchCount
     snippets.push(...m.snippets)
@@ -996,8 +1010,23 @@ export async function searchTranscriptFile(
     const known = searchMemo.lookup(depth, full, st.mtimeMs, st.size, query)
     if (known.known) return known.result
   }
-  const found = await searchOneSession(full, query, depth === 'prose' ? proseSegments : searchableSegments, run)
-  if (found !== undefined && st) searchMemo.remember(depth, full, st.mtimeMs, st.size, query, found)
+  // A transcript whose signature lacks one of the query's windows has no hit: it is not
+  // read. Without a signature for it as it is now, the read below takes one.
+  await searchIndexReady()
+  const sig = st ? signatureFor(full, st.mtimeMs, st.size) : undefined
+  if (sig) {
+    const windows = queryWindows(query)
+    if (windows && !mayContain(sig, windows)) return null
+  }
+  const collector = st && !sig && wouldKeepSignature(st.mtimeMs) ? new TrigramCollector(st.size) : undefined
+  const found = await searchOneSession(full, query, depth === 'prose' ? proseSegments : searchableSegments, run, collector)
+  if (found !== undefined && st) {
+    searchMemo.remember(depth, full, st.mtimeMs, st.size, query, found)
+    // Only from a read that went to the end, and stamped with the stat taken before it:
+    // a transcript appended to meanwhile has another stamp now, and is read again.
+    const taken = collector?.signature()
+    if (taken) rememberSignature(full, st.mtimeMs, st.size, taken)
+  }
   return found
 }
 
@@ -1055,6 +1084,10 @@ async function sweepSearch(
       } catch {
         continue
       }
+      // The listing just succeeded: a saved signature of a project folder that is gone
+      // goes with it.
+      const presentDirs = new Set(dirNames)
+      pruneSignatures((f) => inGoneProject(f, src.projectsDir, presentDirs, path.sep))
     }
     for (const encodedDir of dirNames) {
       if (run.cancelled) break
@@ -1067,6 +1100,8 @@ async function sweepSearch(
       } catch {
         continue
       }
+      const present = new Set(files.map((f) => path.join(dir, f)))
+      pruneSignatures((f) => goneFrom(f, dir, present, path.sep))
       // The project's own name is a match worth returning — but only when searching
       // across projects, where naming one is how you find it. Inside a project it
       // would match every session in it and tell you nothing.

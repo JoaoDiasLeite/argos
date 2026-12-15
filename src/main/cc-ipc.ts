@@ -46,6 +46,9 @@ import { listAgyThreads } from './agy-threads'
 import { pickThreadsForChats, titleForThread, type LinkableChat } from './codex-thread-link-pure'
 import { getPlanUsageForIpc } from './plan-usage'
 import { enableTranscriptIndex } from './transcript-index'
+import { enableSearchIndex } from './search-index'
+import { SEARCH_INDEX_FILE } from './search-index-pure'
+import { TRANSCRIPT_INDEX_FILE } from './transcript-index-pure'
 import { stateLoadText } from './json-load-pure'
 
 export interface CcIpcDeps {
@@ -57,7 +60,10 @@ export interface CcIpcDeps {
 export function registerCcIpc(deps: CcIpcDeps): void {
   // What the session lists learned about unchanged transcripts, kept across restarts. Read
   // in the background: a listing that comes first simply reads its transcripts itself.
-  void enableTranscriptIndex(path.join(app.getPath('userData'), 'transcript-index.json'), app.getVersion())
+  void enableTranscriptIndex(path.join(app.getPath('userData'), TRANSCRIPT_INDEX_FILE), app.getVersion())
+  // Per transcript, a signature of what it can match, so a search skips the transcripts
+  // that cannot hold the query (search-index-pure.ts). Read on the first search.
+  enableSearchIndex(path.join(app.getPath('userData'), SEARCH_INDEX_FILE), app.getVersion())
 
   // ─── Claude Code data (real projects / sessions / usage, local + WSL) ──────────
 
