@@ -9,7 +9,9 @@ export const CHANGELOG_PT: ChangelogTranslations = {
     Servers: {
       title: 'Servidores',
       items: [
-        'Ligar um servidor através de outro servidor guardado (um gateway) já não precisa do menu Alpha: a escolha «Ligar através de» está em todos os formulários de servidor e de grupo.'
+        'Ligar um servidor através de outro servidor guardado (um gateway) já não precisa do menu Alpha: a escolha «Ligar através de» está em todos os formulários de servidor e de grupo.',
+        'O painel lateral de uma sessão de servidor tem uma linha de separadores só sua (Ficheiros, Histórico, Contentores, Estado), e cada painel guarda os seus botões numa barra por baixo, para que nenhum fique cortado num painel estreito. Nos Ficheiros, o caminho fica entre Subir e Atualizar.',
+        'Os projetos de contentores começam fechados. Os que abrires, e a escolha «Só a correr», ficam guardados para este computador e para cada servidor.'
       ]
     },
     Interventions: {
