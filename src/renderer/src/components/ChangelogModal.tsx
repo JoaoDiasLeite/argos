@@ -28,6 +28,8 @@ const CHANGELOG: Entry[] = [
         title: 'Servers',
         items: [
           'Connecting a server through another saved server (a gateway) no longer needs the Alpha menu: the "Connect through" choice is in every server and group form.',
+          'The side panel of a server session has a row of tabs of its own (Files, History, Containers, Status), and each panel keeps its buttons in a bar under it, so none is cut off in a narrow panel. In Files the path sits between Up and Refresh.',
+          'Container projects start closed. The ones you open, and the "Running only" choice, are remembered for this computer and for each server.',
         ],
       },
       {
