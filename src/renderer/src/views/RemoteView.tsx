@@ -40,6 +40,7 @@ import { useVpnStates, vpnKey } from '../hooks/useVpnStates'
 import { useLabs } from '../hooks/useLabs'
 import LoadError from '../components/LoadError'
 import { loadErrorCause } from '../lib/load-error-pure'
+import { keyGenProblem, passphraseToSend } from '../lib/ssh-key-gen-pure'
 
 interface Props {
   onConnect: (host: SshHostPublic) => void
@@ -322,6 +323,9 @@ export default function RemoteView({
   }, [])
   const [copied, setCopied] = useState<string | null>(null)
   const [newKeyName, setNewKeyName] = useState('')
+  // Optional; kept only while the form is open and cleared once the key is written.
+  const [newKeyPassphrase, setNewKeyPassphrase] = useState('')
+  const [newKeyConfirm, setNewKeyConfirm] = useState('')
   const [generating, setGenerating] = useState(false)
   const [genError, setGenError] = useState<string | null>(null)
 
@@ -428,15 +432,18 @@ export default function RemoteView({
     }
   }
 
+  const genProblem = keyGenProblem({ name: newKeyName, passphrase: newKeyPassphrase, confirm: newKeyConfirm })
   const generate = async () => {
     const name = newKeyName.trim()
-    if (!name || generating) return
+    if (genProblem || generating) return
     setGenerating(true)
     setGenError(null)
     try {
-      const res = await window.electronAPI.sshKeysGenerate(name)
+      const res = await window.electronAPI.sshKeysGenerate(name, undefined, passphraseToSend(newKeyPassphrase))
       if (res.ok) {
         setNewKeyName('')
+        setNewKeyPassphrase('')
+        setNewKeyConfirm('')
         setKeys(await window.electronAPI.sshKeysList())
       } else {
         setGenError(res.error)
@@ -873,11 +880,41 @@ export default function RemoteView({
                 onChange={(e) => setNewKeyName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && generate()}
               />
-              <button type="button" className="btn-primary small" onClick={generate} disabled={!newKeyName.trim() || generating}>
+              <button type="button" className="btn-primary small" onClick={generate} disabled={genProblem !== null || generating}>
                 {generating ? t('remote.keys.generating') : t('remote.keys.generate')}
               </button>
             </div>
             <p className="help">{t('remote.keys.generateHelp')}</p>
+            <div className="rv-gen">
+              <input
+                className="text-input"
+                type="password"
+                autoComplete="new-password"
+                placeholder={t('remote.keys.passphraseOptional')}
+                aria-label={t('remote.keys.passphrase')}
+                value={newKeyPassphrase}
+                onChange={(e) => {
+                  setNewKeyPassphrase(e.target.value)
+                  if (e.target.value === '') setNewKeyConfirm('')
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && generate()}
+              />
+              {newKeyPassphrase !== '' && (
+                <input
+                  className="text-input"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={t('remote.keys.passphraseConfirm')}
+                  aria-label={t('remote.keys.passphraseConfirm')}
+                  value={newKeyConfirm}
+                  onChange={(e) => setNewKeyConfirm(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && generate()}
+                />
+              )}
+            </div>
+            <p className="help">{t('remote.keys.passphraseHelp')}</p>
+            {genProblem === 'mismatch' && newKeyConfirm !== '' && <p className="rv-error-text">{t('remote.keys.passphraseMismatch')}</p>}
+            {genProblem === 'tooLong' && <p className="rv-error-text">{t('remote.keys.passphraseTooLong')}</p>}
             {genError && <p className="rv-error-text">{genError}</p>}
             <TrustedHostKeys />
           </div>
