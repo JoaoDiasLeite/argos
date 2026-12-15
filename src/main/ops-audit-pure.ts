@@ -466,7 +466,7 @@ export function runEvents(lines: OpsAuditLine[], runId: string): OpsAuditLine[] 
   return lines.filter((l) => l.event.runId === runId)
 }
 
-/** The run.end error of a run closed at startup because the app went away under it (ARCH-01). */
+/** The run.end error of a run closed at startup because the app went away under it. */
 export const INTERRUPTED_RUN_ERROR = 'interrupted: the app closed while the run was live'
 
 /**

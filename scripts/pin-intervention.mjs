@@ -3,7 +3,8 @@
  * Rebuild resources/runbooks/intervention from the diagnosis and the Jarvis catalog.
  *
  *   node scripts/pin-intervention.mjs           rebuild from scripts/intervention/catalog.txt
- *   node scripts/pin-intervention.mjs --fetch   read the catalog from Jarvis first
+ *   node scripts/pin-intervention.mjs --fetch   read the catalog from Jarvis first; the URL
+ *                                               comes from ARGOS_CATALOG_URL or --url=<url>
  *
  * policy.json = the diagnosis's rules and scripts + one rule per non-interactive catalog
  * command (scripts/intervention-pure.mjs). The diagnosis's scripts are copied byte for byte
@@ -14,7 +15,6 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { join, resolve } from 'path'
 import { buildInterventionPolicy } from './intervention-pure.mjs'
 
-const CATALOG_URL = 'https://jarvis.cityfy.pt/api/v3/wmcp/catalog'
 const root = resolve(import.meta.dirname, '..')
 const diagnosisDir = join(root, 'resources/runbooks/diagnosis')
 const outDir = join(root, 'resources/runbooks/intervention')
@@ -22,12 +22,20 @@ const catalogPath = join(root, 'scripts/intervention/catalog.txt')
 const titlesPath = join(root, 'scripts/intervention/titles.json')
 
 if (process.argv.includes('--fetch')) {
+  const urlArg = process.argv.find((a) => a.startsWith('--url='))
+  const CATALOG_URL = urlArg ? urlArg.slice('--url='.length) : process.env.ARGOS_CATALOG_URL
+  if (!CATALOG_URL) {
+    console.error('--fetch needs the catalog URL: set ARGOS_CATALOG_URL or pass --url=<url>')
+    process.exit(1)
+  }
   const res = await fetch(CATALOG_URL)
   if (!res.ok) {
     console.error(`${CATALOG_URL}: HTTP ${res.status}`)
     process.exit(1)
   }
-  const text = (await res.text()).replace(/\r\n/g, '\n')
+  // The "Code:" lines link to the server's script sources; nothing here reads them, so the
+  // snapshot leaves them out.
+  const text = (await res.text()).replace(/\r\n/g, '\n').replace(/^Code: .*\n/gm, '')
   const before = readFileSync(catalogPath, 'utf8')
   writeFileSync(catalogPath, text)
   console.log(before === text ? 'catalog unchanged' : 'catalog updated: review the diff of scripts/intervention/catalog.txt')

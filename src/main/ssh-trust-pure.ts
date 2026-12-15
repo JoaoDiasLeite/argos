@@ -157,7 +157,7 @@ export function sshOptionPath(p: string): string {
   return /\s/.test(escaped) ? `"${escaped}"` : escaped
 }
 
-// ─── A changed key: replace it, forget it, list what is trusted (PROD-09, SEC-15) ─────────
+// ─── A changed key: replace it, forget it, list what is trusted ─────────
 
 /**
  * The text of the dialog shown when a trusted endpoint presents a different key: both

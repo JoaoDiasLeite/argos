@@ -19,7 +19,7 @@ import { makeT } from '../shared/i18n'
 
 const DIR = path.resolve(__dirname, '../../resources/runbooks/diagnosis')
 const SCRIPTS = path.join(DIR, 'scripts')
-const HOST: OpsHostRef = { id: 'h1', name: 'cm-tvedras-app', host: '10.0.0.5' }
+const HOST: OpsHostRef = { id: 'h1', name: 'cm-exemplo-app', host: '10.0.0.5' }
 
 /** Same as ops-runbook.ts hashScripts: every regular file directly in scripts/. */
 function hashScripts(): Record<string, string> {
@@ -197,7 +197,7 @@ describe('despiste runbook: allowed', () => {
     'ip route',
     "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/",
     "curl -sk -o /dev/null -w '%{http_code} %{time_total}\\n' http://localhost:3000/health",
-    "curl -sk -o /dev/null -w '%{http_code}' --resolve recrutamento.cm-tvedras.pt:443:127.0.0.1 https://recrutamento.cm-tvedras.pt/",
+    "curl -sk -o /dev/null -w '%{http_code}' --resolve recrutamento.exemplo.pt:443:127.0.0.1 https://recrutamento.exemplo.pt/",
     'sudo -n nginx -T',
     // Logs e ficheiros
     'tail -n 40 /home/wiremaze/www/smile-saas/log/puma.log',
@@ -222,7 +222,7 @@ describe('despiste runbook: allowed', () => {
     'redis-cli ping',
     'redis-cli info memory',
     'redis-cli llen queue:default',
-    // Lacunas dos runbooks do wm-devsecops (docs/BASE_INTERVENTION_PLAN.md §2.1)
+    // Lacunas dos runbooks internos (docs/BASE_INTERVENTION_PLAN.md §2.1)
     'sudo -n tail -n 200 /var/log/nginx/error.log',
     'sudo -n zgrep -h -F -m 500 /admin/manager/citizen_issues/12/ /var/log/nginx/access.log.1.gz',
     'sudo -n ls -l /var/log/nginx',
@@ -270,7 +270,7 @@ describe('despiste runbook: allowed', () => {
     'docker inspect -f \'{{json .State.Health.Status}}\' workspot-web',
     'docker inspect -f \'{{json .Mounts}} {{json .NetworkSettings.Ports}}\' workspot-web',
     'docker inspect -f \'{{json .HostConfig.RestartPolicy}} {{.HostConfig.Memory}} {{.HostConfig.LogConfig.Type}}\' workspot-web',
-    'docker image inspect -f \'{{json .RepoDigests}} {{.Created}}\' registry.cityfy.pt/workspot/web:1.4.2',
+    'docker image inspect -f \'{{json .RepoDigests}} {{.Created}}\' registry.example.com/workspot/web:1.4.2',
     'docker stats --no-stream',
     'docker stats --no-stream --no-trunc workspot-web workspot-db',
     'docker top workspot-web',
@@ -286,8 +286,8 @@ describe('despiste runbook: allowed', () => {
     '/usr/local/sbin/jarvis run script diagnostics/services',
     '/usr/local/sbin/jarvis run script backup/list',
     '/usr/local/sbin/jarvis run script diagnostics/published_versions --lane=current',
-    '/usr/local/sbin/jarvis run script diagnostics/update_steps --user=joao.leite',
-    '/usr/local/sbin/jarvis run script diagnostics/update_summary --user=joao.leite --version=10.14.0 --lane=current --from_version=10.13.1 --from_lane=current',
+    '/usr/local/sbin/jarvis run script diagnostics/update_steps --user=ana.silva',
+    '/usr/local/sbin/jarvis run script diagnostics/update_summary --user=ana.silva --version=10.14.0 --lane=current --from_version=10.13.1 --from_lane=current',
     '/usr/local/sbin/jarvis run script diagnostics/update_checkup --version=10.14.0 --lane=next',
     '/usr/local/sbin/jarvis run script ruby/check --lane=next'
   ]
@@ -354,16 +354,16 @@ describe('despiste runbook: asks the operator', () => {
   // A host name the model picks is a way out of the client server: the lookup alone
   // carries whatever the name encodes to the name's DNS server. The operator sees it first.
   it.each([
-    'getent hosts recrutamento.cm-tvedras.pt',
+    'getent hosts recrutamento.exemplo.pt',
     'getent ahostsv4 4a6f616f.attacker.example'
   ])('asks before %s', (cmd) => {
     expect(run(cmd)).toBe('ask')
   })
 
   it.each<string[]>([
-    ['recrutamento.cm-tvedras.pt'],
-    ['127.0.0.1:443', 'recrutamento.cm-tvedras.pt'],
-    ['recrutamento.cm-tvedras.pt:8443'],
+    ['recrutamento.exemplo.pt'],
+    ['127.0.0.1:443', 'recrutamento.exemplo.pt'],
+    ['recrutamento.exemplo.pt:8443'],
     ['73656372657420726f77.attacker.example:443']
   ])('asks before tls-check.sh %j, never runs it on its own', (...args) => {
     const d = script('tls-check.sh', ...args)
@@ -392,7 +392,7 @@ describe('despiste runbook: reveal', () => {
     ['app-status.sh', []],
     ['log-window.sh', ['/var/log/messages', '2026-10-19 17:00', '2026-10-19 17:30']],
     ['log-rate.sh', ['/var/log/nginx/access.log', '2026-10-19 17:00', '2026-10-19 18:00']],
-    ['tls-check.sh', ['recrutamento.cm-tvedras.pt']]
+    ['tls-check.sh', ['recrutamento.exemplo.pt']]
   ])('refuses reveal on %s, which masks nothing', (name, args) => {
     expect(reveal(name, ...args)).toBe('deny')
   })

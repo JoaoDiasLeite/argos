@@ -243,8 +243,8 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
       <div class="row"><i class="dot"></i><span class="n">docker-desktop</span><span class="r"><span class="mono s muted">wsl -d docker-desktop</span><span class="muted" style="font-size:12px">no Claude Code</span><span class="btn sm">Connect</span><span class="btn sm ic"><svg class="i"><use href="#more"/></svg></span></span></div>
       <div class="row" style="padding-left:8px;color:var(--text-2);font-size:12px"><svg class="i"><use href="#chevr"/></svg>1 hidden distro</div>
       <div class="eyebrow" style="margin-top:8px">SSH hosts</div>
-      <div class="row"><i class="dot ok"></i><span class="n">rocky-test</span><span class="chip">key</span><span class="r"><span class="mono s muted">jdl@10.20.0.15:22</span><span class="btn sm">Connect</span><span class="btn sm">Ops</span><span class="btn sm ic"><svg class="i"><use href="#more"/></svg></span></span></div>
-      <div class="row"><i class="dot e"></i><span class="n">wm-portal-staging</span><span class="chip">password</span><span class="r"><span style="font-size:12px;color:var(--error)">Permission denied (publickey)</span><span class="mono s muted">deploy@portal-stg:22</span><span class="btn sm">Connect</span><span class="btn sm ic"><svg class="i"><use href="#more"/></svg></span></span></div>
+      <div class="row"><i class="dot ok"></i><span class="n">rocky-test</span><span class="chip">key</span><span class="r"><span class="mono s muted">ops@198.51.100.15:22</span><span class="btn sm">Connect</span><span class="btn sm">Ops</span><span class="btn sm ic"><svg class="i"><use href="#more"/></svg></span></span></div>
+      <div class="row"><i class="dot e"></i><span class="n">portal-staging</span><span class="chip">password</span><span class="r"><span style="font-size:12px;color:var(--error)">Permission denied (publickey)</span><span class="mono s muted">deploy@portal-stg:22</span><span class="btn sm">Connect</span><span class="btn sm ic"><svg class="i"><use href="#more"/></svg></span></span></div>
       <div class="help" style="padding:6px 10px">Click a row to connect. Everything else is in the row menu.</div>
     </div>
   </div>
@@ -275,21 +275,21 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
           <div class="row"><i class="dot"></i><span class="n">docker-desktop</span><span class="r"><span class="muted" style="font-size:12px">no Claude Code</span><span class="mono s muted">wsl -d docker-desktop</span></span></div>
           <div class="row" style="padding-left:8px;color:var(--text-2);font-size:12px"><svg class="i"><use href="#chevr"/></svg>1 hidden distro</div>
           <div class="eyebrow" style="margin-top:8px">SSH hosts</div>
-          <div class="row sel"><i class="dot ok"></i><span class="n">rocky-test</span><span class="chip">key</span><span class="r"><span class="mono s muted">jdl@10.20.0.15:22</span><svg class="i muted"><use href="#chevr"/></svg></span></div>
-          <div class="row"><i class="dot e"></i><span class="n">wm-portal-staging</span><span class="chip">password</span><span class="r"><span style="font-size:12px;color:var(--error)">could not connect</span><span class="mono s muted">deploy@portal-stg:22</span></span></div>
+          <div class="row sel"><i class="dot ok"></i><span class="n">rocky-test</span><span class="chip">key</span><span class="r"><span class="mono s muted">ops@198.51.100.15:22</span><svg class="i muted"><use href="#chevr"/></svg></span></div>
+          <div class="row"><i class="dot e"></i><span class="n">portal-staging</span><span class="chip">password</span><span class="r"><span style="font-size:12px;color:var(--error)">could not connect</span><span class="mono s muted">deploy@portal-stg:22</span></span></div>
         </div>
       </div>
       <div class="column">
         <div class="colsec">
           <div style="display:flex;align-items:center;gap:8px"><i class="dot ok"></i><span class="t2">rocky-test</span><span class="grow"></span><span class="sub">reachable · 0.4 s</span></div>
-          <div class="mono s muted">jdl@10.20.0.15:22 · key ~/.ssh/id_ed25519</div>
+          <div class="mono s muted">ops@198.51.100.15:22 · key ~/.ssh/id_ed25519</div>
           <div style="display:flex;gap:8px;margin-top:4px"><span class="btn p" style="flex:1"><svg class="i"><use href="#play"/></svg>Connect</span><span class="btn">New terminal</span><span class="btn">Ops</span></div>
         </div>
         <div class="colsec" style="padding-top:12px">
           <div class="eyebrow" style="padding-top:0">Details</div>
           <dl class="kv">
             <dt>Authentication</dt><dd>Private key <span class="mono s muted">id_ed25519</span></dd>
-            <dt>Remote path</dt><dd class="mono s">/home/jdl/dev/wm-project</dd>
+            <dt>Remote path</dt><dd class="mono s">/home/ops/dev/my-project</dd>
             <dt>Claude Code</dt><dd>2.1.4 · logged in as you@example.com</dd>
             <dt>Checked</dt><dd>today 17:20</dd>
           </dl>
@@ -322,8 +322,8 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
     </div>
     <div class="head" style="padding:12px 18px">
       <svg class="i muted"><use href="#chevl"/></svg>
-      <i class="dot ok sm"></i><span class="t3" style="font-size:15px">rocky-test</span><span class="mono s muted">jdl@10.20.0.15</span>
-      <span class="input v mono focus" style="flex:1;max-width:520px;height:30px">/home/jdl/dev/wm-project</span>
+      <i class="dot ok sm"></i><span class="t3" style="font-size:15px">rocky-test</span><span class="mono s muted">ops@198.51.100.15</span>
+      <span class="input v mono focus" style="flex:1;max-width:520px;height:30px">/home/ops/dev/my-project</span>
       <span class="seg"><span class="on">Files</span><span>History</span></span>
       <span class="grow"></span>
       <span class="btn sm">Restart</span>
@@ -333,7 +333,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div class="block err" style="margin:12px 12px 0"><div style="display:flex;align-items:center;justify-content:space-between"><span class="et">Could not connect</span><span class="sub">timed out · 10 s</span></div><div style="font-size:12.5px" class="t1c">The SFTP channel did not open. The terminal still has a shell.</div><div style="display:flex;gap:8px"><span class="btn sm">Retry</span></div></div>
         <div style="display:flex;gap:4px;align-items:center;padding:10px 12px 4px">
           <span class="btn sm ic"><svg class="i"><use href="#up"/></svg></span><span class="btn sm ic"><svg class="i"><use href="#refresh"/></svg></span><span class="btn sm ic"><svg class="i"><use href="#folder"/></svg></span><span class="btn sm ic"><svg class="i"><use href="#file"/></svg></span>
-          <span class="mono s muted" style="margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/home/jdl/dev/wm-project</span>
+          <span class="mono s muted" style="margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/home/ops/dev/my-project</span>
         </div>
         <div style="padding:4px 12px;display:flex;flex-direction:column;gap:2px">
           <div class="row" style="padding:6px 8px"><svg class="i muted"><use href="#folder"/></svg><span class="n mono s">app</span><span class="r muted" style="font-size:11.5px">2 Oct 17:02</span></div>
@@ -344,9 +344,9 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         </div>
       </div>
       <div class="term">
-        <div class="u">[jdl@rocky9 wm-project]$ systemctl status nginx</div>
+        <div class="u">[ops@rocky9 my-project]$ systemctl status nginx</div>
         <div>● nginx.service - The nginx HTTP and reverse proxy server<br>&nbsp;&nbsp;&nbsp;Active: active (running) since Mon 2026-09-29 08:12:40 WEST; 3 days ago</div>
-        <div class="u">[jdl@rocky9 wm-project]$ <span style="display:inline-block;width:7px;height:14px;background:var(--text-1);vertical-align:-2px"></span></div>
+        <div class="u">[ops@rocky9 my-project]$ <span style="display:inline-block;width:7px;height:14px;background:var(--text-1);vertical-align:-2px"></span></div>
       </div>
     </div>
   </div>
@@ -478,7 +478,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div class="row sel" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">argos</span><span class="cap">51 · just now</span></div>
         <div class="eyebrow">Recent</div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">runbooks</span><span class="cap">4 · 11 min ago</span></div>
-        <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:6px;align-items:center"><span class="n">wm-project</span><span class="chip">Ubuntu-DevOps</span></span><span class="cap">134 · 22 min ago</span></div>
+        <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:6px;align-items:center"><span class="n">my-project</span><span class="chip">Ubuntu-DevOps</span></span><span class="cap">134 · 22 min ago</span></div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:6px;align-items:center"><span class="n">infra-automation</span><span class="chip">Ubuntu</span></span><span class="cap">14 · 55 min ago</span></div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">Brainstorms</span><span class="cap">1 · yesterday</span></div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">codexrun</span><span class="cap">3 · 3 days ago</span></div>
@@ -510,7 +510,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
       <div class="column">
         <div class="colsec">
           <div class="t2">System design.md port planning</div>
-          <div class="sub">fable-5-1 · 37 msgs · $0.00 · today 18:02 · <span class="mono s">C:\Users\JoãoLeite\…\argos</span></div>
+          <div class="sub">fable-5-1 · 37 msgs · $0.00 · today 18:02 · <span class="mono s">C:\Users\demo\…\argos</span></div>
           <div style="display:flex;gap:6px;align-items:center;margin-top:2px"><span class="chip">design</span><span class="chip">argos</span><span class="btn sm" style="height:22px;font-size:11px;padding:0 8px">+ tag</span></div>
         </div>
         <div class="colsec">
@@ -547,7 +547,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div class="row sel" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">argos</span><span class="cap">51 · just now</span></div>
         <div class="eyebrow">Recent</div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">runbooks</span><span class="cap">4 · 11 min ago</span></div>
-        <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:6px;align-items:center"><span class="n">wm-project</span><span class="chip">Ubuntu-DevOps</span></span><span class="cap">134 · 22 min ago</span></div>
+        <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:6px;align-items:center"><span class="n">my-project</span><span class="chip">Ubuntu-DevOps</span></span><span class="cap">134 · 22 min ago</span></div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:0"><span class="n">Brainstorms</span><span class="cap">1 · yesterday</span></div>
       </div>
       <div class="content">
@@ -729,7 +729,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div class="block warn" style="gap:4px"><div style="display:flex;justify-content:space-between"><span class="wt">Approval waiting</span><span class="sub">4 min</span></div><div>Plano Claude servidor remoto seguro</div><div class="mono s muted">Bash(sudo systemctl restart nginx)</div><div style="display:flex;gap:8px"><span class="btn sm">Open</span></div></div>
         <div class="block warn" style="gap:4px"><div style="display:flex;justify-content:space-between"><span class="wt">Question</span><span class="sub">11 min</span></div><div>infra-automation · Ubuntu</div><div class="help">"Which VPN profile should the script assume?"</div><div style="display:flex;gap:8px"><span class="btn sm">Answer</span></div></div>
         <div class="eyebrow">Running · 3</div>
-        <div class="row" style="padding:6px 10px"><i class="dot ok"></i><span class="n">wm-project</span><span class="r muted" style="font-size:12px">Claude Code · 18 min</span></div>
+        <div class="row" style="padding:6px 10px"><i class="dot ok"></i><span class="n">my-project</span><span class="r muted" style="font-size:12px">Claude Code · 18 min</span></div>
         <div class="row" style="padding:6px 10px"><i class="dot ok"></i><span class="n">runbooks</span><span class="r muted" style="font-size:12px">Codex · 3 min</span></div>
         <div class="row" style="padding:6px 10px"><i class="dot ok"></i><span class="n">diagnose-rails-host</span><span class="r muted" style="font-size:12px">Ops · rocky-test · 41 min</span></div>
       </div>
@@ -744,7 +744,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div class="row" style="padding:6px 10px"><span class="n">argos</span><span class="mono s muted">main</span><span class="r"><span class="btn sm">3 files</span></span></div>
         <div class="row" style="padding:6px 10px"><span class="n">runbooks</span><span class="mono s muted">main</span><span class="r"><span class="btn sm">1 file</span></span></div>
         <div class="eyebrow">Recent projects</div>
-        <div class="row" style="padding:6px 10px"><span class="n">wm-project</span><span class="mono s muted">develop</span><span class="r muted" style="font-size:12px">22 min</span></div>
+        <div class="row" style="padding:6px 10px"><span class="n">my-project</span><span class="mono s muted">develop</span><span class="r muted" style="font-size:12px">22 min</span></div>
         <div class="row" style="padding:6px 10px"><span class="n">infra-automation</span><span class="mono s muted">main</span><span class="r muted" style="font-size:12px">55 min</span></div>
         <div class="row" style="padding:6px 10px"><span class="n">Brainstorms</span><span class="muted" style="font-size:12px">no git</span><span class="r muted" style="font-size:12px">yesterday</span></div>
       </div>
@@ -775,7 +775,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:8px;width:100%"><span class="n">Fechar sprints</span><span class="r muted" style="font-size:12px">argos · 17 days ago</span></span><span class="help">Carry-over choices when completing a sprint…</span></div>
         <div class="row" style="flex-direction:column;align-items:flex-start;gap:2px"><span style="display:flex;gap:8px;width:100%"><span class="n">Plano VPN para o novo colega</span><span class="r muted" style="font-size:12px">infra-automation · 3 days ago</span></span><span class="help">Profile per site, split tunnel only for the 10.20 range.</span></div>
         <div class="eyebrow">Recent projects</div>
-        <div class="row"><span class="n">wm-project</span><span class="chip">Ubuntu-DevOps</span><span class="mono s muted">develop</span><span class="r muted" style="font-size:12px">22 min ago</span></div>
+        <div class="row"><span class="n">my-project</span><span class="chip">Ubuntu-DevOps</span><span class="mono s muted">develop</span><span class="r muted" style="font-size:12px">22 min ago</span></div>
         <div class="row"><span class="n">infra-automation</span><span class="chip">Ubuntu</span><span class="mono s muted">main</span><span class="r muted" style="font-size:12px">55 min ago</span></div>
         <div class="row"><span class="n">runbooks</span><span class="mono s muted">main</span><span class="r muted" style="font-size:12px">11 min ago</span></div>
         <div class="row"><span class="n">Brainstorms</span><span class="muted" style="font-size:12px">no git</span><span class="r muted" style="font-size:12px">yesterday</span></div>
@@ -789,7 +789,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
       </div>
       <div class="colsec" style="padding-top:12px">
         <div class="eyebrow" style="padding-top:0">Running · 3</div>
-        <div class="row" style="padding:6px 0"><i class="dot ok"></i><span class="n">wm-project</span><span class="r muted" style="font-size:12px">Claude Code · 18 min</span></div>
+        <div class="row" style="padding:6px 0"><i class="dot ok"></i><span class="n">my-project</span><span class="r muted" style="font-size:12px">Claude Code · 18 min</span></div>
         <div class="row" style="padding:6px 0"><i class="dot ok"></i><span class="n">runbooks</span><span class="r muted" style="font-size:12px">Codex · 3 min</span></div>
         <div class="row" style="padding:6px 0"><i class="dot ok"></i><span class="n">diagnose-rails-host</span><span class="r muted" style="font-size:12px">Ops · rocky-test · 41 min</span></div>
       </div>
@@ -830,7 +830,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
     <div class="row" style="padding:7px 10px"><i class="dot w"></i><span class="n">migration rollback</span><span class="r"><i class="dot a sm"></i></span></div>
     <div class="row" style="padding:7px 10px"><i class="dot"></i><span class="n" style="font-weight:400">flaky test hunt</span></div>
     <div class="row" style="padding:4px 10px;color:var(--text-2);font-size:12px">Show 3 more</div>
-    <div class="row" style="padding:10px 6px 4px;color:var(--text-2);font-size:12px;gap:6px"><svg class="i"><use href="#chevr"/></svg><span style="font-weight:600;color:var(--text-1)">wm-project</span><span class="chip">Ubuntu-DevOps</span><span class="r muted">4</span></div>
+    <div class="row" style="padding:10px 6px 4px;color:var(--text-2);font-size:12px;gap:6px"><svg class="i"><use href="#chevr"/></svg><span style="font-weight:600;color:var(--text-1)">my-project</span><span class="chip">Ubuntu-DevOps</span><span class="r muted">4</span></div>
     <span class="grow"></span>
     <span class="btn" style="justify-content:center"><svg class="i"><use href="#search"/></svg>Explore all chats</span>
   </div>
@@ -838,7 +838,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
     <div style="width:560px;display:flex;flex-direction:column;gap:16px">
       <div><div class="t1">Start a terminal</div><div class="sub">Claude Code, as the <b style="font-weight:600;color:var(--text-1)">Default</b> account chosen above. Pick where it runs.</div></div>
       <div class="field"><span class="label">Where it runs</span><span class="select v focus" style="height:38px"><span>Ubuntu-DevOps <span class="det">· WSL</span></span><svg class="i"><use href="#chev"/></svg></span><span class="help">Local, a WSL distro or an SSH host. The CLI must be installed there.</span></div>
-      <div class="field"><span class="label">Folder<span class="opt">optional</span></span><span class="select v mono" style="height:38px"><span>/home/jdl/dev/wm-project</span><svg class="i"><use href="#chev"/></svg></span><span class="help" style="display:flex;gap:8px;align-items:center">On <span class="mono s">develop</span> · 2 files changed</span></div>
+      <div class="field"><span class="label">Folder<span class="opt">optional</span></span><span class="select v mono" style="height:38px"><span>/home/ops/dev/my-project</span><svg class="i"><use href="#chev"/></svg></span><span class="help" style="display:flex;gap:8px;align-items:center">On <span class="mono s">develop</span> · 2 files changed</span></div>
       <div style="display:flex;align-items:center;gap:12px;margin-top:6px"><span class="btn p" style="height:38px;padding:0 18px"><svg class="i"><use href="#play"/></svg>Start terminal</span><span class="help">Enter starts · Esc goes back to the list</span></div>
     </div>
   </div>
@@ -862,7 +862,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
       <div style="display:flex;gap:10px;align-items:center;margin-top:16px"><span class="seg"><span>2 days</span><span class="on">Week</span><span>Month</span><span>Year</span><span>All</span></span><span class="chip ok">Local</span><span class="chip ok">Ubuntu-DevOps</span><span class="chip">Ubuntu</span><span class="grow"></span><span class="help">local estimates · not billed</span></div>
       <div style="display:flex;gap:36px;padding:14px 0"><div class="stat"><span class="num">$38.20</span><span class="cap">estimated cost</span></div><div class="stat"><span class="num">2.1 M</span><span class="cap">input tokens</span></div><div class="stat"><span class="num">412 k</span><span class="cap">output tokens</span></div><div class="stat"><span class="num">9.8 M</span><span class="cap">cache tokens</span></div></div>
       <svg viewBox="0 0 1000 120" style="width:100%;height:120px" aria-label="Cost by day"><line x1="0" y1="110" x2="1000" y2="110" stroke="var(--border)"/><rect x="20" y="60" width="110" height="50" fill="var(--accent)"/><rect x="160" y="30" width="110" height="80" fill="var(--accent)"/><rect x="300" y="78" width="110" height="32" fill="var(--accent)"/><rect x="440" y="48" width="110" height="62" fill="var(--accent)"/><rect x="580" y="92" width="110" height="18" fill="var(--accent)"/><rect x="720" y="100" width="110" height="10" fill="var(--accent)"/><rect x="860" y="20" width="110" height="90" fill="var(--accent)"/><text x="20" y="119" font-size="9" fill="var(--text-2)">Fri</text><text x="860" y="119" font-size="9" fill="var(--text-2)">Thu</text></svg>
-      <div style="display:flex;gap:28px;margin-top:6px"><table class="table" style="flex:1"><tr><th>Model</th><th class="r">In</th><th class="r">Out</th><th class="r">Cost</th></tr><tr><td class="n mono s">fable-5-1</td><td class="r">1.3 M</td><td class="r">260 k</td><td class="r">$24.10</td></tr><tr><td class="n mono s">opus-5</td><td class="r">0.6 M</td><td class="r">120 k</td><td class="r">$12.90</td></tr></table><table class="table" style="flex:1"><tr><th>Project</th><th class="r">Tokens</th><th class="r">Cost</th></tr><tr><td class="n">argos</td><td class="r">8.2 M</td><td class="r">$29.40</td></tr><tr><td class="n">wm-project</td><td class="r">2.9 M</td><td class="r">$6.10</td></tr></table></div>
+      <div style="display:flex;gap:28px;margin-top:6px"><table class="table" style="flex:1"><tr><th>Model</th><th class="r">In</th><th class="r">Out</th><th class="r">Cost</th></tr><tr><td class="n mono s">fable-5-1</td><td class="r">1.3 M</td><td class="r">260 k</td><td class="r">$24.10</td></tr><tr><td class="n mono s">opus-5</td><td class="r">0.6 M</td><td class="r">120 k</td><td class="r">$12.90</td></tr></table><table class="table" style="flex:1"><tr><th>Project</th><th class="r">Tokens</th><th class="r">Cost</th></tr><tr><td class="n">argos</td><td class="r">8.2 M</td><td class="r">$29.40</td></tr><tr><td class="n">my-project</td><td class="r">2.9 M</td><td class="r">$6.10</td></tr></table></div>
     </div>
   </div>
 </div></div></div>
@@ -878,7 +878,7 @@ p{max-width:72ch;color:var(--text-1);margin:0 0 10px}
         <div style="display:flex;gap:36px;padding:16px 0 6px"><div class="stat"><span class="num">$38.20</span><span class="cap">estimated cost this week</span></div><div class="stat"><span class="num">2.1 M</span><span class="cap">input tokens</span></div><div class="stat"><span class="num">412 k</span><span class="cap">output tokens</span></div><div class="stat"><span class="num">9.8 M</span><span class="cap">cache tokens · 82 % of input</span></div></div>
         <svg viewBox="0 0 900 130" style="width:100%;height:130px" aria-label="Cost by day"><line x1="0" y1="110" x2="900" y2="110" stroke="var(--border)"/><text x="0" y="12" font-size="9" fill="var(--text-2)">$9</text><text x="0" y="108" font-size="9" fill="var(--text-2)">$0</text><rect x="40" y="60" width="100" height="50" fill="var(--accent)" opacity=".55"/><rect x="160" y="30" width="100" height="80" fill="var(--accent)" opacity=".55"/><rect x="280" y="78" width="100" height="32" fill="var(--accent)" opacity=".55"/><rect x="400" y="48" width="100" height="62" fill="var(--accent)" opacity=".55"/><rect x="520" y="92" width="100" height="18" fill="var(--accent)" opacity=".55"/><rect x="640" y="100" width="100" height="10" fill="var(--accent)" opacity=".55"/><rect x="760" y="20" width="100" height="90" fill="var(--accent)"/><text x="40" y="124" font-size="9" fill="var(--text-2)">Fri 26</text><text x="760" y="124" font-size="9" fill="var(--text-2)">Thu 2 · $8.60</text></svg>
         <div class="help">Click a day to see its models and projects below.</div>
-        <div style="display:flex;gap:28px;margin-top:10px"><table class="table" style="flex:1"><tr><th>Model</th><th class="r">In</th><th class="r">Out</th><th class="r">Cost</th></tr><tr><td class="n mono s">fable-5-1</td><td class="r">1.3 M</td><td class="r">260 k</td><td class="r">$24.10</td></tr><tr><td class="n mono s">opus-5</td><td class="r">0.6 M</td><td class="r">120 k</td><td class="r">$12.90</td></tr><tr><td class="n mono s">sonnet-5-5</td><td class="r">0.2 M</td><td class="r">32 k</td><td class="r">$1.20</td></tr></table><table class="table" style="flex:1"><tr><th>Project</th><th class="r">Tokens</th><th class="r">Cost</th></tr><tr><td class="n">argos</td><td class="r">8.2 M</td><td class="r">$29.40</td></tr><tr><td class="n">wm-project <span class="chip">Ubuntu-DevOps</span></td><td class="r">2.9 M</td><td class="r">$6.10</td></tr><tr><td class="n">runbooks</td><td class="r">1.1 M</td><td class="r">$2.70</td></tr></table></div>
+        <div style="display:flex;gap:28px;margin-top:10px"><table class="table" style="flex:1"><tr><th>Model</th><th class="r">In</th><th class="r">Out</th><th class="r">Cost</th></tr><tr><td class="n mono s">fable-5-1</td><td class="r">1.3 M</td><td class="r">260 k</td><td class="r">$24.10</td></tr><tr><td class="n mono s">opus-5</td><td class="r">0.6 M</td><td class="r">120 k</td><td class="r">$12.90</td></tr><tr><td class="n mono s">sonnet-5-5</td><td class="r">0.2 M</td><td class="r">32 k</td><td class="r">$1.20</td></tr></table><table class="table" style="flex:1"><tr><th>Project</th><th class="r">Tokens</th><th class="r">Cost</th></tr><tr><td class="n">argos</td><td class="r">8.2 M</td><td class="r">$29.40</td></tr><tr><td class="n">my-project <span class="chip">Ubuntu-DevOps</span></td><td class="r">2.9 M</td><td class="r">$6.10</td></tr><tr><td class="n">runbooks</td><td class="r">1.1 M</td><td class="r">$2.70</td></tr></table></div>
       </div>
     </div>
     <div class="column">

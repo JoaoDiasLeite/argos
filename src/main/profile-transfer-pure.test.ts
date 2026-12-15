@@ -800,17 +800,17 @@ describe('Argos (assistant) data in the bundle', () => {
 
   describe('mergeAssistantFacts', () => {
     it('adds new facts after the ones here, skipping a known id or the same text', () => {
-      const local = factsText([{ id: 'fact_a', text: 'I work at Wiremaze' }])
+      const local = factsText([{ id: 'fact_a', text: 'I work at Acme' }])
       const imported = factsText([
         { id: 'fact_a', text: 'changed elsewhere' },
-        { id: 'fact_b', text: 'i WORK at wiremaze' },
+        { id: 'fact_b', text: 'i WORK at acme' },
         { id: 'fact_c', text: 'Prod is on Rocky 9' }
       ])
       const r = mergeAssistantFacts(local, imported)
       expect(r.kind).toBe('write')
       if (r.kind !== 'write') return
       expect(r.file.facts.map((f) => [f.id, f.text])).toEqual([
-        ['fact_a', 'I work at Wiremaze'],
+        ['fact_a', 'I work at Acme'],
         ['fact_c', 'Prod is on Rocky 9']
       ])
       expect(r.added).toBe(1)
@@ -898,7 +898,7 @@ describe('Argos (assistant) data in the bundle', () => {
   })
 })
 
-// ─── Distrusting an import (SEC-13, SEC-14, SEC-07, bounds) ───────────────────
+// ─── Distrusting an import (bounds) ───────────────────
 
 describe('folders an imported config carries', () => {
   const MINE = { reportsDir: 'C:\\Users\\jdl\\argos\\reports', runbooksDir: 'C:\\Users\\jdl\\runbooks' }

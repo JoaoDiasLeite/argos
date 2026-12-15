@@ -5,7 +5,7 @@ import type { OpsAuditEvent, OpsAuditLine, OpsNote } from './ops-types'
 
 const RUN = 'run-1'
 const HOSTS = [
-  { id: 'h1', name: 'cmtvwiremaze', host: '192.168.0.38' },
+  { id: 'h1', name: 'app-server-01', host: '192.0.2.38' },
   { id: 'h2', name: 'pg-main', host: '10.0.0.5' }
 ]
 
@@ -38,7 +38,7 @@ function call(
     callId,
     tool: over.tool ?? 'run',
     hostId: over.hostId ?? 'h1',
-    host: over.hostId === 'h2' ? 'pg-main' : 'cmtvwiremaze',
+    host: over.hostId === 'h2' ? 'pg-main' : 'app-server-01',
     rawInput: over.rawInput ?? null,
     ...(over.argv ? { argv: over.argv } : {}),
     ...(over.path ? { path: over.path } : {}),
@@ -75,7 +75,7 @@ function render(events: OpsAuditEvent[]): string {
 }
 
 const FULL: OpsAuditEvent[] = [
-  start({ task: 'Puma não arranca pelo monit.', client: 'CM Torres Vedras', ticket: 'WM-123' }),
+  start({ task: 'Puma não arranca pelo monit.', client: 'CM Exemplo', ticket: 'WM-123' }),
   note({ kind: 'hypothesis', id: 'oom', text: 'Puma morto pelo OOM killer', status: 'open' }),
   note({ kind: 'hypothesis', id: 'tty', text: 'Bloqueio à espera de um TTY', status: 'open' }),
   note({ kind: 'hypothesis', id: 'disk', text: 'Disco cheio', status: 'open' }),
@@ -103,10 +103,10 @@ const FULL: OpsAuditEvent[] = [
 describe('renderHandover', () => {
   it('renders every section from the notes, calls and operator asks', () => {
     const md = render(FULL)
-    expect(md).toMatch(/^# Incidente: Puma não arranca pelo monit \(CM Torres Vedras\)\n\n\| Campo \| Valor \|\n\|---\|---\|\n/)
+    expect(md).toMatch(/^# Incidente: Puma não arranca pelo monit \(CM Exemplo\)\n\n\| Campo \| Valor \|\n\|---\|---\|\n/)
     expect(md).toContain('| Data do despiste | 2026-10-19 |')
-    expect(md).toContain('| Cliente | CM Torres Vedras |')
-    expect(md).toContain('| Servidor | `cmtvwiremaze`: 192.168.0.38 |')
+    expect(md).toContain('| Cliente | CM Exemplo |')
+    expect(md).toContain('| Servidor | `app-server-01`: 192.0.2.38 |')
     expect(md).toContain('| Ticket | WM-123 |')
     expect(md).toContain('| Runbook | despiste |')
     expect(md).toContain('| Execução | `run-1` |')
@@ -152,8 +152,8 @@ describe('renderHandover', () => {
       { kind: 'run.end', runId: RUN, ok: true, costUsd: 0 }
     ])
     expect(md).toContain('| Estado | Por fechar |')
-    expect(md).toContain('| Servidores | `cmtvwiremaze`: 192.168.0.38; `pg-main`: 10.0.0.5 |')
-    expect(md).toContain('### Pelo Argos\n\n```bash\n# cmtvwiremaze\nsystemctl restart puma\n\n# pg-main\npg_isready  # morto, sem código de saída\n```')
+    expect(md).toContain('| Servidores | `app-server-01`: 192.0.2.38; `pg-main`: 10.0.0.5 |')
+    expect(md).toContain('### Pelo Argos\n\n```bash\n# app-server-01\nsystemctl restart puma\n\n# pg-main\npg_isready  # morto, sem código de saída\n```')
   })
 
   it('renders an empty run with only the fixed sections', () => {
@@ -164,7 +164,7 @@ describe('renderHandover', () => {
         '| Campo | Valor |',
         '|---|---|',
         '| Data do despiste | 2026-10-19 |',
-        '| Servidor | `cmtvwiremaze`: 192.168.0.38 |',
+        '| Servidor | `app-server-01`: 192.0.2.38 |',
         '| Runbook | despiste |',
         '| Execução | `run-1` |',
         '| Estado | Em aberto |',
@@ -188,11 +188,11 @@ describe('renderHandover', () => {
 
 describe('handover file name', () => {
   it('slugs the client and the first words of the task, accents stripped', () => {
-    expect(slug('CM Torres Vedras')).toBe('cm-torres-vedras')
+    expect(slug('CM Exemplo')).toBe('cm-exemplo')
     expect(slug('  Ação: São João!  ')).toBe('acao-sao-joao')
     expect(
-      handoverFileName({ startedAt: '2026-10-19T16:00:00Z', client: 'CM Torres Vedras', task: 'Puma não arranca pelo monit depois do reboot', runbook: 'despiste' })
-    ).toBe('INC-2026-10-19-CMTorresVedras-puma-nao-arranca-pelo-monit-depois.md')
+      handoverFileName({ startedAt: '2026-10-19T16:00:00Z', client: 'CM Exemplo', task: 'Puma não arranca pelo monit depois do reboot', runbook: 'despiste' })
+    ).toBe('INC-2026-10-19-CMExemplo-puma-nao-arranca-pelo-monit-depois.md')
     expect(camelName('Câmara de São João')).toBe('CamaraDeSaoJoao')
   })
 
@@ -205,25 +205,25 @@ describe('handover file name', () => {
     expect(
       handoverFileName({
         startedAt: '2026-11-10T16:00:00Z',
-        host: 'CM Felgueiras',
-        summary: 'O puma do smile-saas (CM Felgueiras) está em baixo desde o reboot.\nMais texto.',
+        host: 'CM Amostra',
+        summary: 'O puma do smile-saas (CM Amostra) está em baixo desde o reboot.\nMais texto.',
         runbook: 'diagnosis'
       })
-    ).toBe('INC-2026-11-10-CMFelgueiras-puma-do-smile-saas-esta.md')
+    ).toBe('INC-2026-11-10-CMAmostra-puma-do-smile-saas-esta.md')
     expect(
       handoverFileName({
         startedAt: '2026-11-03T10:00:00Z',
         host: 'Storm',
-        summary: 'O wm-project (wmproject.cityfy.pt) ficou lento e deu erros.',
+        summary: 'O my-project (app.example.com) ficou lento e deu erros.',
         runbook: 'diagnosis'
       })
-    ).toBe('INC-2026-11-03-Storm-wm-project-ficou-lento-e.md')
+    ).toBe('INC-2026-11-03-Storm-my-project-ficou-lento-e.md')
   })
 
   it('the client wins over the server, and the task over the summary', () => {
     expect(
-      handoverFileName({ startedAt: '2026-11-10T16:00:00Z', client: 'CM Porto', host: 'web1', task: 'Reload nginx', summary: 'Outra coisa', runbook: 'diagnosis' })
-    ).toBe('INC-2026-11-10-CMPorto-reload-nginx.md')
+      handoverFileName({ startedAt: '2026-11-10T16:00:00Z', client: 'CM Modelo', host: 'web1', task: 'Reload nginx', summary: 'Outra coisa', runbook: 'diagnosis' })
+    ).toBe('INC-2026-11-10-CMModelo-reload-nginx.md')
   })
 
   it('dates by the Lisbon day', () => {

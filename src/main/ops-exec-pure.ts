@@ -134,7 +134,7 @@ export interface OpsBackend {
   removeUploads(hostId: string): Promise<{ removed: string[]; left: string[] }>
   /**
    * Keep the host's connection open for `owner` (an ops run) until `release`, so a Remote
-   * Session tab closing on the same host does not end it under the run (ARCH-17). Optional:
+   * Session tab closing on the same host does not end it under the run. Optional:
    * a backend with no shared connection has nothing to hold.
    */
   hold?(hostId: string, owner: string): void

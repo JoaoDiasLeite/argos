@@ -3,7 +3,7 @@ import type { TrustedHostKey } from '../types'
 import { useT } from '../i18n'
 
 /**
- * The SSH keys screen's list of trusted host keys (SEC-15): which server each fingerprint
+ * The SSH keys screen's list of trusted host keys: which server each fingerprint
  * belongs to, and Forget, after an inline confirm, so the next connection asks as a first
  * connection does. Replacing a changed key happens in the dialog of the connection that met
  * it, where both fingerprints are side by side; this list never shows a key itself.

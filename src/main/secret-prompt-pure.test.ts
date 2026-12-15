@@ -84,7 +84,7 @@ describe('lastVisibleLine', () => {
 describe('detectSecretPrompt', () => {
   const positives: [string, string][] = [
     ['[sudo] password for joao: ', 'sudo'],
-    ['[sudo] password for joao.leite:', 'sudo'],
+    ['[sudo] password for ana.silva:', 'sudo'],
     ['[sudo] palavra-passe para joao: ', 'sudo'],
     ['[SUDO] Password For root:', 'sudo'],
     ['Password: ', 'sudo'],

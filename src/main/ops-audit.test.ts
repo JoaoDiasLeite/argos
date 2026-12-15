@@ -146,7 +146,7 @@ describe('ops ledger on disk', () => {
     const raws = lines(file)
     expect(raws).toHaveLength(4)
     // The cut line stays as it was; a marker naming it chains to the line before it, and
-    // the new line chains to the marker (ARCH-12).
+    // the new line chains to the marker.
     expect(raws[1]).toBe('{"at":"cut off')
     const marker = JSON.parse(raws[2])
     expect(marker.prev).toBe(sha256Hex(raws[0]))
@@ -520,7 +520,7 @@ describe('imported ledger days', () => {
   })
 })
 
-describe('the manifest on disk (SEC-25, TEST-01)', () => {
+describe('the manifest on disk', () => {
   const DAY = '2026-03-05'
   const AT = new Date(`${DAY}T10:00:00.000Z`)
   const dayFile = (): string => path.join(dir, `${DAY}.jsonl`)
@@ -678,7 +678,7 @@ describe('the manifest on disk (SEC-25, TEST-01)', () => {
   })
 })
 
-describe('a run that the app left open (ARCH-01)', () => {
+describe('a run that the app left open', () => {
   const STARTED_AT = new Date('2026-03-02T10:00:00.000Z')
   const NOW = new Date('2026-03-05T09:00:00.000Z')
 

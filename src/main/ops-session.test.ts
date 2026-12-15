@@ -1587,7 +1587,7 @@ describe('a runbook that can change a host', () => {
   })
 })
 
-describe('connection holds (ARCH-17)', () => {
+describe('connection holds', () => {
   /** Both hosts in a group, so an open scope reaches both. */
   beforeEach(() => {
     const policyFile = path.join(rbDir, 'policy.json')
@@ -1635,7 +1635,7 @@ describe('connection holds (ARCH-17)', () => {
   })
 })
 
-describe('a ledger that fails mid-run (ARCH-16)', () => {
+describe('a ledger that fails mid-run', () => {
   const RELOAD = { hostId: 'h1', cmd: 'sudo systemctl reload nginx' }
   const REFUSED = { text: 'Refused: the ops ledger is unavailable, so no call can run.', isError: true }
   const DISK_FULL = 'ENOSPC: no space left on device'

@@ -21,7 +21,7 @@ const DIR = path.join(ROOT, 'resources/runbooks/intervention')
 const DIAGNOSIS = path.join(ROOT, 'resources/runbooks/diagnosis')
 const CATALOG = readFileSync(path.join(ROOT, 'scripts/intervention/catalog.txt'), 'utf8')
 const TITLES = JSON.parse(readFileSync(path.join(ROOT, 'scripts/intervention/titles.json'), 'utf8'))
-const HOST: OpsHostRef = { id: 'h1', name: 'cm-tvedras-app', host: '10.0.0.5' }
+const HOST: OpsHostRef = { id: 'h1', name: 'cm-exemplo-app', host: '10.0.0.5' }
 const J = '/usr/local/sbin/jarvis run script'
 
 function hashScripts(dir: string): Record<string, string> {
@@ -116,7 +116,7 @@ describe('intervention runbook: gate', () => {
     `${J} diagnostics/installation_state`,
     `${J} backup/list`,
     `${J} app/test_rails`,
-    `${J} diagnostics/update_steps --user=joao.leite`,
+    `${J} diagnostics/update_steps --user=ana.silva`,
     `${J} diagnostics/update_checkup --version=10.14.0 --lane=next --verify_of=12 --timing=true`
   ])('allows the read %s', (cmd) => {
     expect(run(cmd)).toBe('allow')
@@ -131,7 +131,7 @@ describe('intervention runbook: gate', () => {
     `${J} backup/restore --backup=update_backup.20261110-1200`,
     `${J} database/migrate --step=7b --timing=true`,
     `${J} release/get_files --version=10.14.0 --lane=current`,
-    `${J} release/register_installation_version --user=joao.leite --version=10.14.0 --lane=next`,
+    `${J} release/register_installation_version --user=ana.silva --version=10.14.0 --lane=next`,
     `sudo ${J} system/fix_permissions --mode=application`,
     `sudo ${J} ruby/install_build_packages --lane=next --step=4 --timing=true`
   ])('asks before the change %s', (cmd) => {
@@ -140,8 +140,8 @@ describe('intervention runbook: gate', () => {
 
   // Carried from the diagnosis: reads that reach the network with a host name the model picks.
   it('asks before getent and tls-check.sh, as the diagnosis does', () => {
-    expect(run('getent hosts recrutamento.cm-tvedras.pt')).toBe('ask')
-    const tls = classify({ tool: 'script', hostId: HOST.id, name: 'tls-check.sh', args: ['recrutamento.cm-tvedras.pt'] }, runbook.policy, HOST, groups)
+    expect(run('getent hosts recrutamento.exemplo.pt')).toBe('ask')
+    const tls = classify({ tool: 'script', hostId: HOST.id, name: 'tls-check.sh', args: ['recrutamento.exemplo.pt'] }, runbook.policy, HOST, groups)
     expect(tls.decision).toBe('ask')
   })
 
@@ -171,7 +171,7 @@ describe('intervention runbook: gate', () => {
     'sudo -n nginx -s reload',
     'kill 123',
     'bundle exec rails runner \'puts 1\'',
-    'curl -fsS https://jarvis.cityfy.pt/api/v3/wmcp/catalog',
+    'curl -fsS https://jarvis.example.com/api/v3/wmcp/catalog',
     'sudo dnf -y install docker-ce'
   ])('refuses %s', (cmd) => {
     expect(run(cmd)).toBe('deny')

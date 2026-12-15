@@ -1,6 +1,6 @@
 /**
- * SFTP requests with a deadline and a Stop (ARCH-11), and the remote write's `WriteFs` over
- * them (ARCH-10). For the ops agent's read, list and write (ops-exec.ts) and the Remote Session
+ * SFTP requests with a deadline and a Stop, and the remote write's `WriteFs` over
+ * them. For the ops agent's read, list and write (ops-exec.ts) and the Remote Session
  * editor's save (sftp.ts), each on a private SFTP channel of the host's pooled connection.
  *
  * SFTP cannot cancel one request, so a request that misses its deadline, or is running when
