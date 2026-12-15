@@ -23,7 +23,32 @@ const CHANGELOG: Entry[] = [
     version: '3.18.0',
     date: '2026-12-15',
     tag: 'new',
-    sections: []
+    sections: [
+      {
+        title: 'Servers',
+        items: [
+          'Generate key in the SSH keys sheet takes an optional passphrase, with a confirmation, to encrypt the new private key. Save it in the server\'s form so Argos can connect with the key.',
+        ],
+      },
+      {
+        title: 'Performance',
+        items: [
+          'Searching your conversations skips the ones that cannot contain what you typed, using a small saved index that holds none of their text, so repeated searches for specific words are much faster.',
+        ],
+      },
+      {
+        title: 'Settings',
+        items: [
+          'The side menu entries in Settings stay on one line down to the narrowest window, with their label above them. Drag an entry to move it, as before.',
+        ],
+      },
+      {
+        title: 'Security',
+        items: [
+          'Interventions answer only the main window: the approvals toast, the pet, the assistant and popped-out chats can no longer start, stop or read an intervention, save its reports or open its files.',
+        ],
+      },
+    ],
   },
   {
     version: '3.17.0',

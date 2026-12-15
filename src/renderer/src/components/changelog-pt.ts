@@ -5,7 +5,32 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
-  '3.18.0': {},
+  '3.18.0': {
+    Servers: {
+      title: 'Servidores',
+      items: [
+        'Gerar chave, na folha das chaves SSH, aceita uma frase-passe opcional, com confirmação, para cifrar a nova chave privada. Guarda-a no formulário do servidor para o Argos ligar com a chave.'
+      ]
+    },
+    Performance: {
+      title: 'Desempenho',
+      items: [
+        'A pesquisa nas conversas salta as que não podem conter o que escreveste, com um pequeno índice guardado que não contém o texto delas, e pesquisas repetidas por palavras específicas ficam muito mais rápidas.'
+      ]
+    },
+    Settings: {
+      title: 'Definições',
+      items: [
+        'As entradas do menu lateral, nas Definições, ficam numa só linha até à janela mais estreita, com o rótulo por cima. Arrasta uma entrada para a mudar de sítio, como antes.'
+      ]
+    },
+    Security: {
+      title: 'Segurança',
+      items: [
+        'As intervenções só respondem à janela principal: o toast das aprovações, o companheiro, o assistente e as conversas destacadas já não conseguem iniciar, parar nem ler uma intervenção, gravar os relatórios nem abrir os ficheiros.'
+      ]
+    }
+  },
   '3.17.0': {
     Servers: {
       title: 'Servidores',
