@@ -8,6 +8,10 @@
  * transcripts, never reported as an error. Pure: no `fs`, no `electron`.
  */
 
+/** The file in userData. It holds titles and previews of conversations, and never travels
+ *  in a profile export. */
+export const TRANSCRIPT_INDEX_FILE = 'transcript-index.json'
+
 /** Bumped when the saved shape changes. The app version is checked too (see parseIndex). */
 export const TRANSCRIPT_INDEX_FORMAT = 1
 

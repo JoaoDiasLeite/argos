@@ -4,13 +4,18 @@ import { constants as bufferConstants } from 'buffer'
 import { generateKeyPairSync } from 'crypto'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
+import { SEARCH_INDEX_FILE } from './search-index-pure'
+import { TRANSCRIPT_INDEX_FILE } from './transcript-index-pure'
 import { ASSISTANT_PREFS_DEFAULTS } from './assistant-prefs-pure'
 import { FACTS_MAX, dayBefore, dayOf } from './assistant-store-pure'
 import {
   ASSISTANT_DIR,
   BUNDLE_VERSION_SEALED,
   CLEAR_DIRS,
+  BACKUP_FILES,
+  COMPANION_FILES,
   PROFILE_DIRS,
+  PROFILE_JSON_FILES,
   SEALED_DIRS,
   deriveSealKey,
   isSealedLine,
@@ -1488,5 +1493,20 @@ describe('team mode', () => {
     it('drops an auth type no build writes', () => {
       expect(teamHost({ id: 'x', authType: 'magic' })).toEqual({ id: 'x' })
     })
+  })
+})
+
+describe('the caches about conversations', () => {
+  // Both sit at the top of userData. An export carries the files and folders it names,
+  // and an import writes only those: neither cache may ever be one of them.
+  it('never travel in a profile export, nor are restored by an import', () => {
+    for (const name of [TRANSCRIPT_INDEX_FILE, SEARCH_INDEX_FILE]) {
+      expect(PROFILE_JSON_FILES as readonly string[]).not.toContain(name)
+      expect(BACKUP_FILES).not.toContain(name)
+      expect(PROFILE_DIRS as readonly string[]).not.toContain(name)
+      expect(COMPANION_FILES as readonly string[]).not.toContain(name)
+    }
+    // Every folder that travels is a real subfolder, so a walk of one never reaches them.
+    for (const dir of [...PROFILE_DIRS, ASSISTANT_DIR]) expect(dir).toMatch(/^[a-z][a-z-]*$/)
   })
 })
