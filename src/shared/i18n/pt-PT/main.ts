@@ -287,6 +287,8 @@ const main: Record<keyof typeof en, string> = {
   'ssh.keys.exists': 'Já existe uma chave chamada "{name}" em ~/.ssh.',
   'ssh.keys.keygenMissing': 'O ssh-keygen não foi encontrado. Instala o cliente OpenSSH e tenta novamente.',
   'ssh.keys.keygenExit': 'O ssh-keygen terminou com o código {code}.',
+  'ssh.keys.passphraseInvalid': 'A frase-passe tem de ser texto com {max} caracteres no máximo.',
+  'ssh.keys.generateFailed': 'Não foi possível gerar a chave: {error}',
 
   'forwards.connectionClosed': 'A ligação SSH fechou. Volta a iniciar o túnel quando o servidor estiver de volta.',
   'forwards.notFound': 'Este túnel já não está guardado no servidor.',

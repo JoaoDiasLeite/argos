@@ -272,7 +272,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
   ipcMain.handle('vpn:known', () => knownVpnStates())
   setVpnChangedSink((ev) => send('vpn:changed', ev))
   ipcMain.handle('ssh:keys-list', () => listSshKeys())
-  ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string) => generateKey(name, comment))
+  // A passphrase, when given, encrypts the new private key; it never reaches a command line.
+  ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string, passphrase?: string) => generateKey(name, comment, passphrase))
   // Trusted host keys (ssh-trust.ts): the list never carries a key blob. Forgetting one is a
   // trust change, so main window only, an exact store key, and recorded in the audit log.
   ipcMain.handle('ssh:trust-list', () => listTrustedKeys(listHosts()))

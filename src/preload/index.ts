@@ -572,8 +572,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshTest: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test', id, explicit === true),
   sshTestClaude: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test-claude', id, explicit === true),
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
-  sshKeysGenerate: (name: string, comment?: string) =>
-    ipcRenderer.invoke('ssh:keys-generate', name, comment),
+  sshKeysGenerate: (name: string, comment?: string, passphrase?: string) =>
+    ipcRenderer.invoke('ssh:keys-generate', name, comment, passphrase),
   sshTrustList: () => ipcRenderer.invoke('ssh:trust-list'),
   sshTrustForget: (storeKey: string) => ipcRenderer.invoke('ssh:trust-forget', storeKey),
   sshSecretStorage: () => ipcRenderer.invoke('ssh:secret-storage'),

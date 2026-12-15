@@ -2584,7 +2584,8 @@ export interface ElectronAPI {
   sshTest: (id: string, explicit?: boolean) => Promise<{ ok: boolean; message: string }>
   sshTestClaude: (id: string, explicit?: boolean) => Promise<{ ok: boolean; message: string }>
   sshKeysList: () => Promise<SshKeyInfo[]>
-  sshKeysGenerate: (name: string, comment?: string) => Promise<GenerateKeyResult>
+  /** `passphrase`: encrypts the new private key; none (or empty) writes it unencrypted. */
+  sshKeysGenerate: (name: string, comment?: string, passphrase?: string) => Promise<GenerateKeyResult>
   sshTrustList: () => Promise<{ ok: true; items: TrustedHostKey[] } | { ok: false; error: string }>
   sshTrustForget: (storeKey: string) => Promise<{ ok: true } | { ok: false; error: string }>
   sshSecretStorage: () => Promise<SecretStorageState>
