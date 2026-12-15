@@ -1,0 +1,41 @@
+# Release 3.18.0: manual checks
+
+Status: a checklist of what the pull requests of 3.18.0 (#263 to #269) say still needs a hand check. None of it has been verified in real use. Tests and the typecheck passed on each pull request, and the built application was started off-screen with an isolated profile.
+
+3.16.0 and 3.17.0 were released without the checks in [`RELEASE_3.16.0_CHECKS.md`](RELEASE_3.16.0_CHECKS.md) and [`RELEASE_3.17.0_CHECKS.md`](RELEASE_3.17.0_CHECKS.md). They still stand and come before these.
+
+Each box gives the action, the expected result and the pull request.
+
+## 1. Interventions
+
+- [ ] In the main window: start and stop an intervention, open Scripts, refer an earlier intervention, generate and save a report, ask for a command to be explained, and open the ledger from Settings. Expected: all as before (#266).
+- [ ] With the main window minimised, approve a call from the toast. Expected: the approval goes through (#266).
+- [ ] Reload the window in the middle of an intervention. Expected: its tab comes back and reattaches (#266).
+
+## 2. SSH keys
+
+- [ ] In the SSH keys sheet, type a passphrase. Expected: the confirmation field appears, Generate stays off until both match, and both fields are cleared afterwards (#267).
+- [ ] Generate a key with a passphrase, install it on a test server, save the passphrase in the server's form and open a session and its files with the experiments switch off. Expected: both open (#267).
+- [ ] The same key without the passphrase saved. Expected: a clear error, not a hang (#267).
+- [ ] Open a chat on that server with the experiments switch off. Expected, and known: ssh asks for the passphrase in the terminal and the CLI's start line lands on that prompt; type the passphrase and restart the CLI. This was already so for encrypted keys (#267).
+- [ ] On Windows, check that `ssh.exe` accepts the permissions of the key file Argos wrote; on macOS and Linux, that its mode is 0600 (#267).
+- [ ] Generate a key without a passphrase. Expected: as before (#267).
+
+## 3. Search
+
+- [ ] Search for an uncommon word twice, and once more after restarting. Expected: the same results each time, the later ones almost at once (#268).
+- [ ] The first search after installing. Expected: slower once, while the signatures are taken, with no visible stall; the same after each update, since the saved file is tied to the version (#268).
+- [ ] Search in a WSL distribution that has conversations. Expected: the same results as before, faster the second time (#268).
+- [ ] Delete a conversation and search again. Expected: `search-index.json` in the data folder no longer names it (#268).
+- [ ] Export a profile. Expected: neither `transcript-index.json` nor `search-index.json` is in the file (#268).
+- [ ] Search for one or two characters, and for text with quotes or a backslash. Expected: results as before (#268).
+
+## 4. Settings
+
+- [ ] Open Settings, General, at the narrowest window and at a wide one, in English and Portuguese, light and dark. Expected: the side menu entries are on one line under their label (#264).
+- [ ] Drag an entry to another place, and move one with Alt and the arrow keys. Expected: both work; the cursor shows an entry can be dragged (#264).
+- [ ] With the assistant switched on in the Alpha menu, look at the same row. Expected: known; an eighth entry may take a second line in Portuguese (#264).
+
+## 5. Repository
+
+- [ ] Run `node scripts/pin-intervention.mjs --fetch` with `ARGOS_CATALOG_URL` set, against the real catalog. Expected: the pinned policy is regenerated; without the variable the script says what it needs (#265).
