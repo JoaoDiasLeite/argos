@@ -9,7 +9,11 @@ import {
   LOGIN_WINDOW_MS,
   LoginAutoAnswer,
   LoginChain,
+  LAUNCH_QUIET_MS,
+  LAUNCH_SHELL_QUIET_MS,
+  LaunchHold,
   LoginHold,
+  endsOnQuestion,
   type LoginHostSecrets,
   type LoginStep,
   loginPromptSecret,
@@ -674,5 +678,214 @@ describe('LoginChain (a login through a gateway)', () => {
     const typed = new LoginChain([step('gw'), step('tg')], T0)
     typed.disarm()
     expect(typed.answer(T0, appendTail('', JUMP_PROMPT), of)).toBeNull()
+  })
+})
+
+describe('endsOnQuestion', () => {
+  it('is true on a line that waits for an answer', () => {
+    expect(endsOnQuestion("Enter passphrase for key '/home/ana/.ssh/id_ed25519': ")).toBe(true)
+    expect(endsOnQuestion('Verification code: ')).toBe(true)
+    expect(endsOnQuestion('Are you sure you want to continue connecting (yes/no/[fingerprint])? ')).toBe(true)
+  })
+
+  it('is false on finished lines and on a shell prompt', () => {
+    expect(endsOnQuestion('Authorised use only:\r\n')).toBe(false)
+    expect(endsOnQuestion('Last login: Mon Dec 14 10:00:00 2026\r\n[ana@web01 ~]$ ')).toBe(false)
+    expect(endsOnQuestion('')).toBe(false)
+  })
+})
+
+describe('LaunchHold', () => {
+  const LAUNCH = "clear; PROMPT_COMMAND='exit $?'; claude; exit $?\n"
+  const ASK = "Enter passphrase for key '/home/ana/.ssh/id_ed25519': "
+  const SHELL = 'Last login: Mon\r\n[ana@web01 ~]$ '
+
+  /**
+   * A hold driven the way the pty drives it: the tail is kept, the clock moves, and `settle`
+   * is tried at every step of the time that passes, as the timer would. Whatever is released
+   * is collected, with the time it went out.
+   */
+  class Run {
+    readonly h = new LaunchHold()
+    private tail = ''
+    now = 0
+    out: string[] = []
+    at: number | null = null
+    private got(o: string[] | null): void {
+      if (!o) return
+      this.out.push(...o)
+      if (this.at === null) this.at = this.now
+    }
+    launch(): boolean {
+      return this.h.write(LAUNCH)
+    }
+    wait(ms: number): this {
+      for (let i = 0; i < ms; i += 50) {
+        this.now += Math.min(50, ms - i)
+        this.got(this.h.settle(this.now))
+      }
+      return this
+    }
+    emit(chunk: string): this {
+      this.tail = appendTail(this.tail, chunk)
+      this.got(this.h.output(chunk, this.tail, this.now))
+      return this
+    }
+    type(keys: string): this {
+      this.h.userWrote(keys)
+      this.got(this.h.settle(this.now))
+      return this
+    }
+    expire(atPasswordPrompt: boolean, last: boolean): this {
+      this.got(this.h.expire(atPasswordPrompt, last))
+      return this
+    }
+  }
+
+  it('types the line at once when the shell says it is ready', () => {
+    const r = new Run()
+    expect(r.launch()).toBe(false)
+    r.wait(700).emit('Last login: Mon\r\n\x1b[?2004h[ana@web01 ~]$ ')
+    expect(r.out).toEqual([LAUNCH])
+    expect(r.at).toBe(700)
+    expect(r.h.write('later')).toBe(true)
+  })
+
+  it('lets a line through that arrives after the shell was seen', () => {
+    const r = new Run()
+    r.wait(300).emit('\x1b[?2004h$ ')
+    expect(r.h.open).toBe(true)
+    expect(r.launch()).toBe(true)
+  })
+
+  it('waits a short quiet time at a shell prompt that announces nothing', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(1000).emit(SHELL).wait(LAUNCH_SHELL_QUIET_MS - 50)
+    expect(r.out).toEqual([])
+    r.wait(50)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('waits the long quiet time after text that does not look like a shell prompt', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(400).emit('Welcome.\r\nweb01 :: ana ~ ').wait(LAUNCH_QUIET_MS - 50)
+    expect(r.out).toEqual([])
+    r.wait(50)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('holds the line with no output at all', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(20_000)
+    expect(r.out).toEqual([])
+  })
+
+  it('keeps the line off a passphrase question that follows a banner', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(400).emit('Authorised use only.\r\n').wait(100).emit(ASK).wait(20_000)
+    expect(r.out).toEqual([])
+    // The passphrase, key by key, with pauses, then Enter: none of it releases the line.
+    r.type('s').wait(3000).type('3').wait(3000).type('\r')
+    expect(r.out).toEqual([])
+    // ssh's line break, then a server that takes its time: still nothing.
+    r.wait(10).emit('\r\n').wait(LAUNCH_QUIET_MS * 3)
+    expect(r.out).toEqual([])
+    r.emit(SHELL).wait(LAUNCH_SHELL_QUIET_MS)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('holds a line that arrives while the question is already showing', () => {
+    const r = new Run()
+    r.wait(200).emit(ASK).wait(400)
+    expect(r.launch()).toBe(false)
+    r.wait(20_000)
+    expect(r.out).toEqual([])
+  })
+
+  it('keeps waiting when a passphrase is refused and asked again', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(200).emit(ASK).wait(4000).type('wrong\r').wait(20).emit('\r\n').wait(10).emit(ASK).wait(20_000)
+    expect(r.out).toEqual([])
+    r.type('right\r').wait(20).emit('\r\n').wait(900).emit('\x1b[?2004h$ ')
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('does not take the silence before a refused password, or the refusal, for the shell', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(200).emit("ana@web01's password: ").wait(5000).type('wrong\r').wait(20).emit('\r\n')
+    // The server waits a few seconds before it refuses.
+    r.wait(3500).emit('Permission denied, please try again.\r\n').wait(LAUNCH_QUIET_MS * 3)
+    expect(r.out).toEqual([])
+    r.emit("ana@web01's password: ").wait(6000).type('right\r').wait(20).emit('\r\n').wait(400).emit(SHELL)
+    expect(r.out).toEqual([])
+    r.wait(LAUNCH_SHELL_QUIET_MS)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('waits through a gateway question, a banner and the server question', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(300).emit("ops@gateway's password: ").wait(4000).type('one\r').wait(20).emit('\r\n')
+    r.wait(800).emit('Welcome to the gateway.\r\n').wait(200).emit("ana@web01's password: ").wait(9000)
+    expect(r.out).toEqual([])
+    r.type('two\r').wait(20).emit('\r\n').wait(700).emit(SHELL).wait(LAUNCH_SHELL_QUIET_MS)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('waits through a password followed by a code', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(300).emit('(ana@web01) Password: ').wait(4000).type('pw\r').wait(20).emit('\r\n')
+    r.wait(300).emit('(ana@web01) Verification code: ').wait(15_000)
+    expect(r.out).toEqual([])
+    r.type('123456\r').wait(20).emit('\r\n').wait(500).emit(SHELL).wait(LAUNCH_SHELL_QUIET_MS)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('is not released by the echo of an answer typed slowly', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(200).emit('Are you sure you want to continue connecting (yes/no/[fingerprint])? ')
+    r.wait(2000).type('y').wait(10).emit('y').wait(LAUNCH_QUIET_MS * 2)
+    expect(r.out).toEqual([])
+    r.type('es\r').wait(10).emit('es\r\nWarning: Permanently added.\r\n').wait(LAUNCH_QUIET_MS - 50)
+    expect(r.out).toEqual([])
+    r.wait(50)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('moves on when a line that looked like a question was only half a line', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(300).emit('Last login:').wait(20).emit(' Mon Dec 14\r\n[ana@web01 ~]$ ').wait(LAUNCH_SHELL_QUIET_MS)
+    expect(r.out).toEqual([LAUNCH])
+  })
+
+  it('goes out when the window ends with nothing asked', () => {
+    const r = new Run()
+    r.launch()
+    r.wait(30_000).expire(false, false)
+    expect(r.out).toEqual([LAUNCH])
+    expect(r.h.expire(false, true)).toBeNull()
+  })
+
+  it('stays held past the window while something is asked, and for good at a password prompt', () => {
+    const code = new Run()
+    code.launch()
+    code.wait(300).emit('Verification code: ').wait(30_000).expire(false, false)
+    expect(code.out).toEqual([])
+    code.wait(120_000).expire(false, true)
+    expect(code.out).toEqual([LAUNCH])
+
+    const pass = new Run()
+    pass.launch()
+    pass.wait(300).emit(ASK).wait(30_000).expire(true, false).wait(120_000).expire(true, true)
+    expect(pass.out).toEqual([])
   })
 })

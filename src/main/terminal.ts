@@ -22,6 +22,8 @@ import {
   appendTail,
   decideSecretSend,
   LoginChain,
+  LAUNCH_LAST_RESORT_MS,
+  LaunchHold,
   LoginHold,
   LOGIN_WINDOW_MS,
   matchSecretPrompt,
@@ -199,6 +201,10 @@ interface SshSecretState {
    *  when the login answer was armed at spawn, null once open. */
   hold: LoginHold | null
   holdTimer: ReturnType<typeof setTimeout> | null
+  /** Holds the launch line alone while the user answers ssh themselves: whenever there is no
+   *  `hold`. Null once the line went out. */
+  launch: LaunchHold | null
+  launchTimer: ReturnType<typeof setTimeout> | null
 }
 
 const sshSecrets = new Map<string, SshSecretState>()
@@ -221,6 +227,7 @@ function setSecretHint(id: string, st: SshSecretState, kind: SecretPromptKind | 
 function forgetSshSecrets(id: string): void {
   const st = sshSecrets.get(id)
   if (st?.holdTimer) clearTimeout(st.holdTimer)
+  if (st?.launchTimer) clearTimeout(st.launchTimer)
   sshSecrets.delete(id)
   secretGuard.forget(id)
 }
@@ -242,11 +249,53 @@ function flushHeld(st: SshSecretState, out: string[] | null): void {
   }
 }
 
+/** Types the launch line a LaunchHold let go, and drops the hold. */
+function flushLaunch(st: SshSecretState, out: string[] | null): void {
+  if (!out) return
+  st.launch = null
+  if (st.launchTimer) clearTimeout(st.launchTimer)
+  st.launchTimer = null
+  if (st.holdTimer) clearTimeout(st.holdTimer)
+  st.holdTimer = null
+  for (const data of out) {
+    try {
+      st.pty.write(data)
+    } catch {
+      // no-op
+    }
+  }
+}
+
+/** Looks again once the output has been still for long enough to type the launch line. */
+function scheduleLaunch(id: string, st: SshSecretState): void {
+  if (st.launchTimer) clearTimeout(st.launchTimer)
+  st.launchTimer = null
+  const wait = st.launch?.dueIn(Date.now())
+  if (wait === null || wait === undefined) return
+  st.launchTimer = setTimeout(() => {
+    st.launchTimer = null
+    if (sshSecrets.get(id) !== st || !st.launch) return
+    flushLaunch(st, st.launch.settle(Date.now()))
+    if (st.launch) scheduleLaunch(id, st)
+  }, wait)
+}
+
 /** Whether a write to `p` may go now, or was queued by a login hold. */
 function passesHold(id: string, p: pty.IPty, data: string, source: HeldWriteSource): boolean {
   const st = sshSecrets.get(id)
-  if (!st || st.pty !== p || !st.hold) return true
-  return st.hold.write(data, source)
+  if (!st || st.pty !== p) return true
+  if (st.hold) return st.hold.write(data, source)
+  if (!st.launch) return true
+  if (source !== 'launch') {
+    if (source === 'user') {
+      st.launch.userWrote(data)
+      scheduleLaunch(id, st)
+    }
+    return true
+  }
+  if (st.launch.write(data)) return true
+  scheduleLaunch(id, st)
+  return false
 }
 
 /** The CLI launch line (startCliInTerminal): straight to the pty, unless an ssh login is still
@@ -264,6 +313,8 @@ function writeSshSecret(id: string, st: SshSecretState, data: string): boolean {
     return false
   }
   secretGuard.noteSent(id, Date.now())
+  // A secret sent on a click answers the question on screen, as Enter from the user does.
+  st.launch?.userWrote('\r')
   st.tail = ''
   setSecretHint(id, st, null)
   return true
@@ -307,7 +358,10 @@ function trackSshTerminal(id: string, p: pty.IPty, hostId: string): void {
     login: canAnswer ? login : null,
     // Nothing to answer keeps today's behaviour: no hold.
     hold: canAnswer ? new LoginHold(login.expected) : null,
-    holdTimer: null
+    holdTimer: null,
+    // Nothing answered for the user: only the launch line waits, for the shell.
+    launch: canAnswer ? null : new LaunchHold(),
+    launchTimer: null
   }
   if (st.hold) {
     st.holdTimer = setTimeout(() => {
@@ -315,6 +369,15 @@ function trackSshTerminal(id: string, p: pty.IPty, hostId: string): void {
       if (sshSecrets.get(id) !== st || !st.hold) return
       flushHeld(st, st.hold.expire(promptOnTail(st) !== null))
     }, LOGIN_WINDOW_MS)
+  } else {
+    const expire = (last: boolean): void => {
+      st.holdTimer = null
+      if (sshSecrets.get(id) !== st || !st.launch) return
+      flushLaunch(st, st.launch.expire(promptOnTail(st) !== null, last))
+      // Still asked something: once more, past the time a server waits for a login.
+      if (st.launch && !last) st.holdTimer = setTimeout(() => expire(true), LAUNCH_LAST_RESORT_MS - LOGIN_WINDOW_MS)
+    }
+    st.holdTimer = setTimeout(() => expire(false), LOGIN_WINDOW_MS)
   }
   sshSecrets.set(id, st)
 }
@@ -345,6 +408,10 @@ function feedSshOutput(id: string, st: SshSecretState, data: string): void {
     }
   }
   if (st.hold) flushHeld(st, st.hold.output(data, prompt !== null))
+  if (st.launch) {
+    flushLaunch(st, st.launch.output(data, st.tail, Date.now()))
+    if (st.launch) scheduleLaunch(id, st)
+  }
   // The hint lights "Send password", which sends this host's own secret: only its prompts.
   setSecretHint(id, st, secretHintFor(matchSecretPrompt(st.tail, st.self)))
 }

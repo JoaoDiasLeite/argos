@@ -17,7 +17,10 @@ Each box gives the action, the expected result and the pull request.
 - [ ] In the SSH keys sheet, type a passphrase. Expected: the confirmation field appears, Generate stays off until both match, and both fields are cleared afterwards (#267).
 - [ ] Generate a key with a passphrase, install it on a test server, save the passphrase in the server's form and open a session and its files with the experiments switch off. Expected: both open (#267).
 - [ ] The same key without the passphrase saved. Expected: a clear error, not a hang (#267).
-- [ ] Open a chat on that server with the experiments switch off. Expected, and known: ssh asks for the passphrase in the terminal and the CLI's start line lands on that prompt; type the passphrase and restart the CLI. This was already so for encrypted keys (#267).
+- [ ] Open a chat on that server with the experiments switch off. Expected: the question shows at once, not after the loader; type the passphrase and the CLI starts by itself a moment after the shell is up, with nothing typed into the question.
+- [ ] The same with a wrong passphrase first, with a server that asks for a password, and through a gateway that asks too. Expected: the CLI starts only after the last answer.
+- [ ] A chat on a server that asks nothing (a key without a passphrase), on a recent bash and on an old one (CentOS 7, or `sh`). Expected: the CLI starts as fast as before on the recent one, and within about a second of the shell prompt on the old one.
+- [ ] A chat on a server with the experiments switch on and the secret saved. Expected: answered for you, as before.
 - [ ] On Windows, check that `ssh.exe` accepts the permissions of the key file Argos wrote; on macOS and Linux, that its mode is 0600 (#267).
 - [ ] Generate a key without a passphrase. Expected: as before (#267).
 
