@@ -5,6 +5,7 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.18.0': {},
   '3.17.0': {
     Servers: {
       title: 'Servidores',
