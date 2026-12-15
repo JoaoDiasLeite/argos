@@ -62,7 +62,7 @@ beforeEach(async () => {
   projectsDir = path.join(fake.home, '.claude', 'projects')
   fs.mkdirSync(path.join(projectsDir, PROJ), { recursive: true })
   fs.mkdirSync(path.join(projectsDir, OTHER), { recursive: true })
-  indexFile = path.join(tmp, 'search-index.json')
+  indexFile = path.join(tmp, 'search-index.bin')
   runs = []
 })
 afterEach(() => {
@@ -101,8 +101,54 @@ function write(dir: string, id: string, entries: object[], mtime = 1_700_000_000
   return file
 }
 
+/** Text a transcript carries outside what any search matches: thinking, a reminder, the
+ *  copy of a tool's output, an image. And a tool call, a tool result and an answered
+ *  question, which the search across everything matches and the one inside a project
+ *  matches only in part. */
+function beyondProse(): object[] {
+  return [
+    {
+      type: 'user',
+      timestamp: '2026-11-30T09:00:00Z',
+      message: { role: 'user', content: 'Plan the upgrade<system-reminder>hidden reminder phrase</system-reminder>' }
+    },
+    {
+      type: 'assistant',
+      timestamp: '2026-11-30T09:00:01Z',
+      message: {
+        model: 'claude-x',
+        content: [
+          { type: 'thinking', thinking: 'secret thoughts about the plan', signature: 'c2lnbmF0dXJl' },
+          { type: 'text', text: 'Two\nparagraphs' },
+          { type: 'text', text: 'joined here' },
+          { type: 'tool_use', id: 't9', name: 'Bash', input: { command: 'kubectl rollout restart "web"' } },
+          {
+            type: 'tool_use',
+            id: 't10',
+            name: 'AskUserQuestion',
+            input: { questions: [{ question: 'Which rollout strategy?', options: [{ label: 'Blue-green' }, { label: 'Canary' }] }] }
+          }
+        ]
+      }
+    },
+    {
+      type: 'user',
+      timestamp: '2026-11-30T09:00:02Z',
+      message: {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 't9', content: [{ type: 'text', text: 'postgres connection refused' }, { type: 'image', source: { type: 'base64', data: 'bXlzdGVyaW91cyBpbWFnZQ==' } }] },
+          { type: 'tool_result', tool_use_id: 't10', content: 'Your questions have been answered: "Which rollout strategy?"="Blue-green". You can now continue.' }
+        ]
+      },
+      toolUseResult: { stdout: 'postgres connection refused\nmysterious outside words', stderr: '' }
+    }
+  ]
+}
+
 function corpus(): void {
   write(PROJ, 'aaaa1111', [
+    ...beyondProse(),
     user('A Ação de despejo ficou para amanhã', '2026-11-30T10:00:00Z'),
     assistant('Combinado: a AÇÃO fica para amanhã.', '2026-11-30T10:00:05Z')
   ])
@@ -137,7 +183,19 @@ const QUERIES = [
   'shop',
   'ledger',
   'not anywhere at all',
-  'zzz'
+  'zzz',
+  'hidden reminder',
+  'secret thoughts',
+  'mysterious outside',
+  'mysterious image',
+  'kubectl rollout',
+  'restart "web"',
+  'postgres connection',
+  'Two\nparagraphs\njoined',
+  'paragraphs\njoined',
+  'which rollout strategy',
+  '"blue-green"',
+  'canary'
 ]
 
 /** Every query, globally and inside one project. `noIndex` forgets every signature before
@@ -168,6 +226,16 @@ describe('the saved search signatures', () => {
     // One by its words, one only by its project's name: a transcript the signature
     // passes over must still come back as a project match.
     expect(global('ledger')).toHaveLength(2)
+    const inProject = (q: string): unknown[] => plain[QUERIES.indexOf(q) * 2 + 1] as unknown[]
+    // Each depth reaches text the other does not.
+    expect(global('kubectl rollout')).toHaveLength(1)
+    expect(inProject('kubectl rollout')).toHaveLength(0)
+    expect(global('paragraphs\njoined')).toHaveLength(0)
+    expect(inProject('paragraphs\njoined')).toHaveLength(1)
+    expect(inProject('"blue-green"')).toHaveLength(1)
+    expect(global('canary')).toHaveLength(1)
+    expect(global('postgres connection')).toHaveLength(1)
+    expect(global('secret thoughts')).toHaveLength(0)
 
     // Cold: the first query takes the signatures, the rest use them.
     first.index.clearSignatures()
@@ -198,16 +266,55 @@ describe('the saved search signatures', () => {
     expect(fake.reads.map((f) => path.basename(f))).toEqual(['dddd4444.jsonl'])
   })
 
-  it('reads a short query, and one the raw line holds escaped, as before', async () => {
+  it('reads every transcript for a query shorter than three characters, as before', async () => {
     corpus()
     const r = await run()
     await r.claude.searchSessions('warm up')
-    for (const q of ['ab', '"release"', 'C:\\tools']) {
+    r.claude.clearSearchMemo()
+    fake.reads = []
+    await r.claude.searchSessions('ab')
+    expect(fake.reads).toHaveLength(4)
+  })
+
+  it('decides a query with quotes or backslashes too, on the decoded text', async () => {
+    corpus()
+    const r = await run()
+    await r.claude.searchSessions('warm up')
+    for (const q of ['"release"', 'C:\\tools']) {
       r.claude.clearSearchMemo()
       fake.reads = []
-      await r.claude.searchSessions(q)
-      expect(fake.reads).toHaveLength(4)
+      expect((await r.claude.searchSessions(q)).map((h) => h.sessionId)).toEqual(['bbbb2222'])
+      expect(fake.reads.map((f) => path.basename(f))).toEqual(['bbbb2222.jsonl'])
     }
+  })
+
+  it('does not open a transcript for words it holds only outside what a search matches', async () => {
+    corpus()
+    const r = await run()
+    await r.claude.searchSessions('warm up')
+    for (const q of ['hidden reminder', 'secret thoughts', 'mysterious outside', 'mysterious image']) {
+      r.claude.clearSearchMemo()
+      fake.reads = []
+      expect(await r.claude.searchSessions(q)).toEqual([])
+      expect(fake.reads).toEqual([])
+    }
+    // A command is matched across everything, never inside a project: only the first opens it.
+    r.claude.clearSearchMemo()
+    fake.reads = []
+    expect((await r.claude.searchSessions('kubectl rollout')).map((h) => h.sessionId)).toEqual(['aaaa1111'])
+    expect(fake.reads).toHaveLength(1)
+    fake.reads = []
+    expect(await r.claude.searchSessions('kubectl rollout', 100, { sourceId: 'local', encodedDir: PROJ })).toEqual([])
+    expect(fake.reads).toEqual([])
+  })
+
+  it('removes the index an earlier build kept', async () => {
+    const legacy = path.join(tmp, 'search-index.json')
+    fs.writeFileSync(legacy, '{"v":1}')
+    corpus()
+    const r = await run()
+    await r.claude.searchSessions('warm up')
+    expect(fs.existsSync(legacy)).toBe(false)
   })
 
   it('reads a transcript again once it has changed', async () => {

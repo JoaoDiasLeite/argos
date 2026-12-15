@@ -23,11 +23,11 @@ Each box gives the action, the expected result and the pull request.
 
 ## 3. Search
 
-- [ ] Search for an uncommon word twice, and once more after restarting. Expected: the same results each time, the later ones almost at once (#268).
-- [ ] The first search after installing. Expected: slower once, while the signatures are taken, with no visible stall; the same after each update, since the saved file is tied to the version (#268).
+- [ ] Search for an uncommon word twice, and once more after restarting. Expected: the same results each time, the later ones in a few seconds at most. A very common word gains little, and a search of one or two characters reads everything as before (#268).
+- [ ] The first search after installing. Expected: about as long as a search took before, while the signatures are taken; the same after each update, since the saved file is tied to the version (#268).
 - [ ] Search in a WSL distribution that has conversations. Expected: the same results as before, faster the second time (#268).
-- [ ] Delete a conversation and search again. Expected: `search-index.json` in the data folder no longer names it (#268).
-- [ ] Export a profile. Expected: neither `transcript-index.json` nor `search-index.json` is in the file (#268).
+- [ ] Delete a conversation and search again. Expected: the search still answers the same without it (#268).
+- [ ] Export a profile. Expected: neither `transcript-index.json` nor `search-index.bin` is in the file (#268).
 - [ ] Search for one or two characters, and for text with quotes or a backslash. Expected: results as before (#268).
 
 ## 4. Settings

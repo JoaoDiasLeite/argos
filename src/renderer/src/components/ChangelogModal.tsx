@@ -33,7 +33,7 @@ const CHANGELOG: Entry[] = [
       {
         title: 'Performance',
         items: [
-          'Searching your conversations skips the ones that cannot contain what you typed, using a small saved index that holds none of their text, so repeated searches for specific words are much faster.',
+          'Searching your conversations skips the ones that cannot contain what you typed, using a small saved index that holds none of their text, so searches for specific words, and any search inside a project, are much faster.',
         ],
       },
       {

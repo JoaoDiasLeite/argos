@@ -2,129 +2,122 @@
  * A compact, saved signature of what each transcript can match, so a search can pass over
  * the transcripts that cannot contain the query without reading them.
  *
- * The signature is a Bloom filter of the three-character windows of the transcript's lines,
- * lowercased. It never holds the text itself: only bits, each set by several windows, with
- * no order and no way back to the words.
+ * What it is taken of: exactly the text a hit is decided on. A search matches a query
+ * against each segment of an entry (`searchableSegments` for a search across everything,
+ * `proseSegments` inside one project), both lowercased (see collectMatches). A query that
+ * matches is therefore a substring of one lowercased segment, and every three-character
+ * window of it is a window of that segment. So a transcript keeps one filter per depth,
+ * holding the windows of that depth's segments, and a filter missing one of the query's
+ * windows proves the transcript has no hit at that depth. The filter can say "maybe"
+ * wrongly, never "no": a transcript it lets through is read and searched as before.
+ * Metadata, thinking, reminders, images and the copy of a tool's output an entry carries
+ * outside its segments never reach the filter, which keeps it small and selective.
  *
- * Why the raw line: a search with a query that `rawPrefilterable` accepts only looks at a
- * line whose raw form, lowercased, contains the lowercased query (see searchOneSession).
- * So every window of such a query is a window of some raw line of any transcript that
- * matches it, and a filter missing one of them proves the transcript has no hit. A filter
- * can only say "maybe" wrongly, never "no": a transcript it lets through is read and
- * searched exactly as before. Queries the raw test cannot be used for (a quote, a
- * backslash, a newline or a tab, which the JSON line holds escaped), and queries shorter
- * than one window, are never decided here.
+ * A window is three UTF-16 code units, each folded to one of 64 symbols (letters and
+ * digits keep their own); the query is folded the same way, so folding only adds false
+ * "maybe"s. The 2^18 possible windows set one bit each in a filter that starts at 2^18
+ * bits and is folded in half while it stays sparse enough.
+ *
+ * It never holds the text: only bits, each shared by many windows, with no order.
  *
  * Pure: no `fs`, no `electron`.
  */
-import { rawPrefilterable } from './search-pure'
 
 /** The file in userData. It holds no conversation text, and never travels in a profile export. */
-export const SEARCH_INDEX_FILE = 'search-index.json'
+export const SEARCH_INDEX_FILE = 'search-index.bin'
+/** Where an earlier build kept a larger index of another shape: removed when this one loads. */
+export const LEGACY_SEARCH_INDEX_FILES = ['search-index.json'] as const
 
-/** Bumped when the saved shape or the hashing changes. The app version is checked too. */
-export const SEARCH_INDEX_FORMAT = 1
+/** Bumped when the saved shape, the folding of characters or the hashing changes. */
+export const SEARCH_INDEX_FORMAT = 2
 
 /** The saved index is kept below this; the transcripts least recently written go first. */
-export const MAX_SEARCH_INDEX_BYTES = 32 * 1024 * 1024
+export const MAX_SEARCH_INDEX_BYTES = 64 * 1024 * 1024
 
-/** Bit positions per window. */
-export const HASHES = 3
-/** A filter is folded down while it keeps at least this many bits per distinct window:
- *  then between 10 and 20, so a window that is absent reads as present 1 to 3% of the time. */
-const BITS_PER_WINDOW = 10
-/** Filter size bounds, in bytes, both powers of two: a short transcript still gets a
- *  usable filter, and one huge transcript cannot take a large share of the index. */
+/** Filter size bounds, in bytes, both powers of two. */
 export const MIN_FILTER_BYTES = 64
-export const MAX_FILTER_BYTES = 256 * 1024
-/** A filter fuller than this says "maybe" to too much to be worth keeping: the
- *  transcript has more distinct windows than the largest filter holds well, and is
- *  simply always read. */
-export const MAX_FILL = 0.5
+export const MAX_FILTER_BYTES = (1 << 18) / 8
+/** A filter is folded while it stays at most this full: an absent window then reads as
+ *  present at most this often, and a query usually has several absent windows. */
+export const MAX_FILL = 0.25
 
-const WINDOW = 3
+const WINDOW_MASK = (1 << 18) - 1
 
-/** A transcript's filter: `k` bit positions per window, in `bits` (a power of two long). */
+/** The symbol (0 to 63) of each lowercased ASCII code unit. */
+const ASCII_SYMBOL = (() => {
+  const t = new Uint8Array(128)
+  for (let c = 0; c < 128; c++) {
+    if (c >= 97 && c <= 122) t[c] = c - 97
+    else if (c >= 48 && c <= 57) t[c] = 26 + c - 48
+    else if (c === 32 || c === 9 || c === 10 || c === 13) t[c] = 36
+    else t[c] = 37 + (c % 11)
+  }
+  return t
+})()
+
+function symbol(c: number): number {
+  return c < 128 ? ASCII_SYMBOL[c] : 48 | (c & 15)
+}
+
+/** A window's bit in a filter of `mask + 1` bits. The length is a power of two and only
+ *  low bits are kept, so folding a filter in half keeps every window it held. */
+function bitOf(window: number, mask: number): number {
+  return (Math.imul(window, 0x9e3779b1) >>> 14) & mask
+}
+
+/** Set the bit of every window of `lower` in `a`, and in `b` when given (full-size filters). */
+function addWindows(lower: string, a: Uint8Array, b: Uint8Array | null): void {
+  let w = 0
+  for (let i = 0; i < lower.length; i++) {
+    w = ((w << 6) | symbol(lower.charCodeAt(i))) & WINDOW_MASK
+    if (i < 2) continue
+    const p = Math.imul(w, 0x9e3779b1) >>> 14
+    const byte = p >>> 3
+    const bit = 1 << (p & 7)
+    a[byte] |= bit
+    if (b) b[byte] |= bit
+  }
+}
+
+/** One filter per search depth (see SearchDepth in search-cache-pure.ts). */
 export interface Signature {
-  k: number
-  bits: Uint8Array
+  all: Uint8Array
+  prose: Uint8Array
 }
 
-/** A window of three UTF-16 code units, hashed to 32 bits. */
-function windowHash(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 0x9e3779b1) ^ Math.imul(b + 0x7f4a7c15, 0x85ebca77) ^ Math.imul(c + 0x165667b1, 0xc2b2ae3d)
-  h ^= h >>> 15
-  h = Math.imul(h, 0x2c1b3c6d)
-  h ^= h >>> 12
-  h = Math.imul(h, 0x297a2d39)
-  h ^= h >>> 15
-  return h
-}
+/** The two filters of one transcript, filled entry by entry while it is read. */
+export class SignatureBuilder {
+  private readonly all = new Uint8Array(MAX_FILTER_BYTES)
+  private readonly prose = new Uint8Array(MAX_FILTER_BYTES)
 
-/**
- * Bit `i` of a window's `HASHES` (double hashing), in a filter of `mask + 1` bits. The
- * filter's length is a power of two, so the position in a filter folded to half its length
- * is the position in the whole with its top bit dropped: folding keeps every window.
- */
-function bitOf(h: number, i: number, mask: number): number {
-  const h2 = ((h >>> 16) | (h << 16)) | 1
-  return (h + Math.imul(i, h2)) & mask
-}
-
-function nextPow2(n: number): number {
-  let p = 1
-  while (p < n) p *= 2
-  return p
-}
-
-/**
- * The windows of one transcript, gathered line by line while it is read, straight into a
- * filter sized from the file (a transcript of `n` bytes has at most `n` distinct windows,
- * so 16 bits a byte is room enough), then folded down to fit what it actually holds.
- */
-export class TrigramCollector {
-  private readonly bits: Uint8Array
-  private readonly mask: number
-
-  constructor(fileBytes: number) {
-    const bytes = Math.min(MAX_FILTER_BYTES, Math.max(MIN_FILTER_BYTES, nextPow2(fileBytes * 2)))
-    this.bits = new Uint8Array(bytes)
-    this.mask = bytes * 8 - 1
-  }
-
-  /** One line, already lowercased the way the search lowercases it. */
-  addLine(lower: string): void {
-    const n = lower.length
-    if (n < WINDOW) return
-    const bits = this.bits
-    const mask = this.mask
-    let a = lower.charCodeAt(0)
-    let b = lower.charCodeAt(1)
-    for (let i = 2; i < n; i++) {
-      const c = lower.charCodeAt(i)
-      const h = windowHash(a, b, c)
-      for (let j = 0; j < HASHES; j++) {
-        const p = bitOf(h, j, mask)
-        bits[p >>> 3] |= 1 << (p & 7)
-      }
-      a = b
-      b = c
+  /** One entry: the segments of each depth, exactly as the search would match them. */
+  addEntry(all: ReadonlyArray<{ text: string }>, prose: ReadonlyArray<{ text: string }>): void {
+    for (const s of all) {
+      if (!s.text) continue
+      // Most prose is the same text at both depths: windowed once, into both filters.
+      const shared = prose.some((p) => p.text === s.text)
+      addWindows(s.text.toLowerCase(), this.all, shared ? this.prose : null)
+    }
+    for (const p of prose) {
+      if (!p.text || all.some((s) => s.text === p.text)) continue
+      addWindows(p.text.toLowerCase(), this.prose, null)
     }
   }
 
-  /** The filter, or null when the transcript holds too many distinct windows to be worth one. */
-  signature(): Signature | null {
-    let bits = this.bits
-    // How many distinct windows went in, from how full the filter is (linear counting).
-    const fill = ones(bits) / (bits.length * 8)
-    if (fill >= 1) return null
-    const windows = (-(bits.length * 8) / HASHES) * Math.log(1 - fill)
-    while (bits.length > MIN_FILTER_BYTES && (bits.length / 2) * 8 >= windows * BITS_PER_WINDOW) {
-      bits = fold(bits)
-    }
-    if (ones(bits) / (bits.length * 8) > MAX_FILL) return null
-    return { k: HASHES, bits: bits === this.bits ? bits.slice() : bits }
+  signature(): Signature {
+    return { all: shrink(this.all), prose: shrink(this.prose) }
   }
+}
+
+/** The filter folded in half as long as it stays sparse enough. */
+function shrink(bits: Uint8Array): Uint8Array {
+  let cur = bits
+  while (cur.length > MIN_FILTER_BYTES) {
+    const half = fold(cur)
+    if (ones(half) > MAX_FILL * half.length * 8) break
+    cur = half
+  }
+  return cur === bits ? bits.slice() : cur
 }
 
 /** The filter at half its length: each bit is set if either of the two it stands for was. */
@@ -148,116 +141,145 @@ function ones(bits: Uint8Array): number {
 }
 
 /**
- * The windows of a query, hashed, when a signature may decide it; null when it may not
- * (too short, or a query the raw-line test is not used for). `query` is what the search
- * matches, before lowercasing.
+ * The windows of a query, when a signature may decide it; null for a query shorter than
+ * one window. `query` is what the search matches, before lowercasing.
  */
 export function queryWindows(query: string): number[] | null {
-  if (!rawPrefilterable(query)) return null
   const lower = query.toLowerCase()
-  if (lower.length < WINDOW) return null
+  if (lower.length < 3) return null
   const out = new Set<number>()
-  for (let i = 2; i < lower.length; i++) {
-    out.add(windowHash(lower.charCodeAt(i - 2), lower.charCodeAt(i - 1), lower.charCodeAt(i)))
+  let w = 0
+  for (let i = 0; i < lower.length; i++) {
+    w = ((w << 6) | symbol(lower.charCodeAt(i))) & WINDOW_MASK
+    if (i >= 2) out.add(w)
   }
   return [...out]
 }
 
-/** False only when the transcript certainly has no line holding every window. */
-export function mayContain(sig: Signature, windows: readonly number[]): boolean {
-  const mask = sig.bits.length * 8 - 1
-  for (const h of windows) {
-    for (let j = 0; j < sig.k; j++) {
-      const p = bitOf(h, j, mask)
-      if ((sig.bits[p >>> 3] & (1 << (p & 7))) === 0) return false
-    }
+/** False only when the transcript certainly has no segment holding every window. */
+export function mayContain(bits: Uint8Array, windows: readonly number[]): boolean {
+  const mask = bits.length * 8 - 1
+  for (const w of windows) {
+    const p = bitOf(w, mask)
+    if ((bits[p >>> 3] & (1 << (p & 7))) === 0) return false
   }
   return true
 }
 
 // ─── Saved form ──────────────────────────────────────────────────────────────
+//
+// Binary, the bits as they are. Little-endian: "ASIX", u32 format, u32 length of the app
+// version, the app version (UTF-8), u32 entry count; then per entry: u16 path length, the
+// path (UTF-8), f64 mtimeMs, f64 size, u8 log2 of the `all` filter's bytes, u8 the same for
+// `prose`, then both filters.
 
-/** One entry as saved: the transcript, the stamp its signature is valid for, and the filter. */
-export type SavedSignature = [file: string, mtimeMs: number, size: number, k: number, bits: string]
+const MAGIC = 0x58495341 // "ASIX"
+const MAX_PATH_BYTES = 8192
+const MIN_LOG2 = Math.log2(MIN_FILTER_BYTES)
+const MAX_LOG2 = Math.log2(MAX_FILTER_BYTES)
 
-const MAX_PATH = 4096
+export type SavedSignature = readonly [file: string, mtimeMs: number, size: number, sig: Signature]
 
-/** About what one entry costs in the saved text, for the in-memory cap. */
+/** What one entry takes in the saved file (and about what it takes in memory). */
 export function entryBytes(file: string, sig: Signature): number {
-  return Math.ceil(sig.bits.length / 3) * 4 + Buffer.byteLength(file, 'utf-8') + 64
-}
-
-function readSaved(raw: unknown): [string, number, number, Signature] | null {
-  if (!Array.isArray(raw) || raw.length !== 5) return null
-  const [file, mtimeMs, size, k, b64] = raw
-  if (typeof file !== 'string' || !file || file.length > MAX_PATH) return null
-  if (typeof mtimeMs !== 'number' || !Number.isFinite(mtimeMs)) return null
-  if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return null
-  if (k !== HASHES) return null
-  if (typeof b64 !== 'string' || b64.length > Math.ceil(MAX_FILTER_BYTES / 3) * 4) return null
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64) || b64.length % 4 !== 0) return null
-  const bits = new Uint8Array(Buffer.from(b64, 'base64'))
-  // A filter of another length than the writer made would test the wrong bits, and could
-  // then say "no" for a window that is there. Only the lengths a collector makes are taken.
-  if (bits.length < MIN_FILTER_BYTES || bits.length > MAX_FILTER_BYTES) return null
-  if (bits.length & (bits.length - 1)) return null
-  if (Math.ceil(bits.length / 3) * 4 !== b64.length) return null
-  return [file, mtimeMs, size, { k, bits }]
+  return 2 + Buffer.byteLength(file, 'utf-8') + 16 + 2 + sig.all.length + sig.prose.length
 }
 
 /**
- * The saved entries, least recently used first. Anything that does not hold up yields
- * nothing: text that is not JSON, another format or app version, a malformed entry.
+ * The saved entries. A file that does not hold up yields nothing: another format or app
+ * version, cut short, with lengths that do not add up, or a filter of a size the builder
+ * never makes (it would test the wrong bits, and could then say "no" wrongly).
  */
-export function parseSearchIndex(text: string, appVersion: string): [string, number, number, Signature][] {
-  let doc: unknown
+export function parseSearchIndex(buf: Uint8Array, appVersion: string): SavedSignature[] {
+  const b = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength)
   try {
-    doc = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+    let at = 0
+    const need = (n: number): void => {
+      if (at + n > b.length) throw new Error('short')
+    }
+    need(12)
+    if (b.readUInt32LE(0) !== MAGIC || b.readUInt32LE(4) !== SEARCH_INDEX_FORMAT) return []
+    const appLen = b.readUInt32LE(8)
+    at = 12
+    need(appLen)
+    if (b.toString('utf-8', at, at + appLen) !== appVersion) return []
+    at += appLen
+    need(4)
+    const count = b.readUInt32LE(at)
+    at += 4
+    const out: SavedSignature[] = []
+    for (let i = 0; i < count; i++) {
+      need(2)
+      const pathLen = b.readUInt16LE(at)
+      at += 2
+      if (!pathLen || pathLen > MAX_PATH_BYTES) return []
+      need(pathLen + 18)
+      const file = b.toString('utf-8', at, at + pathLen)
+      at += pathLen
+      const mtimeMs = b.readDoubleLE(at)
+      const size = b.readDoubleLE(at + 8)
+      const allLog2 = b[at + 16]
+      const proseLog2 = b[at + 17]
+      at += 18
+      if (!Number.isFinite(mtimeMs) || !Number.isFinite(size) || size < 0) return []
+      if (allLog2 < MIN_LOG2 || allLog2 > MAX_LOG2 || proseLog2 < MIN_LOG2 || proseLog2 > MAX_LOG2) return []
+      const allLen = 1 << allLog2
+      const proseLen = 1 << proseLog2
+      need(allLen + proseLen)
+      const all = b.slice(at, at + allLen)
+      at += allLen
+      const prose = b.slice(at, at + proseLen)
+      at += proseLen
+      out.push([file, mtimeMs, size, { all: new Uint8Array(all), prose: new Uint8Array(prose) }])
+    }
+    return at === b.length ? out : []
   } catch {
     return []
   }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return []
-  const d = doc as Record<string, unknown>
-  if (d.v !== SEARCH_INDEX_FORMAT || d.app !== appVersion || !Array.isArray(d.entries)) return []
-  const out: [string, number, number, Signature][] = []
-  for (const raw of d.entries) {
-    const e = readSaved(raw)
-    if (e) out.push(e)
-  }
-  return out
 }
 
 /**
- * The text to save, at most `maxBytes`: while it is larger, the entries of the transcripts
- * least recently written go first (a search looks at every transcript, so how recently an
- * entry was used says nothing; how recent the conversation is does).
+ * The bytes to save, at most `maxBytes`: while larger, the entries of the transcripts least
+ * recently written go first (a search looks at every transcript, so how recently an entry
+ * was used says nothing; how recent the conversation is does).
  */
-export function searchIndexText(
+export function searchIndexBytes(
   appVersion: string,
-  entries: ReadonlyArray<readonly [file: string, mtimeMs: number, size: number, sig: Signature]>,
+  entries: ReadonlyArray<SavedSignature>,
   maxBytes: number = MAX_SEARCH_INDEX_BYTES
-): string {
-  let saved: SavedSignature[] = entries.map(([file, mtimeMs, size, sig]) => [
-    file,
-    mtimeMs,
-    size,
-    sig.k,
-    Buffer.from(sig.bits.buffer, sig.bits.byteOffset, sig.bits.byteLength).toString('base64')
-  ])
-  const serialize = (): string => JSON.stringify({ v: SEARCH_INDEX_FORMAT, app: appVersion, entries: saved })
-  let text = serialize()
-  if (Buffer.byteLength(text, 'utf-8') <= maxBytes) return text
-  const byAge = [...saved].sort((a, b) => a[1] - b[1])
-  let bytes = Buffer.byteLength(text, 'utf-8')
-  const drop = new Set<SavedSignature>()
-  for (const e of byAge) {
-    if (bytes <= maxBytes) break
-    drop.add(e)
-    bytes -= Buffer.byteLength(JSON.stringify(e), 'utf-8') + 1
+): Buffer {
+  const app = Buffer.from(appVersion, 'utf-8')
+  let total = 16 + app.length
+  for (const [file, , , sig] of entries) total += entryBytes(file, sig)
+  let kept: ReadonlyArray<SavedSignature> = entries
+  if (total > maxBytes) {
+    const drop = new Set<SavedSignature>()
+    for (const e of [...entries].sort((x, y) => x[1] - y[1])) {
+      if (total <= maxBytes) break
+      drop.add(e)
+      total -= entryBytes(e[0], e[3])
+    }
+    kept = entries.filter((e) => !drop.has(e))
   }
-  saved = saved.filter((e) => !drop.has(e))
-  text = serialize()
-  return text
+  const buf = Buffer.alloc(total)
+  let at = buf.writeUInt32LE(MAGIC, 0)
+  at = buf.writeUInt32LE(SEARCH_INDEX_FORMAT, at)
+  at = buf.writeUInt32LE(app.length, at)
+  at += app.copy(buf, at)
+  at = buf.writeUInt32LE(kept.length, at)
+  for (const [file, mtimeMs, size, sig] of kept) {
+    at = buf.writeUInt16LE(Buffer.byteLength(file, 'utf-8'), at)
+    at += buf.write(file, at, 'utf-8')
+    at = buf.writeDoubleLE(mtimeMs, at)
+    at = buf.writeDoubleLE(size, at)
+    buf[at++] = Math.log2(sig.all.length)
+    buf[at++] = Math.log2(sig.prose.length)
+    buf.set(sig.all, at)
+    at += sig.all.length
+    buf.set(sig.prose, at)
+    at += sig.prose.length
+  }
+  return buf
 }
 
 /**
@@ -287,8 +309,9 @@ export class SignatureStore {
   }
 
   /**
-   * Whether a signature for a transcript written at `mtimeMs` would be kept. When the
-   * budget is spent and it is older than everything kept, building it is wasted work.
+   * Whether a signature for a transcript written at `mtimeMs` would be kept. Once the
+   * budget is spent, one older than everything kept would be dropped at once: building it
+   * is wasted work, and that transcript is read as it was before there was an index.
    */
   wouldKeep(mtimeMs: number): boolean {
     if (this.total < this.maxBytes) return true
@@ -318,7 +341,7 @@ export class SignatureStore {
   }
 
   /** Take back what an earlier run saved; an entry already here is newer and stays. */
-  hydrate(entries: ReadonlyArray<readonly [file: string, mtimeMs: number, size: number, sig: Signature]>): void {
+  hydrate(entries: ReadonlyArray<SavedSignature>): void {
     for (const [file, mtimeMs, size, sig] of entries) {
       if (this.map.has(file)) continue
       const bytes = entryBytes(file, sig)
@@ -329,8 +352,8 @@ export class SignatureStore {
     this.trim()
   }
 
-  entries(): [file: string, mtimeMs: number, size: number, sig: Signature][] {
-    return [...this.map].map(([file, e]) => [file, e.mtimeMs, e.size, e.sig])
+  entries(): SavedSignature[] {
+    return [...this.map].map(([file, e]) => [file, e.mtimeMs, e.size, e.sig] as const)
   }
 
   get size(): number {

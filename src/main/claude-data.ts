@@ -44,7 +44,7 @@ import { persistedStatCache } from './transcript-index'
 import { goneFrom } from './transcript-index-pure'
 import { ChatTail, chatTail } from './chat-status-pure'
 import { FileSearchResult, SearchDepth, SearchMemo, SearchRun, SearchRuns } from './search-cache-pure'
-import { TrigramCollector, inGoneProject, mayContain, queryWindows } from './search-index-pure'
+import { SignatureBuilder, inGoneProject, mayContain, queryWindows } from './search-index-pure'
 import {
   pruneSignatures,
   rememberSignature,
@@ -943,16 +943,17 @@ const SNIPPETS_PER_SESSION = 3
 
 /**
  * One transcript, searched. Null when nothing in it matched, undefined when `run` was
- * cancelled part-way (a partial answer, which nothing may remember). `windows`, when
- * given, is fed every line the search looks at, for the transcript's signature.
+ * cancelled part-way (a partial answer, which nothing may remember). `signature`, when
+ * given, is fed the segments of every entry at both depths.
  */
 async function searchOneSession(
   full: string,
   query: string,
-  segmentsOf: (obj: any) => Segment[],
+  depth: SearchDepth,
   run?: SearchRun,
-  windows?: TrigramCollector
+  signature?: SignatureBuilder
 ): Promise<FileSearchResult | null | undefined> {
+  const segmentsOf = depth === 'prose' ? proseSegments : searchableSegments
   const prefilter = rawPrefilterable(query)
   const lower = query.toLowerCase()
   // Matched entry by entry rather than over the whole transcript's segments at the end:
@@ -972,12 +973,17 @@ async function searchOneSession(
     // Building segments for a line that cannot match is most of what a sweep over
     // every transcript would spend its time on. The test is a superset one — see
     // rawPrefilterable for the queries it is not allowed to be used for.
-    // The signature is taken of the very text the raw test below looks at, for every
-    // line, whatever this query is (see search-index-pure.ts).
-    const rawLower = prefilter || windows ? raw.toLowerCase() : ''
-    windows?.addLine(rawLower)
-    if (prefilter && !rawLower.includes(lower)) continue
-    const m = collectMatches(segmentsOf(obj), query, { snippetCap: SNIPPETS_PER_SESSION - snippets.length })
+    // The signature is taken of the very segments a hit is decided on, at both depths,
+    // for every entry whatever this query is (see search-index-pure.ts).
+    let segments: Segment[] | undefined
+    if (signature) {
+      const all = searchableSegments(obj)
+      const prose = proseSegments(obj)
+      signature.addEntry(all, prose)
+      segments = depth === 'prose' ? prose : all
+    }
+    if (prefilter && !raw.toLowerCase().includes(lower)) continue
+    const m = collectMatches(segments ?? segmentsOf(obj), query, { snippetCap: SNIPPETS_PER_SESSION - snippets.length })
     matchCount += m.matchCount
     snippets.push(...m.snippets)
   }
@@ -1016,10 +1022,10 @@ export async function searchTranscriptFile(
   const sig = st ? signatureFor(full, st.mtimeMs, st.size) : undefined
   if (sig) {
     const windows = queryWindows(query)
-    if (windows && !mayContain(sig, windows)) return null
+    if (windows && !mayContain(depth === 'prose' ? sig.prose : sig.all, windows)) return null
   }
-  const collector = st && !sig && wouldKeepSignature(st.mtimeMs) ? new TrigramCollector(st.size) : undefined
-  const found = await searchOneSession(full, query, depth === 'prose' ? proseSegments : searchableSegments, run, collector)
+  const collector = st && !sig && wouldKeepSignature(st.mtimeMs) ? new SignatureBuilder() : undefined
+  const found = await searchOneSession(full, query, depth, run, collector)
   if (found !== undefined && st) {
     searchMemo.remember(depth, full, st.mtimeMs, st.size, query, found)
     // Only from a read that went to the end, and stamped with the stat taken before it:
