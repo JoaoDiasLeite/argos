@@ -692,3 +692,84 @@ describe('prompts:write', () => {
     expect(fs.readFileSync(r.path, 'utf-8')).toBe('the board')
   })
 })
+
+// ─── Which windows reach the interventions ───────────────────────────────────
+
+describe('the intervention channels, by window', () => {
+  // Each channel with a call that, from the main window, is served (an answer, even a refusal
+  // of the arguments) rather than refused for the window it came from.
+  const mainCalls: [string, unknown[]][] = [
+    ['ops:terminal-session', ['', {}]],
+    ['ops:stop', ['opsterm_unknown']],
+    ['ops:scripts', ['opsterm_unknown']],
+    ['ops:script-source', ['opsterm_unknown', 'check.sh']],
+    ['ops:reference', ['opsterm_unknown', OTHER_RUN_ID]],
+    ['ops:explain-command', [42]],
+    ['ops:builtin-runbook', []],
+    ['ops:load-runbook', ['']],
+    ['ops:scan-runbooks', []],
+    ['ops:open-runbook-file', ['', 'RUNBOOK.md']],
+    ['ops:open-folder', ['x']],
+    ['ops:runs', [{}]],
+    ['ops:session-events', ['']],
+    ['ops:report', ['', 'internal']],
+    ['ops:save-report', ['', 'internal']],
+    ['ops:verify', ['x']],
+    ['ops:ledger-info', []],
+    ['ops:base-proposal', ['']],
+    ['ops:open-base-issue', ['']],
+    ['prompts:write', ['', 'x']]
+  ]
+
+  for (const [channel, args] of mainCalls) {
+    it(`serves ${channel} to the main window and refuses it to the toast and any other window`, async () => {
+      await expect(invoke(channel, ...args)).resolves.toBeDefined()
+      await expect(from(windows.toast).invoke(channel, ...args)).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(windows.other).invoke(channel, ...args)).rejects.toThrow(REFUSED_MESSAGE)
+    })
+  }
+
+  it('opens no run for another window, and leaves a live one to the main window', async () => {
+    const id = nextTerminalId()
+    const intervention = { runbookPath: rbDir, scope: { kind: 'host', hostId: 'h1' }, task: 'reload nginx' }
+    await expect(from(windows.other).invoke('ops:terminal-session', id, intervention)).rejects.toThrow(REFUSED_MESSAGE)
+    expect(liveOpsFor(id)).toBeUndefined()
+    expect(await kinds(id)).toEqual([])
+
+    const run = await open()
+    for (const w of [windows.toast, windows.other]) {
+      await expect(from(w).invoke('ops:stop', run.id)).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('ops:scripts', run.id)).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('ops:script-source', run.id, 'check.sh')).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(from(w).invoke('ops:reference', run.id, OTHER_RUN_ID)).rejects.toThrow(REFUSED_MESSAGE)
+    }
+    expect(liveOpsFor(run.id)!.ctx.ended).toBe(false)
+    expect(await kinds(run.id)).toEqual(['run.start'])
+    expect(await invoke('ops:stop', run.id)).toEqual({ ok: true })
+  })
+
+  it('writes, opens and asks nothing for another window', async () => {
+    const run = await open()
+    await invoke('ops:stop', run.id)
+    shellCalls.opened.length = 0
+    shellCalls.external.length = 0
+    const homeBefore = snapshot(home)
+    const prompts = path.join(dir, 'prompts')
+    const promptsBefore = snapshot(prompts)
+    const started = engine.started
+    for (const w of [windows.toast, windows.other]) {
+      const call = from(w)
+      await expect(call.invoke('ops:save-report', run.runId, 'internal')).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(call.invoke('prompts:write', 'session-1', 'the board')).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(call.invoke('ops:open-folder', 'reports')).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(call.invoke('ops:open-runbook-file', rbDir, 'RUNBOOK.md')).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(call.invoke('ops:open-base-issue', run.runId)).rejects.toThrow(REFUSED_MESSAGE)
+      await expect(call.invoke('ops:explain-command', ['ls', '-la'])).rejects.toThrow(REFUSED_MESSAGE)
+    }
+    expect(snapshot(home)).toEqual(homeBefore)
+    expect(snapshot(prompts)).toEqual(promptsBefore)
+    expect(shellCalls.opened).toEqual([])
+    expect(shellCalls.external).toEqual([])
+    expect(engine.started).toBe(started)
+  })
+})
