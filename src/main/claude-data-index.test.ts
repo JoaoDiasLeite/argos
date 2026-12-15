@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -18,6 +18,14 @@ type Run = {
   claude: typeof import('./claude-data')
 }
 
+// Each run reloads claude-data and everything it imports. The first load of that graph
+// is compiled on the spot, which on a machine busy with the rest of the suite took longer
+// than the default 5 s limit. Compile it once up front, and give each test room to reload.
+vi.setConfig({ testTimeout: 60_000 })
+beforeAll(async () => {
+  await import('./claude-data')
+}, 120_000)
+
 const ENCODED = 'C--dev-proj'
 let tmp: string
 let projectDir: string
@@ -35,7 +43,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   for (const r of runs) r.index.disableTranscriptIndex()
-  fs.rmSync(tmp, { recursive: true, force: true })
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 /** A fresh copy of the modules, the way a restart would be, with the index turned on. */
