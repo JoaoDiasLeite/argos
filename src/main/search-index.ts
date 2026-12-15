@@ -1,10 +1,12 @@
 import * as fs from 'fs'
+import * as path from 'path'
 import { writePrivateFileAtomic, type PrivateFs } from './secret-files'
 import {
+  LEGACY_SEARCH_INDEX_FILES,
   MAX_SEARCH_INDEX_BYTES,
   SignatureStore,
   parseSearchIndex,
-  searchIndexText,
+  searchIndexBytes,
   type Signature
 } from './search-index-pure'
 
@@ -14,7 +16,7 @@ import {
  *
  * In memory only until `enableSearchIndex` names the file (tests, and the readers used
  * outside the app). The saved copy is read on the first search rather than at start-up:
- * nothing else needs it, and it can be tens of megabytes. No `electron` here.
+ * nothing else needs it, and it can be megabytes. No `electron` here.
  */
 
 const store = new SignatureStore(MAX_SEARCH_INDEX_BYTES, scheduleSave)
@@ -50,15 +52,19 @@ export function searchIndexReady(): Promise<void> {
   if (!loading) {
     const { file, appVersion } = target
     loading = (async () => {
-      let text: string | null = null
+      // An earlier build's index, of another shape and far larger: never read again.
+      for (const name of LEGACY_SEARCH_INDEX_FILES) {
+        await fs.promises.unlink(path.join(path.dirname(file), name)).catch(() => undefined)
+      }
+      let data: Buffer | null = null
       try {
         const st = await fs.promises.stat(file)
-        if (st.size <= MAX_SEARCH_INDEX_BYTES) text = await fs.promises.readFile(file, 'utf-8')
+        if (st.size <= MAX_SEARCH_INDEX_BYTES) data = await fs.promises.readFile(file)
       } catch {
         // None yet, or unreadable: every transcript is read once and gets its signature then.
       }
-      if (text === null || target?.file !== file) return
-      store.hydrate(parseSearchIndex(text, appVersion))
+      if (data === null || target?.file !== file) return
+      store.hydrate(parseSearchIndex(data, appVersion))
     })()
   }
   return loading
@@ -100,7 +106,7 @@ export function saveSearchIndex(fsx?: PrivateFs): void {
   if (!target) return
   try {
     // Private like the rest of userData.
-    writePrivateFileAtomic(target.file, searchIndexText(target.appVersion, store.entries()), fsx)
+    writePrivateFileAtomic(target.file, searchIndexBytes(target.appVersion, store.entries()), fsx)
   } catch (e) {
     console.warn('[argos] could not save the search index', e instanceof Error ? e.message : e)
   }

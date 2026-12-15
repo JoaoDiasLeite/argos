@@ -15,7 +15,7 @@ export const CHANGELOG_PT: ChangelogTranslations = {
     Performance: {
       title: 'Desempenho',
       items: [
-        'A pesquisa nas conversas salta as que não podem conter o que escreveste, com um pequeno índice guardado que não contém o texto delas, e pesquisas repetidas por palavras específicas ficam muito mais rápidas.'
+        'A pesquisa nas conversas salta as que não podem conter o que escreveste, com um pequeno índice guardado que não contém o texto delas, por isso pesquisas por palavras específicas, e qualquer pesquisa dentro de um projeto, ficam muito mais rápidas.'
       ]
     },
     Settings: {

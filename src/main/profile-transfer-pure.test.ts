@@ -4,7 +4,7 @@ import { constants as bufferConstants } from 'buffer'
 import { generateKeyPairSync } from 'crypto'
 import { PassThrough, Readable } from 'stream'
 import * as path from 'path'
-import { SEARCH_INDEX_FILE } from './search-index-pure'
+import { LEGACY_SEARCH_INDEX_FILES, SEARCH_INDEX_FILE } from './search-index-pure'
 import { TRANSCRIPT_INDEX_FILE } from './transcript-index-pure'
 import { ASSISTANT_PREFS_DEFAULTS } from './assistant-prefs-pure'
 import { FACTS_MAX, dayBefore, dayOf } from './assistant-store-pure'
@@ -1500,7 +1500,7 @@ describe('the caches about conversations', () => {
   // Both sit at the top of userData. An export carries the files and folders it names,
   // and an import writes only those: neither cache may ever be one of them.
   it('never travel in a profile export, nor are restored by an import', () => {
-    for (const name of [TRANSCRIPT_INDEX_FILE, SEARCH_INDEX_FILE]) {
+    for (const name of [TRANSCRIPT_INDEX_FILE, SEARCH_INDEX_FILE, ...LEGACY_SEARCH_INDEX_FILES]) {
       expect(PROFILE_JSON_FILES as readonly string[]).not.toContain(name)
       expect(BACKUP_FILES).not.toContain(name)
       expect(PROFILE_DIRS as readonly string[]).not.toContain(name)
