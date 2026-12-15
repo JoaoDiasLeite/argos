@@ -97,7 +97,7 @@ export interface OpsLedger {
   verify(date: string, runId?: string): Promise<OpsVerifyResult>
   info(): Promise<{ dir: string; files: number; bytes: number }>
   /**
-   * Close the runs the app left open (ARCH-01): every run that starts in this machine's
+   * Close the runs the app left open: every run that starts in this machine's
    * newest SESSION_SCAN_FILES day files, has no run.end and is not live gets a run.end
    * (aborted, INTERRUPTED_RUN_ERROR), appended like any other line: chained, in the file of
    * the day it is written, as a run crossing midnight logs its own run.end. Imported days

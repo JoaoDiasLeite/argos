@@ -234,7 +234,7 @@ export interface OpsSessionOptions {
   /** Every ledger line written for this run, for the live `ops:event` timeline. */
   onEvent?: (line: OpsAuditLine) => void
   /**
-   * A ledger line of this run could not be written (ARCH-16): for the operator, since a
+   * A ledger line of this run could not be written: for the operator, since a
    * call that already ran cannot be taken back and its record is now missing. Calls whose
    * record must come first are refused either way.
    */
@@ -421,7 +421,7 @@ export async function openOpsSession(opts: OpsSessionOptions): Promise<OpenOpsSe
     const operatorCanUseTool = makeOpsCanUseTool(ctx, opts, true)
     const tools = createOpsToolHandlers(ctx)
     // The run holds the pooled connection of every host it may reach until finishOpsRun, so a
-    // Remote Session tab closing on one of them does not end it under a command (ARCH-17).
+    // Remote Session tab closing on one of them does not end it under a command.
     // Taken last: from here the caller has the ctx, and every end of a run goes through
     // finishOpsRun, which lets go.
     for (const h of inReach) opts.executor.backend.hold?.(h.host.id, opsRunHold(runId))
@@ -708,7 +708,7 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
       if (gate.decision === 'allow') return { behavior: 'allow' as const, updatedInput: input }
 
       // ask. Every line up to the operator's allow is written before the call may run: one
-      // that cannot be refuses the call, as call.decided does (ARCH-16).
+      // that cannot be refuses the call, as call.decided does.
       if (!(await ctx.log({ kind: 'call.asked', runId, callId })).ok) {
         ctx.calls.take(key)
         return deny(`Refused: ${LEDGER_UNAVAILABLE_REASON}.`)
@@ -777,7 +777,7 @@ function makeOpsCanUseTool(ctx: OpsRunContext, opts: OpsSessionOptions, operator
  * the run; a stop is a refusal that also ends the run. 'none': nobody to ask (no ask hook,
  * or the run is already stopping), which refuses this call without recording an answer.
  * 'unlogged': the operator allowed the host but host.approved could not be written, so
- * the host stays unapproved and this call is refused (ARCH-16); the next call asks again.
+ * the host stays unapproved and this call is refused; the next call asks again.
  * Calls that arrive while the prompt is open wait for the same answer.
  */
 async function hostVerdict(

@@ -537,7 +537,7 @@ app.on('will-quit', () => {
   disposeVoice()
 })
 
-// ─── Quit guard (PROD-13, ARCH-01) ──────────────────────────────────────────────
+// ─── Quit guard ──────────────────────────────────────────────
 //
 // A quit with an intervention live (or a chat working) asks first, and a confirmed one ends
 // the runs properly (abort, run.end, the upload sweep) before the terminals and SSH sessions
@@ -658,7 +658,7 @@ async function guardedQuit(doQuit: () => void, opts: { confirmed?: boolean } = {
 /**
  * At startup, close the runs the app left open when it last quit, crashed or was killed:
  * each gets a run.end as interrupted, so history and resume see it ended rather than
- * running forever (ARCH-01). Before the window exists, so no run of this process has
+ * running forever. Before the window exists, so no run of this process has
  * started yet; the live check stays as a guard all the same.
  */
 function closeInterruptedOpsRuns(): void {
@@ -671,7 +671,7 @@ function closeInterruptedOpsRuns(): void {
     })
 }
 
-// ─── IPC: every handler main answers, registered once (ARCH-04) ────────────────
+// ─── IPC: every handler main answers, registered once ────────────────
 
 // Set by registerAllIpc; read only after it ran: in whenReady, and through the getters below.
 let assistantIpc: AssistantIpcHandle

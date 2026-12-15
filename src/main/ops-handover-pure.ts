@@ -73,7 +73,7 @@ export function slug(text: string): string {
 
 /**
  * A client or server name as it reads in Argos, in CamelCase: accents stripped, words
- * joined, each word's first letter raised and the rest kept (`CM Felgueiras` → `CMFelgueiras`).
+ * joined, each word's first letter raised and the rest kept (`CM Exemplo` → `CMExemplo`).
  */
 export function camelName(text: string): string {
   return text

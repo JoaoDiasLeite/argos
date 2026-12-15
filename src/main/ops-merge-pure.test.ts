@@ -20,8 +20,8 @@ import { makeT } from '../shared/i18n'
 
 const t = makeT('pt-PT')
 const BASE_DIR = path.resolve(__dirname, '../../resources/runbooks/intervention')
-const APP: OpsHostRef = { id: 'h1', name: 'cm-tvedras-app', host: '10.0.0.5' }
-const OTHER: OpsHostRef = { id: 'h2', name: 'iplisboa-db', host: '10.0.0.9' }
+const APP: OpsHostRef = { id: 'h1', name: 'cm-exemplo-app', host: '10.0.0.5' }
+const OTHER: OpsHostRef = { id: 'h2', name: 'ipexemplo-db', host: '10.0.0.9' }
 const OWN_DIR = path.resolve('/runbooks/trace-dispatch')
 const LOG_WINDOW = Buffer.from('#!/usr/bin/env bash\necho own log window\n')
 const APP_CONTEXT = Buffer.from('#!/usr/bin/env bash\necho context\n')
@@ -48,7 +48,7 @@ function loadBase(): LoadedRunbook {
 const ownPolicy = {
   version: 1,
   strict: false,
-  platform: '*WireMaze Cityfy Platform*',
+  platform: '*Acme Platform*',
   hosts: { app: ['cm-*'] },
   allow: [
     { hosts: ['app'], cmd: '^last -F -s [0-9]{4}-[0-9]{2}-[0-9]{2}$', class: 'read', title: 'Consulta dos acessos ao servidor' },
@@ -99,7 +99,7 @@ describe('mergeRunbooks: identity', () => {
       policySha256: base.ref.policySha256,
       runbookMdSha256: base.ref.runbookMdSha256
     })
-    expect(merged.ref.platform).toBe('*WireMaze Cityfy Platform*')
+    expect(merged.ref.platform).toBe('*Acme Platform*')
   })
 
   it('reaches only the hosts the runbook covers', () => {

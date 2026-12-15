@@ -503,7 +503,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
   // accounts.ts and provider-accounts.ts) and the account switcher shows them — "Work",
   // "Personal". A transcript source cannot supply them: the default account has no
   // `account:*` source of its own, so deriving a label from the source alone left the
-  // filter saying "joao.leite" for the account this app calls Work.
+  // filter saying "ana.silva" for the account this app calls Work.
   const [accountNames, setAccountNames] = useState<Record<string, string>>({})
   // Filled in from the same fetch as `accountNames` below — see `CodexAccountEmails`
   // and `identityOf`. Starts empty, so until this lands every Codex project's

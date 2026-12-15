@@ -134,7 +134,7 @@ export const MASKED_WRITE_REFUSED =
 
 /**
  * Added to the result of a call that ran but whose outcome (call.finished, write.backup)
- * the ledger could not take (ARCH-16). The call cannot be taken back, so the model is told,
+ * the ledger could not take. The call cannot be taken back, so the model is told,
  * and asked to tell the operator, rather than the gap staying silent.
  */
 export function outcomeNotLoggedNote(error: string): string {

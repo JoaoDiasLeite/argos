@@ -5,7 +5,7 @@ import type { OpsAuditEvent, OpsAuditLine, OpsNote } from './ops-types'
 
 const RUN = 'run-1'
 const HOSTS = [
-  { id: 'h1', name: 'cmtvwiremaze', host: '192.168.0.38' },
+  { id: 'h1', name: 'app-server-01', host: '192.0.2.38' },
   { id: 'h2', name: 'pg-main', host: '10.0.0.5' }
 ]
 
@@ -35,7 +35,7 @@ function call(callId: string, argv: string[], over: { exitCode?: number; decisio
     callId,
     tool: 'run',
     hostId: 'h1',
-    host: 'cmtvwiremaze',
+    host: 'app-server-01',
     rawInput: { cmd: argv.join(' ') },
     argv,
     class: 'read',
@@ -64,13 +64,13 @@ function call(callId: string, argv: string[], over: { exitCode?: number; decisio
 }
 
 const FULL: OpsAuditEvent[] = [
-  start({ task: 'Puma does not start under monit.', ticket: 'WM-123', client: 'CM Torres Vedras', resumesRunId: 'run-0' }),
+  start({ task: 'Puma does not start under monit.', ticket: 'WM-123', client: 'CM Exemplo', resumesRunId: 'run-0' }),
   {
     kind: 'plan.approved',
     runId: RUN,
     by: 'user',
     steps: [
-      { title: 'Read the monit log', commands: ['journalctl -t monit'], verdict: 'auto', hostName: 'cmtvwiremaze' },
+      { title: 'Read the monit log', commands: ['journalctl -t monit'], verdict: 'auto', hostName: 'app-server-01' },
       { title: 'Restart puma', commands: ['systemctl restart puma'], verdict: 'ask' }
     ],
     skippedSteps: [1]
@@ -85,7 +85,7 @@ const FULL: OpsAuditEvent[] = [
   note({ kind: 'finding', text: 'monit timeout is 30s', evidence: 'puma.conf' }),
   note({ kind: 'summary', text: 'First summary.' }),
   note({ kind: 'summary', text: 'Puma blocks in nginx.sh configure.' }),
-  { kind: 'operator.asked', runId: RUN, askId: 'a1', cmd: "sudo grep -h 'puma' /var/log/messages", why: 'monit history', host: 'cmtvwiremaze' },
+  { kind: 'operator.asked', runId: RUN, askId: 'a1', cmd: "sudo grep -h 'puma' /var/log/messages", why: 'monit history', host: 'app-server-01' },
   { kind: 'operator.answered', runId: RUN, askId: 'a1', output: 'x'.repeat(1000) },
   { kind: 'operator.asked', runId: RUN, askId: 'a2', cmd: 'sudo cat /var/log/nginx/error.log', why: 'the 502s' },
   { kind: 'operator.answered', runId: RUN, askId: 'a2', declined: true },
@@ -97,11 +97,11 @@ describe('renderBriefing', () => {
   it('briefs a finished run from its ledger lines', () => {
     const md = renderBriefing(ledger(FULL), [], { resumedBy: [{ runId: 'run-9', startedAt: '2026-10-20T09:00:00Z' }] })
     expect(md).toMatch(/^# Earlier intervention run-1\n\n- When: 2026-10-19 17:00 to 2026-10-19 \d\d:\d\d \(Lisbon\)\n/)
-    expect(md).toContain('- Server: cmtvwiremaze\n')
+    expect(md).toContain('- Server: app-server-01\n')
     expect(md).toContain('- Runbook: despiste\n')
     expect(md).toContain('- Task: Puma does not start under monit.\n')
     expect(md).toContain('- Ticket: WM-123\n')
-    expect(md).toContain('- Client: CM Torres Vedras\n')
+    expect(md).toContain('- Client: CM Exemplo\n')
     expect(md).toContain('- Outcome: finished\n')
     expect(md).toContain('- Resumed run run-0\n')
     expect(md).toContain('- Handed over to runbook reload-wmcp (run run-2)\n')
@@ -109,14 +109,14 @@ describe('renderBriefing', () => {
     // The latest summary wins; hypotheses keep their place with their last status.
     expect(md).toContain('## Summary\n\nPuma blocks in nginx.sh configure.\n')
     expect(md).not.toContain('First summary.')
-    expect(md).toContain('1. Read the monit log (cmtvwiremaze)\n2. Restart puma (skipped)\n')
+    expect(md).toContain('1. Read the monit log (app-server-01)\n2. Restart puma (skipped)\n')
     expect(md).toContain('- [ruled_out] Killed by the OOM killer (evidence: no OOM in dmesg)\n- [confirmed] Blocked waiting for a TTY (evidence: wchan=pipe_read)\n')
     expect(md).toContain('- monit timeout is 30s (evidence: puma.conf)\n')
     // Operator output: the first 300 characters only; a decline says so.
     expect(md).toContain(`answered: "${'x'.repeat(300)}… [cut]"`)
     expect(md).not.toContain('x'.repeat(301))
     expect(md).toContain('- `sudo cat /var/log/nginx/error.log`: declined\n')
-    expect(md).toContain('## Calls (3)\n\n- cmtvwiremaze: `journalctl -b -t monit` (allowed, exit 0)\n- cmtvwiremaze: `cat /etc/shadow` (denied by policy)\n- cmtvwiremaze: `systemctl status puma` (allowed, exit 3)\n')
+    expect(md).toContain('## Calls (3)\n\n- app-server-01: `journalctl -b -t monit` (allowed, exit 0)\n- app-server-01: `cat /etc/shadow` (denied by policy)\n- app-server-01: `systemctl status puma` (allowed, exit 3)\n')
     // Call output never reaches the briefing.
     expect(md).not.toContain('SECRET-STDOUT')
   })
@@ -176,7 +176,7 @@ describe('historyListText', () => {
       endedAt: '2026-10-19T16:30:00Z',
       runbook: 'despiste',
       runbookPath: '/app/runbooks/despiste',
-      hostNames: ['cmtvwiremaze'],
+      hostNames: ['app-server-01'],
       task: 'Puma\ndoes not start',
       ok: true,
       calls: 7,
@@ -184,7 +184,7 @@ describe('historyListText', () => {
     }
     const text = historyListText([item, { ...item, runId: 'run-6', task: undefined, ok: false, aborted: true, resumesRunId: undefined }])
     expect(text).toContain('newest first (2). Call past_interventions with a runId to read one.\n\n')
-    expect(text).toContain('- run-5 · 2026-10-19 17:00 · cmtvwiremaze · despiste · Puma does not start · finished, 7 calls; resumed run-4\n')
-    expect(text).toContain('- run-6 · 2026-10-19 17:00 · cmtvwiremaze · despiste · (no task) · stopped, 7 calls\n')
+    expect(text).toContain('- run-5 · 2026-10-19 17:00 · app-server-01 · despiste · Puma does not start · finished, 7 calls; resumed run-4\n')
+    expect(text).toContain('- run-6 · 2026-10-19 17:00 · app-server-01 · despiste · (no task) · stopped, 7 calls\n')
   })
 })

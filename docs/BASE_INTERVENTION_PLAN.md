@@ -1,10 +1,10 @@
 # Base intervention: what Argos may change without a runbook (3.6.0)
 
-**Status: done, released in 3.6.0** (the base intervention and its catalog runbook). The wm-devsecops runbook change and a test on a real server were not part of this repository's work.
+**Status: done, released in 3.6.0** (the base intervention and its catalog runbook). The internal devsecops runbook change and a test on a real server were not part of this repository's work.
 
-_Planned 2026-11-10 from an evaluation of the wm-devsecops runbooks (`runbooks/argos/` and
-`runbooks/jarvis/`, origin/main 8231115) and of the Jarvis catalog
-(`https://jarvis.cityfy.pt/api/v3/wmcp/catalog`). Decisions marked **open** still need the
+_Planned 2026-11-10 from an evaluation of the internal devsecops runbooks (`runbooks/argos/` and
+`runbooks/jarvis/`) and of the Jarvis catalog
+(the URL passed as `ARGOS_CATALOG_URL`, kept out of this repository). Decisions marked **open** still need the
 owner._
 
 ## 1. What changes, in one paragraph
@@ -35,7 +35,7 @@ against the built-in diagnosis.
 | `prepare-docker-host` (local, not committed yet) | ok, no warnings | 18 / 15 + 1 write path | Keep in the library: a one-time provisioning (Docker CE, SELinux on `/data`, `daemon.json`), not base material. Every command of its procedure passes; installing another package, touching the firewall or publishing a container port is refused. Its generic reads go into the diagnosis (§2.1, 7 to 10). |
 | Jarvis `update_app/production` | Markdown, no policy | — | The canonical update procedure. Jarvis serves exactly the repo file (checked byte for byte, line endings aside). It is the only Jarvis runbook. |
 
-All host groups are hard-coded to stored-host names (`Rocky-9-Testes`, `IPLisboa`): fine
+All host groups are hard-coded to stored-host names (`Rocky-9-Testes`, `IPExemplo`): fine
 for a personal library, but they must never leave the machine (§6).
 
 ### 2.1 Gaps in the diagnosis (things the read-only runbooks need and the diagnosis refuses)
@@ -97,7 +97,7 @@ with `ask`), and `app/test_rails` (it boots the application). Certificates endin
 `-text` in `.gitattributes`, `builtinRunbookDir('intervention')`).
 
 - **Policy = diagnosis + Jarvis catalog**, generated, never hand-edited:
-  `npm run pin:intervention` (add `-- --fetch` to read the catalog from Jarvis first)
+  `npm run pin:intervention` (add `-- --fetch` to read the catalog from Jarvis first, with the URL in `ARGOS_CATALOG_URL` or `--url=`)
   builds `intervention/policy.json` from `resources/runbooks/diagnosis/policy.json`,
   `scripts/intervention/catalog.txt` (the snapshot) and `scripts/intervention/titles.json`
   (the pt-PT title of every runnable catalog command; a new command cannot enter without
@@ -229,7 +229,7 @@ in the title: name runbooks by what they do. Not seen on screen: the isolated
 visual-check instance cannot reach the ops MCP relay (its app path is the launcher's), so
 no run there makes a call.
 
-## 7. Clean-up in wm-devsecops (separate MR there, not this repo)
+## 7. Clean-up in the internal devsecops repository (separate MR there, not this repo)
 
 - Remove `update-wmcp` and `update-wmcp-same-lane` (superseded by the base).
 - Remove `diagnose-rails-host` once the §2.1 gaps ship in the diagnosis (or at least its
@@ -251,4 +251,4 @@ no run there makes a call.
 4. Start screen (three modes, toggle, panel) + hand-over + i18n en/pt-PT.
 5. End-of-run "add to Argos" + issue body builder (pure, with a test that no host, client
    or ticket leaks) + i18n.
-6. wm-devsecops MR (§7).
+6. Internal devsecops MR (§7).

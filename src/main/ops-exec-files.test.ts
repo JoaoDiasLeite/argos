@@ -5,7 +5,7 @@ import { FakeSftpServer } from './sftp-server-fake'
  * The ssh backend's read, list and write over an in-memory SFTP server: a write backs up
  * first, then writes an existing file in place or creates a new one atomically, and says
  * truthfully what state a failed one left; a stalled or stopped SFTP call ends instead of
- * holding the host's queue (ARCH-10, ARCH-11).
+ * holding the host's queue.
  */
 
 const state = vi.hoisted(() => ({ srv: null as unknown as { channel(): unknown }, execs: [] as string[] }))

@@ -6,7 +6,7 @@ import { FakeSftpServer } from './sftp-server-fake'
  * The Remote Session editor's save (sftpWrite) over an in-memory SFTP server, on a private
  * channel: an existing file is written in place, a new one created atomically, and a failed
  * save says truthfully what state it left, without touching the tab's own session channel
- * (ARCH-10).
+ *.
  */
 
 const state = vi.hoisted(() => ({ srv: null as unknown as { channel(): unknown } }))

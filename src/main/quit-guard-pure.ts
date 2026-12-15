@@ -1,5 +1,5 @@
 /**
- * Whether quitting Argos has to ask first, and what it says (PROD-13, ARCH-01). Every quit
+ * Whether quitting Argos has to ask first, and what it says. Every quit
  * path (tray Quit, Cmd+Q, a window close that quits, the updater's "install now", the
  * relaunch after an import) asks the same question in index.ts; the decision and the text
  * live here, free of Electron, so they are tested without showing a dialog.

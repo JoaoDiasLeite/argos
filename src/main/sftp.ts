@@ -432,7 +432,7 @@ function ridersOf(gatewayId: string): string[] {
 /**
  * Who uses each host's pooled connection (ssh-holds-pure): the user's tabs, an ops run, one
  * command. A connection ends only when nothing holds it and no pooled session rides it, so a
- * tab closing no longer cuts an ops command running on the same host (ARCH-17).
+ * tab closing no longer cuts an ops command running on the same host.
  */
 const holds = new ConnectionHolds({ end: (hostId) => endSession(hostId), riders: (hostId) => ridersOf(hostId).length })
 

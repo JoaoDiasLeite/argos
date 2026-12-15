@@ -17,7 +17,7 @@ export const INTERVENTION_LIMITS = { timeoutMs: 600000, maxOutputBytes: 2097152,
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** One block per command: Name, What, Changes the server, Interactive, Command, Code. */
+/** One block per command: Name, What, Changes the server, Interactive, Command (a Code link, if present, is ignored). */
 export function parseCatalog(text) {
   const entries = []
   for (const block of text.replace(/\r\n/g, '\n').split(/\n{2,}/)) {

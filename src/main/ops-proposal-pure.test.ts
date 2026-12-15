@@ -13,19 +13,19 @@ const base = JSON.parse(readFileSync(path.resolve(__dirname, '../../resources/ru
 const runbook: OpsPolicy = {
   version: 1,
   strict: true,
-  hosts: { app: ['IPLisboa', 'cm-tvedras-*'] },
+  hosts: { app: ['IPExemplo', 'cm-exemplo-*'] },
   allow: [
     // Already in the base: not proposed.
     { ...base.allow[0], hosts: ['app'] },
     { hosts: ['app'], cmd: '^last -F -s [0-9]{4}-[0-9]{2}-[0-9]{2}$', class: 'read', title: 'Consulta dos acessos ao servidor' },
-    { hosts: ['app'], cmd: '^curl -sS -I https://iplisboa\\.example\\.pt/api$', class: 'read', title: 'Ligação a IPLisboa' },
+    { hosts: ['app'], cmd: '^curl -sS -I https://ipexemplo\\.example\\.pt/api$', class: 'read', title: 'Ligação a IPExemplo' },
     { hosts: ['app'], cmd: '^ping -c 1 10\\.20\\.30\\.40$', class: 'read', title: 'Ping a 10.20.30.40' }
   ],
   scripts: [
     { ...base.scripts[0], hosts: ['app'] },
     { name: 'db-query.sh', sha256: 'a'.repeat(64), hosts: ['app'], class: 'read', title: 'Consulta', args: { max: 2, pattern: '^[a-z_]+$' } }
   ],
-  read: { paths: [...(base.read?.paths ?? []), '^/home/iplisboa/www(/[^/]+)*$'], deny: ['(^|/)tenants\\.yml$'] }
+  read: { paths: [...(base.read?.paths ?? []), '^/home/ipexemplo/www(/[^/]+)*$'], deny: ['(^|/)tenants\\.yml$'] }
 }
 
 const input = {
@@ -35,7 +35,7 @@ const input = {
   usedRules: ['^last -F -s [0-9]{4}-[0-9]{2}-[0-9]{2}$', 'script:db-query.sh', 'uptime'],
   outcome: 'ok' as const,
   argosVersion: '3.6.0',
-  hostWords: ['IPLisboa', '10.20.30.40', 'cm-tvedras-app', '10.0.0.5']
+  hostWords: ['IPExemplo', '10.20.30.40', 'cm-exemplo-app', '10.0.0.5']
 }
 
 describe('baseProposal', () => {
@@ -52,7 +52,7 @@ describe('baseProposal', () => {
 
   it('never names a host, an address or a host group', () => {
     const all = `${p.title}\n${p.body}`
-    for (const word of ['IPLisboa', 'iplisboa', '10.20.30.40', '10\\.20\\.30\\.40', 'cm-tvedras', '"hosts"', '"app"']) {
+    for (const word of ['IPExemplo', 'ipexemplo', '10.20.30.40', '10\\.20\\.30\\.40', 'cm-exemplo', '"hosts"', '"app"']) {
       expect(all.toLowerCase()).not.toContain(word.toLowerCase())
     }
     expect(p.rules[1].cmd).toBe('^curl -sS -I https://<host>\\.example\\.pt/api$')
