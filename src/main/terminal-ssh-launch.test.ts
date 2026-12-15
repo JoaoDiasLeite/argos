@@ -49,7 +49,7 @@ vi.mock('./sftp', () => ({ getHostWithSessionSecrets: () => fake.host }))
 vi.mock('./labs', () => ({ isLabsOn: () => fake.labs }))
 
 import { createTerminal, killTerminal, startCliInTerminal, writeTerminal } from './terminal'
-import { LAUNCH_QUIET_MS, LAUNCH_SHELL_QUIET_MS, LOGIN_WINDOW_MS } from './secret-prompt-pure'
+import { LAUNCH_LAST_RESORT_MS, LAUNCH_QUIET_MS, LAUNCH_SHELL_QUIET_MS, LOGIN_WINDOW_MS } from './secret-prompt-pure'
 
 const ASK = "Enter passphrase for key '/keys/id_ed25519': "
 let n = 0
@@ -84,7 +84,11 @@ describe('the launch line of a chat on a server', () => {
     writeTerminal(id, 'secret')
     writeTerminal(id, '\r')
     expect(fake.written).toEqual(['secret', '\r'])
+    // Nothing follows the answer by itself: not at once, not after ssh's bare line break.
+    vi.advanceTimersByTime(1)
     fake.emit('\r\n')
+    vi.advanceTimersByTime(LAUNCH_QUIET_MS * 3)
+    expect(fake.written).toEqual(['secret', '\r'])
     fake.emit('Last login: Mon\r\n[ana@web01 ~]$ ')
     vi.advanceTimersByTime(LAUNCH_SHELL_QUIET_MS - 1)
     expect(launchLines()).toEqual([])
@@ -125,12 +129,38 @@ describe('the launch line of a chat on a server', () => {
     expect(launchLines()).toHaveLength(1)
   })
 
-  it('stays held past the window while a passphrase is still being asked', async () => {
+  it('stays held past every window while a passphrase is still being asked', async () => {
     await open()
     startCliInTerminal(id, 'claude')
     fake.emit(ASK)
-    vi.advanceTimersByTime(LOGIN_WINDOW_MS * 2)
+    vi.advanceTimersByTime(LAUNCH_LAST_RESORT_MS * 2)
     expect(fake.written).toEqual([])
+  })
+
+  it('stays held through the login window at a question it does not know, then goes at the last resort', async () => {
+    await open()
+    startCliInTerminal(id, 'claude')
+    fake.emit('Verification code: ')
+    vi.advanceTimersByTime(LAUNCH_LAST_RESORT_MS - 1)
+    expect(fake.written).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(launchLines()).toHaveLength(1)
+  })
+
+  it('does not follow a refused password with the line', async () => {
+    await open()
+    startCliInTerminal(id, 'claude')
+    fake.emit("ana@web01.example.test's password: ")
+    vi.advanceTimersByTime(4000)
+    writeTerminal(id, 'wrong\r')
+    vi.advanceTimersByTime(20)
+    fake.emit('\r\n')
+    vi.advanceTimersByTime(3500)
+    fake.emit('Permission denied, please try again.\r\n')
+    vi.advanceTimersByTime(10)
+    fake.emit("ana@web01.example.test's password: ")
+    vi.advanceTimersByTime(LAUNCH_QUIET_MS * 4)
+    expect(launchLines()).toEqual([])
   })
 
   it('never answers the question itself with the experiments off, even with a saved passphrase', async () => {

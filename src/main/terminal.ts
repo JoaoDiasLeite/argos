@@ -22,6 +22,7 @@ import {
   appendTail,
   decideSecretSend,
   LoginChain,
+  LAUNCH_LAST_RESORT_MS,
   LaunchHold,
   LoginHold,
   LOGIN_WINDOW_MS,
@@ -369,11 +370,14 @@ function trackSshTerminal(id: string, p: pty.IPty, hostId: string): void {
       flushHeld(st, st.hold.expire(promptOnTail(st) !== null))
     }, LOGIN_WINDOW_MS)
   } else {
-    st.holdTimer = setTimeout(() => {
+    const expire = (last: boolean): void => {
       st.holdTimer = null
       if (sshSecrets.get(id) !== st || !st.launch) return
-      flushLaunch(st, st.launch.expire(promptOnTail(st) !== null))
-    }, LOGIN_WINDOW_MS)
+      flushLaunch(st, st.launch.expire(promptOnTail(st) !== null, last))
+      // Still asked something: once more, past the time a server waits for a login.
+      if (st.launch && !last) st.holdTimer = setTimeout(() => expire(true), LAUNCH_LAST_RESORT_MS - LOGIN_WINDOW_MS)
+    }
+    st.holdTimer = setTimeout(() => expire(false), LOGIN_WINDOW_MS)
   }
   sshSecrets.set(id, st)
 }
