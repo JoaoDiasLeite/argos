@@ -46,6 +46,7 @@ export default {
   'sshTrust.changed.message': 'Connection to {endpoint} was refused.',
   'sshTrust.changed.detail':
     'Trusted: {known}\nReceived: {fingerprint}\nVerify the server identity with its administrator before changing trust.',
+  'sshTrust.via': '{endpoint} through the gateway {gateway}',
   'sshTrust.verify.title': 'Verify SSH server',
   'sshTrust.verify.message': 'Trust {endpoint}?',
   'sshTrust.verify.detail':
@@ -164,6 +165,21 @@ export default {
   'ssh.hostsSaveFailed': 'Could not save the hosts file: {error}',
   'ssh.hostsUnreadable':
     'The saved hosts file could not be read ({error}); refusing to overwrite it. Move {file} aside to start over.',
+  'ssh.jump.self': 'A server cannot be its own gateway.',
+  'ssh.jump.unknown':
+    'The gateway this server connects through is no longer saved. Edit the server and choose another gateway, or Direct.',
+  'ssh.jump.chained':
+    'The gateway {name} itself connects through another gateway. Only one hop is supported: choose a gateway that connects directly.',
+  'ssh.jump.isGateway.one': 'This server is the gateway of {n} server, so it must connect directly. Change that server first.',
+  'ssh.jump.isGateway.other': 'This server is the gateway of {n} servers, so it must connect directly. Change those servers first.',
+  'ssh.jump.inUse.one': 'This server is the gateway of {n} server. Choose another gateway for it first.',
+  'ssh.jump.inUse.other': 'This server is the gateway of {n} servers. Choose another gateway for them first.',
+  'ssh.jump.gatewayFailed': 'Could not connect to the gateway {name}: {error}',
+  'ssh.jump.targetUnreachable': 'The gateway {name} connected, but {target} did not answer: {error}',
+  'ssh.jump.notConnected': 'Gateway {name} not connected: open a session on it first ({error})',
+  'ssh.jump.unsafePath':
+    'The terminal cannot go through the gateway {name}: a path it needs ({path}) has characters ssh cannot carry safely (", $, `, % or a \\ before them).',
+  'ssh.jump.badPort': 'The gateway {name} has an invalid port.',
   'ssh.keys.invalidName': 'Key name may only contain letters, numbers, "_" and "-".',
   'ssh.keys.exists': 'A key named "{name}" already exists in ~/.ssh.',
   'ssh.keys.keygenMissing': 'ssh-keygen not found. Install OpenSSH client and try again.',

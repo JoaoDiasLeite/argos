@@ -19,6 +19,7 @@ import { allRunbookPaths, readRunbookSources } from '../lib/runbook-library'
 import './views.css'
 import './RemoteView.css'
 import LoginFields, { AUTH_CHIP, AUTH_LABEL, type LoginValue } from '../components/LoginFields'
+import Select from '../components/Select'
 import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
 import { IS_DARWIN } from '../lib/platform'
@@ -100,7 +101,8 @@ function hostToInput(h: SshHostPublic): SshHostInput {
     authType: h.authType,
     privateKeyPath: h.privateKeyPath,
     remotePath: h.remotePath,
-    claudePath: h.claudePath
+    claudePath: h.claudePath,
+    jumpHostId: h.jumpHostId
   }
 }
 
@@ -388,6 +390,13 @@ export default function RemoteView({
   // The saved host's secrets, for the "unchanged" placeholders and the remove buttons.
   const savedHost = editing?.id ? hosts.find((h) => h.id === editing.id) : undefined
 
+  // The gateways this host may go through: any other saved host that connects directly (one
+  // hop only). A host other servers go through must itself stay direct.
+  const jumpChoices = editing ? hosts.filter((h) => h.id !== editing.id && !h.jumpViaId && !h.jumpMissing) : []
+  const isGateway = !!editing?.id && hosts.some((h) => h.jumpViaId === editing.id)
+  const jumpValue = editing?.jumpHostId ?? ''
+  const jumpUnknown = !!jumpValue && !jumpChoices.some((h) => h.id === jumpValue)
+
   const openEditor = (h: SshHostInput) => {
     editorOpenedAt.current = Date.now()
     setWriteError(null)
@@ -540,6 +549,12 @@ export default function RemoteView({
         <span className="chip">{t(AUTH_CHIP[h.authType])}</span>
         <span className="rv-row-right">
           {failed && <span className="rv-row-err">{t('remote.list.couldNotConnect')}</span>}
+          {h.jumpHostName && (
+            <span className="rv-row-meta" title={t('remote.viaTitle', { name: h.jumpHostName })}>
+              {t('remote.via', { name: h.jumpHostName })}
+            </span>
+          )}
+          {h.jumpMissing && <span className="rv-row-err">{t('remote.col.gatewayMissing')}</span>}
           <span className="rv-row-meta">
             {h.username}@{h.host}:{h.port}
           </span>
@@ -755,6 +770,12 @@ export default function RemoteView({
                 </dd>
                 <dt>{t('remote.col.remotePath')}</dt>
                 <dd>{selHost.remotePath ? <span className="rv-dd-mono">{selHost.remotePath}</span> : <span className="rv-dd-muted">{t('remote.col.homeFolder')}</span>}</dd>
+                {(selHost.jumpHostName || selHost.jumpMissing) && (
+                  <>
+                    <dt>{t('remote.col.gateway')}</dt>
+                    <dd>{selHost.jumpMissing ? <span className="rv-dd-err">{t('remote.col.gatewayMissing')}</span> : selHost.jumpHostName}</dd>
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -1105,6 +1126,27 @@ export default function RemoteView({
               keys={keys}
               secretsEncrypted={secretsEncrypted}
             />
+            <div className="form-group">
+              <label>{t('remote.form.jump')}</label>
+              <Select
+                value={jumpValue}
+                disabled={isGateway && !jumpValue}
+                onChange={(e) => setEditing({ ...editing, jumpHostId: e.target.value })}
+              >
+                <option value="">{t('remote.form.jumpDirect')}</option>
+                {jumpUnknown && <option value={jumpValue}>{t('remote.form.jumpMissing')}</option>}
+                {jumpChoices.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                  </option>
+                ))}
+              </Select>
+              {jumpUnknown ? (
+                <p className="help rv-error-text">{t('remote.form.jumpMissing')}</p>
+              ) : (
+                <p className="help">{isGateway ? t('remote.form.jumpIsGateway') : t('remote.form.jumpHelp')}</p>
+              )}
+            </div>
             <div className="form-group">
               <label>
                 {t('remote.form.remotePath')}<span className="optional">{t('remote.form.optional')}</span>

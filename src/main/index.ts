@@ -91,7 +91,8 @@ import {
   testConnection,
   testClaude,
   secretStorageState,
-  SshHostInput
+  SshHostInput,
+  hostIdsBehindGateway
 } from './ssh'
 import { hostConnectionChanged } from './ssh-host-pure'
 import { listSshKeys, generateKey } from './ssh-keys'
@@ -2970,17 +2971,24 @@ ipcMain.handle('ops:pending', () => ({
 
 ipcMain.handle('ssh:list', () => listHosts())
 
-// The pooled sftp connection was opened with the old host, port, user and secret, so a
-// change to any of them (or deleting the host) must close it; the next use reconnects.
+/** Closes a host's pooled connection and, as it may be a gateway, those of the hosts that
+ *  ride it: their channels die with it. */
+function closeHostConnection(hostId: string): void {
+  for (const id of [hostId, ...hostIdsBehindGateway(hostId)]) sftpForceDisconnect(id)
+}
+
+// The pooled sftp connection was opened with the old host, port, user, secret and gateway,
+// so a change to any of them (or deleting the host) must close it; the next use reconnects.
 ipcMain.handle('ssh:save', (_, host: SshHostInput) => {
   const prev = host.id ? getHost(host.id) : null
   const res = saveHost(host)
   if (res.ok && prev) {
     const next = getHost(prev.id)
-    if (!next || hostConnectionChanged(prev, next)) sftpForceDisconnect(prev.id)
+    if (!next || hostConnectionChanged(prev, next)) closeHostConnection(prev.id)
   }
   return res
 })
+// A gateway other hosts still go through is refused by deleteHost, so no rider is left.
 ipcMain.handle('ssh:delete', (_, id: string) => {
   const res = deleteHost(id)
   if (res.ok) sftpForceDisconnect(id)
