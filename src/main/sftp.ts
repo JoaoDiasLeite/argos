@@ -2,7 +2,8 @@ import { dialog } from 'electron'
 import { promises as fsp } from 'fs'
 import * as path from 'path'
 import { Client, SFTPWrapper, Stats } from 'ssh2'
-import { getHost, connectClient } from './ssh'
+import type { Duplex } from 'stream'
+import { getHost, connectClient, forwardThroughGateway, reachGateway, setJumpPool } from './ssh'
 import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
 import { t } from './i18n'
 
@@ -55,11 +56,30 @@ function getSession(hostId: string): Promise<SessionResult> {
 // Dials the host and opens SFTP on it. Registers `evict` on the underlying conn/sftp so a
 // dropped connection is never left dangling in the cache — the next call always reconnects
 // fresh instead of hanging off a dead client.
-function openSession(hostId: string, evict: () => void): Promise<SessionResult> {
+async function openSession(hostId: string, evict: () => void): Promise<SessionResult> {
   const host = getHost(hostId)
-  if (!host) return Promise.resolve({ ok: false, error: 'Host not found' })
+  if (!host) return { ok: false, error: 'Host not found' }
 
-  return new Promise<SessionResult>((resolve) => {
+  // A host behind a gateway: the gateway first, through its own pooled session. A jump that
+  // does not resolve fails here, before anything waits on a pooled entry.
+  const gw = await reachGateway(hostId, true)
+  if (!gw.ok) return { ok: false, error: gw.error }
+  // The gateway this attempt rides, recorded as soon as it is reached so a gateway in use by
+  // an attempt still opening is not released under it.
+  const ride = gw.gateway?.id
+  if (ride) ridesOn.set(hostId, ride)
+  let sock: Duplex | undefined
+  const gateway = gw.gateway?.conn
+  if (gw.gateway) {
+    const via = await forwardThroughGateway(gw.gateway, host)
+    if (!via.ok) {
+      endRide(hostId, ride)
+      return { ok: false, error: via.error }
+    }
+    sock = via.sock
+  }
+
+  const res = await new Promise<SessionResult>((resolve) => {
     const conn = new Client()
     let settled = false
     const finish = (r: SessionResult) => {
@@ -90,6 +110,16 @@ function openSession(hostId: string, evict: () => void): Promise<SessionResult> 
         sftp.on('close', evict)
         sftp.on('error', evictAndEnd)
         conn.on('close', evict)
+        // Riding a gateway: when its connection goes, this one's channel is dead too. Ended
+        // and evicted at once rather than left for a keepalive to notice a minute later.
+        if (gateway) {
+          gateway.once('close', evictAndEnd)
+          conn.once('close', () => {
+            gateway.removeListener('close', evictAndEnd)
+            // The last rider gone: its gateway closes too, unless a tab holds it.
+            endRide(hostId, ride)
+          })
+        }
         finish({ ok: true, session })
       })
     })
@@ -106,11 +136,19 @@ function openSession(hostId: string, evict: () => void): Promise<SessionResult> 
     })
 
     try {
-      connectClient(conn, host)
+      connectClient(conn, host, { via: gw.gateway ? { id: gw.gateway.id, name: gw.gateway.name } : undefined }, sock)
     } catch (e) {
       finish({ ok: false, error: e instanceof Error ? e.message : String(e) })
     }
   })
+
+  if (!res.ok) {
+    // A channel through the gateway that never carried a session is closed here: the gateway
+    // stays up for whatever else rides it.
+    sock?.destroy()
+    endRide(hostId, ride)
+  }
+  return res
 }
 
 // Accessor for the Remote Session terminal (remote-shell.ts) — hands back the live ssh2
@@ -124,9 +162,43 @@ export async function getRemoteClient(
   return res.ok ? { ok: true, conn: res.session.conn } : { ok: false, error: res.error }
 }
 
+// A host behind a gateway reaches it through the same pool, so the gateway's one connection
+// is shared by its own session and every host that rides it.
+setJumpPool({
+  dial: (hostId) => getRemoteClient(hostId),
+  isPooled: (hostId) => sessions.has(hostId),
+  release: (hostId) => releaseGateway(hostId)
+})
+
+/**
+ * Which gateway each pooled session rides (rider id to gateway id), as it was when it opened,
+ * so a gateway is released by what really rides it, whatever the settings say by now.
+ */
+const ridesOn = new Map<string, string>()
+
+function ridersOf(gatewayId: string): string[] {
+  return [...ridesOn].filter(([rider, gw]) => gw === gatewayId && sessions.has(rider)).map(([rider]) => rider)
+}
+
+/** Closes a gateway's pooled connection when no tab holds it and no pooled session rides it. */
+function releaseGateway(gatewayId: string): void {
+  if (heldByUser.has(gatewayId) || ridersOf(gatewayId).length > 0) return
+  endSession(gatewayId)
+}
+
+/** A rider's session is over (closed, or its attempt failed): forget the ride, and release
+ *  the gateway if that was the last thing using it. Only its own ride: a newer attempt for
+ *  the same host may already have recorded another. */
+function endRide(hostId: string, gatewayId: string | undefined): void {
+  if (!gatewayId || ridesOn.get(hostId) !== gatewayId) return
+  ridesOn.delete(hostId)
+  releaseGateway(gatewayId)
+}
+
 // sftpList and sftpRead are shared with the ops agent and ask only when told to; the other
 // calls below serve the user's Remote Session alone, so they may ask (`true`).
 export async function sftpConnect(hostId: string): Promise<{ ok: boolean; home?: string; cwd?: string; error?: string }> {
+  heldByUser.add(hostId)
   const res = await getSession(hostId)
   if (!res.ok) return { ok: false, error: res.error }
   return new Promise((resolve) => {
@@ -385,23 +457,37 @@ function endWhenSettled(entry: Promise<SessionResult>): void {
   )
 }
 
+/**
+ * The hosts the user has a Remote Session open on (sftpConnect, until the renderer's
+ * disconnect for the last one). Only for gateways: a gateway's connection outlives its own
+ * tab while a host rides it, and is closed with the last rider when no tab holds it.
+ */
+const heldByUser = new Set<string>()
+
 function endSession(hostId: string): void {
   const entry = sessions.take(hostId)
   if (entry) endWhenSettled(entry)
 }
 
-/** The user closed the last session on a host: its connection ends. */
+/**
+ * The user closed the last session on a host. Its connection ends, unless it is a gateway
+ * other pooled hosts ride (closing it would cut them off); and a gateway it rode is closed too
+ * once nothing else holds it (endRide, when its connection closes).
+ */
 export function sftpDisconnect(hostId: string): { ok: boolean } {
-  endSession(hostId)
+  heldByUser.delete(hostId)
+  if (ridersOf(hostId).length === 0) endSession(hostId)
   return { ok: true }
 }
 
-/** Closes a host's pooled connection whatever uses it: its address or login changed, or it
- *  was deleted. */
+/** Closes a host's pooled connection whatever uses it: its address, login or gateway
+ *  changed, or it was deleted. The hosts riding it are the caller's to close too. */
 export function sftpForceDisconnect(hostId: string): void {
   endSession(hostId)
 }
 
 export function sftpDisconnectAll(): void {
+  heldByUser.clear()
+  ridesOn.clear()
   for (const entry of sessions.takeAll()) endWhenSettled(entry)
 }

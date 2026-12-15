@@ -7,6 +7,7 @@ import {
   hasControlChars,
   hostFieldProblem,
   hostFieldProblemKey,
+  hostConnectionChanged,
   isSafeSshHost,
   isSafeSshUsername,
   quotePosix,
@@ -55,6 +56,14 @@ describe('cleanHostFields', () => {
     expect(out.privateKeyPath).toBe('C:\\k\\id')
     expect(out.remotePath).toBe('/srv')
     expect('claudePath' in out).toBe(false)
+  })
+
+  it('keeps a gateway id, cleaned, and drops an empty or non-string one (direct)', () => {
+    expect(cleanHostFields({ ...base, jumpHostId: ' ssh_gw\u200b ' }).jumpHostId).toBe('ssh_gw')
+    expect('jumpHostId' in cleanHostFields({ ...base, jumpHostId: '' })).toBe(false)
+    expect('jumpHostId' in cleanHostFields({ ...base, jumpHostId: '  ' })).toBe(false)
+    expect('jumpHostId' in cleanHostFields({ ...base, jumpHostId: 42 })).toBe(false)
+    expect('jumpHostId' in cleanHostFields(base)).toBe(false)
   })
 
   it('leaves secrets and unrelated fields untouched', () => {
@@ -155,7 +164,8 @@ describe('host secrets allowlist', () => {
     privateKeyPath: '/k',
     passphrase: 'pp',
     remotePath: '/r',
-    claudePath: 'claude'
+    claudePath: 'claude',
+    jumpHostId: 'ssh_gw'
   }
 
   it('keeps the public and secret field lists disjoint and covering every host field', () => {
@@ -281,5 +291,20 @@ describe('quotePosix / remoteCommandWord', () => {
     expect(remoteCommandWord('~/.local/bin/claude')).toBe("~/'.local/bin/claude'")
     expect(remoteCommandWord('~/a b/$(id)')).toBe("~/'a b/$(id)'")
     expect(remoteCommandWord('~root/claude')).toBe("'~root/claude'")
+  })
+})
+
+describe('hostConnectionChanged', () => {
+  const own: SshHost = { id: 'h1', name: 'n', host: 'h', port: 22, username: 'u', authType: 'agent' }
+
+  it('counts a new, changed or removed gateway as a connection change', () => {
+    expect(hostConnectionChanged(own, { ...own, jumpHostId: 'gw' })).toBe(true)
+    expect(hostConnectionChanged({ ...own, jumpHostId: 'gw' }, { ...own, jumpHostId: 'gw2' })).toBe(true)
+    expect(hostConnectionChanged({ ...own, jumpHostId: 'gw' }, own)).toBe(true)
+  })
+
+  it('reads an empty gateway as direct, and ignores the name and paths', () => {
+    expect(hostConnectionChanged(own, { ...own, jumpHostId: '' })).toBe(false)
+    expect(hostConnectionChanged(own, { ...own, name: 'other', remotePath: '/x' })).toBe(false)
   })
 })

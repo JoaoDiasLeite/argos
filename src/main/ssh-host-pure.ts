@@ -12,6 +12,11 @@ export interface SshHost {
   passphrase?: string
   remotePath?: string
   claudePath?: string
+  /**
+   * Another saved host this one is reached through (a gateway, `ssh -J`). Absent or `''`:
+   * direct; an id: that host. One hop only. See ssh-jump-pure.ts.
+   */
+  jumpHostId?: string
 }
 
 /**
@@ -34,7 +39,8 @@ export const PUBLIC_HOST_FIELDS = [
   'authType',
   'privateKeyPath',
   'remotePath',
-  'claudePath'
+  'claudePath',
+  'jumpHostId'
 ] as const
 export type PublicHostField = (typeof PUBLIC_HOST_FIELDS)[number]
 
@@ -50,7 +56,13 @@ export interface HostSecretFlags {
 }
 
 /** Host with secrets stripped, safe to hand to the renderer. */
-export type SshHostPublic = Pick<SshHost, PublicHostField> & HostSecretFlags
+export type SshHostPublic = Pick<SshHost, PublicHostField> &
+  HostSecretFlags & {
+    /** The gateway's name and id, for the "via" hint; or that the one it names is unusable. */
+    jumpHostName?: string
+    jumpViaId?: string
+    jumpMissing?: boolean
+  }
 
 /** A host as the renderer sees it: the allowlisted fields plus whether each secret exists. */
 export function toPublicHost(h: SshHost): SshHostPublic {
@@ -94,6 +106,7 @@ interface HostText {
   privateKeyPath?: string
   remotePath?: string
   claudePath?: string
+  jumpHostId?: unknown
 }
 
 /** `input` with its address, name and path fields cleaned; everything else is untouched. */
@@ -107,6 +120,12 @@ export function cleanHostFields<T extends HostText>(input: T): T {
   if (input.privateKeyPath !== undefined) out.privateKeyPath = cleanHostText(input.privateKeyPath)
   if (input.remotePath !== undefined) out.remotePath = cleanHostText(input.remotePath)
   if (input.claudePath !== undefined) out.claudePath = cleanHostText(input.claudePath)
+  // An id, or nothing: an empty value is direct, and is dropped rather than stored.
+  if (input.jumpHostId !== undefined) {
+    const jump = typeof input.jumpHostId === 'string' ? cleanHostText(input.jumpHostId) : ''
+    if (jump) out.jumpHostId = jump
+    else delete out.jumpHostId
+  }
   return out
 }
 
@@ -275,6 +294,7 @@ export function hostConnectionChanged(prev: SshHost, next: SshHost): boolean {
     prev.authType !== next.authType ||
     (prev.privateKeyPath ?? '') !== (next.privateKeyPath ?? '') ||
     (prev.password ?? '') !== (next.password ?? '') ||
-    (prev.passphrase ?? '') !== (next.passphrase ?? '')
+    (prev.passphrase ?? '') !== (next.passphrase ?? '') ||
+    (prev.jumpHostId ?? '') !== (next.jumpHostId ?? '')
   )
 }

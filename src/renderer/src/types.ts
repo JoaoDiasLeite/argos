@@ -751,8 +751,14 @@ export interface SshHostPublic {
   privateKeyPath?: string
   remotePath?: string
   claudePath?: string
+  /** The saved host this one connects through (a gateway, as `ssh -J`); absent is direct. */
+  jumpHostId?: string
   hasPassword: boolean
   hasPassphrase: boolean
+  /** The gateway's name and id, for the "via" hint; or that the one it names is unusable. */
+  jumpHostName?: string
+  jumpViaId?: string
+  jumpMissing?: boolean
 }
 
 export interface SshHostInput {
@@ -768,6 +774,8 @@ export interface SshHostInput {
   passphrase?: string | null
   remotePath?: string
   claudePath?: string
+  /** A saved host to connect through; empty or absent is direct. */
+  jumpHostId?: string
 }
 
 export interface SshKeyInfo {
