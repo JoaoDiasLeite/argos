@@ -18,12 +18,15 @@
   align-items: center;
   gap: 2px;
   height: 37px;
-  padding: 0 8px 0 12px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-0);
   flex: 0 0 auto;
 }
-.fb-toolbar-spacer { flex: 1; }
+.fb-toolbar > .text-input,
+.fb-toolbar > .fb-path { margin: 0 4px; }
+/* Between getting around (Up, the path, Refresh) and adding things. */
+.fb-toolbar-rule { flex: 0 0 1px; height: 16px; margin: 0 4px; background: var(--border); }
 
 /* Icon-only 28 px buttons: quiet until hovered, like .chat-terminal-btn. A bordered
    quiet button at this size read as a pill, and four in a row as beads. */
@@ -46,12 +49,6 @@
 .fb-icon-btn svg { flex-shrink: 0; }
 .fb-icon-btn.drop-target { background: var(--bg-3); color: var(--text-0); }
 
-.fb-pathrow {
-  display: flex;
-  align-items: center;
-  padding: 8px 12px 4px;
-  flex: 0 0 auto;
-}
 .fb-path {
   flex: 1;
   min-width: 0;

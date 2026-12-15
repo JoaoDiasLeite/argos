@@ -124,21 +124,66 @@
 .remote-session-pane-toggle:hover { color: var(--text-0); background: var(--bg-hover); }
 .remote-session-pane-toggle.on { color: var(--text-1); }
 
-/* The left column's bar on the history side (on the files side the browser's own
-   .fb-toolbar is this bar): the Files / History switch, sized like .chat-terminal-bar
-   across the divider (28 px control in 4 px of padding, one rule under it). */
+/* A panel's own bar under the tabs (the browser's .fb-toolbar is the same line): what
+   the panel says about itself, then its controls, 28 px in a 37 px line. */
 .remote-session-pane-bar {
   display: flex;
   align-items: center;
+  gap: 6px;
   height: 37px;
   padding: 0 8px 0 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-0);
   flex: 0 0 auto;
 }
-.remote-session-toggle { flex-shrink: 0; }
 
-/* The folder being browsed, typed: its own line under the bar, full width. */
+/* The pane's tabs: a line of their own, each an icon and its name, sharing the width. The
+   open one carries the accent rule on the line's own border. */
+.remote-session-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 37px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-0);
+  flex: 0 0 auto;
+}
+.remote-session-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.remote-session-tabs button svg { flex-shrink: 0; }
+.remote-session-tabs button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.remote-session-tabs button:hover { color: var(--text-0); }
+.remote-session-tabs button.on { color: var(--text-0); font-weight: 500; }
+.remote-session-tabs button.on::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+/* A narrow pane keeps the names and gives up the icons of the tabs that are not open. */
+@container (max-width: 430px) {
+  .remote-session-tabs button:not(.on) svg { display: none; }
+}
+
+/* The folder being browsed, typed: in the browser's bar, taking the width its buttons leave. */
 .remote-session-path {
   flex: 1 1 auto;
   min-width: 0;
@@ -214,12 +259,6 @@
 
 .remote-history-empty { padding: 6px 8px; font-size: 12px; color: var(--text-2); }
 
-/* A narrow pane: the switch gives up some of its padding so the browser's toolbar icons
-   still fit on the same line (the pane goes down to 380 px). */
-@container (max-width: 430px) {
-  .remote-session-toggle.seg-tabs { gap: 2px; }
-  .remote-session-toggle.seg-tabs button { padding: 5px 8px; font-size: 12.5px; }
-}
 .remote-session-error-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* A container logs tab's options in its header (ContainerSessionView): Follow, the tail

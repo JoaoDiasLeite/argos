@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import { RemoteTarget, type ContainerTabMode, type HostSecretFlags, type RemoteContainerTarget, type VpnDownInfo } from '../types'
 import ChatTerminal from '../components/ChatTerminal'
 import RemoteTerminal from '../components/RemoteTerminal'
@@ -82,6 +82,18 @@ const PANE_MIN = 380
 /** The terminal keeps at least this much of the body when the pane is dragged wide. */
 const TERMINAL_MIN = 320
 
+const TabSvg = ({ children }: { children: ReactNode }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+)
+const TabIcon = {
+  files: () => <TabSvg><path d="M3 6h6l2 2h10v11H3z" /></TabSvg>,
+  history: () => <TabSvg><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="8.5" /></TabSvg>,
+  containers: () => <TabSvg><path d="M12 3l8.5 4.5v9L12 21l-8.5-4.5v-9z" /><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9" /></TabSvg>,
+  status: () => <TabSvg><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /></TabSvg>
+}
+
 function loadPaneWidth(): number {
   try {
     const n = Number(localStorage.getItem(PANE_WIDTH_KEY))
@@ -89,6 +101,21 @@ function loadPaneWidth(): number {
   } catch {
     return PANE_DEFAULT
   }
+}
+
+type SessionPanel = 'files' | 'history' | 'containers' | 'status'
+const PANEL_KEY = 'argos.remoteSession.panel'
+
+/** The tab the pane was last on. Containers and Status exist for SSH servers only, and
+ *  History reads the server when it opens, so a session starts on it only when asked. */
+function loadPanel(isSsh: boolean): SessionPanel {
+  try {
+    const v = localStorage.getItem(PANEL_KEY)
+    if (isSsh && (v === 'containers' || v === 'status')) return v
+  } catch {
+    // storage unavailable: the pane opens on its files.
+  }
+  return 'files'
 }
 
 function loadPaneCollapsed(): boolean {
@@ -156,7 +183,11 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   // `~` stands for. A ref: read by the terminal's cwd reports, not rendered.
   const homeRef = useRef<string | null>(null)
   const [pathInput, setPathInput] = useState(cwd)
-  const [panel, setPanel] = useState<'files' | 'history' | 'containers' | 'status'>('files')
+  const [panel, setPanelState] = useState<SessionPanel>(() => loadPanel(target.kind === 'ssh'))
+  const setPanel = (next: SessionPanel) => {
+    setPanelState(next)
+    savePane(PANEL_KEY, next)
+  }
   const [openFile, setOpenFile] = useState<string | null>(null)
   const [remoteHistory, setRemoteHistory] = useState<string[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -366,24 +397,25 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
     })
   }
 
-  // The pane's switch. On the files side it opens the browser's own bar (the browser
-  // takes it as a slot, so the switch and the toolbar icons share one line); on the
-  // history side the view draws the same bar around it.
-  const paneSwitch = (
-    <div className="seg-control seg-tabs remote-session-toggle">
-      <button type="button" className={panel === 'files' ? 'on' : ''} onClick={() => setPanel('files')}>{t('remote.session.files')}</button>
-      <button type="button" className={panel === 'history' ? 'on' : ''} onClick={openHistoryPanel}>{t('remote.session.history')}</button>
+  // The pane's tabs: a line of their own over whichever panel is open, so a panel's own
+  // controls never compete with them for the width.
+  const tab = (id: SessionPanel, label: string, icon: JSX.Element, onClick: () => void) => (
+    <button type="button" role="tab" aria-selected={panel === id} className={panel === id ? 'on' : ''} onClick={onClick} title={label}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  )
+  const paneTabs = (
+    <div className="remote-session-tabs" role="tablist" aria-label={t('remote.session.panels')}>
+      {tab('files', t('remote.session.files'), <TabIcon.files />, () => setPanel('files'))}
+      {tab('history', t('remote.session.history'), <TabIcon.history />, openHistoryPanel)}
       {/* SSH only for now: the listing rides the host's ssh2 connection. */}
-      {isSsh && (
-        <>
-          <button type="button" className={panel === 'containers' ? 'on' : ''} onClick={() => setPanel('containers')}>{t('remote.session.containers')}</button>
-          <button type="button" className={panel === 'status' ? 'on' : ''} onClick={() => setPanel('status')}>{t('remote.session.status')}</button>
-        </>
-      )}
+      {isSsh && tab('containers', t('remote.session.containers'), <TabIcon.containers />, () => setPanel('containers'))}
+      {isSsh && tab('status', t('remote.session.status'), <TabIcon.status />, () => setPanel('status'))}
     </div>
   )
 
-  // The folder the browser is on, typed: its own line under the bar, full width.
+  // The folder the browser is on, typed: in the browser's bar, between Up and Refresh.
   const pathField = (
     <input
       className="text-input mono remote-session-path"
@@ -413,7 +445,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           {isSsh && target.host.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
           <span className="remote-session-target">
             {isSsh ? `${target.host.username}@${target.host.host}` : `wsl -d ${target.distro}`}
-            {labs && isSsh && target.host.jumpHostName && (
+            {isSsh && target.host.jumpHostName && (
               <span title={t('remote.viaTitle', { name: target.host.jumpHostName })}> {t('remote.via', { name: target.host.jumpHostName })}</span>
             )}
             {labs && isSsh && target.host.jumpHostName && target.host.vpnName && target.host.jumpViaId && target.host.vpnViaId && (
@@ -446,7 +478,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
         {/* Folded away by hiding, not unmounting: the listing, the containers and the
             folder the shell is on all survive a hide and show. */}
         <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }}>
-          {panel === 'history' && <div className="remote-session-pane-bar">{paneSwitch}</div>}
+          {paneTabs}
           {/* The connection's failure lives in the pane it is about. The terminal rides the
               same SSH connection as the file browser (sftp.ts getRemoteClient), so when this
               fails neither has anything to show. */}
@@ -479,17 +511,16 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
               serverName={target.host.name}
               production={target.host.production === true}
               ready={status === 'connected'}
-              barSlot={paneSwitch}
+              pane
               onOpen={(c, name, mode) => onOpenContainer?.(c, name, mode)}
             />
           ) : panel === 'status' && isSsh ? (
-            <StatusPanel hostId={target.host.id} ready={status === 'connected'} barSlot={paneSwitch} />
+            <StatusPanel hostId={target.host.id} ready={status === 'connected'} />
           ) : panel === 'files' ? (
             isSsh ? (
               <SftpBrowser
                 hostId={target.host.id}
                 cwd={cwd}
-                barSlot={paneSwitch}
                 pathSlot={pathField}
                 onNavigate={setCwd}
                 onOpenFile={(entry) => setOpenFile(entry.path)}
@@ -498,7 +529,6 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
             ) : (
               <LocalBrowser
                 dir={wslUncPath(target.distro, cwd)}
-                barSlot={paneSwitch}
                 pathSlot={pathField}
                 onNavigate={(dir) => setCwd(uncToPosixPath(target.distro, dir))}
                 onOpenFile={(entry) => setOpenFile(entry.path)}

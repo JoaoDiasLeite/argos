@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RemoteStatus, RemoteStatusResult, StatusService, StatusServiceState } from '../types'
 import { formatKb, formatUptime, loadTone, percentOf, usageTone } from '../lib/status-format-pure'
 import { useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
+import { FbIcon } from './SftpBrowser'
 import './ContainersPanel.css'
 import './StatusPanel.css'
 
@@ -10,8 +11,6 @@ interface Props {
   hostId: string
   /** The reading can run: the host's SSH connection is up. */
   ready: boolean
-  /** The pane's Files / History / Containers / Status switch, drawn at the start of the bar. */
-  barSlot?: ReactNode
   /** Renders from this and never calls IPC, so the pane can be screenshotted without a server. */
   fixture?: RemoteStatusResult
 }
@@ -41,7 +40,7 @@ function Meter({ percent, tone, label }: { percent: number; tone: string; label:
  * and the host's watched services, read in one exec when shown and on Refresh (no polling).
  * A section the server could not answer says so; it is never drawn as zero or as healthy.
  */
-export default function StatusPanel({ hostId, ready, barSlot, fixture }: Props) {
+export default function StatusPanel({ hostId, ready, fixture }: Props) {
   const t = useT()
   const [result, setResult] = useState<RemoteStatusResult | null>(null)
   const [loading, setLoading] = useState(false)
@@ -221,10 +220,10 @@ export default function StatusPanel({ hostId, ready, barSlot, fixture }: Props) 
   return (
     <>
       <div className="remote-session-pane-bar">
-        {barSlot}
+        <span className="ctr-summary">{t('remote.status.barTitle')}</span>
         <span className="containers-bar-spacer" />
-        <button type="button" className="btn-ghost small" onClick={load} disabled={!canLoad} title={t('remote.status.refresh')}>
-          {t('remote.status.refresh')}
+        <button type="button" className="fb-icon-btn" onClick={load} disabled={!canLoad} title={t('remote.status.refresh')} aria-label={t('remote.status.refresh')}>
+          <FbIcon.refresh />
         </button>
       </div>
       <div className="containers-panel status-panel">
