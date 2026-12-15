@@ -12,11 +12,8 @@ interface Props {
    *  its breadcrumb/path input stays in sync — this component only ever reports navigation
    *  intents up via `onNavigate`, it never holds its own notion of "current dir". */
   cwd: string
-  /** What opens the pane's bar, before the toolbar's icons: the session's Files / History
-   *  switch. The bar is the browser's so the icons and the switch share one 37 px line. */
-  barSlot?: ReactNode
-  /** The parent's editable path field, on its own line under the bar. Without it the
-   *  line just prints `cwd`. */
+  /** The parent's editable path field, in the bar between Up and Refresh. Without it the
+   *  bar just prints `cwd`. */
   pathSlot?: ReactNode
   onNavigate: (dir: string) => void
   onOpenFile: (entry: RemoteEntry) => void
@@ -88,7 +85,7 @@ export const FbIcon = {
 /** A symlink (or anything else) draws as a file, in the same --text-2 as every icon: no colour. */
 const entryIcon = (type: RemoteEntry['type']) => (type === 'directory' ? <FbIcon.folder /> : <FbIcon.file />)
 
-export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate, onOpenFile, onCdTerminal }: Props) {
+export default function SftpBrowser({ hostId, cwd, pathSlot, onNavigate, onOpenFile, onCdTerminal }: Props) {
   const t = useT()
   const { locale } = useLanguage()
   const [entries, setEntries] = useState<RemoteEntry[]>([])
@@ -301,8 +298,6 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
   return (
     <div className="fb">
       <div className="fb-toolbar">
-        {barSlot}
-        <span className="fb-toolbar-spacer" />
         <button
           type="button"
           className={`fb-icon-btn ${parent && dropTarget === parent ? 'drop-target' : ''}`}
@@ -316,9 +311,11 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
         >
           <FbIcon.up />
         </button>
+        {pathSlot ?? <span className="fb-path" title={cwd}>{cwd}</span>}
         <button type="button" className="fb-icon-btn" onClick={load} title={t('remote.sftp.refresh')} aria-label={t('remote.sftp.refresh')} disabled={loading}>
           <FbIcon.refresh />
         </button>
+        <span className="fb-toolbar-rule" aria-hidden="true" />
         <button
           type="button"
           className="fb-icon-btn"
@@ -347,7 +344,6 @@ export default function SftpBrowser({ hostId, cwd, barSlot, pathSlot, onNavigate
           <FbIcon.upload />
         </button>
       </div>
-      <div className="fb-pathrow">{pathSlot ?? <span className="fb-path" title={cwd}>{cwd}</span>}</div>
 
       {creatingFolder && (
         <div className="fb-form">

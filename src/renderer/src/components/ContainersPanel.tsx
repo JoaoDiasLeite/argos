@@ -21,6 +21,7 @@ import {
 import { useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import Menu from './Menu'
+import { FbIcon } from './SftpBrowser'
 import './ContainersPanel.css'
 
 /** Whose containers: a remote host's (over its SSH connection) or this computer's. */
@@ -30,10 +31,9 @@ interface Props {
   source: ContainerSource
   /** The listing can run: a host's SSH connection is up (always true for this computer). */
   ready: boolean
-  /** In a remote session: the pane's Files / History / Containers switch, drawn at the start
-   *  of the pane's bar. Without it the panel is a section of the Servers screen, with its
-   *  own heading. */
-  barSlot?: ReactNode
+  /** In the Remote Session's pane: a bar of its own under the pane's tabs. Without it the
+   *  panel is a section of the Servers screen, with its own heading. */
+  pane?: boolean
   /** The Servers screen's filter text. */
   query?: string
   /** Opens a tab on that container: a shell inside it, or its logs. */
@@ -205,7 +205,7 @@ const LogsIcon = () => (
  * a running one opens a shell in a tab of its own, and any one opens its logs.
  * The commands are built in main from the validated id only.
  */
-export default function ContainersPanel({ source, ready, barSlot, query, onOpen, onState, serverName, production = false }: Props) {
+export default function ContainersPanel({ source, ready, pane = false, query, onOpen, onState, serverName, production = false }: Props) {
   const t = useT()
   const [result, setResult] = useState<RemoteContainerList | null>(null)
   const [loading, setLoading] = useState(false)
@@ -240,7 +240,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null)
   const reqRef = useRef(0)
   const sourceArg = source.kind === 'host' ? source.hostId : null
-  const isPane = barSlot !== undefined
+  const isPane = pane
 
   const load = useCallback((): Promise<void> => {
     const req = ++reqRef.current
@@ -582,18 +582,14 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
     return (
       <>
         <div className="remote-session-pane-bar">
-          {barSlot}
+          {summary}
           <span className="containers-bar-spacer" />
-          {refresh}
+          {runningToggle}
+          <button type="button" className="fb-icon-btn" onClick={load} disabled={!ready || loading} title={t('remote.containers.refresh')} aria-label={t('remote.containers.refresh')}>
+            <FbIcon.refresh />
+          </button>
         </div>
         <div className="containers-panel">
-          {(summary || runningToggle) && (
-            <div className="ctr-head">
-              {summary}
-              <span className="containers-bar-spacer" />
-              {runningToggle}
-            </div>
-          )}
           {body}
         </div>
       </>

@@ -10,11 +10,8 @@ interface Props {
   /** Directory being browsed, as a real Windows path (a WSL distro's UNC share,
    *  \\wsl.localhost\<distro>\…, for the WSL "Connect" view). Owned by the parent view. */
   dir: string
-  /** What opens the pane's bar, before the toolbar's icons: the session's Files / History
-   *  switch. The bar is the browser's so the icons and the switch share one 37 px line. */
-  barSlot?: ReactNode
-  /** The parent's editable path field, on its own line under the bar. Without it the
-   *  line just prints `dir`. */
+  /** The parent's editable path field, in the bar between Up and Refresh. Without it the
+   *  bar just prints `dir`. */
   pathSlot?: ReactNode
   onNavigate: (dir: string) => void
   onOpenFile: (entry: FileNode) => void
@@ -42,7 +39,7 @@ export function winParent(dir: string): string | null {
  *  SftpBrowser's toolbar/actions (refresh, new folder, open→edit, rename, delete) over
  *  the local-fs IPC instead of SFTP. Upload/download are omitted for v1 (see plan notes) —
  *  a WSL share is already a plain Windows folder, reachable from Explorer directly. */
-export default function LocalBrowser({ dir, barSlot, pathSlot, onNavigate, onOpenFile, onCdTerminal }: Props) {
+export default function LocalBrowser({ dir, pathSlot, onNavigate, onOpenFile, onCdTerminal }: Props) {
   const t = useT()
   const parent = winParent(dir)
   const [entries, setEntries] = useState<FileNode[]>([])
@@ -168,8 +165,6 @@ export default function LocalBrowser({ dir, barSlot, pathSlot, onNavigate, onOpe
   return (
     <div className="fb">
       <div className="fb-toolbar">
-        {barSlot}
-        <span className="fb-toolbar-spacer" />
         <button
           type="button"
           className="fb-icon-btn"
@@ -180,9 +175,11 @@ export default function LocalBrowser({ dir, barSlot, pathSlot, onNavigate, onOpe
         >
           <FbIcon.up />
         </button>
+        {pathSlot ?? <span className="fb-path" title={dir}>{dir}</span>}
         <button type="button" className="fb-icon-btn" onClick={load} title={t('remote.sftp.refresh')} aria-label={t('remote.sftp.refresh')} disabled={loading}>
           <FbIcon.refresh />
         </button>
+        <span className="fb-toolbar-rule" aria-hidden="true" />
         <button
           type="button"
           className="fb-icon-btn"
@@ -208,7 +205,6 @@ export default function LocalBrowser({ dir, barSlot, pathSlot, onNavigate, onOpe
           <FbIcon.newFile />
         </button>
       </div>
-      <div className="fb-pathrow">{pathSlot ?? <span className="fb-path" title={dir}>{dir}</span>}</div>
 
       {creatingFolder && (
         <div className="fb-form">
