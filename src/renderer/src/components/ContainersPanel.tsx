@@ -8,6 +8,16 @@ import type {
   RemoteContainerTarget
 } from '../types'
 import { groupContainers, readStatus, statsLine, statsTone } from '../lib/container-groups'
+import {
+  CONTAINER_PREFS_KEY,
+  NO_CONTAINER_PREFS,
+  containerPrefsFor,
+  parseContainerPrefs,
+  serializeContainerPrefs,
+  toggleOpenProject,
+  withContainerPrefs,
+  type ContainerPrefs
+} from '../lib/container-prefs'
 import { useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import Menu from './Menu'
@@ -169,6 +179,14 @@ function ConfirmPop({
   )
 }
 
+function readPrefs(sourceKey: string): ContainerPrefs {
+  try {
+    return containerPrefsFor(parseContainerPrefs(localStorage.getItem(CONTAINER_PREFS_KEY)), sourceKey)
+  } catch {
+    return NO_CONTAINER_PREFS
+  }
+}
+
 // A page with lines: the container's logs.
 const LogsIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -191,8 +209,28 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
   const t = useT()
   const [result, setResult] = useState<RemoteContainerList | null>(null)
   const [loading, setLoading] = useState(false)
-  const [runningOnly, setRunningOnly] = useState(false)
-  const [folded, setFolded] = useState<Set<string>>(() => new Set())
+  const sourceKey = source.kind === 'host' ? `host:${source.hostId}` : 'local'
+  // Which projects are open and whether only running containers show, remembered for this
+  // place. A project is closed until it is opened.
+  const [prefs, setPrefs] = useState<ContainerPrefs>(() => readPrefs(sourceKey))
+  useEffect(() => setPrefs(readPrefs(sourceKey)), [sourceKey])
+  // Changes go through the latest value, so two in a row both land.
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
+  const changePrefs = (change: (now: ContainerPrefs) => ContainerPrefs) => {
+    const next = change(prefsRef.current)
+    prefsRef.current = next
+    setPrefs(next)
+    try {
+      const all = parseContainerPrefs(localStorage.getItem(CONTAINER_PREFS_KEY))
+      localStorage.setItem(CONTAINER_PREFS_KEY, serializeContainerPrefs(withContainerPrefs(all, sourceKey, next)))
+    } catch {
+      // Storage that refuses the write costs the memory of it, not the list.
+    }
+  }
+  const runningOnly = prefs.runningOnly
+  // A search shows what it found: every project with a match is open while it lasts.
+  const filtering = !!query?.trim()
   // The running rows' CPU and memory, by id; the action in flight and the
   // last failure, by `c:<id>` or `p:<project>`, kept apart from the listing so they outlive
   // the refresh that follows an action; and the confirmation that is open, if any.
@@ -201,7 +239,6 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null)
   const reqRef = useRef(0)
-  const sourceKey = source.kind === 'host' ? `host:${source.hostId}` : 'local'
   const sourceArg = source.kind === 'host' ? source.hostId : null
   const isPane = barSlot !== undefined
 
@@ -331,13 +368,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
       </div>
     ) : null
 
-  const toggleGroup = (project: string) =>
-    setFolded((prev) => {
-      const next = new Set(prev)
-      if (next.has(project)) next.delete(project)
-      else next.add(project)
-      return next
-    })
+  const toggleGroup = (project: string) => changePrefs((now) => ({ ...now, open: toggleOpenProject(now.open, project) }))
 
   const row = (c: RemoteContainerRow, inGroup: boolean) => {
     const st = readStatus(c.status)
@@ -444,7 +475,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
     </button>
   )
   const runningToggle = stoppedCount > 0 && (
-    <button type="button" className={`ctr-toggle${runningOnly ? ' on' : ''}`} aria-pressed={runningOnly} onClick={() => setRunningOnly((v) => !v)}>
+    <button type="button" className={`ctr-toggle${runningOnly ? ' on' : ''}`} aria-pressed={runningOnly} onClick={() => changePrefs((now) => ({ ...now, runningOnly: !now.runningOnly }))}>
       {t('remote.containers.runningOnly')}
     </button>
   )
@@ -479,7 +510,7 @@ export default function ContainersPanel({ source, ready, barSlot, query, onOpen,
       )}
 
       {grouped.groups.map((g) => {
-        const open = !folded.has(g.project)
+        const open = filtering || prefs.open.includes(g.project)
         const total = g.total
         const tone = g.running === 0 ? '' : g.running === total ? ' up' : ' part'
         const key = `p:${g.project}`
