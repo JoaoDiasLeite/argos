@@ -3,8 +3,8 @@
  *
  * Every window loads the same preload, so the pill, the toast, the pet, the assistant and a
  * popped-out chat could all reach every channel. None of them needs the ones listed here:
- * they answer ops prompts, touch files on this computer or a server, store secrets, or change
- * what an agent CLI runs. Those are served to the main window only (and the toast for the
+ * they answer ops prompts or drive an intervention, touch files on this computer or a server,
+ * store secrets, or change what an agent CLI runs. Those are served to the main window only (and the toast for the
  * approvals it shows). The list is closed on purpose: a channel not named here is open to
  * every window, as before, and a new window gets nothing from this list until it is added.
  */
@@ -30,6 +30,33 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   // with a command on its line, so only a click in the main window, where the card is.
   ['ops:operator-terminal', MAIN],
   ['ssh:secret-response', MAIN],
+  // The rest of the interventions: opening a run on a terminal (it hands back the relay's
+  // token), stopping one, the Scripts list and a reference typed into a live run, the
+  // runbooks and the ledger read back, the reports saved, the files, folders and links
+  // opened, and a model asked to explain a command. Only the main window shows the
+  // Interventions workspace, its start screen and the Settings that read the ledger.
+  ['ops:terminal-session', MAIN],
+  ['ops:stop', MAIN],
+  ['ops:scripts', MAIN],
+  ['ops:script-source', MAIN],
+  ['ops:reference', MAIN],
+  ['ops:explain-command', MAIN],
+  ['ops:builtin-runbook', MAIN],
+  ['ops:load-runbook', MAIN],
+  ['ops:scan-runbooks', MAIN],
+  ['ops:open-runbook-file', MAIN],
+  ['ops:open-folder', MAIN],
+  ['ops:runs', MAIN],
+  ['ops:session-events', MAIN],
+  ['ops:report', MAIN],
+  ['ops:save-report', MAIN],
+  ['ops:verify', MAIN],
+  ['ops:ledger-info', MAIN],
+  ['ops:base-proposal', MAIN],
+  ['ops:open-base-issue', MAIN],
+  // A long prompt written to a file a chat's terminal is told to read: the main window's
+  // chats (the standup), not a popped-out one.
+  ['prompts:write', MAIN],
   // Files on this computer.
   ['fs:read-dir', MAIN],
   ['fs:read-text', MAIN],
