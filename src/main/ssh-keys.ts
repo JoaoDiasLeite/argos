@@ -194,19 +194,45 @@ function keyInfoFor(name: string, target: string): SshKeyInfo {
   return info
 }
 
+/** Pairs made before giving up. One in about 256 is unusable, so six in a row never happens. */
+const ENCRYPTED_KEY_TRIES = 6
+
+/**
+ * Whether a pair ssh2 made is one a client can use: the private key opens with its
+ * passphrase and the public line is its public half. About one pair in 256 is not: when the
+ * public key starts with a zero byte, ssh2 1.17 drops that byte, and the file it writes is
+ * refused by every reader, itself included.
+ */
+function pairOpens(pair: { private: string; public: string }, passphrase: string): boolean {
+  try {
+    const parsed = ssh2Utils.parseKey(pair.private, passphrase)
+    const key = Array.isArray(parsed) ? parsed[0] : parsed
+    if (!key || key instanceof Error) return false
+    return pair.public.split(' ')[1] === key.getPublicSSH().toString('base64')
+  } catch {
+    return false
+  }
+}
+
 /**
  * Makes an ed25519 pair encrypted under `passphrase` and writes it as `target` and
  * `target.pub`. Both are created, never replaced (`wx`); the private key readable by its
  * owner only where the file system has modes. A pair half written is taken back.
  */
 function writeEncryptedKey(name: string, target: string, comment: string, passphrase: string): GenerateKeyResult {
-  let pair: { private: string; public: string }
+  let pair: { private: string; public: string } | null = null
   try {
-    // One line in the .pub: a comment never carries a line break into it.
-    pair = ssh2Utils.generateKeyPairSync('ed25519', { passphrase, cipher: 'aes256-ctr', comment: comment.replace(/\s+/g, ' ') })
+    // ssh2 now and then makes a pair that cannot be read back (see pairOpens), so each one is
+    // checked before anything is written, and another is made in its place.
+    for (let i = 0; i < ENCRYPTED_KEY_TRIES && !pair; i++) {
+      // One line in the .pub: a comment never carries a line break into it.
+      const made = ssh2Utils.generateKeyPairSync('ed25519', { passphrase, cipher: 'aes256-ctr', comment: comment.replace(/\s+/g, ' ') })
+      if (pairOpens(made, passphrase)) pair = made
+    }
   } catch (e) {
     return { ok: false, error: t('main.ssh.keys.generateFailed', { error: e instanceof Error ? e.message : String(e) }) }
   }
+  if (!pair) return { ok: false, error: t('main.ssh.keys.generateFailed', { error: t('main.ssh.keys.notReadBack') }) }
   try {
     fs.writeFileSync(target, pair.private, { flag: 'wx', mode: 0o600 })
   } catch (e) {
