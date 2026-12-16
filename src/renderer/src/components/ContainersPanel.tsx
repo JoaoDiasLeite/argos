@@ -37,7 +37,9 @@ interface Props {
   /** The Servers screen's filter text. */
   query?: string
   /** Opens a tab on that container: a shell inside it, or its logs. */
-  onOpen: (container: RemoteContainerTarget, name: string, mode: ContainerTabMode) => void
+  /** Opens a tab on the container. Absent where there are no tabs (a server's own window):
+   *  the Shell and Logs buttons are then left out. */
+  onOpen?: (container: RemoteContainerTarget, name: string, mode: ContainerTabMode) => void
   /** After each listing: whether a runtime answered or is installed, and how many
    *  containers it has. The Servers screen hides the section and its filter without one. */
   onState?: (state: { runtime: boolean; count: number }) => void
@@ -427,7 +429,7 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
             ) : (
               lifecycle('start', <StartIcon />)
             )}
-            {c.running && (
+            {onOpen && c.running && (
               <button
                 type="button"
                 className="ctr-action"
@@ -442,16 +444,18 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
             {/* A stopped container's logs matter most (why it stopped), so this one shows
                 on every row, last so it lines up down the list; the shell only where
                 there is something to enter. */}
-            <button
-              type="button"
-              className="ctr-action"
-              disabled={!ready}
-              title={ready ? t('remote.containers.viewLogs') : t('remote.containers.notConnected')}
-              aria-label={t('remote.containers.viewLogs')}
-              onClick={() => onOpen({ runtime, sudo: result?.sudo === true, id: c.id }, c.name || c.id, 'logs')}
-            >
-              <LogsIcon />
-            </button>
+            {onOpen && (
+              <button
+                type="button"
+                className="ctr-action"
+                disabled={!ready}
+                title={ready ? t('remote.containers.viewLogs') : t('remote.containers.notConnected')}
+                aria-label={t('remote.containers.viewLogs')}
+                onClick={() => onOpen({ runtime, sudo: result?.sudo === true, id: c.id }, c.name || c.id, 'logs')}
+              >
+                <LogsIcon />
+              </button>
+            )}
             {confirm?.key === key && (
               <ConfirmPop
                 text={confirmText(confirm)}

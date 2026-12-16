@@ -33,6 +33,7 @@ import {
   type SshGroupInput
 } from './ssh'
 import { toPublicHost } from './ssh-host-pure'
+import { closeServerWindow } from './server-window'
 import { credentialConnectionChanged, hostConnectionChanged } from './ssh-credential-pure'
 import { listSshKeys, generateKey } from './ssh-keys'
 import { forgetTrustedKey, listTrustedKeys, setHostKeyAuditSink } from './ssh-trust'
@@ -169,6 +170,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
   ipcMain.handle('ssh:delete', (_, id: string) => {
     const res = deleteHost(id)
     if (res.ok) {
+      // Its window, when it has one, goes with it.
+      closeServerWindow(id)
       closeHostConnection(id)
       forgetGatewayVpns(id)
     }

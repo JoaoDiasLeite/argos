@@ -11,7 +11,8 @@ export const CHANGELOG_PT: ChangelogTranslations = {
       items: [
         'Gerar chave, na folha das chaves SSH, aceita uma frase-passe opcional, com confirmação, para cifrar a nova chave privada. Guarda-a no formulário do servidor para o Argos ligar com a chave.',
         'Um chat num servidor espera que respondas ao que o ssh pergunta (uma frase-passe, uma palavra-passe, um código) antes de arrancar o CLI, e mostra a pergunta de imediato. A linha de arranque deixa de cair nessa pergunta.',
-        'Uma ficha do servidor (funcionalidades experimentais) fica no lugar do painel Estado na sessão de um servidor: números grandes para a carga, a memória, o sistema de ficheiros mais cheio e o tempo ligado, os avisos dessa leitura, e secções de recursos, serviços e acesso que abrem e fecham e ficam como as deixares.'
+        'Uma ficha do servidor (funcionalidades experimentais) fica no lugar do painel Estado na sessão de um servidor: números grandes para a carga, a memória, o sistema de ficheiros mais cheio e o tempo ligado, os avisos dessa leitura, e secções de recursos, serviços e acesso que abrem e fecham e ficam como as deixares.',
+        'Um servidor abre numa janela própria (funcionalidades experimentais), a partir de um botão na sua sessão: a shell, os ficheiros, os containers e a ficha, para teres noutro ecrã. A janela começa uma shell sua e só trabalha nesse servidor; os túneis, as palavras-passe guardadas e as aprovações ficam na janela principal.'
       ]
     },
     Performance: {

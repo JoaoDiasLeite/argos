@@ -288,6 +288,8 @@ const remote: Record<keyof typeof en, string> = {
   // views/RemoteSessionView
   'session.couldNotConnect': 'Não foi possível ligar',
   'session.back': 'Voltar aos servidores',
+  'session.openWindow': 'Abrir numa janela própria',
+  'window.missing': 'Este servidor já não está guardado. Fecha esta janela.',
   'session.status.connecting': 'a ligar',
   'session.status.connected': 'ligado',
   'session.status.error': 'erro',

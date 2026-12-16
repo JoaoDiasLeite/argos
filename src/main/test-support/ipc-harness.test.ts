@@ -64,7 +64,7 @@ describe('the guard in the app', () => {
     // From the function's opening brace, so its own name does not count as a registration.
     const start = src.indexOf('function registerAllIpc(')
     const body = src.slice(src.indexOf('{', start))
-    const guard = body.indexOf('guardRegistrar(ipcMain, senderWindowKind)')
+    const guard = body.indexOf('guardRegistrar(ipcMain, senderWindowKind, serverWindowHost)')
     const firstRegister = body.search(/\bregister\w+Ipc\(/)
     expect(guard, 'registerAllIpc installs the guard').toBeGreaterThan(-1)
     expect(firstRegister).toBeGreaterThan(-1)

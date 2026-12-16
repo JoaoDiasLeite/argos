@@ -36,6 +36,14 @@ interface Props {
   onStatusChange?: (status: 'connecting' | 'connected' | 'error') => void
   /** The Containers pane's Shell or Logs: a tab of its own on that container (App.tsx). */
   onOpenContainer?: (container: RemoteContainerTarget, name: string, mode: ContainerTabMode) => void
+  /** Moves this server to a window of its own (experimental features, SSH servers). */
+  onPopOut?: () => void
+  /**
+   * Set in a server's own window (server-window/ServerWindow.tsx), with the id main gave its
+   * shell. What only the main window may do is left out there: tunnels, bringing a VPN up,
+   * sending a saved password or elevating, and a container's own tab.
+   */
+  windowed?: { terminalId: string }
 }
 
 interface RunLogEntry {
@@ -158,14 +166,14 @@ function uncToPosixPath(distro: string, uncPath: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`
 }
 
-export default function RemoteSessionView({ target, seq, active, onBack, onStatusChange, onOpenContainer }: Props) {
+export default function RemoteSessionView({ target, seq, active, onBack, onStatusChange, onOpenContainer, onPopOut, windowed }: Props) {
   const t = useT()
   const labs = useLabs()
   const isSsh = target.kind === 'ssh'
   // targetId is per TARGET (the run log is shared by every session on the same box, which
   // is what you want — it's that machine's command history). terminalId is per SESSION.
   const targetId = isSsh ? target.host.id : `wsl_${target.distro}`
-  const terminalId = isSsh ? `remoteterm_${target.host.id}_${seq}` : `wslterm_${target.distro}_${seq}`
+  const terminalId = windowed ? windowed.terminalId : isSsh ? `remoteterm_${target.host.id}_${seq}` : `wslterm_${target.distro}_${seq}`
 
   const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>(
     isSsh ? 'connecting' : 'connected'
@@ -175,7 +183,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   const [vpnDown, setVpnDown] = useState<VpnDownInfo | null>(null)
   // With the experimental features off the VPN is not named and not offered: the error reads
   // as a plain failure to connect, with main's reason.
-  const shownVpnDown = labs ? vpnDown : null
+  const shownVpnDown = labs && !windowed ? vpnDown : null
   // Bumped after a retry connects, to start the terminal again (its key).
   const [termEpoch, setTermEpoch] = useState(0)
   const vpnStates = useVpnStates()
@@ -436,11 +444,14 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   return (
     <div className="view remote-session-view">
       <div className="remote-session-header">
-        <button type="button" className="remote-session-back" onClick={onBack} title={t('remote.session.back')} aria-label={t('remote.session.back')}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </button>
+        {/* A server's own window has no list to go back to: closing it is the way out. */}
+        {!windowed && (
+          <button type="button" className="remote-session-back" onClick={onBack} title={t('remote.session.back')} aria-label={t('remote.session.back')}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+        )}
         <div className="remote-session-title">
           <span className={`remote-session-dot ${status}`} title={status === 'error' ? statusError || t('remote.session.couldNotConnect') : t(STATUS_LABEL[status])} />
           <span className="remote-session-name">{isSsh ? target.host.name : target.distro}</span>
@@ -460,7 +471,22 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           </span>
         </div>
         <span className="remote-session-spacer" />
-        {isSsh && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
+        {isSsh && !windowed && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
+        {labs && isSsh && !windowed && onPopOut && (
+          <button
+            type="button"
+            className="remote-session-pane-toggle"
+            onClick={onPopOut}
+            title={t('remote.session.openWindow')}
+            aria-label={t('remote.session.openWindow')}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 4h6v6" />
+              <path d="M20 4l-8 8" />
+              <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           className={`remote-session-pane-toggle${collapsed ? '' : ' on'}`}
@@ -514,7 +540,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
               production={target.host.production === true}
               ready={status === 'connected'}
               pane
-              onOpen={(c, name, mode) => onOpenContainer?.(c, name, mode)}
+              onOpen={onOpenContainer ? (c, name, mode) => onOpenContainer(c, name, mode) : undefined}
             />
           ) : panel === 'status' && isSsh ? (
             labs ? (
@@ -607,7 +633,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
             "close" that only went back to the targets list read as if it had. */}
         <div className="remote-session-right">
           {isSsh ? (
-            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} active={active} closable={false} onCwdChange={followShell} secrets={secretFlags ? { ...target.host, ...secretFlags } : target.host} />
+            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} active={active} closable={false} onCwdChange={followShell} secrets={windowed ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
           ) : (
             <ChatTerminal
               terminalId={terminalId}

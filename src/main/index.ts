@@ -95,6 +95,7 @@ import {
   setQuitting,
   showMainWindow
 } from './main-window'
+import { serverWindowHost } from './server-window'
 import { registerLocalIpc } from './local-ipc'
 import { registerAppIpc } from './app-ipc'
 import { registerCcIpc } from './cc-ipc'
@@ -684,7 +685,7 @@ let assistantIpc: AssistantIpcHandle
 function registerAllIpc(): void {
   // First: the handlers below that serve the main window only (window-trust-pure.ts) check
   // who calls them, whichever module registers them.
-  guardRegistrar(ipcMain, senderWindowKind)
+  guardRegistrar(ipcMain, senderWindowKind, serverWindowHost)
 
   // ─── The main window (main-window.ts) ───────────────────────────────────────────
 
