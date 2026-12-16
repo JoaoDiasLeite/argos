@@ -2,6 +2,14 @@ import { describe, it, expect } from 'vitest'
 import type { RemoteStatus, StatusDisk } from '../types'
 import {
   DEFAULT_SHEET_OPEN,
+  PACKAGE_ROWS_MAX,
+  SAMPLE_FRESH_MS,
+  blocksTotalBytes,
+  filterPackages,
+  formatBytes,
+  formatRate,
+  sampleIsFresh,
+  totalRate,
   fullestDisk,
   memoryUse,
   otherFailedUnits,
@@ -48,7 +56,7 @@ describe('which sections are open', () => {
 
   it('comes back as it was saved', () => {
     const open = toggleSheetSection(toggleSheetSection(DEFAULT_SHEET_OPEN, 'resources'), 'access')
-    expect(open).toEqual({ resources: false, services: false, access: true })
+    expect(open).toEqual({ ...DEFAULT_SHEET_OPEN, resources: false, access: true })
     expect(parseSheetOpen(serializeSheetOpen(open))).toEqual(open)
   })
 
@@ -180,5 +188,64 @@ describe('otherFailedUnits', () => {
   })
   it('is nothing when the server gave no list', () => {
     expect(otherFailedUnits(status({ failedUnits: null }))).toBeNull()
+  })
+})
+
+describe('the specifications', () => {
+  it('shows a sample on top only when it was read close to the quick reading', () => {
+    const at = 1_800_000_000_000
+    expect(sampleIsFresh(at, at + 30_000)).toBe(true)
+    expect(sampleIsFresh(at + 30_000, at)).toBe(true)
+    expect(sampleIsFresh(at, at + SAMPLE_FRESH_MS)).toBe(true)
+    // An hour old: it stays in its sections, under its own time.
+    expect(sampleIsFresh(at, at + 3_600_000)).toBe(false)
+    expect(sampleIsFresh(null, at)).toBe(false)
+    expect(sampleIsFresh(at, null)).toBe(false)
+    expect(sampleIsFresh(undefined, undefined)).toBe(false)
+  })
+
+  it('formats sizes and rates', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(1536)).toBe('1.5 KiB')
+    expect(formatBytes(20 * 1024 ** 3)).toBe('20.0 GiB')
+    expect(formatBytes(-1)).toBe('0 B')
+    expect(formatBytes(NaN)).toBe('0 B')
+    expect(formatRate(0)).toBe('0 bit/s')
+    expect(formatRate(-5)).toBe('0 bit/s')
+    expect(formatRate(100)).toBe('800 bit/s')
+    expect(formatRate(105_000)).toBe('840 kbit/s')
+    expect(formatRate(300_000)).toBe('2.4 Mbit/s')
+    expect(formatRate(250_000_000)).toBe('2.00 Gbit/s')
+  })
+
+  it('adds the interfaces up, and has nothing to say when none was read', () => {
+    expect(totalRate(null)).toBeNull()
+    expect(totalRate([])).toBeNull()
+    expect(
+      totalRate([
+        { iface: 'eth0', rxBps: 300, txBps: 50 },
+        { iface: 'eth1', rxBps: 20, txBps: 5 }
+      ])
+    ).toEqual({ rxBps: 320, txBps: 55, busiest: 'eth0' })
+  })
+
+  it('searches packages by name, case ignored, and caps the rows', () => {
+    const list = Array.from({ length: 200 }, (_, i) => ({ name: i % 2 ? `lib${i}` : `Python3-mod${i}`, version: '1.0' }))
+    const packages = { manager: 'rpm' as const, count: 200, list, truncated: false }
+    expect(filterPackages(packages, '').rows).toHaveLength(PACKAGE_ROWS_MAX)
+    expect(filterPackages(packages, '').matches).toBe(200)
+    const py = filterPackages(packages, '  python ')
+    expect(py.matches).toBe(100)
+    expect(py.rows).toHaveLength(PACKAGE_ROWS_MAX)
+    expect(py.rows.every((p) => p.name.startsWith('Python3'))).toBe(true)
+    expect(filterPackages(packages, 'lib199')).toEqual({ rows: [{ name: 'lib199', version: '1.0' }], matches: 1 })
+    expect(filterPackages(packages, 'nothing')).toEqual({ rows: [], matches: 0 })
+  })
+
+  it('remembers the new sections closed by default, and keeps an older choice', () => {
+    const open = parseSheetOpen(JSON.stringify({ resources: false, services: true, access: true }))
+    expect(open).toMatchObject({ resources: false, services: true, access: true, system: false, storage: false, network: false, ports: false, software: false })
+    expect(blocksTotalBytes(null)).toBe(0)
+    expect(blocksTotalBytes([{ sizeBytes: 10 }, { sizeBytes: 5 }])).toBe(15)
   })
 })

@@ -34,6 +34,7 @@ import {
 } from './ssh'
 import { toPublicHost } from './ssh-host-pure'
 import { closeServerWindow } from './server-window'
+import { forgetSpecs } from './remote-specs'
 import { credentialConnectionChanged, hostConnectionChanged } from './ssh-credential-pure'
 import { listSshKeys, generateKey } from './ssh-keys'
 import { forgetTrustedKey, listTrustedKeys, setHostKeyAuditSink } from './ssh-trust'
@@ -139,6 +140,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
     for (const id of [hostId, ...hostIdsBehindGateway(hostId)]) {
       stopHostForwards(id)
       sftpForceDisconnect(id)
+      // What was read of it may describe another machine now.
+      forgetSpecs(id)
     }
   }
 

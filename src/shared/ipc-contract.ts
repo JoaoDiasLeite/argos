@@ -6,6 +6,9 @@
  * from HOOK_EVENTS.
  */
 import type { Language } from './i18n'
+import type { ServerSpecsResult } from './server-specs'
+
+export type * from './server-specs'
 import type { NavItemId, StartView } from './nav-items'
 import type { ScreenReaderMode } from './screen-reader'
 import type {
@@ -2637,6 +2640,9 @@ export interface ElectronAPI {
   remoteContainers: (hostId: string) => Promise<RemoteContainerList>
   /** The host's load, memory, disks, failed units and watched services (Status pane). */
   remoteStatus: (hostId: string) => Promise<RemoteStatusResult>
+  /** The server sheet's specifications: the reading main keeps ('cached', no `specs` when
+   *  there is none yet), or a new one taken now ('read'). */
+  remoteSpecs: (hostId: string, mode: 'cached' | 'read') => Promise<ServerSpecsResult>
   /** This computer's docker (or podman) containers, for the Servers screen. */
   localContainers: () => Promise<RemoteContainerList>
   /** Start, stop or restart one container. `source` is a host id, or null

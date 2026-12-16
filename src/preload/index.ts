@@ -624,6 +624,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sftpHistory: (hostId: string) => ipcRenderer.invoke('sftp:history', hostId),
   remoteContainers: (hostId: string) => ipcRenderer.invoke('remote:containers', hostId),
   remoteStatus: (hostId: string) => ipcRenderer.invoke('remote:status', hostId),
+  remoteSpecs: (hostId: string, mode: 'cached' | 'read') => ipcRenderer.invoke('remote:specs', hostId, mode),
   localContainers: () => ipcRenderer.invoke('local:containers'),
   containerAction: (source: string | null, id: string, action: string) =>
     ipcRenderer.invoke('containers:action', source, id, action),

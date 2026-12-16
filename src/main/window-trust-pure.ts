@@ -81,6 +81,7 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   // A reading of a server (the Status pane and the server sheet), and starting, stopping or
   // measuring its containers: the main window, or the window of that very server.
   ['remote:status', MAIN_AND_SERVER],
+  ['remote:specs', MAIN_AND_SERVER],
   ['containers:action', MAIN_AND_SERVER],
   ['containers:compose-action', MAIN_AND_SERVER],
   ['containers:stats', MAIN_AND_SERVER],
@@ -150,6 +151,7 @@ export const SERVER_HOST_ARG: ReadonlyMap<string, number> = new Map<string, numb
   ['sftp:history', 0],
   ['remote:containers', 0],
   ['remote:status', 0],
+  ['remote:specs', 0],
   ['containers:action', 0],
   ['containers:compose-action', 0],
   ['containers:stats', 0],

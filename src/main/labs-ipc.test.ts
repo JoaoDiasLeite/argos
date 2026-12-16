@@ -55,7 +55,7 @@ describe('tunnels, out of labs', () => {
 
 describe('what stays in labs', () => {
   it('is still refused in main with the switch off', () => {
-    for (const channel of ['vpn:up', 'vpn:down', 'remote-shell:send-secret', 'remote-shell:elevate', 'terminal:send-secret']) {
+    for (const channel of ['vpn:up', 'vpn:down', 'remote-shell:send-secret', 'remote-shell:elevate', 'terminal:send-secret', 'remote:specs', 'server-window:open']) {
       expect(handler(channel), channel).toContain(LABS_GATE)
     }
   })

@@ -69,3 +69,18 @@ A server in a window of its own. Never run against a real server before this rel
 - [ ] Move the window to another screen, close it, open it again. Expected: it opens where it was.
 - [ ] Delete the server in the main window while its window is open. Expected: the window closes.
 - [ ] With the experiments switch off. Expected: no button in the session's header.
+
+## 8. Server sheet: specifications (experimental)
+
+The slow reading. Never run against a real server before this release.
+
+- [ ] Open a server's Sheet. Expected: under Services, a Specifications line saying they were not read yet; no command ran for it.
+- [ ] Press "Read specifications". Expected: a few seconds, then System, Storage, Network, Listening ports and Software, each with a one-line summary; the line says when they were read.
+- [ ] Right after a reading, look at the four figures. Expected: CPU (with the load and the sample's time) and Network in place of Load and Uptime; refresh the quick reading five minutes later and Load and Uptime are back.
+- [ ] Compare System, the disks, the addresses and the ports with what you know of the server. Expected: they match; a port shows its address, not a process.
+- [ ] Type in the Software search. Expected: the list narrows as you type; at most 60 rows, with a line saying how many matched.
+- [ ] Leave the tab, open the server again, and open it in its own window. Expected: the last reading is there with its time, without reading again.
+- [ ] On an old server (CentOS 7), a Debian or Ubuntu one, and one without `ip` or `ss`. Expected: what could not be read says "not read"; nothing shows as zero.
+- [ ] On a server with many packages and a slow package database. Expected: the reading ends within 45 seconds, or says it timed out and keeps the earlier one on screen.
+- [ ] Quit Argos and open it again. Expected: no reading is kept.
+- [ ] With the experiments switch off. Expected: the Status pane as before; no specifications.

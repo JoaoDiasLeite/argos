@@ -41,9 +41,11 @@ of a server's session, in the side pane, and takes the one-column shape, in the 
 and in the server window alike. The wide shape with the summary on the left, for the main
 window, is not built and not yet given a phase.
 
-Not in the first cut: CPU and network as figures. Both need two samples a second apart, so
-they come with the slower reading of phase 3. Until then the four figures are load (with
-load per CPU), memory, the fullest filesystem and uptime.
+The four figures: load (with load per CPU), memory, the fullest filesystem and uptime come
+from the quick reading. CPU and network need two samples a second apart, so they come from
+the slow reading of phase 3 and take the place of load and uptime only while that reading is
+less than five minutes from the quick one. An older sample stays in its sections, under its
+own time.
 
 ### Phases
 
@@ -53,7 +55,7 @@ Each phase is one pull request, visible only with Alpha on.
 |---|-------|---------------|--------|
 | 1 | Sheet with the quick reading | The page itself: summary, the four numbers, and the sections fed by the reading the Status pane already takes (resources with warning limits, services, access). Sections open and close and the choice is remembered. | Done (#277) |
 | 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Done (#280) |
-| 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Not started |
+| 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Done (#281) |
 | 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Not started |
 | 5 | Stored readings and warnings | Readings kept on the PC, warnings by fixed rules, partition trends. | Undecided, not recommended |
 
@@ -73,6 +75,17 @@ What phase 2 does and does not do:
   Connect still opens a tab beside it.
 - One window per server. Closing it ends its shell, and the connection goes with it unless a
   tab in the main window still uses that server.
+
+What phase 3 does and does not do:
+
+- The slow reading runs only when its button is pressed, never on opening the sheet.
+- One reading is kept per server, in memory: it is replaced by the next, never written to
+  disk (so it is in no export), and gone when Argos closes or the server is deleted.
+- Listening ports come with their address and without the process that holds them: that
+  needs root.
+- Packages are listed up to 4000, with the real count; the search is done in the window.
+- Left out: application versions (still an open decision), pending updates, users and
+  scheduled jobs.
 
 ### Out of scope without an agent on the server
 
