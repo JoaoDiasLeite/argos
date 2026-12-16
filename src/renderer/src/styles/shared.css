@@ -441,3 +441,72 @@ select.text-input { cursor: pointer; }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .confirmed svg { animation: none; } }
+
+/* ── Hit targets: nothing you press is smaller than 28 px (§10, §11). ──
+   These buttons are drawn smaller than that (a 20 px close in a tab, an 18 px remover in a
+   chip) and stay drawn so. What grows is the area that takes the click: an invisible
+   ::after centred on the button, 28 px tall and up to 28 px wide.
+
+   It never reaches over a neighbour. A positioned ::after paints above the siblings that
+   come before it, so reaching sideways over one would take the clicks on its edge. The
+   area therefore grows sideways only on a side where the button has no sibling element;
+   the remover in a chip never grows towards its label, which is the chip's own target.
+   A disabled button gets none, so it does not swallow clicks around itself. A button whose
+   box clips (overflow: hidden) is not listed: the area would be clipped with it. ── */
+:is(
+  .bq-mic, .ac-icon, .ac-newpill, .ap-swatch-reset, .chat-head-btn, .chat-terminal-btn,
+  .cmd-explain-btn, .ctr-action, .ui-menu-stepper-btn, .pending-run-close, .perms-remove,
+  .plan-sheet-skip, .sp-tag-add, .tag-chip-x, .fb-row-btn, .sidebar-icon-btn, .cmp-icon-btn,
+  .cmp-chip-x, .ivs-dd-refresh, .ivs-dd-forget, .ivs-chip-x, .ivs-icon-btn, .ops-ws-back,
+  .ops-ws-btn.small, .chip-x, .task-del, .task-run, .vbar .icon-btn, .sb-ic,
+  .ops-running-chip-close, .server-tab-close
+) {
+  position: relative;
+}
+:is(
+  .bq-mic, .ac-icon, .ac-newpill, .ap-swatch-reset, .chat-head-btn, .chat-terminal-btn,
+  .cmd-explain-btn, .ctr-action, .ui-menu-stepper-btn, .pending-run-close, .perms-remove,
+  .plan-sheet-skip, .sp-tag-add, .tag-chip-x, .fb-row-btn, .sidebar-icon-btn, .cmp-icon-btn,
+  .cmp-chip-x, .ivs-dd-refresh, .ivs-dd-forget, .ivs-chip-x, .ivs-icon-btn, .ops-ws-back,
+  .ops-ws-btn.small, .chip-x, .task-del, .task-run, .vbar .icon-btn, .sb-ic,
+  .ops-running-chip-close, .server-tab-close
+)::after {
+  content: '';
+  position: absolute;
+  /* A percentage here is of the button's own box, so this is "28 px, centred" at any
+     size, and nothing at all once the button is 28 px or more. */
+  inset: min(0px, calc((100% - 28px) / 2));
+}
+:is(
+  .bq-mic, .ac-icon, .ac-newpill, .ap-swatch-reset, .chat-head-btn, .chat-terminal-btn,
+  .cmd-explain-btn, .ctr-action, .ui-menu-stepper-btn, .pending-run-close, .perms-remove,
+  .plan-sheet-skip, .sp-tag-add, .tag-chip-x, .fb-row-btn, .sidebar-icon-btn, .cmp-icon-btn,
+  .cmp-chip-x, .ivs-dd-refresh, .ivs-dd-forget, .ivs-chip-x, .ivs-icon-btn, .ops-ws-back,
+  .ops-ws-btn.small, .chip-x, .task-del, .task-run, .vbar .icon-btn, .sb-ic,
+  .ops-running-chip-close, .server-tab-close
+):not(:first-child)::after {
+  left: 0;
+}
+:is(
+  .bq-mic, .ac-icon, .ac-newpill, .ap-swatch-reset, .chat-head-btn, .chat-terminal-btn,
+  .cmd-explain-btn, .ctr-action, .ui-menu-stepper-btn, .pending-run-close, .perms-remove,
+  .plan-sheet-skip, .sp-tag-add, .tag-chip-x, .fb-row-btn, .sidebar-icon-btn, .cmp-icon-btn,
+  .cmp-chip-x, .ivs-dd-refresh, .ivs-dd-forget, .ivs-chip-x, .ivs-icon-btn, .ops-ws-back,
+  .ops-ws-btn.small, .chip-x, .task-del, .task-run, .vbar .icon-btn, .sb-ic,
+  .ops-running-chip-close, .server-tab-close
+):not(:last-child)::after {
+  right: 0;
+}
+:is(.tag-chip-x, .cmp-chip-x, .ivs-chip-x, .chip-x, .ops-running-chip-close)::after {
+  left: 0;
+}
+:is(
+  .bq-mic, .ac-icon, .ac-newpill, .ap-swatch-reset, .chat-head-btn, .chat-terminal-btn,
+  .cmd-explain-btn, .ctr-action, .ui-menu-stepper-btn, .pending-run-close, .perms-remove,
+  .plan-sheet-skip, .sp-tag-add, .tag-chip-x, .fb-row-btn, .sidebar-icon-btn, .cmp-icon-btn,
+  .cmp-chip-x, .ivs-dd-refresh, .ivs-dd-forget, .ivs-chip-x, .ivs-icon-btn, .ops-ws-back,
+  .ops-ws-btn.small, .chip-x, .task-del, .task-run, .vbar .icon-btn, .sb-ic,
+  .ops-running-chip-close, .server-tab-close
+):disabled::after {
+  content: none;
+}

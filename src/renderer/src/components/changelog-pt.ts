@@ -28,7 +28,8 @@ export const CHANGELOG_PT: ChangelogTranslations = {
     Interface: {
       title: 'Interface',
       items: [
-        'Copiar ou guardar é confirmado da mesma forma em todo o lado: aparece um visto ao lado de «Copiado» ou «Guardado» por um momento e o botão volta ao normal. Antes, cada sítio trocava o rótulo à sua maneira, e um deles não voltava.'
+        'Copiar ou guardar é confirmado da mesma forma em todo o lado: aparece um visto ao lado de «Copiado» ou «Guardado» por um momento e o botão volta ao normal. Antes, cada sítio trocava o rótulo à sua maneira, e um deles não voltava.',
+        'Os botões pequenos são mais fáceis de acertar: o fechar de um separador de servidor ou de uma execução pendente, os de remover nas etiquetas, os botões das linhas no explorador de ficheiros e semelhantes aceitam agora um clique em qualquer ponto de uma área de 28 px à volta deles. O aspeto é o mesmo.'
       ]
     },
     Security: {

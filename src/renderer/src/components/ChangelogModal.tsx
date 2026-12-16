@@ -47,6 +47,7 @@ const CHANGELOG: Entry[] = [
         title: 'Interface',
         items: [
           'Copying or saving is confirmed the same way everywhere: a check appears beside "Copied" or "Saved" for a moment, then the button goes back. Before, each place swapped its label on its own, and one never went back.',
+          'Small buttons are easier to hit: the close on a server tab or a pending run, the removers in chips, the row buttons in the file browser and the like now take a click anywhere in a 28 px area around them. They look the same.',
         ],
       },
       {
