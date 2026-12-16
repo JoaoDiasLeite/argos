@@ -168,8 +168,8 @@ Argos is a tool that is open all day, so motion is the exception. The first part
 section describes what the renderer does today, read from the code on 2026-12-16; the
 second is what is worth adding; the third is what was looked at and is not recommended.
 The second and third parts are proposals: none is built, and only what says so has been
-decided with the owner. The motion tokens and the confirmation pattern were on the
-second list and were built the same day (#275).
+decided with the owner. The motion tokens, the confirmation pattern and the hit targets were
+on the second list and have been built since.
 
 ### What the renderer does today
 
@@ -193,6 +193,12 @@ second list and were built the same day (#275).
   `Confirmed` draws it (`.confirmed` in `shared.css`). No blur, no colour pulse; the
   check is the confirmation. Every copy button and both settings sheets use it; a new
   one must too.
+- **Nothing you press is smaller than 28 px.** A button drawn smaller (a 20 px close in
+  a tab, an 18 px remover in a chip) keeps its size and gets an invisible `::after`,
+  28 px tall and up to 28 px wide, that takes the click. The list and the rule are in
+  `shared.css` under "Hit targets"; a new small button is added to that list. The area
+  never reaches sideways over a sibling, and a chip's remover never grows towards its
+  label. Checkboxes and colour inputs are not covered yet.
 - **`prefers-reduced-motion` is honoured** by every stylesheet that animates, and the
   reduced version still shows the state (an outline in place of a flash). The only
   animations without a reduced version are the two spinners (`spin` in `global.css`,
@@ -210,29 +216,24 @@ second list and were built the same day (#275).
 
 Ordered by value. Each is small and fits the behaviour above.
 
-1. **Hit targets.** §10 gives icon-only buttons 28 px, but several pressed things are
-   smaller: the close on a server tab and on a pending run, chip removers, the row
-   buttons in the SFTP browser, the version bar's buttons (26 px). Keep the glyph and
-   grow the pressable area to 28 px with padding or a pseudo-element. Each needs a look
-   in the running app first; some sit in rows too tight for it.
-2. **Answer within 400 ms.** A click should change something on screen at once. When the
+1. **Answer within 400 ms.** A click should change something on screen at once. When the
    result comes from the main process or a server, update the renderer state first and
    reconcile after (renaming a session already does); when that is not possible, the
    control itself shows it is busy (disabled, with the `.spin` icon). Today this is done
    case by case; the Status pane, containers and SFTP are the places to check.
-3. **Menus that mind the edge.** A menu near the bottom of the window should open
+2. **Menus that mind the edge.** A menu near the bottom of the window should open
    upwards, still anchored to the corner of its trigger. Placement only: it stays
    instant.
-4. **A cap on menu length.** About seven items, grouped, the destructive one last (§10
+3. **A cap on menu length.** About seven items, grouped, the destructive one last (§10
    already caps row buttons at three). A longer list becomes a select with search or
    moves to the palette. The current menus were not counted one by one.
-5. **The sliding segment.** In a framed segmented control the `--bg-2` fill may slide to
+4. **The sliding segment.** In a framed segmented control the `--bg-2` fill may slide to
    the chosen segment over `--motion-base`. Only there; plain tabs (`.seg-tabs`) switch
    content and stay instant.
-6. **Placeholders that keep the layout.** A list that loads from a server should hold
+5. **Placeholders that keep the layout.** A list that loads from a server should hold
    its rows' height while it loads, as still `--bg-2` bars, so nothing jumps when the
    data lands. No shimmer. There are no placeholders of any kind today.
-7. **Button that becomes its progress.** For the few long actions with a known length
+6. **Button that becomes its progress.** For the few long actions with a known length
    (voice model download, CLI install, profile export), the button that started it shows
    the progress in place and returns to its label, instead of a bar appearing elsewhere.
 
