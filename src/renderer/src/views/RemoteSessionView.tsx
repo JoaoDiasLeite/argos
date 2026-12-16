@@ -5,6 +5,7 @@ import RemoteTerminal from '../components/RemoteTerminal'
 import SftpBrowser from '../components/SftpBrowser'
 import ContainersPanel from '../components/ContainersPanel'
 import StatusPanel from '../components/StatusPanel'
+import ServerSheet from '../components/ServerSheet'
 import LocalBrowser from '../components/LocalBrowser'
 import FileEditor from '../components/FileEditor'
 import PortForwardsButton from '../components/PortForwardsButton'
@@ -411,7 +412,8 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
       {tab('history', t('remote.session.history'), <TabIcon.history />, openHistoryPanel)}
       {/* SSH only for now: the listing rides the host's ssh2 connection. */}
       {isSsh && tab('containers', t('remote.session.containers'), <TabIcon.containers />, () => setPanel('containers'))}
-      {isSsh && tab('status', t('remote.session.status'), <TabIcon.status />, () => setPanel('status'))}
+      {/* With the experiments on, the Status tab is the server sheet. */}
+      {isSsh && tab('status', labs ? t('remote.sheet.tab') : t('remote.session.status'), <TabIcon.status />, () => setPanel('status'))}
     </div>
   )
 
@@ -515,7 +517,11 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
               onOpen={(c, name, mode) => onOpenContainer?.(c, name, mode)}
             />
           ) : panel === 'status' && isSsh ? (
-            <StatusPanel hostId={target.host.id} ready={status === 'connected'} />
+            labs ? (
+              <ServerSheet host={target.host} ready={status === 'connected'} />
+            ) : (
+              <StatusPanel hostId={target.host.id} ready={status === 'connected'} />
+            )
           ) : panel === 'files' ? (
             isSsh ? (
               <SftpBrowser

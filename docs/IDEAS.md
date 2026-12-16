@@ -36,6 +36,13 @@ Decided on 2026-12-16, after comparing five layouts.
 - Tables use alternating rows; warnings use the warning colour and say the limit.
 - History is the only separate tab.
 
+Where it lives: a reading needs the session's SSH connection, so the sheet is the Status tab
+of a server's session, in the side pane, and takes the one-column shape. The wide shape with
+the summary on the left comes with the server window (phase 2).
+
+Not in the first cut: CPU and network as figures. Both need two samples a second apart, so
+they wait for a reading of their own; the load per CPU stands in for CPU.
+
 ### Phases
 
 Each phase is one pull request, visible only with Alpha on.
