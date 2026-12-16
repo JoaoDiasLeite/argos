@@ -25,6 +25,7 @@ import { stopHostForwards } from './port-forwards'
 import { remoteContainers } from './remote-containers'
 import { remoteStatus } from './remote-status'
 import { cachedSpecs, readSpecs } from './remote-specs'
+import { readActivity } from './remote-activity'
 import { localContainers } from './local-containers'
 import { composeAction, containerAction, containerStats } from './container-actions'
 import {
@@ -101,6 +102,12 @@ export function registerRemoteSessionIpc(): void {
   ipcMain.handle('remote:specs', (_, hostId: unknown, mode: unknown) => {
     if (!labsActionAllowed(isLabsOn())) return { ok: false, error: t('main.labs.off') }
     return mode === 'read' ? readSpecs(hostId) : cachedSpecs(hostId)
+  })
+  // The sheet's Activity view (experimental): what the server recorded of the last two days.
+  // Read each time it is asked and kept nowhere. The same windows as the Status reading.
+  ipcMain.handle('remote:activity', (_, hostId: unknown) => {
+    if (!labsActionAllowed(isLabsOn())) return { ok: false, error: t('main.labs.off') }
+    return readActivity(hostId)
   })
   ipcMain.handle('local:containers', () => localContainers())
   // Start / stop / restart a container or a compose project, and the running ones' CPU and

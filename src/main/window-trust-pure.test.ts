@@ -159,7 +159,7 @@ describe('guardRegistrar', () => {
     })
 
     it('alone, with the main window, reads a server: its status and its specifications', () => {
-      for (const channel of ['remote:status', 'remote:specs']) {
+      for (const channel of ['remote:status', 'remote:specs', 'remote:activity']) {
         expect(senderMayUse(channel, 'main'), channel).toBe(true)
         expect(senderMayUse(channel, 'server'), channel).toBe(true)
         expect(senderMayUse(channel, 'other'), channel).toBe(false)

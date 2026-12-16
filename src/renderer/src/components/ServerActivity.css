@@ -1,0 +1,108 @@
+/* ── ServerActivity.css ──────────────────────────────────────────────────────
+   The server sheet's Activity view (experimental): one small chart a figure, over the
+   same two days, then the lists of changes. The panel box, sections and rows come from
+   ServerSheet.css. The two series colours are fixed for charts and checked for colour
+   vision on these surfaces; text stays in the text colours, never a series colour. ── */
+
+.server-activity {
+  --sva-s1: #338ced;
+  --sva-s2: #e76624;
+}
+:root[data-theme='light'] .server-activity {
+  --sva-s1: #257de0;
+  --sva-s2: #f47230;
+}
+
+/* The switch between the sheet and this view, in the pane's bar. */
+.sva-switch { display: inline-flex; flex-shrink: 0; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-control, 6px); background: var(--bg-1); }
+.sva-switch button {
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+.sva-switch button:hover { color: var(--text-0); }
+.sva-switch button[aria-pressed='true'] { background: var(--bg-3); color: var(--text-0); }
+
+.sva-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 12px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+}
+.sva-chart-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.sva-chart-title { flex-shrink: 0; font-size: 12.5px; font-weight: 650; color: var(--text-0); }
+.sva-chart-read {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.sva-chart-read b { font-weight: 600; color: var(--text-0); }
+.sva-chart-read .mute,
+.sva-chart-read.mute { color: var(--text-2); }
+.sva-key { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.sva-key-line { align-self: center; width: 12px; height: 2px; border-radius: 1px; }
+.sva-key-line.s1 { background: var(--sva-s1); }
+.sva-key-line.s2 { background: var(--sva-s2); }
+
+.sva-plot { position: relative; height: 64px; cursor: crosshair; touch-action: none; }
+.sva-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sva-plot path,
+.sva-plot line { vector-effect: non-scaling-stroke; }
+.sva-grid { stroke: var(--border); stroke-width: 1; }
+.sva-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.sva-line.s1 { stroke: var(--sva-s1); }
+.sva-line.s2 { stroke: var(--sva-s2); }
+.sva-area { stroke: none; fill: var(--sva-s1); opacity: 0.1; }
+.sva-cross { stroke: var(--text-2); stroke-width: 1; }
+.sva-ymax {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: var(--bg-1);
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.sva-axis { position: relative; display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sva-axis-day { position: absolute; top: 0; transform: translateX(-50%); }
+
+.sva-none {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+  font-size: 12px;
+  color: var(--text-1);
+}
+.sva-none b { font-weight: 650; color: var(--text-0); }
+
+.sva-list-head { cursor: default; }
+.sva-list-head:hover { background: transparent; }
+.sva-event.svs-row { grid-template-columns: 86px minmax(0, 1fr) minmax(0, auto); }
+.sva-event-when { font-size: 11.5px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sva-event-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-0); }
+.sva-event-what { grid-column: auto; max-width: 180px; }
+.sva-event-what.sva-bad { color: var(--error); }

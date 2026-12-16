@@ -32,6 +32,7 @@ const CHANGELOG: Entry[] = [
           'A server sheet (experimental features) takes the place of the Status pane in a server\'s session: large figures for load, memory, the fullest filesystem and uptime, the warnings of that reading, and sections for resources, services and access that open and close and stay as you leave them.',
           'A server opens in a window of its own (experimental features), from a button in its session: the shell, the files, the containers and the sheet, to keep on another screen. The window starts a shell of its own, and works on that server only; tunnels, saved passwords and approvals stay in the main window.',
           'The server sheet (experimental features) reads a server\'s specifications when you ask: system, disks and filesystems, addresses, listening ports and installed packages with a search, plus CPU and network use for the figures on top. It runs fixed read-only commands without sudo, and Argos keeps the last reading of each server, with its time, until it closes.',
+          'The server sheet (experimental features) has an Activity view: charts of CPU, memory, load, network and disk for today and yesterday, drawn from what the server\'s own sysstat recorded, and the latest boots, service changes and package changes. It is read from the server each time with fixed read-only commands, without sudo, and Argos keeps none of it.',
         ],
       },
       {

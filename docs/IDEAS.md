@@ -34,7 +34,8 @@ Decided on 2026-12-16, after comparing five layouts.
   access becomes a section, and the sheet is a tab beside the shell, the containers and
   the files.
 - Tables use alternating rows; warnings use the warning colour and say the limit.
-- History is the only separate tab.
+- History is the only separate tab. It shipped as the sheet's "Activity" view: the session
+  pane already has a History tab, for the shell's history.
 
 Where it lives: a reading needs the session's SSH connection, so the sheet is the Status tab
 of a server's session, in the side pane, and takes the one-column shape, in the main window
@@ -56,7 +57,7 @@ Each phase is one pull request, visible only with Alpha on.
 | 1 | Sheet with the quick reading | The page itself: summary, the four numbers, and the sections fed by the reading the Status pane already takes (resources with warning limits, services, access). Sections open and close and the choice is remembered. | Done (#277) |
 | 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Done (#280) |
 | 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Done (#281) |
-| 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Not started |
+| 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Done (#282), as the Activity view |
 | 5 | Stored readings and warnings | Readings kept on the PC, warnings by fixed rules, partition trends. | Undecided, not recommended |
 
 Why phase 5 is not recommended: a warning that only fires while the app is open gives a
@@ -86,6 +87,25 @@ What phase 3 does and does not do:
 - Packages are listed up to 4000, with the real count; the search is done in the window.
 - Left out: application versions (still an open decision), pending updates, users and
   scheduled jobs.
+
+What phase 4 does and does not do:
+
+- It is a second view of the sheet, behind a "Now | Activity" switch, not a tab of the
+  session. The sheet always opens on "Now" and the choice is not remembered, because
+  Activity reads the server when it opens.
+- The charts cover today and yesterday only, from the day files `sysstat` keeps, read with
+  `sadf -d`. Past 600 samples a day the server sends every k-th one.
+- Memory counts what the kernel can give back as free, as the figure on top does, also on
+  an old sysstat that has no such column.
+- A server without sysstat gets a note instead of charts. Argos collects nothing.
+- Boots come from the login records, package changes from the package database (rpm:
+  when each package was last installed or updated; removals are not on record) or dpkg's
+  log, and service changes from the service manager, counted from the last boot.
+- Left out: the system journal (it needs root or a group), so there are no log lines and
+  no reason for a failure; more than two days of charts; and the "latest events" section
+  in the "Now" view, which would mean running this reading every time a sheet opens.
+- Times in the login records and dpkg's log are local to the server and placed with the
+  offset it has now: one from the other side of a clock change may be an hour off.
 
 ### Out of scope without an agent on the server
 
@@ -119,4 +139,5 @@ never shows an invented percentage.
 ### To check before starting
 
 - How many days of `sysstat` the servers actually keep. About 28 is the usual default; it
-  was not confirmed on any server.
+  was not confirmed on any server. The Activity view now shows the number each server
+  holds, so the first real use answers this.

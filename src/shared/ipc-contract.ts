@@ -7,8 +7,10 @@
  */
 import type { Language } from './i18n'
 import type { ServerSpecsResult } from './server-specs'
+import type { ServerActivityResult } from './server-activity'
 
 export type * from './server-specs'
+export type * from './server-activity'
 import type { NavItemId, StartView } from './nav-items'
 import type { ScreenReaderMode } from './screen-reader'
 import type {
@@ -2643,6 +2645,8 @@ export interface ElectronAPI {
   /** The server sheet's specifications: the reading main keeps ('cached', no `specs` when
    *  there is none yet), or a new one taken now ('read'). */
   remoteSpecs: (hostId: string, mode: 'cached' | 'read') => Promise<ServerSpecsResult>
+  /** What the server recorded of the last two days (experimental). Reads the server each time. */
+  remoteActivity: (hostId: string) => Promise<ServerActivityResult>
   /** This computer's docker (or podman) containers, for the Servers screen. */
   localContainers: () => Promise<RemoteContainerList>
   /** Start, stop or restart one container. `source` is a host id, or null
