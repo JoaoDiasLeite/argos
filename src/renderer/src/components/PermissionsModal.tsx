@@ -3,6 +3,8 @@ import { ClaudePermissions } from '../types'
 import Sheet from './Sheet'
 import './PermissionsModal.css'
 import { useT } from '../i18n'
+import { useConfirmed } from '../hooks/useConfirmed'
+import Confirmed from './Confirmed'
 import { rich } from '../lib/t-rich'
 import type { MessageKey } from '../../../shared/i18n'
 
@@ -24,7 +26,7 @@ export default function PermissionsModal({ onClose }: Props) {
   const t = useT()
   const [perms, setPerms] = useState<ClaudePermissions>({ allow: [], deny: [], ask: [] })
   const [inputs, setInputs] = useState<Record<ListKey, string>>({ allow: '', deny: '', ask: '' })
-  const [saved, setSaved] = useState(false)
+  const [saved, confirm] = useConfirmed()
   const [saveError, setSaveError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -39,8 +41,7 @@ export default function PermissionsModal({ onClose }: Props) {
       return false
     }
     setPerms(next)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1200)
+    confirm()
     return true
   }
 
@@ -62,7 +63,7 @@ export default function PermissionsModal({ onClose }: Props) {
       onClose={onClose}
       footer={
         <>
-          <span className="help perms-saved">{saved ? t('settings.sheet.saved') : ''}</span>
+          <span className="help perms-saved">{saved && <Confirmed>{t('settings.sheet.saved')}</Confirmed>}</span>
           <button type="button" className="btn-ghost" onClick={onClose}>
             {t('settings.sheet.done')}
           </button>

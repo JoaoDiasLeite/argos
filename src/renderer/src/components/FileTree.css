@@ -13,7 +13,7 @@
   cursor: pointer;
   border-radius: var(--radius-surface);
   margin: 0 4px;
-  transition: background 0.1s;
+  transition: background var(--motion-fast);
   user-select: none;
 }
 .file-node:hover { background: var(--bg-hover); }
@@ -40,7 +40,7 @@
   display: flex;
   align-items: center;
   color: var(--text-2);
-  transition: transform 0.15s;
+  transition: transform var(--motion-base);
   flex-shrink: 0;
 }
 

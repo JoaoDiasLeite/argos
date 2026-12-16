@@ -28,6 +28,8 @@ import {
   whenPhrase
 } from './format'
 import { DictationPanel, MicButton, useDictation, type Dictation } from './dictation'
+import { useConfirmed } from '../hooks/useConfirmed'
+import Confirmed from '../components/Confirmed'
 import './bubble.css'
 
 // The bubble beside Argos's head (docs/COMPANION_PLAN.md §5.4, §3.2, wireframes 2, 4–6).
@@ -868,13 +870,13 @@ function PlanView({ alert }: { alert: CompanionPlanAlert }) {
 /** Friday's word: done, late, still to come, with Copy for the standup. Enter copies, Esc closes. */
 function WeekView({ summary }: { summary: CompanionWeekSummary }) {
   const t = useT()
-  const [copied, setCopied] = useState(false)
+  const [copied, confirm] = useConfirmed()
   const line = t('companion.week.line', { done: summary.done, late: summary.late, open: summary.open })
 
   const copy = (): void => {
     navigator.clipboard
       .writeText(line)
-      .then(() => setCopied(true))
+      .then(() => confirm())
       .catch(() => {})
   }
 
@@ -892,7 +894,7 @@ function WeekView({ summary }: { summary: CompanionWeekSummary }) {
       <div className="bq-title">{line}</div>
       <div className="bq-actions">
         <button type="button" className="btn-primary" onClick={copy}>
-          {t(copied ? 'companion.week.copied' : 'companion.week.copy')}
+          {copied ? <Confirmed>{t('companion.week.copied')}</Confirmed> : t('companion.week.copy')}
         </button>
         <button type="button" className="btn-secondary" onClick={() => api.bubbleClose()}>
           {t('companion.week.ok')}

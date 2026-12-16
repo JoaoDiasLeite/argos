@@ -55,7 +55,7 @@
   background: transparent;
 }
 .ctr-group-head:hover { background: var(--bg-hover); }
-.ctr-chevron { flex-shrink: 0; color: var(--text-2); transition: transform 0.12s ease; }
+.ctr-chevron { flex-shrink: 0; color: var(--text-2); transition: transform var(--motion-fast) ease; }
 .ctr-chevron.open { transform: rotate(90deg); }
 .ctr-group-icon { display: inline-flex; flex-shrink: 0; color: var(--text-2); }
 .ctr-group-name {

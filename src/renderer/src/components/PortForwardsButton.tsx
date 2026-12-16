@@ -3,6 +3,8 @@ import type { PortForward } from '../types'
 import { useForwards } from '../hooks/useForwards'
 import { plural } from '../../../shared/i18n'
 import { useT } from '../i18n'
+import { useConfirmed } from '../hooks/useConfirmed'
+import Confirmed from './Confirmed'
 import './PortForwards.css'
 
 interface Props {
@@ -21,16 +23,13 @@ export const TunnelIcon = () => (
 
 /** `127.0.0.1:<port>` to the clipboard, with a short "Copied" on the button. */
 export function useCopyAddress(): [string | null, (port: number) => void] {
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, confirm] = useConfirmed<string>()
   const copy = (port: number) => {
     const text = `127.0.0.1:${port}`
-    navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        setCopied(text)
-        setTimeout(() => setCopied((c) => (c === text ? null : c)), 1500)
-      })
-      .catch(() => undefined)
+    navigator.clipboard.writeText(text).then(
+      () => confirm(text),
+      () => undefined
+    )
   }
   return [copied, copy]
 }
@@ -183,7 +182,7 @@ export default function PortForwardsButton({ hostId, connected }: Props) {
                           onClick={() => copy(s.localPort)}
                           title={t('remote.forwards.copy')}
                         >
-                          {copied === `127.0.0.1:${s.localPort}` ? t('remote.forwards.copied') : t('remote.forwards.copy')}
+                          {copied === `127.0.0.1:${s.localPort}` ? <Confirmed>{t('remote.forwards.copied')}</Confirmed> : t('remote.forwards.copy')}
                         </button>
                       </>
                     ) : (

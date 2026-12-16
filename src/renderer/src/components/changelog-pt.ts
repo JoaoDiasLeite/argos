@@ -25,6 +25,12 @@ export const CHANGELOG_PT: ChangelogTranslations = {
         'As entradas do menu lateral, nas Definições, ficam numa só linha até à janela mais estreita, com o rótulo por cima. Arrasta uma entrada para a mudar de sítio, como antes.'
       ]
     },
+    Interface: {
+      title: 'Interface',
+      items: [
+        'Copiar ou guardar é confirmado da mesma forma em todo o lado: aparece um visto ao lado de «Copiado» ou «Guardado» por um momento e o botão volta ao normal. Antes, cada sítio trocava o rótulo à sua maneira e alguns não voltavam.'
+      ]
+    },
     Security: {
       title: 'Segurança',
       items: [

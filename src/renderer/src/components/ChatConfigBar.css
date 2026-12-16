@@ -15,7 +15,7 @@
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s;
+  transition: border-color var(--motion-base);
 }
 .config-select:hover,
 .config-select[aria-expanded='true'] { border-color: var(--border-light); }
