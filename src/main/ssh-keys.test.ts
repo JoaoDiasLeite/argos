@@ -145,3 +145,57 @@ describe('generateKey without a passphrase', () => {
     }, 20_000)
   }
 })
+
+describe('a pair that cannot be read back', () => {
+  type Pair = { private: string; public: string }
+  const make = ssh2Utils.generateKeyPairSync.bind(ssh2Utils) as (type: 'ed25519', opts: object) => Pair
+
+  /** A pair that does open: the library's own output is not always one. */
+  function soundPair(): Pair {
+    for (;;) {
+      const pair = make('ed25519', { passphrase: PASSPHRASE, cipher: 'aes256-ctr', comment: 'me@laptop' })
+      if (!(ssh2Utils.parseKey(pair.private, PASSPHRASE) instanceof Error)) return pair
+    }
+  }
+
+  /** The private key cut short, so no reader accepts it. */
+  function cutShort(pair: Pair): Pair {
+    const lines = pair.private.trim().split('\n')
+    return { private: [lines[0], ...lines.slice(1, -1).slice(0, 2), lines[lines.length - 1]].join('\n') + '\n', public: pair.public }
+  }
+
+  it('is never written: another pair is made in its place', async () => {
+    const good = soundPair()
+    const spy = vi
+      .spyOn(ssh2Utils, 'generateKeyPairSync')
+      // One that does not open at all, then one whose public line belongs to another key.
+      .mockImplementationOnce((() => cutShort(soundPair())) as never)
+      .mockImplementationOnce((() => ({ private: soundPair().private, public: soundPair().public })) as never)
+      .mockImplementationOnce((() => good) as never)
+    try {
+      const r = await generateKey('id_retry', 'me@laptop', PASSPHRASE)
+      if (!r.ok) throw new Error(r.error)
+      expect(spy).toHaveBeenCalledTimes(3)
+      const priv = path.join(sshDir, 'id_retry')
+      expect(fs.readFileSync(priv, 'utf-8')).toBe(good.private)
+      expect(fs.readFileSync(`${priv}.pub`, 'utf-8')).toBe(`${good.public}\n`)
+      expect(parse(priv, PASSPHRASE)).toEqual({ type: 'ssh-ed25519' })
+    } finally {
+      spy.mockRestore()
+    }
+  }, 30_000)
+
+  it('ends in an error, with nothing written, when no pair opens', async () => {
+    const bad = cutShort(soundPair())
+    const spy = vi.spyOn(ssh2Utils, 'generateKeyPairSync').mockImplementation((() => bad) as never)
+    try {
+      const before = filesIn(sshDir)
+      const r = await generateKey('id_never', undefined, PASSPHRASE)
+      expect(r).toEqual({ ok: false, error: t('main.ssh.keys.generateFailed', { error: t('main.ssh.keys.notReadBack') }) })
+      expect(spy.mock.calls.length).toBeGreaterThan(1)
+      expect(filesIn(sshDir)).toEqual(before)
+    } finally {
+      spy.mockRestore()
+    }
+  }, 30_000)
+})

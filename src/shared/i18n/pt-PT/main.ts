@@ -289,6 +289,7 @@ const main: Record<keyof typeof en, string> = {
   'ssh.keys.keygenExit': 'O ssh-keygen terminou com o código {code}.',
   'ssh.keys.passphraseInvalid': 'A frase-passe tem de ser texto com {max} caracteres no máximo.',
   'ssh.keys.generateFailed': 'Não foi possível gerar a chave: {error}',
+  'ssh.keys.notReadBack': 'a chave criada não pôde ser lida de volta',
 
   'forwards.connectionClosed': 'A ligação SSH fechou. Volta a iniciar o túnel quando o servidor estiver de volta.',
   'forwards.notFound': 'Este túnel já não está guardado no servidor.',

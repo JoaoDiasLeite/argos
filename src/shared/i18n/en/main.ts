@@ -289,6 +289,7 @@ export default {
   'ssh.keys.keygenExit': 'ssh-keygen exited with code {code}.',
   'ssh.keys.passphraseInvalid': 'The passphrase must be text of at most {max} characters.',
   'ssh.keys.generateFailed': 'Could not generate the key: {error}',
+  'ssh.keys.notReadBack': 'the key that was made could not be read back',
 
   'forwards.connectionClosed': 'The SSH connection closed. Start the tunnel again when the server is back.',
   'forwards.notFound': 'This tunnel is no longer saved on the server.',
