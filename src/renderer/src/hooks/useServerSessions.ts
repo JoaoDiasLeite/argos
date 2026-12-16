@@ -47,6 +47,18 @@ export function useServerSessions({
   const [serverSessionStatus, setServerSessionStatus] = useState<
     Record<string, 'connecting' | 'connected' | 'error'>
   >({})
+  // The servers out in a window of their own (src/main/server-window.ts). Main is the one
+  // that knows; a reloaded main window asks again.
+  const [windowedHosts, setWindowedHosts] = useState<ReadonlySet<string>>(new Set())
+  const windowedHostsRef = useRef(windowedHosts)
+  windowedHostsRef.current = windowedHosts
+  const setWindowed = (hostId: string, out: boolean) => {
+    const next = new Set(windowedHostsRef.current)
+    if (out) next.add(hostId)
+    else next.delete(hostId)
+    windowedHostsRef.current = next
+    setWindowedHosts(next)
+  }
   /** Highest session number handed out per group so far — see openServerSession. */
   const seqCounterRef = useRef<Record<string, number>>({})
 
@@ -61,6 +73,12 @@ export function useServerSessions({
     if (!newSession && existing.length > 0) {
       setActiveServerSessionId(existing[existing.length - 1].id)
       setView('remote-session')
+      return
+    }
+    // The server is out in a window of its own and has no tab here: its row brings that
+    // window forward. The explicit Connect still opens a tab beside it.
+    if (!newSession && target.kind === 'ssh' && windowedHostsRef.current.has(target.host.id)) {
+      void window.electronAPI.serverWindowOpen(target.host.id).catch(() => undefined)
       return
     }
     // A monotonic per-group counter in a ref, not max(existing.seq) + 1: two Connect
@@ -139,22 +157,30 @@ export function useServerSessions({
   const popOutServerSession = (id: string) => {
     const session = serverSessionsRef.current.find((s) => s.id === id)
     if (!session || session.target.kind !== 'ssh' || session.container) return
+    const hostId = session.target.host.id
     void window.electronAPI
-      .serverWindowOpen(session.target.host.id)
+      .serverWindowOpen(hostId)
       .then((ok) => {
-        if (ok) closeServerSession(id)
+        if (!ok) return
+        setWindowed(hostId, true)
+        closeServerSession(id)
       })
       .catch(() => undefined)
   }
   // The window closed: the connection goes with it unless a tab here still uses it.
-  useEffect(
-    () =>
-      window.electronAPI.onServerWindowClosed((hostId) => {
-        const stillUsed = serverSessionsRef.current.some((s) => s.target.kind === 'ssh' && s.target.host.id === hostId)
-        if (!stillUsed) void window.electronAPI.sftpDisconnect(hostId)
-      }),
-    []
-  )
+  useEffect(() => {
+    window.electronAPI
+      .serverWindowList()
+      .then((ids) => {
+        for (const id of ids) setWindowed(id, true)
+      })
+      .catch(() => undefined)
+    return window.electronAPI.onServerWindowClosed((hostId) => {
+      setWindowed(hostId, false)
+      const stillUsed = serverSessionsRef.current.some((s) => s.target.kind === 'ssh' && s.target.host.id === hostId)
+      if (!stillUsed) void window.electronAPI.sftpDisconnect(hostId)
+    })
+  }, [])
 
   /** The group header's + button — another session on a target that already has one. */
   // The tab strip's view of the sessions: a host marked as production (container tabs on it
@@ -202,8 +228,9 @@ export function useServerSessions({
   const sshHostStatuses = serverSessions.flatMap((s) =>
     s.target.kind === 'ssh' ? [{ hostId: s.target.host.id, status: serverSessionStatus[s.id] }] : []
   )
+  // A server out in its own window counts as open: its connection is live there.
   const connectedSshHosts = [
-    ...new Set(sshHostStatuses.filter((h) => h.status === 'connected').map((h) => h.hostId))
+    ...new Set([...sshHostStatuses.filter((h) => h.status === 'connected').map((h) => h.hostId), ...windowedHosts])
   ]
   const failedSshHosts = [
     ...new Set(

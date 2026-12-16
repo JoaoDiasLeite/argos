@@ -52,7 +52,7 @@ Each phase is one pull request, visible only with Alpha on.
 | # | Phase | What it gives | Status |
 |---|-------|---------------|--------|
 | 1 | Sheet with the quick reading | The page itself: summary, the four numbers, and the sections fed by the reading the Status pane already takes (resources with warning limits, services, access). Sections open and close and the choice is remembered. | Done (#277) |
-| 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Done |
+| 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Done (#280) |
 | 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Not started |
 | 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Not started |
 | 5 | Stored readings and warnings | Readings kept on the PC, warnings by fixed rules, partition trends. | Undecided, not recommended |
@@ -69,6 +69,8 @@ What phase 2 does and does not do:
   files, shell, containers or readings.
 - Left to the main window: tunnels, bringing a VPN up, sending a saved password, elevating,
   a container's own shell or logs tab, and every prompt (passwords, approvals).
+- While a server is out, its row in the list shows it as open and brings the window forward;
+  Connect still opens a tab beside it.
 - One window per server. Closing it ends its shell, and the connection goes with it unless a
   tab in the main window still uses that server.
 

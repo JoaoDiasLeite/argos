@@ -40,25 +40,22 @@ import { getConfig } from './config'
 import { getHost, listHosts } from './ssh'
 import { getMainWindow, send, senderWindowKind, sendToMainWindow } from './main-window'
 import { hasServerWindow, openServerWindow, openServerWindows, serverWindowHost } from './server-window'
-import { serverWindowShellId } from './server-window-pure'
+import { connectBringsVpnUp, serverWindowShellId, WindowShells } from './server-window-pure'
 
-/**
- * The shells a server window opened, by id: their output, exit and prompt hints go to that
- * window and to no other, and the window may write to, resize or end only these. A shell of
- * the main window is not listed and travels as before.
- */
-const windowShells = new Map<string, WebContents>()
+/** The shells server windows opened, and which window each belongs to (server-window-pure.ts). */
+const windowShells = new WindowShells<WebContents>()
 
+/** A shell's output, exit or prompt hint: to the server window that opened it, and to no
+ *  other; a shell of the main window travels as before. */
 function shellEvent(channel: string, id: string, payload: unknown): void {
-  const owner = windowShells.get(id)
+  const owner = windowShells.ownerOf(id)
   if (!owner) return send(channel, payload)
   if (!owner.isDestroyed()) owner.send(channel, payload)
 }
 
 /** Whether the caller may act on that shell: a server window on its own shells only. */
 function mayUseShell(sender: WebContents, id: unknown): boolean {
-  if (senderWindowKind(sender) !== 'server') return true
-  return typeof id === 'string' && windowShells.get(id) === sender
+  return windowShells.mayUse(sender, senderWindowKind(sender) === 'server', id)
 }
 
 /** The main window, or a server's own window (held to its server by the registration guard). */
@@ -75,10 +72,10 @@ export function registerRemoteSessionIpc(): void {
   // Only with the experimental features on: without them the button is hidden and the option
   // is dropped here, so the connect behaves as a plain retry (a VPN set to come up by itself
   // still does, as the host was saved).
-  ipcMain.handle('sftp:connect', (_, hostId: string, opts?: unknown) =>
+  // Only from the main window, where that button is: a server's own window gets a plain connect.
+  ipcMain.handle('sftp:connect', (e, hostId: string, opts?: unknown) =>
     sftpConnect(hostId, {
-      vpnUp:
-        labsActionAllowed(isLabsOn()) && !!opts && typeof opts === 'object' && (opts as { vpnUp?: unknown }).vpnUp === true
+      vpnUp: labsActionAllowed(isLabsOn()) && connectBringsVpnUp(e.sender === getMainWindow()?.webContents, opts)
     })
   )
   // The renderer's calls serve the user's Remote Session, so they may ask for a secret.
@@ -137,14 +134,8 @@ export function registerRemoteSessionIpc(): void {
     ) => {
       // A server window opens the login shell of its own server, under the id main gives it:
       // never a container's, and never an id a shell of the main window could have.
-      const windowHost = serverWindowHost(e.sender)
-      if (windowHost) {
-        if (id !== serverWindowShellId(windowHost) || container !== undefined || logs !== undefined) {
-          return { ok: false, error: 'not allowed' }
-        }
-        windowShells.set(id, e.sender)
-      } else {
-        windowShells.delete(id)
+      if (!windowShells.claim(e.sender, serverWindowHost(e.sender), id, container, logs)) {
+        return { ok: false, error: 'not allowed' }
       }
       // No host: a container on this computer (the Servers screen's local containers).
       return hostId === null
@@ -177,7 +168,7 @@ export function registerRemoteSessionIpc(): void {
   })
   ipcMain.handle('remote-shell:kill', (e, id: string) => {
     if (!mayUseShell(e.sender, id)) return { ok: false }
-    windowShells.delete(id)
+    windowShells.release(id)
     return remoteShellKill(id)
   })
   // "Send password" and "Elevate": only the main window may ask, by a click there. The host and
@@ -211,11 +202,7 @@ export function registerRemoteSessionIpc(): void {
     const backgroundColor = getConfig().ui.theme === 'light' ? '#f7f5f1' : '#141312'
     openServerWindow(hostId, host.name, backgroundColor, (closedHost, contents) => {
       // A closed window runs no cleanup of its own: its shells end here.
-      for (const [id, owner] of [...windowShells]) {
-        if (owner !== contents) continue
-        windowShells.delete(id)
-        remoteShellKill(id)
-      }
+      for (const id of windowShells.releaseOwnedBy(contents)) remoteShellKill(id)
       // The main window drops the connection when it has no tab left on that server.
       sendToMainWindow('server-window:closed', closedHost)
     })

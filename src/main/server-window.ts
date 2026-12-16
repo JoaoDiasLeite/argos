@@ -120,7 +120,7 @@ export function openServerWindows(): string[] {
   return [...windows.keys()].filter(hasServerWindow)
 }
 
-/** Closes a server's window: the server was deleted, or the experimental features went off. */
+/** Closes a server's window, because the server was deleted. */
 export function closeServerWindow(hostId: string): boolean {
   const win = windows.get(hostId)
   if (!win || win.isDestroyed()) return false

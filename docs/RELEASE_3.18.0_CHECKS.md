@@ -63,6 +63,7 @@ A server in a window of its own. Never run against a real server before this rel
 - [ ] In the window, look at the header and the terminal bar. Expected: no back arrow, no Tunnels, no Send password or Elevate, and no Shell or Logs buttons on a container.
 - [ ] Press the button again for the same server from a new session. Expected: the open window comes forward; no second window.
 - [ ] Open the same server in the main window while its window is open, then close that tab. Expected: the window keeps working (its connection is not dropped).
+- [ ] With the server out in its window and no tab on it, look at its row in the Servers list and click it. Expected: the row shows it as open, and the click brings the window forward.
 - [ ] Close the window with no tab left on that server. Expected: the server's dot in the list goes back to not connected.
 - [ ] On a server that asks for a password, open it and move it to a window, then let the connection drop and reconnect from the window. Expected: the password prompt shows in the main window.
 - [ ] Move the window to another screen, close it, open it again. Expected: it opens where it was.

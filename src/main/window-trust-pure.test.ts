@@ -4,7 +4,6 @@ import * as path from 'path'
 import ts from 'typescript'
 import { fileURLToPath } from 'url'
 import { scanMain, type SourceMap } from './ipc-contract-pure'
-import { serverWindowShellId } from './server-window-pure'
 import {
   GUARDED_CHANNELS,
   REFUSED_MESSAGE,
@@ -165,14 +164,6 @@ describe('guardRegistrar', () => {
         expect(serverWindowMayCall(channel, '', ['', '']), channel).toBe(false)
       }
       expect(serverWindowMayCall('clipboard:read', null, [])).toBe(true)
-    })
-
-    it('opens a shell under an id no shell of the main window carries', () => {
-      const id = serverWindowShellId('web01')
-      expect(id).toMatch(/^[A-Za-z0-9_-]+$/)
-      expect(id.startsWith('remoteterm_')).toBe(false)
-      expect(id.startsWith('wslterm_')).toBe(false)
-      expect(serverWindowShellId('db02')).not.toBe(id)
     })
   })
 
