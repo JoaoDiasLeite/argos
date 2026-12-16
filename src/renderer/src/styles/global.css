@@ -46,6 +46,12 @@
   --radius-surface: 4px;
   /* Equals --radius-surface; new code uses --radius-surface. */
   --radius-sm: 4px;
+  /* Motion (SYSTEM-DESIGN.md §11). Fast: hover and state colour. Base: a control or panel
+     changing state. Slow: something that travels or resizes. Looping indicators and
+     fading flashes keep their own, longer figures. */
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-slow: 220ms;
   --sidebar-width: 260px;
   --terminal-height: 220px;
 }
@@ -647,7 +653,7 @@ code:not(pre code) {
   height: 28px;
   border-radius: var(--radius);
   color: var(--text-1);
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--motion-base), color var(--motion-base);
 }
 .icon-btn:hover {
   background: var(--bg-hover);

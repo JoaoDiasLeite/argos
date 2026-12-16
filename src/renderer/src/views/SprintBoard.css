@@ -151,7 +151,7 @@
 .sb-blocked-since { font-size: 11.5px; color: var(--warn); }
 
 /* Hover actions: hidden until the item is hovered or holds focus. */
-.sb-item-actions { display: inline-flex; gap: 2px; margin: -3px 0; opacity: 0; transition: opacity 0.1s; }
+.sb-item-actions { display: inline-flex; gap: 2px; margin: -3px 0; opacity: 0; transition: opacity var(--motion-fast); }
 .sb-item:hover .sb-item-actions,
 .sb-item:focus-within .sb-item-actions,
 .sb-done-row:hover .sb-item-actions,

@@ -33,7 +33,7 @@
   cursor: pointer;
   font-family: inherit;
   color: var(--text-2);
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 .chip.tag-chip.toggle:hover { color: var(--text-0); }
 .chip.tag-chip.toggle.on {

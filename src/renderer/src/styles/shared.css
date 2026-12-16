@@ -98,7 +98,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: background 0.14s, color 0.14s, border-color 0.14s;
+  transition: background var(--motion-base), color var(--motion-base), border-color var(--motion-base);
 }
 .btn-primary {
   background: var(--accent);
@@ -157,7 +157,7 @@
   padding: 0 12px;
   font-size: 13px;
   color: var(--text-0);
-  transition: border-color 0.15s;
+  transition: border-color var(--motion-base);
 }
 .text-input::placeholder { color: var(--text-2); }
 .text-input:focus { border-color: var(--border-light); }
@@ -206,7 +206,7 @@ select.text-input { cursor: pointer; }
   border-radius: var(--radius);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color var(--motion-base), background var(--motion-base);
 }
 .auth-option:hover { background: var(--bg-hover); }
 /* The wash was a literal rgba() of the original accent, so it stayed rust-coloured
@@ -274,14 +274,14 @@ select.text-input { cursor: pointer; }
   display: inline-flex;
   align-items: center;
   padding: 2px;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--motion-base), border-color var(--motion-base);
 }
 .toggle-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: var(--text-2);
-  transition: transform 0.15s, background 0.15s;
+  transition: transform var(--motion-base), background var(--motion-base);
 }
 .toggle-switch input:checked + .toggle-track {
   background: var(--accent);
@@ -424,8 +424,20 @@ select.text-input { cursor: pointer; }
   min-width: 0;
   overflow: hidden;
   display: flex;
-  transition: flex-basis 160ms ease, width 160ms ease;
+  transition: flex-basis var(--motion-base) ease, width var(--motion-base) ease;
 }
 .slide-col.open { flex-basis: 460px; width: 460px; }
 .slide-col > * { flex: 0 0 460px; width: 460px; }
 @media (prefers-reduced-motion: reduce) { .slide-col { transition: none; } }
+
+/* ── Confirmed: the check and word a control shows after a copy or a save (§11). The check
+   fades in; the word does not move. See components/Confirmed.tsx. Aligned to the top of
+   its line, so inside a button that is not a flex box the word stays on the baseline the
+   label had (an inline-flex box would otherwise sit on the bottom of its icon). ── */
+.confirmed { display: inline-flex; align-items: center; gap: 4px; vertical-align: top; }
+.confirmed svg { flex-shrink: 0; animation: confirmed-in var(--motion-fast) ease-out; }
+@keyframes confirmed-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .confirmed svg { animation: none; } }

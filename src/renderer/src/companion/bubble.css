@@ -123,7 +123,7 @@ html, body, #root { background: transparent; }
 .bq-voice-need .help { flex: 1; }
 .bq-progress { display: flex; align-items: center; gap: 10px; }
 .bq-progress-bar { flex: 1; height: 4px; border-radius: 2px; background: var(--bg-3); overflow: hidden; }
-.bq-progress-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.bq-progress-bar > i { display: block; height: 100%; background: var(--accent); transition: width var(--motion-slow); }
 .bq-progress-mb { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .bq-rec-dot, .bq .bq-voice-busy { animation: none; }

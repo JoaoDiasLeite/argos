@@ -36,7 +36,7 @@
   border: 1px solid var(--border);
   color: var(--text-0);
   font-family: inherit;
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-fast) ease;
 }
 .ivs-control:hover,
 .ivs-control.open {
@@ -82,7 +82,7 @@
 .ivs-chevron {
   flex-shrink: 0;
   color: var(--text-2);
-  transition: transform 0.12s ease;
+  transition: transform var(--motion-fast) ease;
 }
 .ivs-dd-trigger.open .ivs-chevron {
   transform: rotate(180deg);
@@ -519,7 +519,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 .ivs-start:hover:not(:disabled) {
   background: var(--accent-hover);
@@ -547,7 +547,7 @@
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
 }
 .ivs-btn:hover {
   background: var(--bg-2);
@@ -654,7 +654,7 @@
 .ivs-open:hover { color: var(--accent-hover); }
 .ivs-disclose:focus-visible,
 .ivs-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ivs-chev { transition: transform 0.12s ease; }
+.ivs-chev { transition: transform var(--motion-fast) ease; }
 .ivs-chev.open { transform: rotate(90deg); }
 .ivs-allows-body {
   display: flex;

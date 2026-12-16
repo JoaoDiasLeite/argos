@@ -4,6 +4,8 @@ import Sheet from './Sheet'
 import './HooksModal.css'
 import Select from './Select'
 import { useT } from '../i18n'
+import { useConfirmed } from '../hooks/useConfirmed'
+import Confirmed from './Confirmed'
 import { rich } from '../lib/t-rich'
 
 interface Props {
@@ -22,7 +24,7 @@ export default function HooksModal({ onClose }: Props) {
   const t = useT()
   const [hooks, setHooks] = useState<ClaudeHooks>({})
   const [form, setForm] = useState<NewHookForm>(EMPTY_FORM)
-  const [saved, setSaved] = useState(false)
+  const [saved, confirm] = useConfirmed()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [showJson, setShowJson] = useState(false)
 
@@ -39,8 +41,7 @@ export default function HooksModal({ onClose }: Props) {
     }
     // Use the merged hooks returned by the main process (includes unknown events)
     setHooks(result.hooks ?? next)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1200)
+    confirm()
     return true
   }
 
@@ -84,7 +85,7 @@ export default function HooksModal({ onClose }: Props) {
       onClose={onClose}
       footer={
         <>
-          <span className="help perms-saved">{saved ? t('settings.sheet.saved') : ''}</span>
+          <span className="help perms-saved">{saved && <Confirmed>{t('settings.sheet.saved')}</Confirmed>}</span>
           <button type="button" className="btn-ghost" onClick={onClose}>
             {t('settings.sheet.done')}
           </button>

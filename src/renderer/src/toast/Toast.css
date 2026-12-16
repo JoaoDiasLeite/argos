@@ -130,7 +130,7 @@
   background: transparent;
   color: var(--text-1);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  transition: background var(--motion-base), color var(--motion-base), border-color var(--motion-base);
 }
 .toast-btn:hover { background: var(--bg-hover); color: var(--text-0); }
 .toast-btn:disabled { opacity: 0.45; cursor: default; }

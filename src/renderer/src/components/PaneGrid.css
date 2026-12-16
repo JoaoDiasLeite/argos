@@ -100,7 +100,7 @@
   border: 2px solid var(--accent);
   border-radius: var(--radius-surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
-  transition: left 0.12s ease, top 0.12s ease, width 0.12s ease, height 0.12s ease;
+  transition: left var(--motion-fast) ease, top var(--motion-fast) ease, width var(--motion-fast) ease, height var(--motion-fast) ease;
 }
 
 .pane-drop-label {

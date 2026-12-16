@@ -27,6 +27,8 @@ import { backdropClose } from '../lib/backdrop-close'
 import { plural, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
 import CommandExplain from './CommandExplain'
+import { useConfirmed } from '../hooks/useConfirmed'
+import Confirmed from './Confirmed'
 import './ActivityColumn.css'
 
 interface Props {
@@ -662,7 +664,7 @@ function OperatorCard({
 }) {
   const t = useT()
   const [text, setText] = useState(() => askDrafts.get(req.requestId) ?? '')
-  const [copied, setCopied] = useState(false)
+  const [copied, confirm] = useConfirmed()
   const server = runOnServer?.serverFor(req) ?? null
   // What the last "Run on the server" click came to, shown under the command.
   const [opened, setOpened] = useState<{ note: string; bad?: boolean } | null>(null)
@@ -679,18 +681,13 @@ function OperatorCard({
       setOpening(false)
     }
   }
-  useEffect(() => {
-    if (!copied) return
-    const id = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(id)
-  }, [copied])
   const copy = (): void => {
     // The main process's clipboard when the renderer's is refused (no focus, no permission).
     navigator.clipboard
       .writeText(req.cmd)
       .catch(() => window.electronAPI.clipboardWrite(req.cmd))
       .then(
-        () => setCopied(true),
+        () => confirm(),
         () => {}
       )
   }
@@ -712,7 +709,7 @@ function OperatorCard({
       <div className="ac-op-cmd">
         <code>{req.cmd}</code>
         <button type="button" className="ac-btn" onClick={copy}>
-          {copied ? t('sessions.activity.ask.copied') : t('sessions.activity.ask.copy')}
+          {copied ? <Confirmed>{t('sessions.activity.ask.copied')}</Confirmed> : t('sessions.activity.ask.copy')}
         </button>
         {server && (
           <button

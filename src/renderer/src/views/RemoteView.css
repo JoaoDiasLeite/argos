@@ -172,7 +172,7 @@
   background: transparent;
 }
 .rv-hidden-toggle:hover { color: var(--text-0); }
-.rv-hidden-toggle svg { transition: transform 0.15s; }
+.rv-hidden-toggle svg { transition: transform var(--motion-base); }
 .rv-hidden-toggle svg.open { transform: rotate(90deg); }
 
 /* ── Target column ── */

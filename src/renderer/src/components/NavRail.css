@@ -32,7 +32,7 @@
   gap: 3px;
   border-radius: var(--radius);
   color: var(--text-1);
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--motion-base), color var(--motion-base);
 }
 .nav-item:hover { background: var(--bg-hover); color: var(--text-0); }
 .nav-item.active {
