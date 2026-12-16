@@ -48,8 +48,11 @@ export interface ActivityServiceChange {
 export interface ServerActivity {
   /** False when the reading was cut short. */
   complete: boolean
-  /** `none`: no sysstat on the server. `empty`: installed, but it kept nothing to read. */
-  sysstat: 'none' | 'empty' | 'ok'
+  /**
+   * `none`: no sysstat on the server. `empty`: installed, but it has no figures of these two
+   * days. `unread`: it could not be told (the reading was cut, or the files did not open).
+   */
+  sysstat: 'none' | 'empty' | 'unread' | 'ok'
   /** How many days of figures the server holds, when it could be counted. */
   daysKept: number | null
   series: ActivitySeries

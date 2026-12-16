@@ -162,7 +162,10 @@ export default function ServerActivity({ hostId, ready, switcher, fixture }: Pro
         </div>
         <footer className="sva-axis">
           <span>{dayClock(scale.t0)}</span>
-          {midnights(scale.t0, scale.t1).map((m) => (
+          {midnights(scale.t0, scale.t1)
+            // Not on top of the labels at the two ends.
+            .filter((m) => xOf(scale, m) > CHART_W * 0.2 && xOf(scale, m) < CHART_W * 0.85)
+            .map((m) => (
             <span key={m} className="sva-axis-day" style={{ left: `${(xOf(scale, m) / CHART_W) * 100}%` }}>
               {day(m)}
             </span>
@@ -228,8 +231,8 @@ export default function ServerActivity({ hostId, ready, switcher, fixture }: Pro
           </>
         ) : (
           <div className="sva-none">
-            <b>{t(a.sysstat === 'empty' ? 'remote.activity.sysstatEmpty' : 'remote.activity.sysstatNone')}</b>
-            <span>{t('remote.activity.sysstatWhy')}</span>
+            <b>{t(a.sysstat === 'empty' ? 'remote.activity.sysstatEmpty' : a.sysstat === 'unread' ? 'remote.activity.sysstatUnread' : 'remote.activity.sysstatNone')}</b>
+            <span>{t(a.sysstat === 'unread' ? 'remote.activity.sysstatUnreadWhy' : 'remote.activity.sysstatWhy')}</span>
           </div>
         )}
         {list(

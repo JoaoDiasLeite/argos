@@ -484,6 +484,8 @@ const remote: Record<keyof typeof en, string> = {
   'activity.written': 'Escrita',
   'activity.sysstatNone': 'Este servidor não tem sysstat, por isso não guardou números ao longo do tempo.',
   'activity.sysstatEmpty': 'Este servidor tem sysstat, mas não registou nada de hoje nem de ontem.',
+  'activity.sysstatUnread': 'Não foi possível ler os números ao longo do tempo.',
+  'activity.sysstatUnreadWhy': 'A leitura foi cortada, ou os ficheiros que o sysstat guarda não abriram para esta conta. As alterações abaixo são lidas à parte.',
   'activity.sysstatWhy': 'O Argos não recolhe nada por si: os gráficos vêm do que o servidor regista. As alterações abaixo não precisam dele.',
   'activity.boots': 'Arranques',
   'activity.bootsSummary.one': '{n} arranque',

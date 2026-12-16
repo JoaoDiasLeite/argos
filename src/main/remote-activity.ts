@@ -12,8 +12,9 @@ import { t } from './i18n'
  * here or on disk. Never throws across the IPC boundary.
  */
 
-// Ten `sadf` runs over two day files, then the package database.
-const TIMEOUT_MS = 45000
+// Past the sum of the script's own limits (remote-activity-pure.ts): a reading the exec cuts
+// gives nothing at all, where a tool cut on the server costs only its section.
+const TIMEOUT_MS = 60000
 
 // Used only so that two windows asking at once share one reading; it keeps nothing.
 const flights = new SpecsStore<never>()

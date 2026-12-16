@@ -114,7 +114,10 @@ describe('activityCommand', () => {
   it('reads two days of what sysstat kept, a figure at a time, and bounds each', () => {
     for (const flag of ['-- -u', '-- -r', '-- -q', '-- -b', '-- -n DEV']) expect(cmd, flag).toContain(`sadf -d "$1" ${flag}`)
     expect(cmd).toContain('for W in yesterday today')
-    expect(cmd).toContain('T="timeout 8"')
+    expect(cmd).toContain('T="timeout 3"')
+    expect(cmd).toContain('TP="timeout 15"')
+    // A restart marker carries no rates: the sum takes numbers only.
+    expect(cmd).toContain('$r ~ /^[0-9.]+$/ && $x ~ /^[0-9.]+$/')
     expect(cmd).toContain(`head -n ${ACTIVITY_ROWS_MAX}`)
     expect(cmd).toContain(`tail -n ${ACTIVITY_ROWS_MAX}`)
   })
@@ -190,8 +193,8 @@ describe('parseActivity', () => {
     const a = parseActivity(stale)!
     expect(a.series.cpu).toBeNull()
     expect(a.series.netRx).toBeNull()
-    // Installed, with its folder, yet nothing of these two days.
-    expect(a.sysstat).toBe('empty')
+    // A file was there and gave nothing of these two days: that is not known to be "nothing recorded".
+    expect(a.sysstat).toBe('unread')
   })
 
   it('says when the server has no sysstat, or one that keeps nothing', () => {
@@ -200,8 +203,25 @@ describe('parseActivity', () => {
     expect(none.daysKept).toBeNull()
     expect(Object.values(none.series).every((s) => s === null)).toBe(true)
     expect(parseActivity([...CLOCK, M('sysstat'), 'state empty', M('end')].join('\n'))!.sysstat).toBe('empty')
-    // The section never came: not read is not "none installed", but there is nothing to draw.
-    expect(parseActivity([...CLOCK, M('end')].join('\n'))!.sysstat).toBe('none')
+    // The folder is there with no file for today or yesterday.
+    expect(parseActivity([...CLOCK, M('sysstat'), 'state ok', 'days 0', M('sar-files'), 'found 0 unreadable 0', M('end')].join('\n'))!.sysstat).toBe('empty')
+  })
+
+  it('says the figures were not read, rather than that there are none, when it cannot tell', () => {
+    // The reading was cut before sysstat was looked at.
+    expect(parseActivity([...CLOCK].join('\n'))!.sysstat).toBe('unread')
+    // The day files are there and this account may not open them.
+    expect(parseActivity([...CLOCK, M('sysstat'), 'state ok', 'days 28', M('sar-files'), 'found 0 unreadable 2', M('end')].join('\n'))!.sysstat).toBe('unread')
+    // They opened and the tool gave nothing (cut by its limit, or a format it does not read).
+    expect(parseActivity([...CLOCK, M('sysstat'), 'state ok', 'days 28', M('sar-cpu'), M('sar-files'), 'found 2 unreadable 0', M('end')].join('\n'))!.sysstat).toBe('unread')
+    // Cut in the middle of the days: no count of files came.
+    expect(parseActivity([...CLOCK, M('sysstat'), 'state ok', 'days 28', M('sar-cpu')].join('\n'))!.sysstat).toBe('unread')
+  })
+
+  it('shows packages as not read when an rpm database listed nothing', () => {
+    expect(parseActivity([...CLOCK, M('packages'), 'manager rpm', M('end')].join('\n'))!.packages).toBeNull()
+    // A dpkg log with no change in it is a real "none".
+    expect(parseActivity([...CLOCK, M('packages'), 'manager dpkg', M('end')].join('\n'))!.packages).toEqual({ manager: 'dpkg', changes: [] })
   })
 
   it('ignores rows that are not numbers', () => {

@@ -59,11 +59,13 @@ export function activityCommand(): string {
   // Sums the real interfaces of each moment into one row: time;received;sent (kB/s).
   const net =
     `awk -F';' -v m=${ACTIVITY_DAY_POINTS} '/^#/ { for (i = 1; i <= NF; i++) { if ($i == "IFACE") c = i; if ($i == "rxkB/s") r = i; if ($i == "txkB/s") x = i }; next } ` +
-    `c && r && x && $c !~ /${VIRTUAL_IFACE}/ { if (!($3 in rx)) o[n++] = $3; rx[$3] += $r; tx[$3] += $x } ` +
+    `c && r && x && $r ~ /^[0-9.]+$/ && $x ~ /^[0-9.]+$/ && $c !~ /${VIRTUAL_IFACE}/ { if (!($3 in rx)) o[n++] = $3; rx[$3] += $r; tx[$3] += $x } ` +
     `END { k = int((n + m - 1) / m); if (k < 1) k = 1; for (i = 0; i < n; i++) if (i % k == 0) print o[i] ";" rx[o[i]] ";" tx[o[i]] }'`
   const script = [
     'export LC_ALL=C',
-    'T=""; command -v timeout >/dev/null 2>&1 && T="timeout 8"',
+    // Each tool is bounded so that the whole fits the exec's own limit, which keeps nothing
+    // of a reading it cuts: ten sadf runs, the login records, the packages, the services.
+    'T=""; TP=""; command -v timeout >/dev/null 2>&1 && T="timeout 3" && TP="timeout 15"',
     mark('clock'),
     "date '+now %s %z'",
     'cat /proc/uptime 2>/dev/null',
@@ -81,19 +83,24 @@ export function activityCommand(): string {
     'elif [ -z "$D" ]; then echo "state empty"',
     'else',
     '  echo "state ok"',
-    `  echo "days $(ls "$D" 2>/dev/null | grep -c '^sa[0-9][0-9]*$')"`,
+    // Older days are often compressed: they count as days kept all the same.
+    `  echo "days $(ls "$D" 2>/dev/null | grep -c -E '^sa[0-9]+(\\.[a-z0-9]+)?$')"`,
+    '  N=0; U=0',
     '  for W in yesterday today; do',
     '    for F in "$D/sa$(date -d "$W" +%d 2>/dev/null)" "$D/sa$(date -d "$W" +%Y%m%d 2>/dev/null)"; do',
-    '      if [ -f "$F" ] && [ -r "$F" ]; then day "$F"; break; fi',
+    '      if [ -f "$F" ] && [ -r "$F" ]; then N=$((N+1)); day "$F"; break; fi',
+    '      if [ -f "$F" ]; then U=$((U+1)); fi',
     '    done',
     '  done',
+    `  ${mark('sar-files')}`,
+    '  echo "found $N unreadable $U"',
     'fi',
     mark('boots'),
     '$T last -x -F -n 30 reboot shutdown 2>/dev/null',
     mark('packages'),
     'if command -v rpm >/dev/null 2>&1; then',
     "  echo 'manager rpm'",
-    `  $T rpm -qa --qf '%{INSTALLTIME}\\t%{NAME}\\t%{VERSION}-%{RELEASE}\\n' 2>/dev/null | sort -rn | head -n ${ACTIVITY_ROWS_MAX}`,
+    `  $TP rpm -qa --qf '%{INSTALLTIME}\\t%{NAME}\\t%{VERSION}-%{RELEASE}\\n' 2>/dev/null | sort -rn | head -n ${ACTIVITY_ROWS_MAX}`,
     'elif [ -r /var/log/dpkg.log ]; then',
     "  echo 'manager dpkg'",
     `  cat /var/log/dpkg.log.1 /var/log/dpkg.log 2>/dev/null | grep -E '^[0-9-]+ [0-9:]+ (install|upgrade|remove|purge) ' | tail -n ${ACTIVITY_ROWS_MAX}`,
@@ -304,6 +311,8 @@ function parsePackages(lines: string[] | undefined, clock: Clock): ServerActivit
   const first = lines.find((l) => l.trim())
   const manager = first === 'manager rpm' ? 'rpm' : first === 'manager dpkg' ? 'dpkg' : null
   if (!manager) return null
+  // An rpm server always has packages: none listed means the database did not answer in time.
+  if (manager === 'rpm' && !lines.some((l) => /^\d{9,11}\t/.test(l))) return null
   const changes: ActivityPackageChange[] = []
   for (const line of lines) {
     if (manager === 'rpm') {
@@ -378,10 +387,19 @@ export function parseActivity(stdout: string): ServerActivity | null {
   const days = /^days (\d+)$/.exec((sections.get('sysstat') ?? []).find((l) => l.startsWith('days ')) ?? '')
   const found = parseSeries(sections, clock)
   const any = Object.values(found).some((s) => s !== null)
+  const files = /^found (\d+) unreadable (\d+)$/.exec((sections.get('sar-files') ?? []).find((l) => l.startsWith('found ')) ?? '')
+  // What is said of sysstat is only what was seen: a section that never came, a day file that
+  // could not be opened or a tool that gave nothing is "not read", not "nothing recorded".
+  const sysstat: ServerActivity['sysstat'] = any
+    ? 'ok'
+    : state === 'none'
+      ? 'none'
+      : state === 'empty' || (state === 'ok' && files && files[1] === '0' && files[2] === '0')
+        ? 'empty'
+        : 'unread'
   return {
     complete: sections.has('end'),
-    // Installed with a folder, yet no sample of the last two days: it keeps nothing to read.
-    sysstat: state === 'ok' ? (any ? 'ok' : 'empty') : state === 'empty' ? 'empty' : 'none',
+    sysstat,
     daysKept: days ? Number(days[1]) : null,
     series: found,
     boots: parseBoots(sections.get('boots'), clock),

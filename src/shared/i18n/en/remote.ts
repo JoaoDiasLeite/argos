@@ -483,6 +483,8 @@ export default {
   'activity.written': 'Written',
   'activity.sysstatNone': 'This server has no sysstat, so it kept no figures over time.',
   'activity.sysstatEmpty': 'This server has sysstat, but it recorded nothing for today or yesterday.',
+  'activity.sysstatUnread': 'The figures over time could not be read.',
+  'activity.sysstatUnreadWhy': 'The reading was cut short, or the files sysstat keeps did not open for this account. The changes below are read apart.',
   'activity.sysstatWhy': 'Argos collects nothing by itself: the charts come from what the server records. The changes below do not need it.',
   'activity.boots': 'Boots',
   'activity.bootsSummary.one': '{n} boot',
