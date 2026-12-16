@@ -198,6 +198,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('popout:closed', fn)
   },
   popoutUpdate: (sessionId: string, patch: { name?: string }) => ipcRenderer.invoke('popout:update', sessionId, patch),
+  // A server in a window of its own (src/main/server-window.ts)
+  serverWindowOpen: (hostId: string) => ipcRenderer.invoke('server-window:open', hostId),
+  serverWindowSpec: () => ipcRenderer.invoke('server-window:spec'),
+  serverWindowList: () => ipcRenderer.invoke('server-window:list'),
+  onServerWindowClosed: (cb: (hostId: string) => void) => {
+    const fn = (_: unknown, hostId: string) => cb(hostId)
+    ipcRenderer.on('server-window:closed', fn)
+    return () => ipcRenderer.removeListener('server-window:closed', fn)
+  },
   onPopoutSpecChanged: (cb: (spec: ChatPopoutSpec) => void) => {
     const fn = (_: unknown, spec: ChatPopoutSpec) => cb(spec)
     ipcRenderer.on('popout:spec-changed', fn)

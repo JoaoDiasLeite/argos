@@ -30,6 +30,7 @@ const CHANGELOG: Entry[] = [
           'Generate key in the SSH keys sheet takes an optional passphrase, with a confirmation, to encrypt the new private key. Save it in the server\'s form so Argos can connect with the key.',
           'A chat on a server waits for you to answer what ssh asks (a passphrase, a password, a code) before it starts the CLI, and shows the question at once. The start line no longer lands on that question.',
           'A server sheet (experimental features) takes the place of the Status pane in a server\'s session: large figures for load, memory, the fullest filesystem and uptime, the warnings of that reading, and sections for resources, services and access that open and close and stay as you leave them.',
+          'A server opens in a window of its own (experimental features), from a button in its session: the shell, the files, the containers and the sheet, to keep on another screen. The window starts a shell of its own, and works on that server only; tunnels, saved passwords and approvals stay in the main window.',
         ],
       },
       {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ContainerTabMode, RemoteContainerTarget, RemoteTarget, SshHostPublic } from '../types'
 import type { View } from '../components/NavRail'
 import type { HomeRunning } from '../views/HomeView'
@@ -133,6 +133,29 @@ export function useServerSessions({
     }
   }
 
+  // A server moved to a window of its own (experimental features). Its shell cannot follow
+  // it: the window opens one of its own on the same connection, and this tab closes. Main
+  // keeps the connection while the window is open, whatever closes here.
+  const popOutServerSession = (id: string) => {
+    const session = serverSessionsRef.current.find((s) => s.id === id)
+    if (!session || session.target.kind !== 'ssh' || session.container) return
+    void window.electronAPI
+      .serverWindowOpen(session.target.host.id)
+      .then((ok) => {
+        if (ok) closeServerSession(id)
+      })
+      .catch(() => undefined)
+  }
+  // The window closed: the connection goes with it unless a tab here still uses it.
+  useEffect(
+    () =>
+      window.electronAPI.onServerWindowClosed((hostId) => {
+        const stillUsed = serverSessionsRef.current.some((s) => s.target.kind === 'ssh' && s.target.host.id === hostId)
+        if (!stillUsed) void window.electronAPI.sftpDisconnect(hostId)
+      }),
+    []
+  )
+
   /** The group header's + button — another session on a target that already has one. */
   // The tab strip's view of the sessions: a host marked as production (container tabs on it
   // included) gets its red marker. Read from the host as it was when the session opened.
@@ -200,6 +223,7 @@ export function useServerSessions({
     openRemoteSession,
     openWslSession,
     closeServerSession,
+    popOutServerSession,
     serverTabItems,
     addToTabGroup,
     homeServersRunning,

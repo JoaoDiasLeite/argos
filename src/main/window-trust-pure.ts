@@ -10,10 +10,13 @@
  */
 
 /** Which window a call came from, as far as these rules care. */
-export type WindowKind = 'main' | 'toast' | 'other'
+export type WindowKind = 'main' | 'toast' | 'server' | 'other'
 
 const MAIN: readonly WindowKind[] = ['main']
 const MAIN_AND_TOAST: readonly WindowKind[] = ['main', 'toast']
+// A server's own window (server-window.ts): its files, its shell and its readings, and only
+// for the server it was opened on (SERVER_HOST_ARG below).
+const MAIN_AND_SERVER: readonly WindowKind[] = ['main', 'server']
 
 /** Channel -> the windows that may call it. */
 export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new Map<string, readonly WindowKind[]>([
@@ -65,14 +68,24 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   ['fs:rename', MAIN],
   ['fs:delete', MAIN],
   // Files and shells on a server.
-  ['sftp:upload', MAIN],
-  ['sftp:download', MAIN],
-  ['sftp:read', MAIN],
-  ['sftp:write', MAIN],
-  ['sftp:mkdir', MAIN],
-  ['sftp:rename', MAIN],
-  ['sftp:delete', MAIN],
-  ['remote-shell:write', MAIN],
+  ['sftp:upload', MAIN_AND_SERVER],
+  ['sftp:download', MAIN_AND_SERVER],
+  ['sftp:read', MAIN_AND_SERVER],
+  ['sftp:write', MAIN_AND_SERVER],
+  ['sftp:mkdir', MAIN_AND_SERVER],
+  ['sftp:rename', MAIN_AND_SERVER],
+  ['sftp:delete', MAIN_AND_SERVER],
+  // Dropping a server's connection: the main window's, once its last tab on it closes.
+  ['sftp:disconnect', MAIN],
+  ['remote-shell:write', MAIN_AND_SERVER],
+  // A reading of a server (the Status pane and the server sheet), and starting, stopping or
+  // measuring its containers: the main window, or the window of that very server.
+  ['remote:status', MAIN_AND_SERVER],
+  ['containers:action', MAIN_AND_SERVER],
+  ['containers:compose-action', MAIN_AND_SERVER],
+  ['containers:stats', MAIN_AND_SERVER],
+  // Opening a server in a window of its own: asked from the main window only.
+  ['server-window:open', MAIN],
   ['remote-shell:send-secret', MAIN],
   ['remote-shell:elevate', MAIN],
   // Saved servers, their secrets and keys.
@@ -119,6 +132,43 @@ export function senderMayUse(channel: string, kind: WindowKind): boolean {
   return !allowed || allowed.includes(kind)
 }
 
+/**
+ * The channels that name a server, and where: the position of the server's id among the
+ * arguments. A server window is bound to one server when main opens it, and may name no other
+ * on any of these, the unguarded ones included (connecting, listing, the containers).
+ */
+export const SERVER_HOST_ARG: ReadonlyMap<string, number> = new Map<string, number>([
+  ['sftp:connect', 0],
+  ['sftp:list', 0],
+  ['sftp:read', 0],
+  ['sftp:write', 0],
+  ['sftp:mkdir', 0],
+  ['sftp:rename', 0],
+  ['sftp:delete', 0],
+  ['sftp:download', 0],
+  ['sftp:upload', 0],
+  ['sftp:history', 0],
+  ['remote:containers', 0],
+  ['remote:status', 0],
+  ['containers:action', 0],
+  ['containers:compose-action', 0],
+  ['containers:stats', 0],
+  ['ssh:secret-flags', 0],
+  ['ssh:forward-stop', 0],
+  ['remote-shell:create', 1]
+])
+
+/**
+ * Whether a server window bound to `boundHost` may make this call: on a channel that names a
+ * server, only its own. Other channels are not this rule's to decide. A window with no server
+ * (`boundHost` empty) passes none of them.
+ */
+export function serverWindowMayCall(channel: string, boundHost: string | null, args: readonly unknown[]): boolean {
+  const at = SERVER_HOST_ARG.get(channel)
+  if (at === undefined) return true
+  return !!boundHost && args[at] === boundHost
+}
+
 /** Thrown back to a window that called a channel it may not: its invoke rejects. */
 export const REFUSED_MESSAGE = 'not available in this window'
 
@@ -133,23 +183,34 @@ export interface IpcRegistrar {
 /**
  * Makes every later `handle`/`on` registration of a guarded channel check its caller first:
  * an invoke from a window that may not use it rejects, a send is dropped. Other channels are
- * registered untouched (the same listener, so removeListener still finds it). Installed once,
+ * registered untouched (the same listener, so removeListener still finds it). A server window
+ * is held to its own server on every channel that names one. Installed once,
  * before the handlers register; one place, so the modules that own the handlers keep theirs.
  */
-export function guardRegistrar(target: IpcRegistrar, kindOf: (sender: unknown) => WindowKind): void {
+export function guardRegistrar(
+  target: IpcRegistrar,
+  kindOf: (sender: unknown) => WindowKind,
+  serverHostOf: (sender: unknown) => string | null = () => null
+): void {
+  const guarded = (channel: string): boolean => GUARDED_CHANNELS.has(channel) || SERVER_HOST_ARG.has(channel)
+  const allowed = (channel: string, sender: unknown, args: readonly unknown[]): boolean => {
+    const kind = kindOf(sender)
+    if (!senderMayUse(channel, kind)) return false
+    return kind !== 'server' || serverWindowMayCall(channel, serverHostOf(sender), args)
+  }
   const handle = target.handle.bind(target)
   const on = target.on.bind(target)
   target.handle = (channel, listener) => {
-    if (!GUARDED_CHANNELS.has(channel)) return handle(channel, listener)
+    if (!guarded(channel)) return handle(channel, listener)
     return handle(channel, (event, ...args) => {
-      if (!senderMayUse(channel, kindOf(event.sender))) throw new Error(REFUSED_MESSAGE)
+      if (!allowed(channel, event.sender, args)) throw new Error(REFUSED_MESSAGE)
       return listener(event, ...args)
     })
   }
   target.on = (channel, listener) => {
-    if (!GUARDED_CHANNELS.has(channel)) return on(channel, listener)
+    if (!guarded(channel)) return on(channel, listener)
     return on(channel, (event, ...args) => {
-      if (!senderMayUse(channel, kindOf(event.sender))) return
+      if (!allowed(channel, event.sender, args)) return
       return listener(event, ...args)
     })
   }

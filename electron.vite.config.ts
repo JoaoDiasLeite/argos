@@ -54,6 +54,8 @@ export default defineConfig({
           toast: resolve('src/renderer/toast.html'),
           // A chat popped out into its own window (src/main/chat-popout.ts).
           popout: resolve('src/renderer/popout.html'),
+          // A server in a window of its own (src/main/server-window.ts).
+          server: resolve('src/renderer/server.html'),
           // The desktop companion's pet and bubble windows, one page told apart by its
           // hash (src/main/companion-window.ts). Must stay free of markdown imports.
           companion: resolve('src/renderer/companion.html'),

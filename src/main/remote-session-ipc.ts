@@ -5,7 +5,7 @@
  * its own; the shell's secret-hint sink is set in registerRemoteSessionIpc, which index.ts
  * calls as it loads.
  */
-import { ipcMain } from 'electron'
+import { ipcMain, type WebContents } from 'electron'
 import { isLabsOn } from './labs'
 import { labsActionAllowed } from './labs-pure'
 import {
@@ -36,7 +36,36 @@ import {
   remoteShellElevate,
   setSecretHintSink
 } from './remote-shell'
-import { getMainWindow, send } from './main-window'
+import { getConfig } from './config'
+import { getHost, listHosts } from './ssh'
+import { getMainWindow, send, senderWindowKind, sendToMainWindow } from './main-window'
+import { hasServerWindow, openServerWindow, openServerWindows, serverWindowHost } from './server-window'
+import { serverWindowShellId } from './server-window-pure'
+
+/**
+ * The shells a server window opened, by id: their output, exit and prompt hints go to that
+ * window and to no other, and the window may write to, resize or end only these. A shell of
+ * the main window is not listed and travels as before.
+ */
+const windowShells = new Map<string, WebContents>()
+
+function shellEvent(channel: string, id: string, payload: unknown): void {
+  const owner = windowShells.get(id)
+  if (!owner) return send(channel, payload)
+  if (!owner.isDestroyed()) owner.send(channel, payload)
+}
+
+/** Whether the caller may act on that shell: a server window on its own shells only. */
+function mayUseShell(sender: WebContents, id: unknown): boolean {
+  if (senderWindowKind(sender) !== 'server') return true
+  return typeof id === 'string' && windowShells.get(id) === sender
+}
+
+/** The main window, or a server's own window (held to its server by the registration guard). */
+function fromSessionWindow(sender: unknown): boolean {
+  const kind = senderWindowKind(sender)
+  return kind === 'main' || kind === 'server'
+}
 
 /** Registers the handlers and the shell's sink; called once, from index.ts as it loads. */
 export function registerRemoteSessionIpc(): void {
@@ -65,27 +94,30 @@ export function registerRemoteSessionIpc(): void {
   )
   ipcMain.handle('sftp:history', (_, hostId: string) => sftpHistory(hostId))
   ipcMain.handle('remote:containers', (_, hostId: string) => remoteContainers(hostId))
-  // Read-only, so not behind labs; remoteStatus refuses a hostId that is not a string.
+  // Read-only, so not behind labs; remoteStatus refuses a hostId that is not a string. Asked
+  // by the main window or the server's own window only (window-trust-pure.ts).
   ipcMain.handle('remote:status', (_, hostId: string) => remoteStatus(hostId))
   ipcMain.handle('local:containers', () => localContainers())
   // Start / stop / restart a container or a compose project, and the running ones' CPU and
   // memory. The source is a host id or null for this computer; main takes the runtime and
-  // sudo from its own last listing of that source (container-actions.ts). Main window only,
-  // as an action may connect.
+  // sudo from its own last listing of that source (container-actions.ts). The main window, or
+  // a server's own window for that server.
   ipcMain.handle('containers:action', (e, source: unknown, id: unknown, action: unknown) => {
-    if (e.sender !== getMainWindow()?.webContents) return { ok: false, error: 'not allowed' }
+    if (!fromSessionWindow(e.sender)) return { ok: false, error: 'not allowed' }
     return containerAction(source, id, action)
   })
   ipcMain.handle('containers:compose-action', (e, source: unknown, project: unknown, action: unknown) => {
-    if (e.sender !== getMainWindow()?.webContents) return { ok: false, error: 'not allowed' }
+    if (!fromSessionWindow(e.sender)) return { ok: false, error: 'not allowed' }
     return composeAction(source, project, action)
   })
   ipcMain.handle('containers:stats', (e, source: unknown) => {
-    if (e.sender !== getMainWindow()?.webContents) return { ok: false }
+    if (!fromSessionWindow(e.sender)) return { ok: false }
     return containerStats(source)
   })
   // The last session on the host closed: its tunnels go with the connection.
   ipcMain.handle('sftp:disconnect', (_, hostId: string) => {
+    // The server's own window still rides the connection: it goes when that window closes.
+    if (typeof hostId === 'string' && hasServerWindow(hostId)) return { ok: true }
     stopHostForwards(hostId)
     return sftpDisconnect(hostId)
   })
@@ -95,16 +127,27 @@ export function registerRemoteSessionIpc(): void {
   ipcMain.handle(
     'remote-shell:create',
     (
-      _,
+      e,
       id: string,
       hostId: string | null,
       cols: number,
       rows: number,
       container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
       logs?: unknown
-    ) =>
+    ) => {
+      // A server window opens the login shell of its own server, under the id main gives it:
+      // never a container's, and never an id a shell of the main window could have.
+      const windowHost = serverWindowHost(e.sender)
+      if (windowHost) {
+        if (id !== serverWindowShellId(windowHost) || container !== undefined || logs !== undefined) {
+          return { ok: false, error: 'not allowed' }
+        }
+        windowShells.set(id, e.sender)
+      } else {
+        windowShells.delete(id)
+      }
       // No host: a container on this computer (the Servers screen's local containers).
-      hostId === null
+      return hostId === null
         ? localContainerShellCreate(
             id,
             cols,
@@ -119,17 +162,24 @@ export function registerRemoteSessionIpc(): void {
             hostId,
             cols,
             rows,
-            (tid, data) => send('remote-shell:data', { id: tid, data }),
-            (tid, code) => send('remote-shell:exit', { id: tid, code }),
+            (tid, data) => shellEvent('remote-shell:data', tid, { id: tid, data }),
+            (tid, code) => shellEvent('remote-shell:exit', tid, { id: tid, code }),
             container,
             logs
           )
+    }
   )
-  ipcMain.on('remote-shell:write', (_, id: string, data: string) => remoteShellWrite(id, data))
-  ipcMain.on('remote-shell:resize', (_, id: string, cols: number, rows: number) =>
-    remoteShellResize(id, cols, rows)
-  )
-  ipcMain.handle('remote-shell:kill', (_, id: string) => remoteShellKill(id))
+  ipcMain.on('remote-shell:write', (e, id: string, data: string) => {
+    if (mayUseShell(e.sender, id)) remoteShellWrite(id, data)
+  })
+  ipcMain.on('remote-shell:resize', (e, id: string, cols: number, rows: number) => {
+    if (mayUseShell(e.sender, id)) remoteShellResize(id, cols, rows)
+  })
+  ipcMain.handle('remote-shell:kill', (e, id: string) => {
+    if (!mayUseShell(e.sender, id)) return { ok: false }
+    windowShells.delete(id)
+    return remoteShellKill(id)
+  })
   // "Send password" and "Elevate": only the main window may ask, by a click there. The host and
   // its secret are resolved in remote-shell.ts from the shell id; nothing secret comes back.
   // Both refused with the experimental features off ('labs-off'): their buttons are hidden then.
@@ -148,5 +198,35 @@ export function registerRemoteSessionIpc(): void {
         : remoteShellElevate(id)
   )
   // Only whether a prompt is showing, and of which kind: never the text around it.
-  setSecretHintSink((id, kind) => send('remote-shell:secret-hint', { id, kind }))
+  setSecretHintSink((id, kind) => shellEvent('remote-shell:secret-hint', id, { id, kind }))
+
+  // ─── A server in a window of its own (server-window.ts) ────────────────────────
+
+  // Asked from the main window (window-trust-pure.ts), with the experimental features on,
+  // for a saved server: the window's title is the name main has, not one sent here.
+  ipcMain.handle('server-window:open', (_, hostId: unknown) => {
+    if (!labsActionAllowed(isLabsOn()) || typeof hostId !== 'string') return false
+    const host = getHost(hostId)
+    if (!host) return false
+    const backgroundColor = getConfig().ui.theme === 'light' ? '#f7f5f1' : '#141312'
+    openServerWindow(hostId, host.name, backgroundColor, (closedHost, contents) => {
+      // A closed window runs no cleanup of its own: its shells end here.
+      for (const [id, owner] of [...windowShells]) {
+        if (owner !== contents) continue
+        windowShells.delete(id)
+        remoteShellKill(id)
+      }
+      // The main window drops the connection when it has no tab left on that server.
+      sendToMainWindow('server-window:closed', closedHost)
+    })
+    return true
+  })
+  // What a server window shows: the server it was opened on, as main has it saved, and the
+  // id of its shell. Null to any other window, and when the server is gone.
+  ipcMain.handle('server-window:spec', (e) => {
+    const hostId = serverWindowHost(e.sender)
+    const host = hostId ? listHosts().find((h) => h.id === hostId) : null
+    return host ? { host, terminalId: serverWindowShellId(host.id) } : null
+  })
+  ipcMain.handle('server-window:list', (e) => (e.sender === getMainWindow()?.webContents ? openServerWindows() : []))
 }

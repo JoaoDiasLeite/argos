@@ -2142,6 +2142,14 @@ export interface ElectronAPI {
   onPopoutClosed: (cb: (sessionId: string) => void) => () => void
   /** A popped-out chat was renamed: its window follows. False when the chat is not out. */
   popoutUpdate: (sessionId: string, patch: { name?: string }) => Promise<boolean>
+  // A server in a window of its own (experimental features)
+  /** Opens the server's window, or brings it forward. False when main refuses it. */
+  serverWindowOpen: (hostId: string) => Promise<boolean>
+  /** In a server window: the server it was opened on and the id of its shell. */
+  serverWindowSpec: () => Promise<{ host: SshHostPublic; terminalId: string } | null>
+  /** The servers with a window open. */
+  serverWindowList: () => Promise<string[]>
+  onServerWindowClosed: (cb: (hostId: string) => void) => () => void
   /** In a pop-out: main changed this window's spec (a rename). */
   onPopoutSpecChanged: (cb: (spec: ChatPopoutSpec) => void) => () => void
 

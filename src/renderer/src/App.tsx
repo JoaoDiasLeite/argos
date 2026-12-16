@@ -475,6 +475,7 @@ export default function App() {
     openRemoteSession,
     openWslSession,
     closeServerSession,
+    popOutServerSession,
     serverTabItems,
     addToTabGroup,
     homeServersRunning,
@@ -1222,6 +1223,7 @@ export default function App() {
                     onOpenContainer={(c, name, mode) => {
                       if (s.target.kind === 'ssh') openContainerSession(s.target.host, c, name, mode)
                     }}
+                    onPopOut={() => popOutServerSession(s.id)}
                   />
                 )}
               </div>

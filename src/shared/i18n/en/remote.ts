@@ -287,6 +287,8 @@ export default {
   // views/RemoteSessionView
   'session.couldNotConnect': 'Could not connect',
   'session.back': 'Back to servers',
+  'session.openWindow': 'Open in a window of its own',
+  'window.missing': 'This server is no longer saved. Close this window.',
   'session.status.connecting': 'connecting',
   'session.status.connected': 'connected',
   'session.status.error': 'error',

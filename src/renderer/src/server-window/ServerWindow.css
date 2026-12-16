@@ -1,0 +1,20 @@
+/* A server in a window of its own: the session view, edge to edge. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg-0);
+}
+.server-window {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.server-window-missing {
+  margin: auto;
+  color: var(--text-2);
+  font-size: 13px;
+}

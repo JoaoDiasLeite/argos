@@ -4,9 +4,11 @@ import * as path from 'path'
 import ts from 'typescript'
 import { fileURLToPath } from 'url'
 import { scanMain, type SourceMap } from './ipc-contract-pure'
+import { serverWindowShellId } from './server-window-pure'
 import {
   GUARDED_CHANNELS,
   REFUSED_MESSAGE,
+  SERVER_HOST_ARG,
   approvalAnswerAllowed,
   guardRegistrar,
   isSafeExternalUrl,
@@ -14,6 +16,7 @@ import {
   pendingFor,
   permissionGranted,
   senderMayUse,
+  serverWindowMayCall,
   type IpcRegistrar,
   type WindowKind
 } from './window-trust-pure'
@@ -90,6 +93,87 @@ describe('guardRegistrar', () => {
     expect(real).not.toHaveBeenCalled()
     ipc.listeners.get('ssh:secret-response')!({ sender: MAIN }, 'pw')
     expect(real).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a server window', () => {
+    const WEB01 = { id: 'window on web01' }
+    const kinds = (sender: unknown): WindowKind => (sender === MAIN ? 'main' : sender === WEB01 ? 'server' : 'other')
+    const hostOf = (sender: unknown): string | null => (sender === WEB01 ? 'web01' : null)
+
+    it('reaches its own server and no other, on every channel that names one', () => {
+      for (const [channel, at] of SERVER_HOST_ARG) {
+        const ipc = fakeIpc()
+        guardRegistrar(ipc, kinds, hostOf)
+        const real = vi.fn(() => 'done')
+        ipc.handle(channel, real)
+        const h = ipc.handlers.get(channel)!
+        const args = (host: unknown): unknown[] => {
+          const a: unknown[] = ['a', 'b', 'c']
+          a[at] = host
+          return a
+        }
+        expect(() => h({ sender: WEB01 }, ...args('db02')), channel).toThrow(REFUSED_MESSAGE)
+        // A local source (the containers of this computer) is not its server either.
+        expect(() => h({ sender: WEB01 }, ...args(null)), channel).toThrow(REFUSED_MESSAGE)
+        expect(() => h({ sender: WEB01 }, ...args(undefined)), channel).toThrow(REFUSED_MESSAGE)
+        expect(real, channel).not.toHaveBeenCalled()
+        expect(h({ sender: WEB01 }, ...args('web01')), channel).toBe('done')
+        // The main window names any server, as before.
+        expect(h({ sender: MAIN }, ...args('db02')), channel).toBe('done')
+      }
+    })
+
+    it('writes to a shell through a send, and nothing else guarded', () => {
+      const ipc = fakeIpc()
+      guardRegistrar(ipc, kinds, hostOf)
+      const real = vi.fn()
+      ipc.on('remote-shell:write', real)
+      ipc.listeners.get('remote-shell:write')!({ sender: WEB01 }, 'shell', 'ls')
+      expect(real).toHaveBeenCalledTimes(1)
+      ipc.listeners.get('remote-shell:write')!({ sender: PET }, 'shell', 'ls')
+      expect(real).toHaveBeenCalledTimes(1)
+    })
+
+    it('is refused what approves, stores a secret, opens a window or starts an intervention', () => {
+      const mainOnly = [
+        'agent:approval-response',
+        'ops:pending',
+        'ops:terminal-session',
+        'ops:secret-response',
+        'ops:operator-response',
+        'ssh:secret-response',
+        'ssh:save',
+        'ssh:delete',
+        'ssh:credential-save',
+        'ssh:keys-generate',
+        'ssh:trust-forget',
+        'vpn:up',
+        'remote-shell:send-secret',
+        'remote-shell:elevate',
+        'sftp:disconnect',
+        'server-window:open',
+        'fs:read-text',
+        'fs:write-file',
+        'profile:export'
+      ]
+      for (const channel of mainOnly) expect(senderMayUse(channel, 'server'), channel).toBe(false)
+    })
+
+    it('a window bound to no server passes none of the channels that name one', () => {
+      for (const channel of SERVER_HOST_ARG.keys()) {
+        expect(serverWindowMayCall(channel, null, ['web01', 'web01']), channel).toBe(false)
+        expect(serverWindowMayCall(channel, '', ['', '']), channel).toBe(false)
+      }
+      expect(serverWindowMayCall('clipboard:read', null, [])).toBe(true)
+    })
+
+    it('opens a shell under an id no shell of the main window carries', () => {
+      const id = serverWindowShellId('web01')
+      expect(id).toMatch(/^[A-Za-z0-9_-]+$/)
+      expect(id.startsWith('remoteterm_')).toBe(false)
+      expect(id.startsWith('wslterm_')).toBe(false)
+      expect(serverWindowShellId('db02')).not.toBe(id)
+    })
   })
 
   it('registers any other channel untouched', () => {
@@ -242,6 +326,21 @@ function reachable(entry: string, files: SourceMap): string[] {
   return [...seen]
 }
 
+/** Main-only channels the shared session view reaches, whose controls a server window leaves out. */
+const SERVER_WINDOW_LEFT_OUT: readonly string[] = [
+  // The files of this computer: the view's WSL side, and a server window is SSH only.
+  'fs:read-dir',
+  'fs:read-text',
+  'fs:write-file',
+  'fs:mkdir',
+  'fs:rename',
+  'fs:delete',
+  // Bringing a VPN up, sending a saved password and elevating: buttons of the main window.
+  'vpn:up',
+  'remote-shell:send-secret',
+  'remote-shell:elevate'
+]
+
 describe('guarded channels against the source', () => {
   // Both read and parse the whole source tree: seconds alone, more with the suite running
   // beside them, so they get more room than the default five seconds.
@@ -277,5 +376,29 @@ describe('guarded channels against the source', () => {
       }
     }
     expect([...new Set(bad)], 'a small window calls a channel served to the main window only').toEqual([])
+  }, SCAN_TIMEOUT_MS)
+
+  it("a server's window reaches only what it may use, besides the controls it leaves out", () => {
+    const members = preloadMemberChannels()
+    const renderer = readTree('src/renderer/src')
+    const entry = 'src/renderer/src/server-window/main.tsx'
+    expect(entry in renderer, `${entry} is gone: update this test`).toBe(true)
+    // The session view is shared with the main window, so its code reaches these; in a
+    // server's window their controls are not rendered (RemoteSessionView's `windowed`), and
+    // main refuses the calls whatever the page does.
+    const leftOut = new Set(SERVER_WINDOW_LEFT_OUT)
+    const bad: string[] = []
+    const used = new Set<string>()
+    for (const file of reachable(entry, renderer)) {
+      for (const m of renderer[file].matchAll(/\.\s*([A-Za-z_]\w*)/g)) {
+        for (const channel of members.get(m[1]) ?? []) {
+          if (senderMayUse(channel, 'server')) continue
+          if (leftOut.has(channel)) used.add(channel)
+          else bad.push(`${file}: ${m[1]} (${channel})`)
+        }
+      }
+    }
+    expect([...new Set(bad)], "the server window's code calls a channel it is refused").toEqual([])
+    expect([...leftOut].filter((c) => !used.has(c)), 'listed as left out but no longer reached').toEqual([])
   }, SCAN_TIMEOUT_MS)
 })

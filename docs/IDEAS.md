@@ -37,8 +37,9 @@ Decided on 2026-12-16, after comparing five layouts.
 - History is the only separate tab.
 
 Where it lives: a reading needs the session's SSH connection, so the sheet is the Status tab
-of a server's session, in the side pane, and takes the one-column shape. The wide shape with
-the summary on the left comes with the server window (phase 2).
+of a server's session, in the side pane, and takes the one-column shape, in the main window
+and in the server window alike. The wide shape with the summary on the left, for the main
+window, is not built and not yet given a phase.
 
 Not in the first cut: CPU and network as figures. Both need two samples a second apart, so
 they come with the slower reading of phase 3. Until then the four figures are load (with
@@ -51,13 +52,25 @@ Each phase is one pull request, visible only with Alpha on.
 | # | Phase | What it gives | Status |
 |---|-------|---------------|--------|
 | 1 | Sheet with the quick reading | The page itself: summary, the four numbers, and the sections fed by the reading the Status pane already takes (resources with warning limits, services, access). Sections open and close and the choice is remembered. | Done (#277) |
-| 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Not started |
+| 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Done |
 | 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Not started |
 | 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Not started |
 | 5 | Stored readings and warnings | Readings kept on the PC, warnings by fixed rules, partition trends. | Undecided, not recommended |
 
 Why phase 5 is not recommended: a warning that only fires while the app is open gives a
 false sense of being watched, and tools with an agent on the server already do this well.
+
+What phase 2 does and does not do:
+
+- The button is in the header of a server's session. The tab closes and the window opens.
+- A shell cannot move between windows, so the window starts a shell of its own on the same
+  connection; what was on screen in the tab is not carried over.
+- The window is held to its server in the main process: it is refused any other server's
+  files, shell, containers or readings.
+- Left to the main window: tunnels, bringing a VPN up, sending a saved password, elevating,
+  a container's own shell or logs tab, and every prompt (passwords, approvals).
+- One window per server. Closing it ends its shell, and the connection goes with it unless a
+  tab in the main window still uses that server.
 
 ### Out of scope without an agent on the server
 
@@ -86,11 +99,9 @@ never shows an invented percentage.
 | Phase 5 | Build it, or drop it | Open |
 | Application versions | A command the user sets per server, or leave them out | Open |
 | Availability from an existing monitoring source | Later, or never | Open |
-| Main window while a server is in its own window | Hide the server there and bring it back on close, as chats do | Open |
+| Main window while a server is in its own window | Hide the server there and bring it back on close, as chats do | Taken by default on 2026-12-16: the tab closes when the window opens and does not come back when it closes, because the shell cannot follow. To confirm with use. |
 
 ### To check before starting
 
-- Which server channels are limited to the main window today, and what the server window
-  needs opened. This sets the real cost of phase 2.
 - How many days of `sysstat` the servers actually keep. About 28 is the usual default; it
   was not confirmed on any server.
