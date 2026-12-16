@@ -86,6 +86,7 @@ function saveRunLog(targetId: string, log: RunLogEntry[]): void {
 // across runs. Read once per session mount; a drag in one session does not move the others.
 const PANE_WIDTH_KEY = 'argos.remoteSession.paneWidth'
 const PANE_COLLAPSED_KEY = 'argos.remoteSession.paneCollapsed'
+const SHEET_WIDE_KEY = 'argos.remoteSession.sheetWide'
 const PANE_DEFAULT = 440
 const PANE_MIN = 380
 /** The terminal keeps at least this much of the body when the pane is dragged wide. */
@@ -130,6 +131,14 @@ function loadPanel(isSsh: boolean): SessionPanel {
 function loadPaneCollapsed(): boolean {
   try {
     return localStorage.getItem(PANE_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function loadSheetWide(): boolean {
+  try {
+    return localStorage.getItem(SHEET_WIDE_KEY) === '1'
   } catch {
     return false
   }
@@ -205,6 +214,13 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   const historyLoadedRef = useRef(false)
   const [paneWidth, setPaneWidth] = useState(loadPaneWidth)
   const [collapsed, setCollapsed] = useState(loadPaneCollapsed)
+  const [wideChoice, setWideChoice] = useState(loadSheetWide)
+  const toggleWide = () => {
+    setWideChoice((v) => {
+      savePane(SHEET_WIDE_KEY, v ? '0' : '1')
+      return !v
+    })
+  }
   const bodyRef = useRef<HTMLDivElement>(null)
   const paneWidthRef = useRef(paneWidth)
   paneWidthRef.current = paneWidth
@@ -441,6 +457,12 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
     />
   )
 
+  // The server sheet over the whole body (experimental), in the main window, once the session
+  // is connected. One that is still connecting or that failed shows as usual: what it asks and
+  // its error with the retry live in the pane and the shell.
+  const canWide = labs && isSsh && !windowed
+  const sheetWide = canWide && wideChoice && status === 'connected'
+
   return (
     <div className="view remote-session-view">
       <div className="remote-session-header">
@@ -487,6 +509,21 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
             </svg>
           </button>
         )}
+        {canWide && (
+          <button
+            type="button"
+            className={`remote-session-pane-toggle${sheetWide ? ' on' : ''}`}
+            onClick={toggleWide}
+            title={wideChoice ? t('remote.session.sheetNarrow') : t('remote.session.sheetWide')}
+            aria-label={t('remote.session.sheetWide')}
+            aria-pressed={wideChoice}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M7 9h4M7 13h4M14 9h3M14 13h3M14 16h3" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           className={`remote-session-pane-toggle${collapsed ? '' : ' on'}`}
@@ -502,10 +539,17 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
         </button>
       </div>
 
-      <div className="remote-session-body" ref={bodyRef}>
+      <div className={`remote-session-body${sheetWide ? ' sheet-wide' : ''}`} ref={bodyRef}>
+        {/* Over the pane and the shell, which stay laid out underneath (hidden and inert, not
+            removed): the shell keeps its size and goes on running. */}
+        {sheetWide && isSsh && (
+          <div className="remote-session-sheet">
+            <ServerSheet host={target.host} ready={status === 'connected'} wide />
+          </div>
+        )}
         {/* Folded away by hiding, not unmounting: the listing, the containers and the
             folder the shell is on all survive a hide and show. */}
-        <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }}>
+        <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }} inert={sheetWide}>
           {paneTabs}
           {/* The connection's failure lives in the pane it is about. The terminal rides the
               same SSH connection as the file browser (sftp.ts getRemoteClient), so when this
@@ -544,7 +588,8 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
             />
           ) : panel === 'status' && isSsh ? (
             labs ? (
-              <ServerSheet host={target.host} ready={status === 'connected'} />
+              // Wide, the sheet is over the body: not a second one reading underneath.
+              sheetWide ? null : <ServerSheet host={target.host} ready={status === 'connected'} />
             ) : (
               <StatusPanel hostId={target.host.id} ready={status === 'connected'} />
             )
@@ -631,7 +676,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
 
         {/* No close button on the terminal: the session's tab is what closes it, and a
             "close" that only went back to the targets list read as if it had. */}
-        <div className="remote-session-right">
+        <div className="remote-session-right" inert={sheetWide}>
           {isSsh ? (
             <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} active={active} closable={false} onCwdChange={followShell} secrets={windowed ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
           ) : (

@@ -101,3 +101,15 @@ release, so the first thing to learn is whether the charts appear at all.
 - [ ] Switch to another server, and close and reopen the tab. Expected: back on "Now" each time.
 - [ ] In the server's own window. Expected: the same view, reading that server.
 - [ ] With the experiments switch off. Expected: no switch, no Activity.
+
+## 10. Server sheet at full width (experimental)
+
+- [ ] In a connected server's session, press the new button in the header (between "open in a window" and the side panel one). Expected: the sheet takes the whole body, with the server's summary on the left and the sections in two or three columns.
+- [ ] Type something in the shell, go wide, come back. Expected: the shell is as you left it, at the same size, and what ran meanwhile is there.
+- [ ] Wide, press Tab through the page. Expected: focus never lands on something you cannot see (the file list, the shell).
+- [ ] Wide, switch to Activity. Expected: the summary stays; the charts go two a row.
+- [ ] Make the window narrow. Expected: the summary moves above the sections; nothing scrolls sideways.
+- [ ] Open another server's session, and restart Argos. Expected: the shape is the one you left, for every server.
+- [ ] Wide, on a server that fails to connect. Expected: the usual session with its error and Retry, not an empty sheet.
+- [ ] In a server's own window. Expected: no such button; one column.
+- [ ] With the experiments switch off, having left it wide. Expected: the usual session; no button.

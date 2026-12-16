@@ -14,6 +14,8 @@ interface Props {
   hostId: string
   /** False until the session is connected: the reading needs the connection. */
   ready: boolean
+  /** The sheet is in its wide shape: charts two a row, lists side by side. */
+  wide?: boolean
   /** The switch between the sheet and this view, drawn in the bar. */
   switcher: ReactNode
   /** A reading to show without asking the bridge, for captures. */
@@ -32,7 +34,7 @@ interface Line {
  * and when asked again, and nothing of it is kept; so it is never the view a sheet opens on.
  * A series the server does not have is said to be missing, never drawn flat.
  */
-export default function ServerActivity({ hostId, ready, switcher, fixture }: Props) {
+export default function ServerActivity({ hostId, ready, wide = false, switcher, fixture }: Props) {
   const t = useT()
   const { locale } = useLanguage()
   const [result, setResult] = useState<ServerActivityResult | null>(null)
@@ -223,11 +225,13 @@ export default function ServerActivity({ hostId, ready, switcher, fixture }: Pro
               {t('remote.activity.source')}
               {a.daysKept !== null ? ` ${plural(t, 'remote.activity.daysKept', a.daysKept)}` : ''}
             </p>
+            <div className="sva-charts">
             {chart('cpu', t('remote.sheet.cpu'), [{ key: 'cpu', name: t('remote.sheet.cpu'), points: s.cpu ?? [] }], percent, 100)}
             {chart('mem', t('remote.status.memory'), [{ key: 'mem', name: t('remote.status.memory'), points: s.memory ?? [] }], percent, 100)}
             {chart('load', t('remote.status.load'), [{ key: 'load', name: t('remote.status.load'), points: s.load ?? [] }], (n) => n.toFixed(2))}
             {chart('net', t('remote.sheet.network'), two('net', t('remote.activity.received'), s.netRx, t('remote.activity.sent'), s.netTx), formatRate)}
             {chart('disk', t('remote.activity.disk'), two('disk', t('remote.activity.read'), s.diskRead, t('remote.activity.written'), s.diskWrite), (n) => `${formatBytes(n)}/s`)}
+            </div>
           </>
         ) : (
           <div className="sva-none">
@@ -235,6 +239,7 @@ export default function ServerActivity({ hostId, ready, switcher, fixture }: Pro
             <span>{t(a.sysstat === 'unread' ? 'remote.activity.sysstatUnreadWhy' : 'remote.activity.sysstatWhy')}</span>
           </div>
         )}
+        <div className="sva-lists">
         {list(
           t('remote.activity.boots'),
           a.boots ? plural(t, 'remote.activity.bootsSummary', a.boots.filter((b) => b.kind === 'boot').length) : '',
@@ -284,6 +289,7 @@ export default function ServerActivity({ hostId, ready, switcher, fixture }: Pro
           t('remote.activity.packagesNone'),
           a.packages?.manager === 'rpm' ? t('remote.activity.packagesRpm') : undefined
         )}
+        </div>
         <p className="svs-foot">{t('remote.activity.notKept')}</p>
       </>
     )
@@ -299,7 +305,7 @@ export default function ServerActivity({ hostId, ready, switcher, fixture }: Pro
           <FbIcon.refresh />
         </button>
       </div>
-      <div className="containers-panel server-sheet server-activity">
+      <div className={`containers-panel server-sheet server-activity${wide ? ' wide' : ''}`}>
         {!ready && !shown && <p className="containers-note">{t('remote.containers.notConnected')}</p>}
         {(ready || fixture) && loading && !shown && <p className="containers-note">{t('remote.activity.loading')}</p>}
         {shown && !shown.ok && (

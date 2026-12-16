@@ -31,12 +31,18 @@ import type { ServerActivityResult } from '../types'
 import './ServerSheet.css'
 
 /** What the sheet shows of the saved server without reading anything. */
-export type SheetHost = Pick<SshHostPublic, 'id' | 'name' | 'host' | 'port' | 'username' | 'authType' | 'jumpHostName' | 'vpnName'>
+export type SheetHost = Pick<SshHostPublic, 'id' | 'name' | 'host' | 'port' | 'username' | 'authType' | 'jumpHostName' | 'vpnName'> & Partial<Pick<SshHostPublic, 'production'>>
 
 interface Props {
   host: SheetHost
   /** The reading can run: the server's SSH connection is up. */
   ready: boolean
+  /**
+   * The wide shape, for the whole body of a session: a summary of the server stays on the
+   * left (who it is, how it is reached, the figures and the warnings) and the sections flow
+   * in columns beside it. The same sheet and the same readings as the one-column shape.
+   */
+  wide?: boolean
   /** Renders from this and never calls IPC, so the sheet can be looked at without a server. */
   fixture?: { result: RemoteStatusResult; readAt: number; specs?: ServerSpecsResult; activity?: ServerActivityResult }
 }
@@ -112,7 +118,7 @@ function Tile({ label, mono, value, sub, tone, meter }: { label: string; mono?: 
  * the last two days (ServerActivity.tsx). It reads the server when it opens, so the sheet
  * always opens on "Now" and the choice is not remembered.
  */
-export default function ServerSheet({ host, ready, fixture }: Props) {
+export default function ServerSheet({ host, ready, wide = false, fixture }: Props) {
   const t = useT()
   const { locale } = useLanguage()
   const [result, setResult] = useState<RemoteStatusResult | null>(null)
@@ -576,11 +582,58 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
     </span>
   )
 
+  // The figures and this reading's warnings: on top of the column, or in the wide summary.
+  const figures = status && (
+    <>
+      {tiles(status)}
+      {warnings.length > 0 && (
+        <ul className="svs-warnings" aria-label={t('remote.sheet.warnings')}>
+          {warnings.map((w, i) => (
+            <li key={i} className={`svs-warning ${w.tone}`}>
+              <WarnIcon />
+              <span>{warningText(w)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+
+  // Wide: the summary beside whichever view is showing.
+  const frame = (main: ReactNode) =>
+    wide ? (
+      <div className="svs-wide">
+        <aside className="svs-aside" aria-label={t('remote.sheet.summary')}>
+          <div className="svs-aside-head">
+            <span className="svs-aside-name" title={host.name}>
+              {host.name}
+            </span>
+            {host.production && (
+              <span className="prod-pill" title={t('remote.prod.title')}>
+                {t('remote.prod.pill')}
+              </span>
+            )}
+          </div>
+          <div className={`svs-aside-state${ready ? ' on' : ''}`}>
+            <span className={`st-dot ${ready ? 'ok' : 'mute'}`} aria-hidden="true" />
+            {t(ready ? 'remote.sheet.connected' : 'remote.containers.notConnected')}
+          </div>
+          <section className="svs-section">{access}</section>
+          {figures}
+        </aside>
+        <div className="svs-wide-main">{main}</div>
+      </div>
+    ) : (
+      main
+    )
+
   if (view === 'activity') {
-    return <ServerActivity hostId={hostId} ready={ready} switcher={switcher} fixture={fixture?.activity ? { result: fixture.activity } : undefined} />
+    return frame(
+      <ServerActivity hostId={hostId} ready={ready} wide={wide} switcher={switcher} fixture={fixture?.activity ? { result: fixture.activity } : undefined} />
+    )
   }
 
-  return (
+  return frame(
     <>
       <div className="remote-session-pane-bar">
         {switcher}
@@ -590,7 +643,8 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
           <FbIcon.refresh />
         </button>
       </div>
-      <div className="containers-panel server-sheet">
+      <div className={`containers-panel server-sheet${wide ? ' wide' : ''}`}>
+        <div className="svs-cols">
         {!ready && !shown && <p className="containers-note">{t('remote.containers.notConnected')}</p>}
         {(ready || fixture) && loading && !shown && <p className="containers-note">{t('remote.status.loading')}</p>}
         {shown && !shown.ok && (
@@ -601,17 +655,7 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
         {status && (
           <>
             {!status.complete && <p className="containers-note st-partial">{t('remote.status.partial')}</p>}
-            {tiles(status)}
-            {warnings.length > 0 && (
-              <ul className="svs-warnings" aria-label={t('remote.sheet.warnings')}>
-                {warnings.map((w, i) => (
-                  <li key={i} className={`svs-warning ${w.tone}`}>
-                    <WarnIcon />
-                    <span>{warningText(w)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {!wide && figures}
             {section(
               'resources',
               t('remote.sheet.resources'),
@@ -654,8 +698,9 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
           (sp) => (sp.packages ? t('remote.sheet.softwareSummary', { count: sp.packages.count, manager: sp.packages.manager }) : null),
           software
         )}
-        {section('access', t('remote.sheet.access'), accessSummary, '', access)}
+        {!wide && section('access', t('remote.sheet.access'), accessSummary, '', access)}
         <p className="svs-foot">{t('remote.sheet.remembered')}</p>
+        </div>
       </div>
     </>
   )
