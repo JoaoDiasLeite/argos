@@ -168,7 +168,8 @@ Argos is a tool that is open all day, so motion is the exception. The first part
 section describes what the renderer does today, read from the code on 2026-12-16; the
 second is what is worth adding; the third is what was looked at and is not recommended.
 The second and third parts are proposals: none is built, and only what says so has been
-decided with the owner.
+decided with the owner. The motion tokens and the confirmation pattern were on the
+second list and were built the same day (#275).
 
 ### What the renderer does today
 
@@ -180,10 +181,18 @@ decided with the owner.
   column sliding in (160 ms, §9), an activity row arriving (`ac-slot`, 160–220 ms), the
   row a search result led to (`srow-flash`), a freshly saved review (`review-flash`), a
   state that waits for them (the halo on a session dot, nav badge or pending run).
-- **Transitions are short and plain**: 120–150 ms for hover and state colour, 160–220 ms
-  for something that moves, `ease` or `ease-out`, no spring or overshoot. Looping state
-  indicators (halos, pulses, the spinner) and fading flashes are longer by nature and
-  are not transitions.
+- **Transitions are short and plain, and take their duration from a token**:
+  `--motion-fast` (120 ms) for hover and state colour, `--motion-base` (160 ms) for a
+  control or panel changing state, `--motion-slow` (220 ms) for something that travels
+  or resizes. `ease` or `ease-out`, no spring or overshoot. Never write a duration as a
+  literal in a transition. Looping state indicators (halos, pulses, the spinner),
+  fading flashes, level meters and progress fills keep their own figures and are not
+  transitions.
+- **One confirmation for "copied" and "saved".** The control shows a check that fades
+  in beside the word for 1.5 s, then goes back: `useConfirmed` holds the state and
+  `Confirmed` draws it (`.confirmed` in `shared.css`). No blur, no colour pulse; the
+  check is the confirmation. Every copy button and both settings sheets use it; a new
+  one must too.
 - **`prefers-reduced-motion` is honoured** by every stylesheet that animates, and the
   reduced version still shows the state (an outline in place of a flash). The only
   animations without a reduced version are the two spinners (`spin` in `global.css`,
@@ -201,37 +210,29 @@ decided with the owner.
 
 Ordered by value. Each is small and fits the behaviour above.
 
-1. **Motion tokens.** Durations are literals today (0.12s, 0.15s, 160ms, 220ms). Add
-   `--motion-fast: 120ms`, `--motion-base: 160ms`, `--motion-slow: 220ms` and
-   `--ease-out` to `global.css` and use them, so the scale is enforced by name.
-2. **One confirmation pattern for "copied" and "saved".** Six places swap a label or an
-   icon in an instant, each with its own timer (code block, diff, tunnel address, ask
-   card, week summary in the companion, hooks sheet). Make it one hook and one class:
-   the icon crossfades to a check (opacity and a 0.9 → 1 scale, `--motion-fast`), holds
-   1.5 s, and goes back. No blur, no colour pulse; the check is the confirmation.
-3. **Hit targets.** §10 gives icon-only buttons 28 px, but several pressed things are
+1. **Hit targets.** §10 gives icon-only buttons 28 px, but several pressed things are
    smaller: the close on a server tab and on a pending run, chip removers, the row
    buttons in the SFTP browser, the version bar's buttons (26 px). Keep the glyph and
    grow the pressable area to 28 px with padding or a pseudo-element. Each needs a look
    in the running app first; some sit in rows too tight for it.
-4. **Answer within 400 ms.** A click should change something on screen at once. When the
+2. **Answer within 400 ms.** A click should change something on screen at once. When the
    result comes from the main process or a server, update the renderer state first and
    reconcile after (renaming a session already does); when that is not possible, the
    control itself shows it is busy (disabled, with the `.spin` icon). Today this is done
    case by case; the Status pane, containers and SFTP are the places to check.
-5. **Menus that mind the edge.** A menu near the bottom of the window should open
+3. **Menus that mind the edge.** A menu near the bottom of the window should open
    upwards, still anchored to the corner of its trigger. Placement only: it stays
    instant.
-6. **A cap on menu length.** About seven items, grouped, the destructive one last (§10
+4. **A cap on menu length.** About seven items, grouped, the destructive one last (§10
    already caps row buttons at three). A longer list becomes a select with search or
    moves to the palette. The current menus were not counted one by one.
-7. **The sliding segment.** In a framed segmented control the `--bg-2` fill may slide to
+5. **The sliding segment.** In a framed segmented control the `--bg-2` fill may slide to
    the chosen segment over `--motion-base`. Only there; plain tabs (`.seg-tabs`) switch
    content and stay instant.
-8. **Placeholders that keep the layout.** A list that loads from a server should hold
+6. **Placeholders that keep the layout.** A list that loads from a server should hold
    its rows' height while it loads, as still `--bg-2` bars, so nothing jumps when the
    data lands. No shimmer. There are no placeholders of any kind today.
-9. **Button that becomes its progress.** For the few long actions with a known length
+7. **Button that becomes its progress.** For the few long actions with a known length
    (voice model download, CLI install, profile export), the button that started it shows
    the progress in place and returns to its label, instead of a bar appearing elsewhere.
 
