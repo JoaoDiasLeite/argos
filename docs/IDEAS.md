@@ -120,8 +120,10 @@ What phase 6 does and does not do:
   closing. Access is not a section here, since the summary holds it. Activity keeps the
   summary and puts its charts two a row.
 - One component with two shapes, so a section added later appears in both.
-- The shape is remembered for the main window, not per server. A session that failed to
-  connect shows as usual, with its error and its retry.
+- The shape is remembered for the main window, not per server. It applies once the
+  session is connected: one that is still connecting or that failed shows as usual, with
+  what it asks, its error and its retry. Switching shape takes the quick reading again and
+  goes back to "Now".
 - In a narrow window the summary goes above the sections.
 - Not in it: a sheet for a server that is not connected, a page comparing every server,
   opening it from the server list, and the server window, which keeps its one column.

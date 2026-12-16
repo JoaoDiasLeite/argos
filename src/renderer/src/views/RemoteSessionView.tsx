@@ -457,10 +457,11 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
     />
   )
 
-  // The server sheet over the whole body (experimental), in the main window. A session that
-  // failed to connect shows as usual: its error and its retry live in the side pane.
+  // The server sheet over the whole body (experimental), in the main window, once the session
+  // is connected. One that is still connecting or that failed shows as usual: what it asks and
+  // its error with the retry live in the pane and the shell.
   const canWide = labs && isSsh && !windowed
-  const sheetWide = canWide && wideChoice && status !== 'error'
+  const sheetWide = canWide && wideChoice && status === 'connected'
 
   return (
     <div className="view remote-session-view">
@@ -539,8 +540,8 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
       </div>
 
       <div className={`remote-session-body${sheetWide ? ' sheet-wide' : ''}`} ref={bodyRef}>
-        {/* Over the pane and the shell, which stay laid out underneath (hidden, not removed):
-            the shell keeps its size and goes on running. */}
+        {/* Over the pane and the shell, which stay laid out underneath (hidden and inert, not
+            removed): the shell keeps its size and goes on running. */}
         {sheetWide && isSsh && (
           <div className="remote-session-sheet">
             <ServerSheet host={target.host} ready={status === 'connected'} wide />
@@ -548,7 +549,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
         )}
         {/* Folded away by hiding, not unmounting: the listing, the containers and the
             folder the shell is on all survive a hide and show. */}
-        <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }}>
+        <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }} inert={sheetWide}>
           {paneTabs}
           {/* The connection's failure lives in the pane it is about. The terminal rides the
               same SSH connection as the file browser (sftp.ts getRemoteClient), so when this
@@ -675,7 +676,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
 
         {/* No close button on the terminal: the session's tab is what closes it, and a
             "close" that only went back to the targets list read as if it had. */}
-        <div className="remote-session-right">
+        <div className="remote-session-right" inert={sheetWide}>
           {isSsh ? (
             <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} active={active} closable={false} onCwdChange={followShell} secrets={windowed ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
           ) : (
