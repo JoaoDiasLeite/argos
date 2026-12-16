@@ -84,3 +84,20 @@ The slow reading. Never run against a real server before this release.
 - [ ] On a server with many packages and a slow package database. Expected: the reading ends within 45 seconds, or says it timed out and keeps the earlier one on screen.
 - [ ] Quit Argos and open it again. Expected: no reading is kept.
 - [ ] With the experiments switch off. Expected: the Status pane as before; no specifications.
+
+## 9. Server sheet: Activity (experimental)
+
+What the server recorded of the last two days. Never run against a real server before this
+release, so the first thing to learn is whether the charts appear at all.
+
+- [ ] Open a server's Sheet. Expected: it opens on "Now"; nothing of Activity is read.
+- [ ] Press "Activity" on a server with sysstat. Expected: within a few seconds, charts of CPU, memory, load, network and disk covering today and yesterday, and a line saying how many days the server holds. Note that number: it was never confirmed on a real server.
+- [ ] Compare a chart with `sar` on the server for the same hours. Expected: the same values at the same local times.
+- [ ] Move the pointer over a chart. Expected: a line at the same moment in every chart, with each value and the time; over a hole (the server was off) a dash instead of a value.
+- [ ] On a server that restarted in the last two days. Expected: the lines break over the time it was off; the restart is in Boots with the right local time.
+- [ ] Compare Boots, Services since the boot and Package changes with what you know of the server. Expected: they match; a failed service shows as failed.
+- [ ] On a server without sysstat, and on a Debian or Ubuntu one where it is installed but switched off. Expected: a note saying there are no figures over time, and the lists below still read.
+- [ ] On an old server (CentOS 7). Expected: charts as on a recent one; memory is not stuck near 100%.
+- [ ] Switch to another server, and close and reopen the tab. Expected: back on "Now" each time.
+- [ ] In the server's own window. Expected: the same view, reading that server.
+- [ ] With the experiments switch off. Expected: no switch, no Activity.

@@ -26,6 +26,8 @@ import { plural } from '../../../shared/i18n'
 import { FbIcon } from './SftpBrowser'
 import './ContainersPanel.css'
 import './StatusPanel.css'
+import ServerActivity from './ServerActivity'
+import type { ServerActivityResult } from '../types'
 import './ServerSheet.css'
 
 /** What the sheet shows of the saved server without reading anything. */
@@ -36,7 +38,7 @@ interface Props {
   /** The reading can run: the server's SSH connection is up. */
   ready: boolean
   /** Renders from this and never calls IPC, so the sheet can be looked at without a server. */
-  fixture?: { result: RemoteStatusResult; readAt: number; specs?: ServerSpecsResult }
+  fixture?: { result: RemoteStatusResult; readAt: number; specs?: ServerSpecsResult; activity?: ServerActivityResult }
 }
 
 const SERVICE_TONE: Record<StatusServiceState, string> = {
@@ -105,6 +107,10 @@ function Tile({ label, mono, value, sub, tone, meter }: { label: string; mono?: 
  * open from one server to the next. Main keeps the last one of each server with its time, and
  * the sheet shows it under that time. Its CPU and network sample goes on top only when it was
  * taken close to the quick reading; otherwise the load and the uptime stay there.
+ *
+ * Activity is the other view, behind the switch in the bar: what the server recorded over
+ * the last two days (ServerActivity.tsx). It reads the server when it opens, so the sheet
+ * always opens on "Now" and the choice is not remembered.
  */
 export default function ServerSheet({ host, ready, fixture }: Props) {
   const t = useT()
@@ -116,6 +122,7 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
   const [specsResult, setSpecsResult] = useState<ServerSpecsResult | null>(null)
   const [specsLoading, setSpecsLoading] = useState(false)
   const [query, setQuery] = useState('')
+  const [view, setView] = useState<'now' | 'activity'>(fixture?.activity ? 'activity' : 'now')
   const reqRef = useRef(0)
   const specsReqRef = useRef(0)
   const hostId = host.id
@@ -154,6 +161,8 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
     if (fixture) return
     setSpecsResult(null)
     setQuery('')
+    // Another server: back to the view that reads nothing slow.
+    setView('now')
     loadSpecs('cached')
     return () => {
       specsReqRef.current++
@@ -556,9 +565,25 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
   const warnings = status ? sheetWarnings(status) : []
   const disksCount = status?.disks?.length ?? 0
 
+  const switcher = (
+    <span className="sva-switch" role="group" aria-label={t('remote.sheet.viewLabel')}>
+      <button type="button" aria-pressed={view === 'now'} onClick={() => setView('now')}>
+        {t('remote.sheet.viewNow')}
+      </button>
+      <button type="button" aria-pressed={view === 'activity'} onClick={() => setView('activity')}>
+        {t('remote.sheet.viewActivity')}
+      </button>
+    </span>
+  )
+
+  if (view === 'activity') {
+    return <ServerActivity hostId={hostId} ready={ready} switcher={switcher} fixture={fixture?.activity ? { result: fixture.activity } : undefined} />
+  }
+
   return (
     <>
       <div className="remote-session-pane-bar">
+        {switcher}
         <span className="ctr-summary">{at !== null && shown ? t('remote.sheet.readAt', { time: time(at) }) : t('remote.status.barTitle')}</span>
         <span className="containers-bar-spacer" />
         <button type="button" className="fb-icon-btn" onClick={load} disabled={!canLoad} title={t('remote.sheet.readNow')} aria-label={t('remote.sheet.readNow')}>
