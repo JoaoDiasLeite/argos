@@ -431,8 +431,10 @@ select.text-input { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .slide-col { transition: none; } }
 
 /* ── Confirmed: the check and word a control shows after a copy or a save (§11). The check
-   fades in; the word does not move. See components/Confirmed.tsx. ── */
-.confirmed { display: inline-flex; align-items: center; gap: 4px; }
+   fades in; the word does not move. See components/Confirmed.tsx. Aligned to the top of
+   its line, so inside a button that is not a flex box the word stays on the baseline the
+   label had (an inline-flex box would otherwise sit on the bottom of its icon). ── */
+.confirmed { display: inline-flex; align-items: center; gap: 4px; vertical-align: top; }
 .confirmed svg { flex-shrink: 0; animation: confirmed-in var(--motion-fast) ease-out; }
 @keyframes confirmed-in {
   from { opacity: 0; transform: scale(0.9); }

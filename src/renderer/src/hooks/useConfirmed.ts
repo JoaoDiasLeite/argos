@@ -12,14 +12,19 @@ export const CONFIRM_MS = 1500
 export function useConfirmed<T = true>(ms: number = CONFIRM_MS): [T | null, (what?: T) => void] {
   const [confirmed, setConfirmed] = useState<T | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(
-    () => () => {
+  // A clipboard write can resolve after the control is gone; confirming then must not
+  // start a timer nobody clears.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
       if (timer.current) clearTimeout(timer.current)
-    },
-    []
-  )
+    }
+  }, [])
   const confirm = useCallback(
     (what?: T) => {
+      if (!mounted.current) return
       if (timer.current) clearTimeout(timer.current)
       setConfirmed(what === undefined ? (true as T) : what)
       timer.current = setTimeout(() => {

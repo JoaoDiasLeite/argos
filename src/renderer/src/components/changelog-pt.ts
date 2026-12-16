@@ -28,7 +28,7 @@ export const CHANGELOG_PT: ChangelogTranslations = {
     Interface: {
       title: 'Interface',
       items: [
-        'Copiar ou guardar é confirmado da mesma forma em todo o lado: aparece um visto ao lado de «Copiado» ou «Guardado» por um momento e o botão volta ao normal. Antes, cada sítio trocava o rótulo à sua maneira e alguns não voltavam.'
+        'Copiar ou guardar é confirmado da mesma forma em todo o lado: aparece um visto ao lado de «Copiado» ou «Guardado» por um momento e o botão volta ao normal. Antes, cada sítio trocava o rótulo à sua maneira, e um deles não voltava.'
       ]
     },
     Security: {

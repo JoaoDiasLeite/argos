@@ -46,7 +46,7 @@ const CHANGELOG: Entry[] = [
       {
         title: 'Interface',
         items: [
-          'Copying or saving is confirmed the same way everywhere: a check appears beside "Copied" or "Saved" for a moment, then the button goes back. Before, each place swapped its label on its own and some never went back.',
+          'Copying or saving is confirmed the same way everywhere: a check appears beside "Copied" or "Saved" for a moment, then the button goes back. Before, each place swapped its label on its own, and one never went back.',
         ],
       },
       {
