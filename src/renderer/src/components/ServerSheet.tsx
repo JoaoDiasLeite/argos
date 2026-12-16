@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { RemoteStatus, RemoteStatusResult, SshHostPublic, StatusService, StatusServiceState } from '../types'
+import type { RemoteStatus, RemoteStatusResult, ServerSpecs, ServerSpecsResult, SshHostPublic, StatusService, StatusServiceState } from '../types'
 import { formatKb, formatUptime, loadTone, usageTone, LOAD_WARN_PER_CPU, USAGE_WARN_PERCENT, type StatusTone } from '../lib/status-format-pure'
 import {
+  blocksTotalBytes,
+  filterPackages,
+  formatBytes,
+  formatRate,
+  sampleIsFresh,
+  totalRate,
   fullestDisk,
   otherFailedUnits,
   memoryUse,
@@ -30,7 +36,7 @@ interface Props {
   /** The reading can run: the server's SSH connection is up. */
   ready: boolean
   /** Renders from this and never calls IPC, so the sheet can be looked at without a server. */
-  fixture?: { result: RemoteStatusResult; readAt: number }
+  fixture?: { result: RemoteStatusResult; readAt: number; specs?: ServerSpecsResult }
 }
 
 const SERVICE_TONE: Record<StatusServiceState, string> = {
@@ -93,6 +99,12 @@ function Tile({ label, mono, value, sub, tone, meter }: { label: string; mono?: 
  * and on Refresh) plus what the saved server already says about how it is reached. Large
  * figures on top, then sections that open and close; which are open is remembered.
  * A figure the server could not give is said to be unavailable, never drawn as zero.
+ *
+ * The specifications (system, storage, network, listening ports, software) come from a slower
+ * reading, taken only when its button is pressed: never on opening, since the sections stay
+ * open from one server to the next. Main keeps the last one of each server with its time, and
+ * the sheet shows it under that time. Its CPU and network sample goes on top only when it was
+ * taken close to the quick reading; otherwise the load and the uptime stay there.
  */
 export default function ServerSheet({ host, ready, fixture }: Props) {
   const t = useT()
@@ -101,8 +113,38 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
   const [readAt, setReadAt] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState<SheetOpen>(readOpen)
+  const [specsResult, setSpecsResult] = useState<ServerSpecsResult | null>(null)
+  const [specsLoading, setSpecsLoading] = useState(false)
+  const [query, setQuery] = useState('')
   const reqRef = useRef(0)
+  const specsReqRef = useRef(0)
   const hostId = host.id
+
+  const loadSpecs = useCallback(
+    (mode: 'cached' | 'read'): void => {
+      const req = ++specsReqRef.current
+      if (mode === 'read') setSpecsLoading(true)
+      const done = (res: ServerSpecsResult) => {
+        if (req !== specsReqRef.current) return
+        // A failed new reading keeps the one already on screen, with its own time.
+        setSpecsResult((prev) => (res.ok || !prev?.specs ? res : { ...prev, ok: false, error: res.error }))
+        setSpecsLoading(false)
+      }
+      window.electronAPI.remoteSpecs(hostId, mode).then(done, (e: unknown) => done({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+    },
+    [hostId]
+  )
+
+  // What main kept for this server: no command runs on the server for it.
+  useEffect(() => {
+    if (fixture) return
+    setSpecsResult(null)
+    setQuery('')
+    loadSpecs('cached')
+    return () => {
+      specsReqRef.current++
+    }
+  }, [loadSpecs, fixture])
 
   const load = useCallback((): void => {
     const req = ++reqRef.current
@@ -139,8 +181,18 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
   const at = fixture?.readAt ?? readAt
   const canLoad = ready && !loading && !fixture
   const status = shown?.ok ? shown.status : undefined
+  const specsShown = fixture ? (fixture.specs ?? null) : specsResult
+  const specs: ServerSpecs | undefined = specsShown?.specs
+  const specsAt = specsShown?.readAt ?? null
+  const canReadSpecs = ready && !specsLoading && !fixture
+  const sample = specs && sampleIsFresh(specsAt, at) ? specs : undefined
   const time = (ms: number, withDate = false) =>
     new Date(ms).toLocaleString(locale, withDate ? { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' })
+  // The specifications may be from another day: then the day goes with the hour, without the year.
+  const specsTime = (ms: number) =>
+    new Date(ms).toDateString() === new Date(at ?? Date.now()).toDateString()
+      ? time(ms)
+      : new Date(ms).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
   const pct = (n: number) => `${Math.round(n)}%`
   const unavailable = t('remote.status.unavailable')
   const notRead = t('remote.sheet.notRead')
@@ -182,8 +234,18 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
     const mem = s.memory ? memoryUse(s.memory) : null
     const disk = fullestDisk(s.disks)
     const perCpu = s.load && s.load.cpus ? s.load.one / s.load.cpus : null
+    const rate = sample ? totalRate(sample.net) : null
     return (
       <div className="svs-tiles">
+        {sample && sample.cpuPercent !== null && specsAt !== null ? (
+          <Tile
+            label={t('remote.sheet.cpu')}
+            value={pct(sample.cpuPercent)}
+            tone={usageTone(sample.cpuPercent)}
+            sub={t('remote.sheet.cpuSub', { load: s.load ? s.load.one.toFixed(2) : '-', time: time(specsAt) })}
+            meter={<Meter percent={sample.cpuPercent} tone={usageTone(sample.cpuPercent)} label={t('remote.sheet.cpuUse')} />}
+          />
+        ) : (
         <Tile
           label={t('remote.status.load')}
           value={s.load ? s.load.one.toFixed(2) : '-'}
@@ -196,6 +258,7 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
                 : t('remote.sheet.loadOneMinute')
           }
         />
+        )}
         <Tile
           label={t('remote.status.memory')}
           value={mem ? pct(mem.percent) : '-'}
@@ -211,11 +274,19 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
           sub={disk ? t('remote.status.diskUsedOf', { used: formatKb(disk.usedKb), size: formatKb(disk.sizeKb) }) : notRead}
           meter={disk && <Meter percent={disk.usedPercent} tone={disk.level === 'ok' ? '' : disk.level} label={t('remote.status.diskAria', { mount: disk.mount })} />}
         />
-        <Tile
-          label={t('remote.sheet.uptime')}
-          value={s.uptimeSeconds !== null ? formatUptime(s.uptimeSeconds) : '-'}
-          sub={s.uptimeSeconds !== null && at !== null ? t('remote.sheet.upSince', { when: time(at - s.uptimeSeconds * 1000, true) }) : notRead}
-        />
+        {rate ? (
+          <Tile
+            label={t('remote.sheet.network')}
+            value={formatRate(rate.rxBps + rate.txBps)}
+            sub={t('remote.sheet.netSub', { rx: formatRate(rate.rxBps), tx: formatRate(rate.txBps) })}
+          />
+        ) : (
+          <Tile
+            label={t('remote.sheet.uptime')}
+            value={s.uptimeSeconds !== null ? formatUptime(s.uptimeSeconds) : '-'}
+            sub={s.uptimeSeconds !== null && at !== null ? t('remote.sheet.upSince', { when: time(at - s.uptimeSeconds * 1000, true) }) : notRead}
+          />
+        )}
       </div>
     )
   }
@@ -241,6 +312,8 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
             <span className="svs-row-text mute">{unavailable}</span>
           )
         )}
+        {s.uptimeSeconds !== null &&
+          row('uptime', t('remote.sheet.uptime'), <span className="svs-row-text">{formatUptime(s.uptimeSeconds)}</span>)}
         {mem && s.memory ? (
           <>
             {row(
@@ -334,6 +407,139 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
     return { text: parts.join(' · ') || unavailable, tone: failed > 0 || s.services?.some((x) => x.state === 'failed') ? 'alert' : '' }
   }
 
+  const textRow = (key: string, name: string, value: string | null, mono = false) =>
+    row(key, name, <span className={`svs-row-text right${value === null ? ' mute' : mono ? ' st-mono' : ''}`} title={value ?? undefined}>{value ?? notRead}</span>, 'wide')
+  const subhead = (text: string) => <p className="svs-subhead">{text}</p>
+
+  const system = (sp: ServerSpecs) => (
+    <div className="svs-rows">
+      {textRow('os', t('remote.sheet.os'), sp.system.os)}
+      {textRow('kernel', t('remote.sheet.kernel'), sp.system.kernel, true)}
+      {textRow('arch', t('remote.sheet.arch'), sp.system.arch, true)}
+      {textRow('name', t('remote.sheet.machineName'), sp.system.hostname, true)}
+      {textRow('virt', t('remote.sheet.virtualization'), sp.system.virtualization === 'none' ? t('remote.sheet.bareMetal') : sp.system.virtualization)}
+      {textRow('cpu', t('remote.sheet.processor'), sp.system.cpuModel === null && sp.system.cpus === null ? null : [sp.system.cpuModel, sp.system.cpus === null ? null : plural(t, 'remote.status.cpus', sp.system.cpus)].filter(Boolean).join(' · '))}
+      {textRow('use', t('remote.sheet.cpuUse'), sp.cpuPercent === null ? null : pct(sp.cpuPercent))}
+      {textRow('tz', t('remote.sheet.timezone'), sp.system.timezone)}
+    </div>
+  )
+
+  const storage = (sp: ServerSpecs) => (
+    <>
+      {subhead(t('remote.sheet.disksTitle'))}
+      <div className="svs-rows">
+        {sp.blocks === null
+          ? row('none', t('remote.sheet.disksTitle'), <span className="svs-row-text mute">{notRead}</span>, 'text')
+          : sp.blocks.map((b) =>
+              row(
+                b.name,
+                <span className="st-mono svs-mono" title={b.model ?? b.name}>{b.name}</span>,
+                <span className="svs-row-text right" title={b.model ?? undefined}>
+                  {[formatBytes(b.sizeBytes), b.rotational === null ? null : b.rotational ? t('remote.sheet.diskHdd') : t('remote.sheet.diskSsd'), b.model].filter(Boolean).join(' · ')}
+                </span>,
+                'wide'
+              )
+            )}
+      </div>
+      {subhead(t('remote.sheet.filesystemsTitle'))}
+      <div className="svs-rows">
+        {sp.mounts === null
+          ? row('none', t('remote.sheet.filesystemsTitle'), <span className="svs-row-text mute">{notRead}</span>, 'text')
+          : sp.mounts.map((m) =>
+              row(
+                `${m.filesystem}\n${m.mount}`,
+                <span className="st-mono svs-mono" title={`${m.mount}\n${m.filesystem}`}>{m.mount}</span>,
+                <span className="svs-row-text right">
+                  {m.type}
+                  {m.inodesPercent !== null ? ` · ${t('remote.sheet.inodes', { percent: pct(m.inodesPercent) })}` : ''}
+                </span>,
+                'wide'
+              )
+            )}
+      </div>
+    </>
+  )
+
+  const network = (sp: ServerSpecs) => (
+    <div className="svs-rows">
+      {sp.addresses === null
+        ? row('addr', t('remote.sheet.addresses'), <span className="svs-row-text mute">{notRead}</span>, 'text')
+        : sp.addresses.map((a) =>
+            row(`${a.iface} ${a.address}`, <span className="st-mono svs-mono">{a.iface}</span>, <span className="svs-row-text st-mono right" title={a.address}>{a.address}</span>, 'wide')
+          )}
+      {textRow('route', t('remote.sheet.defaultRoute'), sp.gateway, true)}
+      {textRow('dns', t('remote.sheet.nameServers'), sp.dns ? sp.dns.join(', ') : null, true)}
+      {sp.net === null
+        ? textRow('traffic', t('remote.sheet.traffic'), null)
+        : sp.net.map((r) =>
+            row(
+              `rate ${r.iface}`,
+              <span className="svs-row-svc">
+                <span>{t('remote.sheet.traffic')}</span>
+                <span className="st-mono svs-mono">{r.iface}</span>
+              </span>,
+              <span className="svs-row-text right">{t('remote.sheet.netSub', { rx: formatRate(r.rxBps), tx: formatRate(r.txBps) })}</span>,
+              'wide'
+            )
+          )}
+    </div>
+  )
+
+  const ports = (sp: ServerSpecs) => (
+    <>
+      <div className="svs-rows">
+        {sp.ports === null
+          ? row('none', t('remote.sheet.ports'), <span className="svs-row-text mute">{notRead}</span>, 'text')
+          : sp.ports.length === 0
+            ? row('none', t('remote.sheet.ports'), <span className="svs-row-text mute">{t('remote.sheet.portsNone')}</span>, 'text')
+            : sp.ports.map((p) =>
+                row(
+                  `${p.proto} ${p.address} ${p.port}`,
+                  <span className="st-mono svs-mono">
+                    {p.port}/{p.proto}
+                  </span>,
+                  <span className="svs-row-text st-mono right" title={p.address}>{p.address}</span>,
+                  'wide'
+                )
+              )}
+      </div>
+      {sp.ports !== null && sp.ports.length > 0 && <p className="st-hint svs-hint">{t('remote.sheet.portsOwner')}</p>}
+    </>
+  )
+
+  const software = (sp: ServerSpecs) => {
+    if (!sp.packages) return <div className="svs-rows">{row('none', t('remote.sheet.software'), <span className="svs-row-text mute">{notRead}</span>, 'text')}</div>
+    const found = filterPackages(sp.packages, query)
+    return (
+      <>
+        <div className="svs-search">
+          <input
+            className="text-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('remote.sheet.softwareSearch')}
+            aria-label={t('remote.sheet.softwareSearch')}
+            spellCheck={false}
+          />
+        </div>
+        <div className="svs-rows">
+          {found.rows.length === 0
+            ? row('none', t('remote.sheet.software'), <span className="svs-row-text mute">{t('remote.sheet.softwareNone')}</span>, 'text')
+            : found.rows.map((p) =>
+                row(p.name, <span className="st-mono svs-mono" title={p.name}>{p.name}</span>, <span className="svs-row-text st-mono right" title={p.version}>{p.version}</span>, 'wide')
+              )}
+        </div>
+        {found.matches > found.rows.length && <p className="st-hint svs-hint">{t('remote.sheet.softwareShowing', { shown: found.rows.length, matches: found.matches })}</p>}
+        {sp.packages.truncated && <p className="st-hint svs-hint">{t('remote.sheet.softwareTruncated', { listed: sp.packages.list.length, count: sp.packages.count })}</p>}
+      </>
+    )
+  }
+
+  // The specification sections exist once there is a reading; before that one line says so.
+  const specSection = (id: SheetSection, title: string, summary: (sp: ServerSpecs) => string | null, body: (sp: ServerSpecs) => ReactNode) =>
+    specs ? section(id, title, summary(specs) ?? notRead, '', body(specs)) : null
+
   const access = (
     <div className="svs-rows">
       {row('addr', t('remote.sheet.address'), <span className="svs-row-text st-mono right">{host.port === 22 ? host.host : `${host.host}:${host.port}`}</span>, 'wide')}
@@ -391,6 +597,35 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
               return section('services', t('remote.status.services'), sum.text, sum.tone, services(status, shown?.defaults === true))
             })()}
           </>
+        )}
+        <div className="svs-specs-bar">
+          <span className="svs-specs-title">{t('remote.sheet.specs')}</span>
+          <span className="svs-specs-when">{specsAt !== null && specs ? t('remote.sheet.specsReadAt', { time: specsTime(specsAt) }) : ''}</span>
+          <button type="button" className="btn-ghost small" onClick={() => loadSpecs('read')} disabled={!canReadSpecs}>
+            {specsLoading ? t('remote.sheet.specsReading') : t('remote.sheet.specsRead')}
+          </button>
+        </div>
+        {specsShown && !specsShown.ok && specsShown.error && (
+          <div className="block err containers-error" role="alert">
+            {specsShown.error}
+          </div>
+        )}
+        {!specs && !specsLoading && <p className="svs-foot">{t('remote.sheet.specsNever')}</p>}
+        {specs && !specs.complete && <p className="containers-note st-partial">{t('remote.sheet.specsPartial')}</p>}
+        {specSection('system', t('remote.sheet.system'), (sp) => [sp.system.os, sp.system.arch].filter(Boolean).join(' · ') || null, system)}
+        {specSection(
+          'storage',
+          t('remote.sheet.storage'),
+          (sp) => (sp.blocks ? plural(t, 'remote.sheet.storageSummary', sp.blocks.length, { size: formatBytes(blocksTotalBytes(sp.blocks)) }) : null),
+          storage
+        )}
+        {specSection('network', t('remote.sheet.network'), (sp) => (sp.addresses ? plural(t, 'remote.sheet.networkSummary', sp.addresses.length) : null), network)}
+        {specSection('ports', t('remote.sheet.ports'), (sp) => (sp.ports ? plural(t, 'remote.sheet.portsSummary', sp.ports.length) : null), ports)}
+        {specSection(
+          'software',
+          t('remote.sheet.software'),
+          (sp) => (sp.packages ? t('remote.sheet.softwareSummary', { count: sp.packages.count, manager: sp.packages.manager }) : null),
+          software
         )}
         {section('access', t('remote.sheet.access'), accessSummary, '', access)}
         <p className="svs-foot">{t('remote.sheet.remembered')}</p>

@@ -24,6 +24,7 @@ import {
 import { stopHostForwards } from './port-forwards'
 import { remoteContainers } from './remote-containers'
 import { remoteStatus } from './remote-status'
+import { cachedSpecs, readSpecs } from './remote-specs'
 import { localContainers } from './local-containers'
 import { composeAction, containerAction, containerStats } from './container-actions'
 import {
@@ -37,6 +38,7 @@ import {
   setSecretHintSink
 } from './remote-shell'
 import { getConfig } from './config'
+import { t } from './i18n'
 import { getHost, listHosts } from './ssh'
 import { getMainWindow, send, senderWindowKind, sendToMainWindow } from './main-window'
 import { hasServerWindow, openServerWindow, openServerWindows, serverWindowHost } from './server-window'
@@ -94,6 +96,12 @@ export function registerRemoteSessionIpc(): void {
   // Read-only, so not behind labs; remoteStatus refuses a hostId that is not a string. Asked
   // by the main window or the server's own window only (window-trust-pure.ts).
   ipcMain.handle('remote:status', (_, hostId: string) => remoteStatus(hostId))
+  // The server sheet's specifications (experimental): the last reading kept for the server,
+  // or, asked outright, a new one. The same windows as the Status reading.
+  ipcMain.handle('remote:specs', (_, hostId: unknown, mode: unknown) => {
+    if (!labsActionAllowed(isLabsOn())) return { ok: false, error: t('main.labs.off') }
+    return mode === 'read' ? readSpecs(hostId) : cachedSpecs(hostId)
+  })
   ipcMain.handle('local:containers', () => localContainers())
   // Start / stop / restart a container or a compose project, and the running ones' CPU and
   // memory. The source is a host id or null for this computer; main takes the runtime and

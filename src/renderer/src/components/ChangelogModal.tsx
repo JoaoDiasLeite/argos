@@ -31,6 +31,7 @@ const CHANGELOG: Entry[] = [
           'A chat on a server waits for you to answer what ssh asks (a passphrase, a password, a code) before it starts the CLI, and shows the question at once. The start line no longer lands on that question.',
           'A server sheet (experimental features) takes the place of the Status pane in a server\'s session: large figures for load, memory, the fullest filesystem and uptime, the warnings of that reading, and sections for resources, services and access that open and close and stay as you leave them.',
           'A server opens in a window of its own (experimental features), from a button in its session: the shell, the files, the containers and the sheet, to keep on another screen. The window starts a shell of its own, and works on that server only; tunnels, saved passwords and approvals stay in the main window.',
+          'The server sheet (experimental features) reads a server\'s specifications when you ask: system, disks and filesystems, addresses, listening ports and installed packages with a search, plus CPU and network use for the figures on top. It runs fixed read-only commands without sudo, and Argos keeps the last reading of each server, with its time, until it closes.',
         ],
       },
       {

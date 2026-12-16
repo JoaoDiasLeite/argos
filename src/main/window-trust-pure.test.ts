@@ -158,6 +158,16 @@ describe('guardRegistrar', () => {
       for (const channel of mainOnly) expect(senderMayUse(channel, 'server'), channel).toBe(false)
     })
 
+    it('alone, with the main window, reads a server: its status and its specifications', () => {
+      for (const channel of ['remote:status', 'remote:specs']) {
+        expect(senderMayUse(channel, 'main'), channel).toBe(true)
+        expect(senderMayUse(channel, 'server'), channel).toBe(true)
+        expect(senderMayUse(channel, 'other'), channel).toBe(false)
+        expect(senderMayUse(channel, 'toast'), channel).toBe(false)
+        expect(SERVER_HOST_ARG.get(channel), channel).toBe(0)
+      }
+    })
+
     it('a window bound to no server passes none of the channels that name one', () => {
       for (const channel of SERVER_HOST_ARG.keys()) {
         expect(serverWindowMayCall(channel, null, ['web01', 'web01']), channel).toBe(false)

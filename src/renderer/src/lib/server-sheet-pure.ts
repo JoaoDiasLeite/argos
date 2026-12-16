@@ -3,17 +3,26 @@
  * what a reading says that deserves a warning. Nothing here reads the server; it works on
  * the reading the Status pane already takes.
  */
-import type { RemoteStatus, StatusDisk } from '../types'
+import type { RemoteStatus, SpecsNetRate, SpecsPackages, StatusDisk } from '../types'
 import { loadTone, percentOf, usageTone, type StatusTone } from './status-format-pure'
 
-export const SHEET_SECTIONS = ['resources', 'services', 'access'] as const
+export const SHEET_SECTIONS = ['resources', 'services', 'system', 'storage', 'network', 'ports', 'software', 'access'] as const
 export type SheetSection = (typeof SHEET_SECTIONS)[number]
 export type SheetOpen = Record<SheetSection, boolean>
 
 /** One choice for every server: the sheet is laid out the same wherever it is opened. */
 export const SHEET_OPEN_KEY = 'argos.serverSheet.open.v1'
 
-export const DEFAULT_SHEET_OPEN: SheetOpen = { resources: true, services: false, access: false }
+export const DEFAULT_SHEET_OPEN: SheetOpen = {
+  resources: true,
+  services: false,
+  system: false,
+  storage: false,
+  network: false,
+  ports: false,
+  software: false,
+  access: false
+}
 
 /** Anything that is not what `serializeSheetOpen` wrote reads as the defaults; a section
  *  missing from it (one added later) keeps its default. */
@@ -115,4 +124,76 @@ export function sheetWarnings(s: RemoteStatus): SheetWarning[] {
 export function servicesCount(s: RemoteStatus): { active: number; total: number } | null {
   if (!s.services) return null
   return { active: s.services.filter((svc) => svc.state === 'active').length, total: s.services.length }
+}
+
+// ─── The specifications (the slow reading) ─────────────────────────────────────
+
+/** How long a sample of CPU and network use stands beside a newer quick reading. */
+export const SAMPLE_FRESH_MS = 5 * 60_000
+
+/**
+ * Whether the CPU and network sample may be shown on top, beside the quick reading taken at
+ * `statusAt`: only when the two were read close together. An older sample stays in its own
+ * sections, under its own time, and never passes for the server as it is now.
+ */
+export function sampleIsFresh(specsAt: number | null | undefined, statusAt: number | null | undefined): boolean {
+  if (typeof specsAt !== 'number' || typeof statusAt !== 'number') return false
+  return Math.abs(statusAt - specsAt) <= SAMPLE_FRESH_MS
+}
+
+/** Bytes in binary units: "512 B", "1.5 KiB", "20.0 GiB". */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B'
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  let n = bytes
+  let i = 0
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024
+    i++
+  }
+  return i === 0 ? `${Math.round(n)} B` : `${n.toFixed(1)} ${units[i]}`
+}
+
+/** A transfer rate from bytes per second, in bits as networks are measured: "840 kbit/s", "2.4 Mbit/s". */
+export function formatRate(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return '0 bit/s'
+  const bits = bytesPerSecond * 8
+  if (bits < 1000) return `${Math.round(bits)} bit/s`
+  if (bits < 1_000_000) return `${Math.round(bits / 1000)} kbit/s`
+  if (bits < 1_000_000_000) return `${(bits / 1_000_000).toFixed(1)} Mbit/s`
+  return `${(bits / 1_000_000_000).toFixed(2)} Gbit/s`
+}
+
+/** Everything the server's own interfaces moved over the sample; null when none was read. */
+export function totalRate(net: readonly SpecsNetRate[] | null): { rxBps: number; txBps: number; busiest: string } | null {
+  if (!net || net.length === 0) return null
+  let rxBps = 0
+  let txBps = 0
+  for (const r of net) {
+    rxBps += r.rxBps
+    txBps += r.txBps
+  }
+  return { rxBps, txBps, busiest: net[0].iface }
+}
+
+/** The most package rows drawn at once: the pane is narrow and a server has thousands. */
+export const PACKAGE_ROWS_MAX = 60
+
+/**
+ * The packages whose name holds the typed text, case ignored, capped for the screen. The
+ * search never leaves the window. `matches` counts every hit, shown or not.
+ */
+export function filterPackages(
+  packages: SpecsPackages,
+  query: string,
+  max = PACKAGE_ROWS_MAX
+): { rows: SpecsPackages['list']; matches: number } {
+  const q = query.trim().toLowerCase()
+  const hits = q ? packages.list.filter((p) => p.name.toLowerCase().includes(q)) : packages.list
+  return { rows: hits.slice(0, max), matches: hits.length }
+}
+
+/** Total size of the block devices, for the Storage summary. */
+export function blocksTotalBytes(blocks: readonly { sizeBytes: number }[] | null): number {
+  return (blocks ?? []).reduce((sum, b) => sum + b.sizeBytes, 0)
 }
