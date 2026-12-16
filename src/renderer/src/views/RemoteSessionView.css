@@ -300,3 +300,19 @@
 @media (prefers-reduced-motion: reduce) {
   .remote-session-dot.connecting { animation: none; }
 }
+
+/* ── The server sheet over the whole body (experimental) ── */
+.remote-session-body.sheet-wide { position: relative; }
+/* What is underneath keeps its place and size, and leaves the screen, the keyboard and the
+   accessibility tree. */
+.remote-session-body.sheet-wide > :not(.remote-session-sheet) { visibility: hidden; }
+.remote-session-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-0);
+  container-type: inline-size;
+}

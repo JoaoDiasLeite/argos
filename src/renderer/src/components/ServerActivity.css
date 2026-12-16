@@ -106,3 +106,12 @@
 .sva-event-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-0); }
 .sva-event-what { grid-column: auto; max-width: 180px; }
 .sva-event-what.sva-bad { color: var(--error); }
+
+/* In the column the wrappers add nothing; wide, charts go two a row and lists side by side. */
+.sva-charts,
+.sva-lists { display: flex; flex-direction: column; gap: 8px; }
+.server-activity.wide > * { margin-bottom: 8px; }
+.server-activity.wide .sva-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+.server-activity.wide .sva-plot { height: 96px; }
+.server-activity.wide .sva-lists { display: block; column-width: 380px; column-gap: 12px; }
+.server-activity.wide .sva-lists > * { margin-bottom: 8px; break-inside: avoid; }

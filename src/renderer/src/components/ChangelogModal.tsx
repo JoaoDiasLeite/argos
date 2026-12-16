@@ -33,6 +33,7 @@ const CHANGELOG: Entry[] = [
           'A server opens in a window of its own (experimental features), from a button in its session: the shell, the files, the containers and the sheet, to keep on another screen. The window starts a shell of its own, and works on that server only; tunnels, saved passwords and approvals stay in the main window.',
           'The server sheet (experimental features) reads a server\'s specifications when you ask: system, disks and filesystems, addresses, listening ports and installed packages with a search, plus CPU and network use for the figures on top. It runs fixed read-only commands without sudo, and Argos keeps the last reading of each server, with its time, until it closes.',
           'The server sheet (experimental features) has an Activity view: charts of CPU, memory, load, network and disk for today and yesterday, drawn from what the server\'s own sysstat recorded, and the latest boots, service changes and package changes. It is read from the server each time with fixed read-only commands, without sudo, and Argos keeps none of it.',
+          'The server sheet (experimental features) can take the whole width of a server\'s session: a button in the session\'s header puts a summary of the server on the left and the sections in columns beside it, with the shell still running underneath and one press away.',
         ],
       },
       {

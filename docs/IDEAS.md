@@ -40,7 +40,7 @@ Decided on 2026-12-16, after comparing five layouts.
 Where it lives: a reading needs the session's SSH connection, so the sheet is the Status tab
 of a server's session, in the side pane, and takes the one-column shape, in the main window
 and in the server window alike. The wide shape with the summary on the left, for the main
-window, is not built; it is proposed as phase 6 below.
+window, is phase 6 below.
 
 The four figures: load (with load per CPU), memory, the fullest filesystem and uptime come
 from the quick reading. CPU and network need two samples a second apart, so they come from
@@ -59,7 +59,7 @@ Each phase is one pull request, visible only with Alpha on.
 | 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Done (#281) |
 | 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Done (#282), as the Activity view |
 | 5 | Stored readings and warnings | Readings kept on the PC, warnings by fixed rules, partition trends. | Undecided, not recommended |
-| 6 | Wide sheet in the main window | The sheet at full width in a server's session: the summary of the server on the left, the sections in columns on the right, the shell one press away. No new reading and no new command. | Proposed on 2026-12-16, not started |
+| 6 | Wide sheet in the main window | The sheet at full width in a server's session: the summary of the server on the left, the sections in columns on the right, the shell one press away. No new reading and no new command. | Done (#284) |
 
 Why phase 5 is not recommended: a warning that only fires while the app is open gives a
 false sense of being watched, and tools with an agent on the server already do this well.
@@ -108,28 +108,23 @@ What phase 4 does and does not do:
 - Times in the login records and dpkg's log are local to the server and placed with the
   offset it has now: one from the other side of a clock change may be an hour off.
 
-What phase 6 would do (proposed, not built):
+What phase 6 does and does not do:
 
-- A "wide" button in the header of a server's session, beside the one that shows and hides
-  the side pane. Pressed, the sheet takes the whole body of the session and the shell is
-  hidden, still running; pressed again, the session is as before. The session stays the
-  owner of the connection, so nothing changes in how a reading is asked for.
-- Left column, fixed while the rest scrolls: the server's name and address, whether it is
-  connected, how it is reached (gateway, VPN), and the actions the header has today (open
-  in its own window, tunnels, reconnect). Under it the four figures, stacked.
-- Right side: the same sections as today, laid out in two or three columns by the width
-  there is, each still opening and closing with its summary. Activity uses the width for
-  larger charts, two a row.
-- The same component as the side pane: one sheet with a narrow and a wide shape, so a
-  section added later appears in both.
-- The choice of shape is remembered for the main window, not per server. It never starts a
-  slow reading by itself: the rules of phases 3 and 4 stand.
-- Not in it: a sheet for a server that is not connected (a reading needs the connection),
-  a page that lists every server's figures side by side, and the server window, which
-  keeps its one column.
-
-Open points, to settle before building: whether the shell hides or shrinks to a strip at
-the bottom, and whether the wide shape should also be reachable from the server list.
+- A button in the header of a server's session, in the main window, puts the sheet over
+  the whole body. The side pane and the shell stay laid out underneath, hidden: the shell
+  keeps its size and goes on running, and nothing under the sheet can take the keyboard.
+- Left, fixed while the rest scrolls: the server's name, whether it is connected, how it is
+  reached, the four figures (two a row) and the warnings. The actions stay where they
+  were, in the session's header just above, instead of being repeated in the summary.
+- Right: the same sections, flowing in as many columns as fit, each still opening and
+  closing. Access is not a section here, since the summary holds it. Activity keeps the
+  summary and puts its charts two a row.
+- One component with two shapes, so a section added later appears in both.
+- The shape is remembered for the main window, not per server. A session that failed to
+  connect shows as usual, with its error and its retry.
+- In a narrow window the summary goes above the sections.
+- Not in it: a sheet for a server that is not connected, a page comparing every server,
+  opening it from the server list, and the server window, which keeps its one column.
 
 ### Out of scope without an agent on the server
 
@@ -158,7 +153,7 @@ never shows an invented percentage.
 | Phase 5 | Build it, or drop it | Open |
 | Application versions | A command the user sets per server, or leave them out | Open |
 | Availability from an existing monitoring source | Later, or never | Open |
-| Phase 6, the wide sheet | Build it as proposed, change it, or leave the one column | Open |
+| Phase 6, the wide sheet | Build it as proposed, change it, or leave the one column | Built on 2026-12-16 (#284): the shell hides rather than shrinking to a strip, and the shape opens from the session's header only, not from the server list. |
 | Main window while a server is in its own window | Hide the server there and bring it back on close, as chats do | Taken by default on 2026-12-16: the tab closes when the window opens and does not come back when it closes, because the shell cannot follow. To confirm with use. |
 
 ### To check before starting

@@ -146,3 +146,42 @@
 .svs-subhead { margin: 0; padding: 8px 12px 2px; font-size: 11px; font-weight: 600; color: var(--text-2); }
 .svs-search { padding: 8px 12px 4px; }
 .svs-search .text-input { width: 100%; }
+
+/* ── The wide shape: a summary of the server on the left, the sections in columns ── */
+/* One column: the wrapper is not there for the layout. */
+.svs-cols { display: contents; }
+
+.svs-wide { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.svs-aside {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  width: 340px;
+  min-height: 0;
+  padding: 14px 12px 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+.svs-aside > * { flex-shrink: 0; }
+.svs-aside-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 2px; }
+.svs-aside-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 650; color: var(--text-0); }
+.svs-aside-state { display: flex; align-items: center; gap: 7px; padding: 0 2px 2px; font-size: 12px; color: var(--text-2); }
+.svs-aside-state.on { color: var(--text-1); }
+.svs-wide-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* The panel scrolls; inside it the sections flow in as many columns as fit. */
+.server-sheet.wide { display: block; padding-top: 12px; }
+.server-sheet.wide .svs-cols { display: block; column-width: 380px; column-gap: 12px; }
+.server-sheet.wide .svs-cols > * { margin-bottom: 8px; break-inside: avoid; }
+/* Only the sections flow in the columns: a note, an error or the specifications' line runs across. */
+.server-sheet.wide .svs-cols > :not(.svs-section) { column-span: all; }
+/* A narrow window: the summary goes above instead of squeezing the sections. */
+@container (max-width: 760px) {
+  .svs-wide { flex-direction: column; overflow-y: auto; }
+  .svs-aside { width: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--border); }
+  .svs-wide-main { flex: none; min-height: auto; }
+  .svs-wide-main .server-sheet.wide { overflow: visible; }
+}
+/* Two figures a row here: a second line rather than a cut one. */
+.svs-aside .svs-tile-sub { white-space: normal; overflow-wrap: anywhere; }
