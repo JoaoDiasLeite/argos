@@ -36,7 +36,7 @@
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 .ui-menu-item:hover:not(:disabled) {
   background: var(--bg-2);

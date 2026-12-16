@@ -44,6 +44,12 @@ const CHANGELOG: Entry[] = [
         ],
       },
       {
+        title: 'Interface',
+        items: [
+          'Copying or saving is confirmed the same way everywhere: a check appears beside "Copied" or "Saved" for a moment, then the button goes back. Before, each place swapped its label on its own, and one never went back.',
+        ],
+      },
+      {
         title: 'Security',
         items: [
           'Interventions answer only the main window: the approvals toast, the pet, the assistant and popped-out chats can no longer start, stop or read an intervention, save its reports or open its files.',

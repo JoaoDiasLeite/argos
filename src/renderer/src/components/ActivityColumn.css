@@ -68,7 +68,7 @@
 .ac-ps-count { font-size: 12px; font-weight: 400; color: var(--text-2); }
 .ac-ps-spacer { flex: 1; }
 .ac-ps-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
-.ac-chev { flex-shrink: 0; color: var(--text-2); transform: rotate(-90deg); transition: transform 0.15s ease; }
+.ac-chev { flex-shrink: 0; color: var(--text-2); transform: rotate(-90deg); transition: transform var(--motion-base) ease; }
 .ac-chev.open { transform: none; }
 .ac-chev.right { transform: none; }
 .ac-chev.right.open { transform: rotate(90deg); }
@@ -440,8 +440,8 @@
    that arrive after the list was on screen get "enter"; the slot clips what is off its edge. ── */
 .ac-slot { display: grid; grid-template-rows: 1fr; flex-shrink: 0; }
 .ac-slot-in { min-height: 0; display: flex; flex-direction: column; }
-.ac-slot.enter { overflow: hidden; animation: ac-slot-open 160ms ease-out; }
-.ac-slot.enter > .ac-slot-in { animation: ac-slide-in 220ms ease-out; }
+.ac-slot.enter { overflow: hidden; animation: ac-slot-open var(--motion-base) ease-out; }
+.ac-slot.enter > .ac-slot-in { animation: ac-slide-in var(--motion-slow) ease-out; }
 @keyframes ac-slot-open {
   from { grid-template-rows: 0fr; }
   to { grid-template-rows: 1fr; }

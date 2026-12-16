@@ -125,7 +125,7 @@
   background: var(--bg-1);
   border-left: 1px solid var(--border);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
-  animation: changes-panel-in 160ms ease-out;
+  animation: changes-panel-in var(--motion-base) ease-out;
 }
 @keyframes changes-panel-in {
   from { transform: translateX(16px); opacity: 0; }

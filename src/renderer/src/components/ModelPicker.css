@@ -14,7 +14,7 @@
   color: var(--text-0);
   font-size: 12.5px;
   font-weight: 500;
-  transition: background 0.15s;
+  transition: background var(--motion-base);
 }
 .model-picker-btn:hover { background: var(--bg-hover); }
 .model-picker.compact .model-picker-btn { padding: 4px 8px; font-size: 12px; }
@@ -61,7 +61,7 @@
   padding: 7px 10px;
   border-radius: var(--radius-surface);
   text-align: left;
-  transition: background 0.1s;
+  transition: background var(--motion-fast);
 }
 .model-picker-item:hover { background: var(--bg-hover); }
 .model-picker-item.selected { background: var(--accent-dim); }

@@ -161,7 +161,7 @@
   background: transparent;
   flex-shrink: 0;
   cursor: pointer;
-  transition: background 0.14s, color 0.14s;
+  transition: background var(--motion-base), color var(--motion-base);
   -webkit-app-region: no-drag;
 }
 .server-tab:hover { background: var(--bg-hover); color: var(--text-0); }

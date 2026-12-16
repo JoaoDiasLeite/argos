@@ -4,6 +4,7 @@ import { useForwards } from '../hooks/useForwards'
 import { plural } from '../../../shared/i18n'
 import { useT } from '../i18n'
 import { TunnelIcon, useCopyAddress, useDismiss } from './PortForwardsButton'
+import Confirmed from './Confirmed'
 import './PortForwards.css'
 
 interface Props {
@@ -64,7 +65,7 @@ export default function ActiveTunnels({ hosts }: Props) {
                   <div className="pf-item-route mono">
                     <span className="pf-local">127.0.0.1:{s.localPort}</span>
                     <button type="button" className="btn-text pf-copy" onClick={() => copy(s.localPort)} title={t('remote.forwards.copy')}>
-                      {copied === `127.0.0.1:${s.localPort}` ? t('remote.forwards.copied') : t('remote.forwards.copy')}
+                      {copied === `127.0.0.1:${s.localPort}` ? <Confirmed>{t('remote.forwards.copied')}</Confirmed> : t('remote.forwards.copy')}
                     </button>
                     {target && (
                       <>
