@@ -167,8 +167,8 @@ Two rules were added along the way and belong here:
 Argos is a tool that is open all day, so motion is the exception. The first part of this
 section describes what the renderer does today, read from the code on 2026-12-16; the
 second is what is worth adding; the third is what was looked at and is not recommended.
-The second and third parts are proposals: none is built, and none has been decided with
-the owner yet.
+The second and third parts are proposals: none is built, and only what says so has been
+decided with the owner.
 
 ### What the renderer does today
 
@@ -235,14 +235,6 @@ Ordered by value. Each is small and fits the behaviour above.
    (voice model download, CLI install, profile export), the button that started it shows
    the progress in place and returns to its label, instead of a bar appearing elsewhere.
 
-### Open question
-
-- **Hold to confirm** for irreversible actions against a server (delete a remote file,
-  remove a container): a 600 ms hold filling the button's `--error` border, with a
-  keyboard path and a fallback under `prefers-reduced-motion`. It would replace the
-  ask-again pattern those actions use today; having both for the same action is worse
-  than either. To be decided by the owner.
-
 ### Looked at, not recommended
 
 - **Rubber-band scrolling**: the platform's job. macOS does it natively; Windows with a
@@ -257,4 +249,7 @@ Ordered by value. Each is small and fits the behaviour above.
   terminal output; blur and masks are also the costly ones next to a WebGL terminal.
 - **Squash and stretch on the toggle, magnetic buttons, velocity tilt, liquid fills**:
   playful physics that suits a consumer app. The toggle keeps its 150 ms slide.
+- **Hold to confirm** for irreversible actions: turned down by the owner on 2026-12-16.
+  Asking again in place stays the one pattern; it already works from the keyboard, and
+  two patterns for the same action are worse than either.
 - **Entrance animations on the palette, menus and modals**: see the first point.
