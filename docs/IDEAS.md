@@ -36,15 +36,23 @@ Decided on 2026-12-16, after comparing five layouts.
 - Tables use alternating rows; warnings use the warning colour and say the limit.
 - History is the only separate tab.
 
+Where it lives: a reading needs the session's SSH connection, so the sheet is the Status tab
+of a server's session, in the side pane, and takes the one-column shape. The wide shape with
+the summary on the left comes with the server window (phase 2).
+
+Not in the first cut: CPU and network as figures. Both need two samples a second apart, so
+they come with the slower reading of phase 3. Until then the four figures are load (with
+load per CPU), memory, the fullest filesystem and uptime.
+
 ### Phases
 
 Each phase is one pull request, visible only with Alpha on.
 
 | # | Phase | What it gives | Status |
 |---|-------|---------------|--------|
-| 1 | Sheet with the quick reading | The page itself: summary, the four numbers, and the sections fed by the reading the Status pane already takes (resources with warning limits, services, access). Sections open and close and the choice is remembered. | Not started |
+| 1 | Sheet with the quick reading | The page itself: summary, the four numbers, and the sections fed by the reading the Status pane already takes (resources with warning limits, services, access). Sections open and close and the choice is remembered. | Done (#277) |
 | 2 | Server window | A server opens in a window of its own, like a chat does, with the shell, the sheet, the containers and the files. Approvals and interventions stay in the main window. | Not started |
-| 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. | Not started |
+| 3 | Specification sections | System, storage, network, security (listening ports) and software, with search. A slower reading, taken only on request and kept with its date. It also samples CPU and network use, for the figures on top. | Not started |
 | 4 | History on request | A History tab: CPU, memory, disk and network series from `sysstat` when the server has it, plus boots, package changes and service events from the system logs. Read when the tab opens; Argos stores nothing. Also feeds the latest events section of the sheet. | Not started |
 | 5 | Stored readings and warnings | Readings kept on the PC, warnings by fixed rules, partition trends. | Undecided, not recommended |
 

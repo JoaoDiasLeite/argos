@@ -2,6 +2,10 @@
 
 export type StatusTone = '' | 'warn' | 'alert'
 
+/** Where a meter or the load turns to a warning. Disks use the same 80 % (remote-status-pure). */
+export const USAGE_WARN_PERCENT = 80
+export const LOAD_WARN_PER_CPU = 0.7
+
 /** kB (1024 bytes, as /proc and df give them) in binary units: whole numbers below a GiB,
  *  one decimal from there up. */
 export function formatKb(kb: number): string {
@@ -32,7 +36,7 @@ export function loadTone(load: number, cpus: number | null): StatusTone {
   if (cpus === null || cpus <= 0) return ''
   const per = load / cpus
   if (per >= 1) return 'alert'
-  if (per >= 0.7) return 'warn'
+  if (per >= LOAD_WARN_PER_CPU) return 'warn'
   return ''
 }
 
@@ -45,6 +49,6 @@ export function percentOf(part: number, total: number): number {
 /** A memory or swap meter: warn from 80 % used, alert from 90 %. */
 export function usageTone(percent: number): StatusTone {
   if (percent >= 90) return 'alert'
-  if (percent >= 80) return 'warn'
+  if (percent >= USAGE_WARN_PERCENT) return 'warn'
   return ''
 }

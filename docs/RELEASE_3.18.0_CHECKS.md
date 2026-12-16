@@ -42,3 +42,14 @@ Each box gives the action, the expected result and the pull request.
 ## 5. Repository
 
 - [ ] Run `node scripts/pin-intervention.mjs --fetch` with `ARGOS_CATALOG_URL` set, against the real catalog. Expected: the pinned policy is regenerated; without the variable the script says what it needs (#265).
+
+## 6. Server sheet (experimental)
+
+Never opened against a real server. It was rendered from made-up readings with the application's own styles, in English and Portuguese, dark and light, at the width of the side pane.
+
+- [ ] With the experiments switch on, open a session on a server and its Sheet tab. Expected: four figures (load, memory, the fullest filesystem, uptime), then Resources, Services and Access; the bar says when it was read.
+- [ ] On a server with a filesystem over 80%, or a failed unit. Expected: a warning line for each, alerts first, and the figure or the summary in the warning colour.
+- [ ] Close and open sections, leave the tab, open another server. Expected: the sections are as you left them.
+- [ ] Refresh with the button in the bar. Expected: the time changes; nothing else moves.
+- [ ] On an old server (CentOS 7) or one without systemd. Expected: what could not be read says so; nothing shows as zero.
+- [ ] With the experiments switch off. Expected: the Status pane as before.
