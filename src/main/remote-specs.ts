@@ -29,13 +29,15 @@ export function cachedSpecs(hostId: unknown): ServerSpecsResult {
 export function readSpecs(hostId: unknown): Promise<ServerSpecsResult> {
   if (typeof hostId !== 'string' || !hostId || !getHost(hostId)) return Promise.resolve({ ok: false, error: t('main.ssh.hostNotFound') })
   return store.read(hostId, async (): Promise<ServerSpecsResult> => {
+    const epoch = store.epoch(hostId)
     try {
       const res = await runExecStatus(hostId, specsCommand(), TIMEOUT_MS)
       if (!res.ok) return { ok: false, error: res.error }
       const specs = parseSpecs(res.stdout)
       if (!specs) return { ok: false, error: t('main.status.garbled') }
-      const kept = store.keep(hostId, specs, Date.now())
-      return { ok: true, specs: kept.value, readAt: kept.readAt }
+      // The server changed or went while this ran: what came back is not shown as its own.
+      const kept = store.keep(hostId, specs, Date.now(), epoch)
+      return kept ? { ok: true, specs: kept.value, readAt: kept.readAt } : { ok: true }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }

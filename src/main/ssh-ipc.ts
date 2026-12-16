@@ -140,6 +140,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
     for (const id of [hostId, ...hostIdsBehindGateway(hostId)]) {
       stopHostForwards(id)
       sftpForceDisconnect(id)
+      // What was read of it may describe another machine now.
+      forgetSpecs(id)
     }
   }
 
@@ -173,7 +175,6 @@ export function registerSshIpc(deps: SshIpcDeps): void {
     if (res.ok) {
       // Its window, when it has one, goes with it.
       closeServerWindow(id)
-      forgetSpecs(id)
       closeHostConnection(id)
       forgetGatewayVpns(id)
     }

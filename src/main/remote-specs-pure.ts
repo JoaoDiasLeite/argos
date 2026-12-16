@@ -89,7 +89,8 @@ export function specsCommand(): string {
     "  P=$($TL rpm -qa --qf '%{NAME}\\t%{VERSION}-%{RELEASE}\\n' 2>/dev/null | sort)",
     'elif command -v dpkg-query >/dev/null 2>&1; then',
     "  printf 'manager dpkg\\n'",
-    "  P=$($TL dpkg-query -W -f '${Package}\\t${Version}\\n' 2>/dev/null | sort)",
+    // With each package's state, to leave out the ones removed with their settings kept.
+    "  P=$($TL dpkg-query -W -f '${Package}\\t${Version}\\t${Status}\\n' 2>/dev/null | grep 'ok installed$' | cut -f 1,2 | sort)",
     'else P=""; fi',
     `printf 'count %s\\n' "$(printf '%s\\n' "$P" | grep -c .)"`,
     `printf '%s\\n' "$P" | head -n ${SPECS_PACKAGES_MAX}`,
@@ -349,10 +350,11 @@ function parsePackages(lines: string[] | undefined): SpecsPackages | null {
     if (tab <= 0 || list.length >= SPECS_PACKAGES_MAX) continue
     const name = raw.slice(0, tab).trim()
     const version = raw.slice(tab + 1).trim()
-    if (/^[A-Za-z0-9][A-Za-z0-9+_.:-]{0,99}$/.test(name) && /^[A-Za-z0-9+_.:~-]{1,80}$/.test(version)) list.push({ name, version })
+    if (/^[A-Za-z0-9][A-Za-z0-9+_.:-]{0,99}$/.test(name) && /^[A-Za-z0-9+_.:~^-]{1,80}$/.test(version)) list.push({ name, version })
   }
   if (!manager || count === null || count === 0) return null
-  return { manager, count, list, truncated: list.length < count }
+  // Cut by the cap only: a row left out for its odd name does not make the list partial.
+  return { manager, count, list, truncated: count > SPECS_PACKAGES_MAX }
 }
 
 /**

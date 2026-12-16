@@ -74,8 +74,9 @@ const MODERN = [
   'tcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*',
   M('packages'),
   'manager rpm',
-  'count 4',
+  'count 5',
   'bash\t5.1.8-9.el9',
+  'golang\t1.21.0^20230801-1.el9',
   'nginx\t1:1.20.1-16.el9',
   'openssl\t1:3.0.7-27.el9',
   'bad name\t1.0',
@@ -120,6 +121,9 @@ describe('specsCommand', () => {
     expect(cmd.startsWith("sh -c '")).toBe(true)
     expect(specsCommand()).toBe(cmd)
     expect(cmd).toContain(`head -n ${SPECS_PACKAGES_MAX}`)
+    // Debian keeps removed packages in its database: only the installed ones are listed.
+    expect(cmd).toContain("${Status}")
+    expect(cmd).toContain('ok installed')
   })
 
   it('never asks for more rights, and reads no process, environment or boot line', () => {
@@ -209,13 +213,15 @@ describe('parseSpecs', () => {
     const s = parseSpecs(MODERN)!
     expect(s.packages).toEqual({
       manager: 'rpm',
-      count: 4,
+      count: 5,
       list: [
         { name: 'bash', version: '5.1.8-9.el9' },
+        { name: 'golang', version: '1.21.0^20230801-1.el9' },
         { name: 'nginx', version: '1:1.20.1-16.el9' },
         { name: 'openssl', version: '1:3.0.7-27.el9' }
       ],
-      truncated: true
+      // One row was left out for its name; nothing was cut by the cap.
+      truncated: false
     })
   })
 
@@ -289,6 +295,26 @@ describe('SpecsStore', () => {
     // Once it is over, the next request reads again.
     const c = store.read('web01', async () => 'again')
     expect(await c).toBe('again')
+  })
+
+  it('drops a reading that lands after its server was forgotten', async () => {
+    const store = new SpecsStore<string>()
+    const epoch = store.epoch('web01')
+    let release: (v: string) => void = () => {}
+    const under = store.read('web01', () => new Promise<string>((r) => (release = r)))
+    // The server's address changed while the reading ran.
+    store.forget('web01')
+    // A request made now reads the server as it is, instead of joining the old one.
+    expect(await store.read('web01', async () => 'new machine')).toBe('new machine')
+    release('old machine')
+    await under
+    expect(store.keep('web01', 'old machine', 1, epoch)).toBeNull()
+    expect(store.get('web01')).toBeUndefined()
+    // A reading started after the forget is kept.
+    expect(store.keep('web01', 'new machine', 2, store.epoch('web01'))).toEqual({ value: 'new machine', readAt: 2 })
+    expect(store.get('web01')).toEqual({ value: 'new machine', readAt: 2 })
+    // Another server is not touched by it.
+    expect(store.keep('db02', 'db', 3, store.epoch('db02'))).not.toBeNull()
   })
 
   it('reads again after a reading that failed', async () => {

@@ -120,6 +120,18 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
   const specsReqRef = useRef(0)
   const hostId = host.id
 
+  const load = useCallback((): void => {
+    const req = ++reqRef.current
+    setLoading(true)
+    const done = (res: RemoteStatusResult) => {
+      if (req !== reqRef.current) return
+      setResult(res)
+      setReadAt(Date.now())
+      setLoading(false)
+    }
+    window.electronAPI.remoteStatus(hostId).then(done, (e: unknown) => done({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+  }, [hostId])
+
   const loadSpecs = useCallback(
     (mode: 'cached' | 'read'): void => {
       const req = ++specsReqRef.current
@@ -129,10 +141,12 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
         // A failed new reading keeps the one already on screen, with its own time.
         setSpecsResult((prev) => (res.ok || !prev?.specs ? res : { ...prev, ok: false, error: res.error }))
         setSpecsLoading(false)
+        // The quick reading again, so the figures on top and the new sample are of one moment.
+        if (mode === 'read' && res.ok && res.specs) load()
       }
       window.electronAPI.remoteSpecs(hostId, mode).then(done, (e: unknown) => done({ ok: false, error: e instanceof Error ? e.message : String(e) }))
     },
-    [hostId]
+    [hostId, load]
   )
 
   // What main kept for this server: no command runs on the server for it.
@@ -145,18 +159,6 @@ export default function ServerSheet({ host, ready, fixture }: Props) {
       specsReqRef.current++
     }
   }, [loadSpecs, fixture])
-
-  const load = useCallback((): void => {
-    const req = ++reqRef.current
-    setLoading(true)
-    const done = (res: RemoteStatusResult) => {
-      if (req !== reqRef.current) return
-      setResult(res)
-      setReadAt(Date.now())
-      setLoading(false)
-    }
-    window.electronAPI.remoteStatus(hostId).then(done, (e: unknown) => done({ ok: false, error: e instanceof Error ? e.message : String(e) }))
-  }, [hostId])
 
   useEffect(() => {
     if (fixture) return
