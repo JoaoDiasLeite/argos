@@ -473,6 +473,7 @@ export default function App() {
     setServerSessionStatus,
     openContainerSession,
     openRemoteSession,
+    openCliSession,
     openWslSession,
     closeServerSession,
     popOutServerSession,
@@ -1223,7 +1224,12 @@ export default function App() {
                     onOpenContainer={(c, name, mode) => {
                       if (s.target.kind === 'ssh') openContainerSession(s.target.host, c, name, mode)
                     }}
-                    onPopOut={() => popOutServerSession(s.id)}
+                    cli={s.cli}
+                    onOpenCli={(cli) => {
+                      if (s.target.kind === 'ssh') openCliSession(s.target.host, cli)
+                    }}
+                    // A window of its own opens the login shell: a CLI tab stays a tab.
+                    onPopOut={s.cli ? undefined : () => popOutServerSession(s.id)}
                   />
                 )}
               </div>

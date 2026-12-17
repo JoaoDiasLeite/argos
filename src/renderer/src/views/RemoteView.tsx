@@ -138,6 +138,8 @@ function hostToInput(h: SshHostPublic): SshHostInput {
     privateKeyPath: h.privateKeyPath,
     remotePath: h.remotePath,
     claudePath: h.claudePath,
+    codexPath: h.codexPath,
+    agyPath: h.agyPath,
     elevation: h.elevation,
     elevateCommand: h.elevateCommand,
     favorite: h.favorite,
@@ -1751,7 +1753,26 @@ export default function RemoteView({
                 onChange={(e) => setEditing({ ...editing, claudePath: e.target.value })}
               />
               <p className="help">{t('remote.form.claudePathHelp')}</p>
+              {labs && <p className="help">{t('remote.form.cliPathHelp')}</p>}
             </div>
+            {labs &&
+              ([
+                { field: 'codexPath', label: t('remote.form.codexPath'), command: 'codex' },
+                { field: 'agyPath', label: t('remote.form.agyPath'), command: 'agy' }
+              ] as const).map((c) => (
+                <div className="form-group" key={c.field}>
+                  <label>
+                    {c.label}<span className="optional">{t('remote.form.optional')}</span>
+                  </label>
+                  <input
+                    className="text-input mono"
+                    value={editing[c.field] ?? ''}
+                    placeholder={c.command}
+                    onChange={(e) => setEditing({ ...editing, [c.field]: e.target.value })}
+                  />
+                  <p className="help">{t('remote.form.cliPathHelp')}</p>
+                </div>
+              ))}
             {labs && (
               <div className="form-group rv-toggle-row">
                 <label>{t('remote.form.favorite')}</label>

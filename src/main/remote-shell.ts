@@ -13,7 +13,7 @@ import {
 import { resolveWindowsExe } from './terminal'
 import { t } from './i18n'
 import { askAgainAboutHostKeys, getHost } from './ssh'
-import { elevateCommandFor } from './ssh-host-pure'
+import { elevateCommandFor, isRemoteCli, remoteCliLaunchLine } from './ssh-host-pure'
 import {
   appendTail,
   decideSecretSend,
@@ -164,9 +164,24 @@ export function remoteShellCreate(
   onData: (id: string, data: string) => void,
   onExit: (id: string, code: number) => void,
   container?: { runtime: ContainerRuntime; sudo: boolean; id: string },
-  logs?: unknown
+  logs?: unknown,
+  cli?: unknown
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSafeId(id)) return Promise.resolve({ ok: false, error: t('main.terminal.invalidIdShort') })
+  // A CLI tab (experimental features): the login shell, with the line that starts the CLI
+  // typed into it once it opens. Only the CLI's name comes over IPC; the line is built here
+  // from the host as it is saved now. Never together with a container, and an unknown name
+  // or a host without that path does not fall back to a bare shell.
+  let launch: string | null = null
+  if (cli !== undefined) {
+    if (!isRemoteCli(cli) || container !== undefined || logs !== undefined) {
+      return Promise.resolve({ ok: false, error: t('main.ssh.cliPathMissing', { command: String(cli).slice(0, 32) }) })
+    }
+    const host = getHost(hostId)
+    if (!host) return Promise.resolve({ ok: false, error: t('main.ssh.hostNotFound') })
+    launch = remoteCliLaunchLine(host, cli)
+    if (!launch) return Promise.resolve({ ok: false, error: t('main.ssh.cliPathMissing', { command: cli }) })
+  }
   // A container tab runs `<runtime> exec -it <id> …` on its own pty instead of the login
   // shell, so `exit` ends the tab's channel; a logs tab runs `<runtime> logs …` the same way.
   // Built here from the validated id (and the fixed-list logs options) only. Logs options
@@ -246,6 +261,8 @@ export function remoteShellCreate(
             forgetHostShell(id, channel)
             if (shells.release(id, channel)) onExit(id, exitCode)
           })
+          // Typed ahead of the prompt: the pty keeps it until the login shell reads.
+          if (launch) stream.write(launch)
           resolve({ ok: true })
         })
       } catch (e) {

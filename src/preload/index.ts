@@ -825,8 +825,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     cols: number,
     rows: number,
     container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
-    logs?: { follow: boolean; tail: '200' | '500' | '2000' | 'all'; timestamps: boolean }
-  ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container, logs),
+    logs?: { follow: boolean; tail: '200' | '500' | '2000' | 'all'; timestamps: boolean },
+    cli?: 'claude' | 'codex' | 'agy'
+  ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container, logs, cli),
   remoteShellWrite: (id: string, data: string) => ipcRenderer.send('remote-shell:write', id, data),
   remoteShellResize: (id: string, cols: number, rows: number) =>
     ipcRenderer.send('remote-shell:resize', id, cols, rows),

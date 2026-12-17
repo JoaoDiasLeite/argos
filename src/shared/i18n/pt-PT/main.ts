@@ -246,6 +246,9 @@ const main: Record<keyof typeof en, string> = {
     'Endereço inválido: usa um nome, um endereço IPv4 ou um endereço IPv6, sem espaços nem "-" no início.',
   'ssh.invalid.remotePath': 'O caminho remoto do projeto não pode ter caracteres de controlo.',
   'ssh.invalid.claudePath': 'O caminho do Claude não pode ter caracteres de controlo.',
+  'ssh.invalid.codexPath': 'O caminho do Codex não pode ter caracteres de controlo.',
+  'ssh.invalid.agyPath': 'O caminho do Antigravity não pode ter caracteres de controlo.',
+  'ssh.cliPathMissing': 'Este servidor não tem caminho guardado para {command}.',
   'ssh.hostsSaveFailed': 'Não foi possível guardar o ficheiro de servidores: {error}',
   'ssh.hostsUnreadable':
     'Não foi possível ler o ficheiro de servidores guardado ({error}); não vai ser substituído. Move {file} para outro lado para começar de novo.',

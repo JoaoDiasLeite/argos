@@ -110,6 +110,8 @@
 .remote-session-divider:focus-visible { background: var(--accent); outline: none; }
 
 /* The header's switch that folds the side pane away. */
+.remote-session-cli { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono, monospace); }
+
 .remote-session-pane-toggle {
   width: 28px;
   height: 28px;

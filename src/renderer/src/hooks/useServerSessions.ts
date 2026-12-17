@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ContainerTabMode, RemoteContainerTarget, RemoteTarget, SshHostPublic } from '../types'
+import type { ContainerTabMode, RemoteCli, RemoteContainerTarget, RemoteTarget, SshHostPublic } from '../types'
 import type { View } from '../components/NavRail'
 import type { HomeRunning } from '../views/HomeView'
 import type { useT } from '../i18n'
@@ -67,7 +67,7 @@ export function useServerSessions({
    * only opens one if it has none — that's what clicking a row in the Remote & WSL list
    * does. The explicit Connect button passes true to always add another.
    */
-  const openServerSession = (target: RemoteTarget, newSession = false) => {
+  const openServerSession = (target: RemoteTarget, newSession = false, cli?: RemoteCli) => {
     const groupKey = serverGroupKey(target)
     const existing = serverSessionsRef.current.filter((s) => s.groupKey === groupKey)
     if (!newSession && existing.length > 0) {
@@ -89,7 +89,7 @@ export function useServerSessions({
     seqCounterRef.current[groupKey] = seq
     const id = `${groupKey}#${seq}`
     const title = target.kind === 'ssh' ? target.host.name : target.distro
-    addServerSession({ id, groupKey, target, title, seq })
+    addServerSession({ id, groupKey, target, title, seq, ...(cli ? { cli } : {}) })
     setActiveServerSessionId(id)
     setView('remote-session')
   }
@@ -109,6 +109,9 @@ export function useServerSessions({
   }
   const openRemoteSession = (host: SshHostPublic, newSession?: boolean) =>
     openServerSession({ kind: 'ssh', host }, newSession)
+  /** A session header's CLI button: always a new tab on that server, its terminal running
+   *  the CLI. Main reads the path from the saved host, not from this copy of it. */
+  const openCliSession = (host: SshHostPublic, cli: RemoteCli) => openServerSession({ kind: 'ssh', host }, true, cli)
   const openWslSession = (distro: string, newSession?: boolean) =>
     openServerSession({ kind: 'wsl', distro }, newSession)
 
@@ -156,7 +159,7 @@ export function useServerSessions({
   // keeps the connection while the window is open, whatever closes here.
   const popOutServerSession = (id: string) => {
     const session = serverSessionsRef.current.find((s) => s.id === id)
-    if (!session || session.target.kind !== 'ssh' || session.container) return
+    if (!session || session.target.kind !== 'ssh' || session.container || session.cli) return
     const hostId = session.target.host.id
     void window.electronAPI
       .serverWindowOpen(hostId)
@@ -188,8 +191,9 @@ export function useServerSessions({
   const serverTabItems = serverSessions.map((s) => ({
     ...s,
     production: s.target.kind === 'ssh' && !!s.target.host.production,
-    // A logs tab reads "<name> · logs", so it is not taken for a shell on the container.
-    suffix: s.container?.mode === 'logs' ? t('remote.containers.logsSuffix') : undefined
+    // A logs tab reads "<name> · logs", so it is not taken for a shell on the container;
+    // a CLI tab reads "<server> · claude".
+    suffix: s.cli ?? (s.container?.mode === 'logs' ? t('remote.containers.logsSuffix') : undefined)
   }))
   const addToTabGroup = (groupKey: string) => {
     const session = serverSessions.find((s) => s.groupKey === groupKey)
@@ -248,6 +252,7 @@ export function useServerSessions({
     setServerSessionStatus,
     openContainerSession,
     openRemoteSession,
+    openCliSession,
     openWslSession,
     closeServerSession,
     popOutServerSession,

@@ -1252,6 +1252,8 @@ export const TEAM_HOST_LEFT_OUT = [
   'privateKeyPath',
   'remotePath',
   'claudePath',
+  'codexPath',
+  'agyPath',
   'elevation',
   'elevateCommand',
   'favorite',

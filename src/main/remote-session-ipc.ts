@@ -145,8 +145,15 @@ export function registerRemoteSessionIpc(): void {
       cols: number,
       rows: number,
       container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
-      logs?: unknown
+      logs?: unknown,
+      cli?: unknown
     ) => {
+      // A CLI tab: a click in the main window only, and refused with the experimental
+      // features off (its button is hidden then).
+      if (cli !== undefined) {
+        if (e.sender !== getMainWindow()?.webContents) return { ok: false, error: 'not allowed' }
+        if (!labsActionAllowed(isLabsOn())) return { ok: false, error: t('main.labs.off') }
+      }
       // A server window opens the login shell of its own server, under the id main gives it:
       // never a container's, and never an id a shell of the main window could have.
       if (!windowShells.claim(e.sender, serverWindowHost(e.sender), id, container, logs)) {
@@ -171,7 +178,8 @@ export function registerRemoteSessionIpc(): void {
             (tid, data) => shellEvent('remote-shell:data', tid, { id: tid, data }),
             (tid, code) => shellEvent('remote-shell:exit', tid, { id: tid, code }),
             container,
-            logs
+            logs,
+            cli
           )
     }
   )
