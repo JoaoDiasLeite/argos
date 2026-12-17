@@ -203,7 +203,7 @@ jobs:
           subject-checksums: release/SHA256SUMS
 
       - name: Publish release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           # A draft is invisible to electron-updater and to the "latest" release link
           # until it is published by hand; its tag already exists, so publishing the
