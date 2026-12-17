@@ -5,8 +5,11 @@
    from StatusPanel.css. ──────────────────────────────────────────────────────── */
 
 .server-sheet { gap: 8px; padding-top: 10px; }
-/* The pane scrolls; its parts keep their height instead of being squeezed to fit. */
-.server-sheet > * { flex-shrink: 0; }
+/* The pane scrolls; its parts keep their height instead of being squeezed to fit. Those
+   inside .svs-cols too: in one column that wrapper is `display: contents`, so they are the
+   pane's flex items without being its children. */
+.server-sheet > *,
+.svs-cols > * { flex-shrink: 0; }
 
 /* ── The figures ── */
 .svs-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
