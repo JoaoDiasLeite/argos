@@ -6,10 +6,11 @@
 
 .server-sheet { gap: 8px; padding-top: 10px; }
 /* The pane scrolls; its parts keep their height instead of being squeezed to fit. Those
-   inside .svs-cols too: in one column that wrapper is `display: contents`, so they are the
-   pane's flex items without being its children. */
+   inside .svs-cols and .svs-group too: in one column those wrappers are `display: contents`,
+   so they are the pane's flex items without being its children. */
 .server-sheet > *,
-.svs-cols > * { flex-shrink: 0; }
+.svs-cols > *,
+.svs-group > * { flex-shrink: 0; }
 
 /* ── The figures ── */
 .svs-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
@@ -151,8 +152,9 @@
 .svs-search .text-input { width: 100%; }
 
 /* ── The wide shape: a summary of the server on the left, the sections in columns ── */
-/* One column: the wrapper is not there for the layout. */
-.svs-cols { display: contents; }
+/* One column: the wrappers are not there for the layout. */
+.svs-cols,
+.svs-group { display: contents; }
 
 .svs-wide { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .svs-aside {
@@ -173,12 +175,20 @@
 .svs-aside-state.on { color: var(--text-1); }
 .svs-wide-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 
-/* The panel scrolls; inside it the sections flow in as many columns as fit. */
+/* The panel scrolls. Inside it each group of sections (this reading, the specifications) is
+   a row of columns that share the width, so two sections fill it as five do; a note, an error
+   or the specifications' line runs across between them. Capped: on a very wide window a
+   row's name and its value stay within reach of each other, and the line's button with them. */
 .server-sheet.wide { display: block; padding-top: 12px; }
-.server-sheet.wide .svs-cols { display: block; column-width: 380px; column-gap: 12px; }
-.server-sheet.wide .svs-cols > * { margin-bottom: 8px; break-inside: avoid; }
-/* Only the sections flow in the columns: a note, an error or the specifications' line runs across. */
-.server-sheet.wide .svs-cols > :not(.svs-section) { column-span: all; }
+.server-sheet.wide .svs-cols { display: block; max-width: 1400px; }
+.server-sheet.wide .svs-cols > * { margin-bottom: 8px; }
+.server-sheet.wide .svs-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  align-items: start;
+  gap: 8px 12px;
+}
+.server-sheet.wide .svs-group:empty { display: none; }
 /* A narrow window: the summary goes above instead of squeezing the sections. */
 @container (max-width: 760px) {
   .svs-wide { flex-direction: column; overflow-y: auto; }
