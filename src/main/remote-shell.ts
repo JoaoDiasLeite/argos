@@ -65,6 +65,9 @@ const shells = new ShellRegistry<ShellChannel>()
 interface HostShellState {
   channel: ShellChannel
   hostId: string
+  /** A CLI tab: what is typed goes to the CLI, so no saved secret and no elevation command
+   *  is ever written to it (the tab shows neither button). */
+  cli: boolean
   /** The host's user and address, read once when the shell opens (not secret), so the hint
    *  for a `user@host's password:` prompt can tell this host from a nested ssh without
    *  reading the encrypted store on every chunk. */
@@ -239,7 +242,7 @@ export function remoteShellCreate(
           forgetHostShell(id)
           const h = getHost(hostId)
           const self = h ? { username: h.username, host: h.host } : null
-          hostShells.set(id, { channel, hostId, self, tail: '', hint: null, armed: null })
+          hostShells.set(id, { channel, hostId, cli: launch !== null, self, tail: '', hint: null, armed: null })
           const onChunk = (d: Buffer) => {
             // A channel that was killed (an option change re-creates the same id) may still
             // flush a last chunk: it must not land in the id's new stream.
@@ -406,7 +409,7 @@ function hostShellFor(id: unknown): HostShellState | { reason: 'unknown-shell' |
   const channel = shells.get(id)
   if (!channel) return { reason: 'unknown-shell' }
   const st = hostShells.get(id)
-  if (!st || st.channel !== channel) return { reason: 'not-a-host-shell' }
+  if (!st || st.channel !== channel || st.cli) return { reason: 'not-a-host-shell' }
   return st
 }
 

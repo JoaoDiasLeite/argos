@@ -727,11 +727,12 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           />
         )}
 
+        {/* A CLI tab gets no Send password or Elevate: they would type into the CLI. */}
         {/* No close button on the terminal: the session's tab is what closes it, and a
             "close" that only went back to the targets list read as if it had. */}
         <div className="remote-session-right" inert={sheetWide}>
           {isSsh ? (
-            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} cli={cli} active={active} closable={false} onCwdChange={followShell} secrets={windowed ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
+            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} cli={cli} active={active} closable={false} onCwdChange={followShell} secrets={windowed || cli ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
           ) : (
             <ChatTerminal
               terminalId={terminalId}
