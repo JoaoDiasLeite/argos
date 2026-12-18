@@ -23,7 +23,14 @@ const CHANGELOG: Entry[] = [
     version: '3.18.1',
     date: '2026-12-18',
     tag: 'new',
-    sections: []
+    sections: [
+      {
+        title: 'Servers',
+        items: [
+          'A server whose shell writes text when it starts, or that offers no file transfer, connects again: before, the terminal, the sheet and the containers failed with the files. The Files pane now says why it is empty and what to change on the server, and files come back without reconnecting once that is done.',
+        ],
+      },
+    ],
   },
   {
     version: '3.18.0',

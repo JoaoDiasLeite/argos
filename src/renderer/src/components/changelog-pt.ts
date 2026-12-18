@@ -5,7 +5,14 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
-  '3.18.1': {},
+  '3.18.1': {
+    Servers: {
+      title: 'Servidores',
+      items: [
+        'Um servidor cuja shell escreve texto ao arrancar, ou que não oferece transferência de ficheiros, volta a ligar: antes, o terminal, a ficha e os contentores falhavam com os ficheiros. O painel Ficheiros diz agora porque está vazio e o que mudar no servidor, e os ficheiros voltam sem religar quando isso estiver feito.',
+      ],
+    },
+  },
   '3.18.0': {
     Servers: {
       title: 'Servidores',
