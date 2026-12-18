@@ -28,6 +28,8 @@ const CHANGELOG: Entry[] = [
         title: 'Servers',
         items: [
           'A server whose shell writes text when it starts, or that offers no file transfer, connects again: before, the terminal, the sheet and the containers failed with the files. The Files pane now says why it is empty and what to change on the server, and files come back without reconnecting once that is done.',
+          'The server sheet (experimental features) scrolls again in the side pane when it is taller than the pane, instead of squeezing its sections. At full width, the sections share the whole width in rows, up to 1400 px, with the specifications\' button beside them.',
+          'A server\'s session (experimental features) has a button for each CLI with a path saved on the server: claude, codex and agy. It opens a new tab on that server with the CLI running in its login shell, from the server\'s project folder when it has one. The server\'s form takes a path for Codex and for Antigravity beside the Claude one.',
         ],
       },
     ],
