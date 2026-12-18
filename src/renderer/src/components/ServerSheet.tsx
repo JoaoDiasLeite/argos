@@ -656,6 +656,7 @@ export default function ServerSheet({ host, ready, wide = false, fixture }: Prop
           <>
             {!status.complete && <p className="containers-note st-partial">{t('remote.status.partial')}</p>}
             {!wide && figures}
+            <div className="svs-group">
             {section(
               'resources',
               t('remote.sheet.resources'),
@@ -667,6 +668,7 @@ export default function ServerSheet({ host, ready, wide = false, fixture }: Prop
               const sum = servicesSummary(status)
               return section('services', t('remote.status.services'), sum.text, sum.tone, services(status, shown?.defaults === true))
             })()}
+            </div>
           </>
         )}
         <div className="svs-specs-bar">
@@ -683,6 +685,7 @@ export default function ServerSheet({ host, ready, wide = false, fixture }: Prop
         )}
         {!specs && !specsLoading && <p className="svs-foot">{t('remote.sheet.specsNever')}</p>}
         {specs && !specs.complete && <p className="containers-note st-partial">{t('remote.sheet.specsPartial')}</p>}
+        <div className="svs-group">
         {specSection('system', t('remote.sheet.system'), (sp) => [sp.system.os, sp.system.arch].filter(Boolean).join(' · ') || null, system)}
         {specSection(
           'storage',
@@ -698,6 +701,7 @@ export default function ServerSheet({ host, ready, wide = false, fixture }: Prop
           (sp) => (sp.packages ? t('remote.sheet.softwareSummary', { count: sp.packages.count, manager: sp.packages.manager }) : null),
           software
         )}
+        </div>
         {!wide && section('access', t('remote.sheet.access'), accessSummary, '', access)}
         <p className="svs-foot">{t('remote.sheet.remembered')}</p>
         </div>
