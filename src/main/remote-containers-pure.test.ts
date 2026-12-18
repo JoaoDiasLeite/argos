@@ -91,6 +91,10 @@ describe('containerShellCommand', () => {
 })
 
 describe('listContainersCommand', () => {
+  it('starts its answer on a line of its own', () => {
+    expect(listContainersCommand().startsWith("sh -c 'echo\n")).toBe(true)
+  })
+
   it('is one sh -c with the marker and both runtimes', () => {
     const cmd = listContainersCommand()
     expect(cmd.startsWith("sh -c '")).toBe(true)
@@ -313,6 +317,11 @@ describe('container stats', () => {
       { id: '0123456789abcdef0123', cpu: 0, mem: '1.2MB / 8.2GB', memPerc: 0.01 },
       { id: 'ffffffffffff', cpu: null, mem: '', memPerc: null }
     ])
+  })
+
+  it('reads a first row that the shell wrote in front of', () => {
+    expect(parseContainerStats('\x1b[?25h\x1b[?7habcdef012345|1%|1MiB / 2MiB|50%').map((r) => r.id)).toEqual(['abcdef012345'])
+    expect(parseContainerStats('Welcome to web01 abcdef012345|1%|1MiB / 2MiB|50%').map((r) => r.id)).toEqual(['abcdef012345'])
   })
 
   it('drops a memory column that is not plain sizes', () => {

@@ -46,6 +46,9 @@ export function specsCommand(): string {
   const mark = (name: string) => `printf '%s ${name}\\n' "$M"`
   const sample = ['cat /proc/uptime 2>/dev/null', 'head -n 1 /proc/stat 2>/dev/null', 'cat /proc/net/dev 2>/dev/null']
   const script = [
+    // A line of its own first: a shell that writes at startup without ending its last line
+    // would otherwise glue it to the first line of the answer.
+    'echo',
     'export LC_ALL=C',
     'T=""; TL=""; command -v timeout >/dev/null 2>&1 && T="timeout 5" && TL="timeout 20"',
     `M=${shQuote(SPECS_MARK)}`,

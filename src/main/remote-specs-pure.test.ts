@@ -146,6 +146,10 @@ describe('specsCommand', () => {
 })
 
 describe('parseSpecs', () => {
+  it('starts its answer on a line of its own', () => {
+    expect(specsCommand().startsWith("sh -c 'echo\n")).toBe(true)
+  })
+
   it('is null for an answer that is not this script\'s', () => {
     expect(parseSpecs('')).toBeNull()
     expect(parseSpecs('bash: sh: command not found')).toBeNull()
