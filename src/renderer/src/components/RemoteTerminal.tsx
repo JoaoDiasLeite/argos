@@ -12,7 +12,7 @@ import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
 import { useScreenReaderMode } from '../hooks/useScreenReader'
 import { prefillToType } from '../lib/terminal-prefill-pure'
-import type { ContainerLogsOptions, RemoteContainerTarget, RemoteShellSecretHintEvent, SshHostPublic } from '../types'
+import type { ContainerLogsOptions, RemoteCli, RemoteContainerTarget, RemoteShellSecretHintEvent, SshHostPublic } from '../types'
 import './ChatTerminal.css'
 
 /** Only flags: the renderer never holds a host's secrets. */
@@ -41,6 +41,9 @@ interface Props {
   /** With `container`: a logs tab, which runs `<runtime> logs` with these options instead of
    *  a shell. Changing them restarts the stream. Fixed as logs-or-not for the tab's life. */
   logs?: ContainerLogsOptions
+  /** A CLI tab (experimental features): main starts that CLI in the login shell, from the
+   *  path saved on the host. Fixed for the tab's life; a Restart starts it again. */
+  cli?: RemoteCli
   /** Bumped by the owner to re-run the channel (a logs tab's Restart in its header). */
   restartSignal?: number
   /** The host's saved-secret flags, for the "Send password" and "Elevate" actions. Main
@@ -105,7 +108,8 @@ export default function RemoteTerminal({
   logs,
   restartSignal = 0,
   secrets,
-  prefill
+  prefill,
+  cli
 }: Props) {
   const t = useT()
   const labs = useLabs()
@@ -130,6 +134,7 @@ export default function RemoteTerminal({
   const idRef = useRef(terminalId)
   // Fixed for the tab's life; read by the create effect without making it a dependency.
   const containerRef = useRef(container)
+  const cliRef = useRef(cli)
   // A logs tab or not, fixed at mount (the scrollback and the Ctrl+F binding depend on it).
   const isLogsRef = useRef(logs !== undefined)
   const isLogs = isLogsRef.current
@@ -469,7 +474,7 @@ export default function RemoteTerminal({
     // Set by the cleanup: a create still connecting when the effect tears down is killed in
     // main and resolves as a failure — that's not an error to paint into the terminal.
     let disposed = false
-    window.electronAPI.remoteShellCreate(terminalId, hostId, cols, rows, containerRef.current, logsRef.current).then((res) => {
+    window.electronAPI.remoteShellCreate(terminalId, hostId, cols, rows, containerRef.current, logsRef.current, cliRef.current).then((res) => {
       if (disposed) return
       if (!res.ok) {
         term.write(
@@ -564,7 +569,7 @@ export default function RemoteTerminal({
   return (
     <div className="chat-terminal">
       <div className="chat-terminal-bar">
-        <span className="chat-terminal-label">{t('remote.terminal.label')}</span>
+        <span className="chat-terminal-label">{cli ? `${t('remote.terminal.label')} · ${cli}` : t('remote.terminal.label')}</span>
         <div className="chat-terminal-actions">
           {canElevate && (
             <button

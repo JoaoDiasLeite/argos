@@ -60,6 +60,11 @@ describe('what stays in labs', () => {
     }
   })
 
+  it('refuses a CLI tab with the switch off, and from any window but the main one', () => {
+    const create = handler('remote-shell:create')
+    expect(create).toMatch(/if \(cli !== undefined\) \{[\s\S]*getMainWindow\(\)[\s\S]*!labsActionAllowed\(isLabsOn\(\)\)/)
+  })
+
   it('drops "bring the VPN up and retry" from a connect with the switch off', () => {
     expect(handler('sftp:connect')).toMatch(/vpnUp:\s*labsActionAllowed\(isLabsOn\(\)\)\s*&&/)
   })

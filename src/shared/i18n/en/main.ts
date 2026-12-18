@@ -246,6 +246,9 @@ export default {
   'ssh.invalid.host': 'Invalid address: use a hostname, an IPv4 address or an IPv6 address, without spaces or a leading "-".',
   'ssh.invalid.remotePath': 'The remote project path may not contain control characters.',
   'ssh.invalid.claudePath': 'The Claude path may not contain control characters.',
+  'ssh.invalid.codexPath': 'The Codex path may not contain control characters.',
+  'ssh.invalid.agyPath': 'The Antigravity path may not contain control characters.',
+  'ssh.cliPathMissing': 'This server has no path saved for {command}.',
   'ssh.hostsSaveFailed': 'Could not save the servers file: {error}',
   'ssh.hostsUnreadable':
     'The saved servers file could not be read ({error}); refusing to overwrite it. Move {file} aside to start over.',

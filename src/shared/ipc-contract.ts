@@ -1037,6 +1037,8 @@ export interface SshHostPublic {
   privateKeyPath?: string
   remotePath?: string
   claudePath?: string
+  codexPath?: string
+  agyPath?: string
   elevation?: ElevationMode
   elevateCommand?: ElevateCommand
   favorite?: boolean
@@ -1098,6 +1100,8 @@ export interface SshHostInput {
   passphrase?: string | null
   remotePath?: string
   claudePath?: string
+  codexPath?: string
+  agyPath?: string
   elevation?: ElevationMode
   /** Same keep/clear/replace rules as the password; kept only in `other` mode. */
   elevationPassword?: string | null
@@ -1971,6 +1975,9 @@ export interface RemoteShellSecretHintEvent {
   id: string
   kind: 'sudo' | 'login' | 'passphrase' | null
 }
+
+/** A CLI a server's session can open a terminal on: Claude Code, Codex, or Antigravity (`agy`). */
+export type RemoteCli = 'claude' | 'codex' | 'agy'
 
 export type RemoteShellSendSecretResult =
   | { ok: true }
@@ -2912,14 +2919,17 @@ export interface ElectronAPI {
   // Remote shell (Remote Session SSH terminal, over the SFTP connection)
   /** `container`: run that container's shell (`exec -it`) instead of the login shell.
    *  A null host is this computer: then `container` is required and runs on a local pty.
-   *  `logs` (with `container`): run `<runtime> logs` instead. */
+   *  `logs` (with `container`): run `<runtime> logs` instead.
+   *  `cli` (a host's login shell only, experimental features): start that CLI in it, from
+   *  the path saved on the host. */
   remoteShellCreate: (
     id: string,
     hostId: string | null,
     cols: number,
     rows: number,
     container?: RemoteContainerTarget,
-    logs?: ContainerLogsOptions
+    logs?: ContainerLogsOptions,
+    cli?: RemoteCli
   ) => Promise<{ ok: boolean; error?: string }>
   remoteShellWrite: (id: string, data: string) => void
   remoteShellResize: (id: string, cols: number, rows: number) => void

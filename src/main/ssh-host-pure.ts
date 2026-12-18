@@ -63,6 +63,10 @@ export interface SshHost {
   passphrase?: string
   remotePath?: string
   claudePath?: string
+  /** Where the Codex and Antigravity CLIs are on the server. Like `claudePath`, each one set
+   *  gives the session a button that opens a terminal running it (remoteCliLaunchLine). */
+  codexPath?: string
+  agyPath?: string
   elevation?: ElevationMode
   /** Secret. Only kept while `elevation` is `other`, whatever the auth type. */
   elevationPassword?: string
@@ -123,6 +127,8 @@ export const PUBLIC_HOST_FIELDS = [
   'privateKeyPath',
   'remotePath',
   'claudePath',
+  'codexPath',
+  'agyPath',
   'elevation',
   'elevateCommand',
   'favorite',
@@ -237,6 +243,8 @@ interface HostText {
   privateKeyPath?: string
   remotePath?: string
   claudePath?: string
+  codexPath?: string
+  agyPath?: string
   elevation?: string
   elevateCommand?: string
   tags?: unknown
@@ -295,6 +303,8 @@ export function cleanHostFields<T extends HostText>(input: T): T {
   if (input.privateKeyPath !== undefined) out.privateKeyPath = cleanHostText(input.privateKeyPath)
   if (input.remotePath !== undefined) out.remotePath = cleanHostText(input.remotePath)
   if (input.claudePath !== undefined) out.claudePath = cleanHostText(input.claudePath)
+  if (input.codexPath !== undefined) out.codexPath = cleanHostText(input.codexPath)
+  if (input.agyPath !== undefined) out.agyPath = cleanHostText(input.agyPath)
   if (input.elevation !== undefined && !isElevationMode(input.elevation)) delete out.elevation
   if (input.elevateCommand !== undefined && !isElevateCommand(input.elevateCommand)) delete out.elevateCommand
   if (input.groupId !== undefined) {
@@ -373,7 +383,7 @@ export function isSafeSshHost(value: string): boolean {
   return bare.length <= 64 && IPV6.test(bare)
 }
 
-export type HostFieldProblem = 'username' | 'host' | 'remotePath' | 'claudePath'
+export type HostFieldProblem = 'username' | 'host' | 'remotePath' | 'claudePath' | 'codexPath' | 'agyPath'
 
 /** The first field of a (cleaned) host that may not be used, or null when all are fine. */
 export function hostFieldProblem(h: {
@@ -381,11 +391,15 @@ export function hostFieldProblem(h: {
   username: string
   remotePath?: string
   claudePath?: string
+  codexPath?: string
+  agyPath?: string
 }): HostFieldProblem | null {
   if (!isSafeSshUsername(h.username)) return 'username'
   if (!isSafeSshHost(h.host)) return 'host'
   if (h.remotePath && hasControlChars(h.remotePath)) return 'remotePath'
   if (h.claudePath && hasControlChars(h.claudePath)) return 'claudePath'
+  if (h.codexPath && hasControlChars(h.codexPath)) return 'codexPath'
+  if (h.agyPath && hasControlChars(h.agyPath)) return 'agyPath'
   return null
 }
 
@@ -413,6 +427,35 @@ export function quotePosix(value: string): string {
  */
 export function remoteCommandWord(path: string): string {
   return path.startsWith('~/') ? `~/${quotePosix(path.slice(2))}` : quotePosix(path)
+}
+
+/**
+ * The CLIs a server's session can open a terminal on (experimental features), each with the
+ * host field that says where it is. `agy` is Antigravity, the command a Gemini chat runs.
+ */
+export const REMOTE_CLI_PATH_FIELD = { claude: 'claudePath', codex: 'codexPath', agy: 'agyPath' } as const
+export type RemoteCli = keyof typeof REMOTE_CLI_PATH_FIELD
+
+export function isRemoteCli(value: unknown): value is RemoteCli {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(REMOTE_CLI_PATH_FIELD, value)
+}
+
+/**
+ * The line typed into a fresh login shell to start `cli` on the host, or null when the host
+ * has no path for it (or one that may not be typed). Typed rather than run as the channel's
+ * command, so the user's profile has put nvm or `~/.local/bin` on the PATH; the path is one
+ * quoted word, and the shell stays when the CLI exits. From the host's project folder when
+ * it has one.
+ */
+export function remoteCliLaunchLine(
+  host: { remotePath?: string; claudePath?: string; codexPath?: string; agyPath?: string },
+  cli: RemoteCli
+): string | null {
+  const path = host[REMOTE_CLI_PATH_FIELD[cli]]
+  if (!path || hasControlChars(path)) return null
+  if (host.remotePath && hasControlChars(host.remotePath)) return null
+  const cd = host.remotePath ? `cd -- ${quotePosix(host.remotePath)} && ` : ''
+  return `${cd}${remoteCommandWord(path)}\r`
 }
 
 export type HostSecrets = Partial<Record<SecretField, string>>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
-import { RemoteTarget, type ContainerTabMode, type HostSecretFlags, type RemoteContainerTarget, type VpnDownInfo } from '../types'
+import { RemoteTarget, type ContainerTabMode, type HostSecretFlags, type RemoteCli, type SshHostPublic, type RemoteContainerTarget, type VpnDownInfo } from '../types'
 import ChatTerminal from '../components/ChatTerminal'
 import RemoteTerminal from '../components/RemoteTerminal'
 import SftpBrowser from '../components/SftpBrowser'
@@ -38,6 +38,10 @@ interface Props {
   onOpenContainer?: (container: RemoteContainerTarget, name: string, mode: ContainerTabMode) => void
   /** Moves this server to a window of its own (experimental features, SSH servers). */
   onPopOut?: () => void
+  /** This session's terminal starts that CLI on the server instead of staying a bare shell. */
+  cli?: RemoteCli
+  /** A header CLI button (experimental features): a new tab on this server running it. */
+  onOpenCli?: (cli: RemoteCli) => void
   /**
    * Set in a server's own window (server-window/ServerWindow.tsx), with the id main gave its
    * shell. What only the main window may do is left out there: tunnels, bringing a VPN up,
@@ -152,6 +156,14 @@ function savePane(key: string, value: string): void {
   }
 }
 
+/** The CLIs a session can open a terminal on, with the host field that says where each is
+ *  (REMOTE_CLI_PATH_FIELD in main/ssh-host-pure.ts, which builds the line). */
+const REMOTE_CLIS = [
+  { cli: 'claude', field: 'claudePath' },
+  { cli: 'codex', field: 'codexPath' },
+  { cli: 'agy', field: 'agyPath' }
+] as const
+
 // Quote a command for a POSIX shell — same escaping ssh.ts's shQuote uses.
 function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
@@ -175,7 +187,7 @@ function uncToPosixPath(distro: string, uncPath: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`
 }
 
-export default function RemoteSessionView({ target, seq, active, onBack, onStatusChange, onOpenContainer, onPopOut, windowed }: Props) {
+export default function RemoteSessionView({ target, seq, active, onBack, onStatusChange, onOpenContainer, onPopOut, windowed, cli, onOpenCli }: Props) {
   const t = useT()
   const labs = useLabs()
   const isSsh = target.kind === 'ssh'
@@ -292,6 +304,30 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   // password typed at the connect prompt (kept in memory, or just saved) is not in the host
   // list this view was opened with. Flags only, never the secret.
   const [secretFlags, setSecretFlags] = useState<HostSecretFlags | null>(null)
+  // The CLIs with a path saved on this server, one header button each. Asked of main each
+  // time the tab is shown: `target.host` is the host as it was when the session opened, and
+  // a path typed in the form since then should count.
+  const [cliHost, setCliHost] = useState<SshHostPublic | null>(null)
+  const cliButtons = labs && !windowed && !!onOpenCli && isSsh
+  const cliHostId = isSsh ? target.host.id : null
+  useEffect(() => {
+    if (!cliButtons || !active || !cliHostId) return
+    let cancelled = false
+    window.electronAPI
+      .sshList()
+      .then((hosts) => {
+        if (!cancelled) setCliHost(hosts.find((h) => h.id === cliHostId) ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [cliButtons, active, cliHostId])
+  const cliSource = cliHost ?? (isSsh ? target.host : null)
+  const clis: RemoteCli[] =
+    cliButtons && cliSource
+      ? REMOTE_CLIS.filter((c) => !!cliSource[c.field]?.trim()).map((c) => c.cli)
+      : []
   const refreshSecretFlags = () => {
     if (!isSsh) return
     window.electronAPI
@@ -493,6 +529,23 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           </span>
         </div>
         <span className="remote-session-spacer" />
+        {clis.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className="btn-ghost small remote-session-cli"
+            onClick={() => onOpenCli?.(c)}
+            disabled={status !== 'connected'}
+            title={t('remote.session.openCli', { command: c })}
+            aria-label={t('remote.session.openCli', { command: c })}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 17l6-5-6-5" />
+              <path d="M12 19h8" />
+            </svg>
+            {c}
+          </button>
+        ))}
         {isSsh && !windowed && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
         {labs && isSsh && !windowed && onPopOut && (
           <button
@@ -674,11 +727,12 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           />
         )}
 
+        {/* A CLI tab gets no Send password or Elevate: they would type into the CLI. */}
         {/* No close button on the terminal: the session's tab is what closes it, and a
             "close" that only went back to the targets list read as if it had. */}
         <div className="remote-session-right" inert={sheetWide}>
           {isSsh ? (
-            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} active={active} closable={false} onCwdChange={followShell} secrets={windowed ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
+            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} cli={cli} active={active} closable={false} onCwdChange={followShell} secrets={windowed || cli ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
           ) : (
             <ChatTerminal
               terminalId={terminalId}
