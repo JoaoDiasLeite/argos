@@ -198,6 +198,9 @@ export default {
   'sftp.write.partial':
     "Couldn't save: {error}. The file on the server may now be empty or incomplete. Save again before closing the editor, which still has your full text.",
   'sftp.write.tempLeft': '{message} A temporary file may remain at {temp}.',
+  'sftp.noFiles.noisyShell':
+    "File transfer does not work on this server: its shell writes text when it starts, even in sessions without a terminal, and that text breaks the file channel. The terminal and the readings are not affected. On the server, make the shell's startup files (~/.bashrc, for instance) write only in interactive sessions. ({raw})",
+  'sftp.noFiles.other': 'File transfer could not be opened on this server: {error}',
 
   'containers.timedOut': 'No answer from the server within 20 s',
   'containers.failed': '{runtime} is installed but could not list containers (no sudo without a password either): {detail}',

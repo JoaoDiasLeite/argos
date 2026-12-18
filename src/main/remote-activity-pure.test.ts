@@ -130,6 +130,12 @@ describe('parseActivity', () => {
     expect(parseActivity([M('sysstat'), 'state ok', M('end')].join('\n'))).toBeNull()
   })
 
+  it('skips what the shell wrote before the first marker', () => {
+    const noisy = ['\x1b[?2004l\x1b[32mweb01\x1b[0m', 'Kernel: 5.14.0-1.el9.x86_64', '', MODERN].join('\r\n')
+    expect(parseActivity(noisy)).toEqual(parseActivity(MODERN))
+    expect(parseActivity(noisy)).not.toBeNull()
+  })
+
   it('reads the series of both days in order, in UTC', () => {
     const a = parseActivity(MODERN)!
     expect(a.complete).toBe(true)

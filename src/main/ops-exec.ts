@@ -27,7 +27,7 @@ import {
   SFTP_STEP_TIMEOUT_MS,
   sftpTransferTimeoutMs
 } from './remote-write-pure'
-import { isSafeRemotePath } from './sftp-pure'
+import { explainSftpOpenForAgent, isSafeRemotePath } from './sftp-pure'
 import { testConnection } from './ssh'
 import { shellJoin } from './ops-gate-pure'
 import { sha256Hex } from './ops-audit-pure'
@@ -365,7 +365,7 @@ function openSftpBounded(hostId: string, timeoutMs: number, signal?: AbortSignal
     if (!client.ok) return { ok: false, error: client.error }
     return new Promise<SFTPWrapper | Fail>((resolve) => {
       try {
-        client.conn.sftp((e, s) => resolve(e ? { ok: false, error: e.message } : s))
+        client.conn.sftp((e, s) => resolve(e ? { ok: false, error: explainSftpOpenForAgent(e.message) } : s))
       } catch (e) {
         resolve({ ok: false, error: message(e) })
       }
