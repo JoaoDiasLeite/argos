@@ -10,6 +10,8 @@ export const CHANGELOG_PT: ChangelogTranslations = {
       title: 'Servidores',
       items: [
         'Um servidor cuja shell escreve texto ao arrancar, ou que não oferece transferência de ficheiros, volta a ligar: antes, o terminal, a ficha e os contentores falhavam com os ficheiros. O painel Ficheiros diz agora porque está vazio e o que mudar no servidor, e os ficheiros voltam sem religar quando isso estiver feito.',
+        'A ficha do servidor (funcionalidades experimentais) volta a fazer scroll no painel lateral quando é mais alta do que o painel, em vez de encolher as secções. A toda a largura, as secções repartem a largura em linhas, até 1400 px, com o botão das especificações ao lado delas.',
+        'A sessão de um servidor (funcionalidades experimentais) tem um botão por cada CLI com caminho guardado no servidor: claude, codex e agy. Abre um novo separador nesse servidor com o CLI a correr na shell de início de sessão, a partir da pasta de projeto do servidor quando existe. O formulário do servidor aceita um caminho para o Codex e para o Antigravity, ao lado do do Claude.',
       ],
     },
   },
