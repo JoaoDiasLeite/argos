@@ -62,6 +62,9 @@ export function activityCommand(): string {
     `c && r && x && $r ~ /^[0-9.]+$/ && $x ~ /^[0-9.]+$/ && $c !~ /${VIRTUAL_IFACE}/ { if (!($3 in rx)) o[n++] = $3; rx[$3] += $r; tx[$3] += $x } ` +
     `END { k = int((n + m - 1) / m); if (k < 1) k = 1; for (i = 0; i < n; i++) if (i % k == 0) print o[i] ";" rx[o[i]] ";" tx[o[i]] }'`
   const script = [
+    // A line of its own first: a shell that writes at startup without ending its last line
+    // would otherwise glue it to the first line of the answer.
+    'echo',
     'export LC_ALL=C',
     // Each tool is bounded so that the whole fits the exec's own limit, which keeps nothing
     // of a reading it cuts: ten sadf runs, the login records, the packages, the services.

@@ -21,7 +21,7 @@ import {
   withSessionSecrets,
   type SessionSecrets
 } from './connect-auth-pure'
-import { isLocalPathList, isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
+import { isGarbledSftpStart, isLocalPathList, isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
 import { ConnectionHolds, REMOTE_SESSION_HOLD } from './ssh-holds-pure'
 import {
   atomicWrite,
@@ -61,7 +61,13 @@ export interface RemoteEntry {
 
 interface Session {
   conn: Client
-  sftp: SFTPWrapper
+  /** The file channel, or null when the server gave none: the connection is still good for
+   *  shells and commands. `filesOf` tries again on the live connection. */
+  sftp: SFTPWrapper | null
+  /** Why there is no file channel, in the library's words. */
+  filesError?: string
+  /** The attempt to open one that is under way, shared by the calls that wait for it. */
+  filesOpening?: Promise<SFTPWrapper | null>
 }
 
 /** `vpnDown`: the server's VPN on its gateway is down and was not brought up (see ensureVpn). */
@@ -291,6 +297,12 @@ async function openSession(hostId: string, evict: () => void, interactive: boole
     const outcome = (error: string): SessionResult =>
       signal.aborted ? { ok: false, error: t('main.ssh.connectCancelled') } : { ok: false, error }
 
+    // Whether the connection itself went, so a file channel that failed to open is told
+    // apart from one that never could because there was nothing left to open it on.
+    let gone = false
+    conn.once('close', () => {
+      gone = true
+    })
     conn.on('ready', () => {
       signal.removeEventListener('abort', onAbort)
       if (signal.aborted) {
@@ -299,12 +311,14 @@ async function openSession(hostId: string, evict: () => void, interactive: boole
         return
       }
       conn.sftp((err, sftp) => {
-        if (err) {
-          conn.end()
+        if (err && gone) {
           finish({ ok: false, error: err.message })
           return
         }
-        const session: Session = { conn, sftp }
+        // No file channel on a connection that is otherwise fine (a server without SFTP,
+        // or one whose shell writes at startup and garbles it): the session is kept, so
+        // the terminal and the readings work, and only the file calls report the problem.
+        const session: Session = err ? { conn, sftp: null, filesError: err.message } : { conn, sftp }
         // The cache entry and the secrets typed for it go together.
         const evictAll = () => {
           evict()
@@ -321,8 +335,10 @@ async function openSession(hostId: string, evict: () => void, interactive: boole
             // no-op
           }
         }
-        sftp.on('close', evictAll)
-        sftp.on('error', evictAndEnd)
+        if (!err) {
+          sftp.on('close', evictAll)
+          sftp.on('error', evictAndEnd)
+        }
         conn.on('close', evictAll)
         // Riding a gateway: when its connection goes, this one's channel is dead too. Ended
         // and evicted at once rather than left for a keepalive to notice a minute later.
@@ -485,6 +501,38 @@ function endRide(hostId: string, gatewayId: string | undefined): void {
   releaseGateway(gatewayId)
 }
 
+/** Why a server's file channel could not be opened, as a sentence with what to do about it. */
+function filesErrorText(raw: string): string {
+  return isGarbledSftpStart(raw) ? t('main.sftp.noFiles.noisyShell', { raw }) : t('main.sftp.noFiles.other', { error: raw })
+}
+
+/**
+ * The session's file channel. A session that connected without one tries again here, on the
+ * connection it already has, so files come back once the server is put right without a
+ * reconnect. One that opens late only marks itself gone when it closes: the connection and
+ * what else rides it stay.
+ */
+async function filesOf(session: Session): Promise<{ ok: true; sftp: SFTPWrapper } | { ok: false; error: string }> {
+  if (session.sftp) return { ok: true, sftp: session.sftp }
+  session.filesOpening ??= openChannel(session.conn, SFTP_STEP_TIMEOUT_MS).then((r) => {
+    session.filesOpening = undefined
+    if (r instanceof Error) {
+      session.filesError = r instanceof StalledError ? t('main.sftp.write.noAnswer') : r.message
+      return null
+    }
+    const drop = () => {
+      if (session.sftp === r) session.sftp = null
+    }
+    r.on('close', drop)
+    r.on('error', drop)
+    session.sftp = r
+    session.filesError = undefined
+    return r
+  })
+  const sftp = await session.filesOpening
+  return sftp ? { ok: true, sftp } : { ok: false, error: filesErrorText(session.filesError ?? '') }
+}
+
 // sftpList and sftpRead are shared with the ops agent and ask only when told to; the other
 // calls below serve the user's Remote Session alone, so they may ask (`true`).
 export async function sftpConnect(
@@ -497,8 +545,12 @@ export async function sftpConnect(
   // Not left for a later attempt when this call joined one already past its VPN check.
   vpnUpWanted.delete(hostId)
   if (!res.ok) return res.vpnDown ? { ok: false, error: res.error, vpnDown: res.vpnDown } : { ok: false, error: res.error }
+  // Connected without a file channel: still a connection. The file panes say why they are
+  // empty when they ask for a listing.
+  const sftp = res.session.sftp
+  if (!sftp) return { ok: true }
   return new Promise((resolve) => {
-    res.session.sftp.realpath('.', (err, absPath) => {
+    sftp.realpath('.', (err, absPath) => {
       if (err) {
         resolve({ ok: false, error: err.message })
         return
@@ -523,8 +575,10 @@ export async function sftpList(
   if (!isSafeRemotePath(dir)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, opts.interactive === true)
   if (!res.ok) return { ok: false, error: res.error }
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
   return new Promise((resolve) => {
-    res.session.sftp.readdir(dir, (err, list) => {
+    files.sftp.readdir(dir, (err, list) => {
       if (err) {
         resolve({ ok: false, error: err.message })
         return
@@ -557,7 +611,9 @@ export async function sftpRead(
   if (!isSafeRemotePath(filePath)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, opts.interactive === true)
   if (!res.ok) return { ok: false, error: res.error }
-  const sftp = res.session.sftp
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
+  const sftp = files.sftp
 
   const size = await new Promise<number | null>((resolve) => {
     sftp.stat(filePath, (err, stats) => resolve(err ? null : stats.size))
@@ -600,7 +656,10 @@ export async function sftpWrite(
     if (!res.ok) return { ok: false, error: res.error }
     const conn = res.session.conn
     const opened = await openChannel(conn, SFTP_STEP_TIMEOUT_MS)
-    if (opened instanceof Error) return { ok: false, error: t('main.sftp.write.unchanged', { error: editorErrorText(opened instanceof StalledError, opened.message) }) }
+    if (opened instanceof Error) {
+      const why = isGarbledSftpStart(opened.message) ? filesErrorText(opened.message) : editorErrorText(opened instanceof StalledError, opened.message)
+      return { ok: false, error: t('main.sftp.write.unchanged', { error: why }) }
+    }
     const b = boundSftp(opened)
     let out: AtomicWriteOutcome
     try {
@@ -644,8 +703,10 @@ export async function sftpMkdir(hostId: string, dir: string): Promise<{ ok: bool
   if (!isSafeRemotePath(dir)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
   return new Promise((resolve) => {
-    res.session.sftp.mkdir(dir, (err) => resolve(err ? { ok: false, error: err.message } : { ok: true }))
+    files.sftp.mkdir(dir, (err) => resolve(err ? { ok: false, error: err.message } : { ok: true }))
   })
 }
 
@@ -657,8 +718,10 @@ export async function sftpRename(
   if (!isSafeRemotePath(from) || !isSafeRemotePath(to)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
   return new Promise((resolve) => {
-    res.session.sftp.rename(from, to, (err) => resolve(err ? { ok: false, error: err.message } : { ok: true }))
+    files.sftp.rename(from, to, (err) => resolve(err ? { ok: false, error: err.message } : { ok: true }))
   })
 }
 
@@ -666,7 +729,9 @@ export async function sftpDelete(hostId: string, targetPath: string): Promise<{ 
   if (!isSafeRemotePath(targetPath)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
-  const sftp = res.session.sftp
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
+  const sftp = files.sftp
 
   const stat = await new Promise<Stats | null>((resolve) => {
     sftp.stat(targetPath, (err, st) => resolve(err ? null : st))
@@ -693,6 +758,8 @@ export async function sftpDownload(
   if (!isSafeRemotePath(remotePath)) return { ok: false, error: t('main.sftp.invalidRemotePath') }
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
 
   const dlg = await dialog.showSaveDialog({
     title: t('main.sftp.dialog.save'),
@@ -701,7 +768,7 @@ export async function sftpDownload(
   if (dlg.canceled || !dlg.filePath) return { ok: true, canceled: true }
 
   return new Promise((resolve) => {
-    res.session.sftp.fastGet(remotePath, dlg.filePath as string, (err) =>
+    files.sftp.fastGet(remotePath, dlg.filePath as string, (err) =>
       resolve(err ? { ok: false, error: err.message } : { ok: true, savedTo: dlg.filePath })
     )
   })
@@ -736,6 +803,8 @@ export async function sftpUpload(
   if (!isLocalPathList(localPaths)) return { ok: false, error: t('main.sftp.invalidLocalPaths') }
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
 
   let locals = localPaths ?? []
   if (!localPaths) {
@@ -751,7 +820,7 @@ export async function sftpUpload(
   const failed: string[] = []
   for (const local of locals) {
     const remote = path.posix.join(remoteDir, path.basename(local))
-    if (await putRecursive(res.session.sftp, local, remote)) uploaded.push(remote)
+    if (await putRecursive(files.sftp, local, remote)) uploaded.push(remote)
     else failed.push(path.basename(local))
   }
   if (failed.length > 0) return { ok: false, uploaded, error: t('main.sftp.uploadFailed', { names: failed.join(', ') }) }
@@ -763,7 +832,9 @@ const HISTORY_FILES = ['.bash_history', '.zsh_history']
 export async function sftpHistory(hostId: string): Promise<{ ok: boolean; commands?: string[]; error?: string }> {
   const res = await getSession(hostId, true)
   if (!res.ok) return { ok: false, error: res.error }
-  const sftp = res.session.sftp
+  const files = await filesOf(res.session)
+  if (!files.ok) return { ok: false, error: files.error }
+  const sftp = files.sftp
 
   const home = await new Promise<string | null>((resolve) => {
     sftp.realpath('.', (err, absPath) => resolve(err ? null : absPath))

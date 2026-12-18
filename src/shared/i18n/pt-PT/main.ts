@@ -196,6 +196,9 @@ const main: Record<keyof typeof en, string> = {
   'sftp.write.partial':
     'Não foi possível guardar: {error}. O ficheiro no servidor pode ter ficado vazio ou incompleto. Guarda outra vez antes de fechar o editor, que ainda tem o teu texto completo.',
   'sftp.write.tempLeft': '{message} Pode ter ficado um ficheiro temporário em {temp}.',
+  'sftp.noFiles.noisyShell':
+    'A transferência de ficheiros não funciona neste servidor: a shell escreve texto ao arrancar, mesmo em sessões sem terminal, e esse texto estraga o canal de ficheiros. O terminal e as leituras não são afetados. No servidor, faz com que os ficheiros de arranque da shell (~/.bashrc, por exemplo) só escrevam em sessões interativas. ({raw})',
+  'sftp.noFiles.other': 'Não foi possível abrir a transferência de ficheiros neste servidor: {error}',
 
   'containers.timedOut': 'O servidor não respondeu em 20 s',
   'containers.failed': 'O {runtime} está instalado mas não deu para listar os containers (nem com sudo sem palavra-passe): {detail}',

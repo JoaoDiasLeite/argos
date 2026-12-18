@@ -10,6 +10,7 @@ import { explainSshError } from './ssh-error-pure'
 import { isLabsOn } from './labs'
 import { tryKeyboardFor } from './labs-pure'
 import { plural } from '../shared/i18n'
+import { versionLineOf } from './sftp-pure'
 import { keyboardInteractiveDecision, keyNeedsPassphrase, type KbdPrompt } from './connect-auth-pure'
 import { createEncryptedListStore } from './encrypted-list-store'
 import { loadJsonFileGuarded, writeJsonFileAtomic } from './json-file'
@@ -1169,11 +1170,11 @@ export function testClaude(id: string): Promise<{ ok: boolean; message: string }
         stream.stderr.on('data', (d: Buffer) => (out += d.toString()))
         stream.on('close', () => {
           const text = out.trim()
-          const firstLine = text.split('\n')[0] ?? ''
           // Previously this resolved ok:true whenever the stream closed, so a missing
-          // `claude` reported success with "command not found" as its message.
-          const looksLikeVersion = /\d+\.\d+\.\d+/.test(firstLine)
-          if (looksLikeVersion) return done({ ok: true, message: firstLine })
+          // `claude` reported success with "command not found" as its message. The version
+          // is looked for past whatever the server's shell wrote before it.
+          const version = versionLineOf(text)
+          if (version) return done({ ok: true, message: version })
           if (/not found|no such file/i.test(text)) {
             return done({
               ok: false,

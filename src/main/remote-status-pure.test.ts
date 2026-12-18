@@ -165,6 +165,10 @@ describe('parseStatus', () => {
     expect(s?.services).toEqual([{ name: 'sshd', state: 'active', sub: 'running' }])
   })
 
+  it('starts its answer on a line of its own', () => {
+    expect(statusCommand(['sshd']).startsWith("sh -c 'echo\n")).toBe(true)
+  })
+
   it('skips a login banner before the first marker', () => {
     const s = parseStatus(`*** Authorized use only ***\n0.99 0.99 0.99\nsystemd no\n${ROCKY9}`, DEFAULTS)
     expect(s?.load?.one).toBe(0.42)

@@ -67,6 +67,9 @@ function shQuote(s: string): string {
  */
 export function listContainersCommand(): string {
   const script = [
+    // A line of its own first: a shell that writes at startup without ending its last line
+    // would otherwise glue it to the first line of the answer.
+    'echo',
     `F=${shQuote(CONTAINER_FORMAT)}`,
     `F0=${shQuote(CONTAINER_FORMAT_BASIC)}`,
     'for rt in docker podman; do',
@@ -394,7 +397,9 @@ export function parseContainerStats(stdout: string): ContainerStats[] {
   for (const raw of String(stdout ?? '').replace(/\r/g, '').split('\n')) {
     const parts = raw.trim().split('|')
     if (parts.length !== 4) continue
-    const id = parts[0].trim()
+    // The id is the end of the first field: a shell that wrote at startup without ending
+    // its line leaves that text in front of the first row.
+    const id = /[0-9a-f]+$/.exec(parts[0].trim())?.[0] ?? ''
     if (!CONTAINER_ID_RE.test(id)) continue
     const mem = parts[2].trim()
     out.push({
