@@ -575,3 +575,133 @@ export class LoginHold {
     return out
   }
 }
+
+/** How long the output must stay still before a held launch line is typed. */
+export const LAUNCH_QUIET_MS = 1500
+/** The same, when the last line already looks like a shell prompt. */
+export const LAUNCH_SHELL_QUIET_MS = 200
+/** From spawn, when a held launch line goes out even with an unanswered question on screen
+ *  that is not a password prompt: past the time a server waits for a login (two minutes by
+ *  default), so what is left there is a shell whose prompt only looks like a question. */
+export const LAUNCH_LAST_RESORT_MS = 150_000
+
+// A line ssh, or a login program behind it, leaves the cursor on while it waits for an answer:
+// it ends in a colon or a question mark, or offers yes/no.
+const QUESTION_RE = /(?:[:?]|\((?:yes\/no|y\/n)[^)]*\)\??)\s*$/i
+// The usual last characters of a shell prompt.
+const SHELL_PROMPT_RE = /[$#%>❯»]\s*$/
+
+/** Whether the tail ends on a line that waits for an answer (a password, a code, yes or no). */
+export function endsOnQuestion(tail: string): boolean {
+  const line = lastVisibleLine(tail).trim()
+  return line !== '' && QUESTION_RE.test(line)
+}
+
+/**
+ * Holds only the CLI launch line of an ssh chat terminal whose login Argos does not answer
+ * (the saved secrets are not in play, or there are none): ssh asks, the user types, and the
+ * line Argos types about 600 ms after spawn must not land on that question. The user's keys
+ * and the terminal's own reports are never held here.
+ *
+ * The line goes out when the remote shell is up, which is read from the output alone:
+ *  - bracketed paste switched on (bash 5.1+, zsh) releases it at once;
+ *  - otherwise there has to be text on screen, away from a question, that has stayed still
+ *    for LAUNCH_QUIET_MS, or for LAUNCH_SHELL_QUIET_MS when the last line looks like a shell
+ *    prompt (older bash, sh). A banner sent before the login is followed by ssh's question
+ *    well inside that time;
+ *  - the clock only runs on text printed since the last answer. Silence after an Enter says
+ *    nothing: a server takes its time to refuse a password, and ssh's own line break after
+ *    the answer is not the shell;
+ *  - a question is over once the user pressed Enter on it, or once the line moved on without
+ *    a key (it was not a question after all); what the user types on it, echoed, is not that;
+ *  - ssh's own refusal is never the shell starting;
+ *  - when the login window runs out the line goes anyway, unless something is still being
+ *    asked. At LAUNCH_LAST_RESORT_MS only a password prompt keeps it.
+ * Time is passed in, so the timers that call `settle` and `expire` live with the pty.
+ */
+export class LaunchHold {
+  private queue: string[] = []
+  private released = false
+  /** When text last arrived since the last answer; null while there has been none. */
+  private textAt: number | null = null
+  private asking = false
+  private typedOnQuestion = false
+  private shellLike = false
+  private refused = false
+
+  get open(): boolean {
+    return this.released
+  }
+
+  /** Whether a launch line is waiting. */
+  get pending(): boolean {
+    return this.queue.length > 0
+  }
+
+  /** The launch line. True when it may go to the pty now. */
+  write(data: string): boolean {
+    if (this.released) return true
+    this.queue.push(data)
+    return false
+  }
+
+  /** The user typed (not a terminal report). Enter answers the question on screen. */
+  userWrote(data: string): void {
+    if (!this.asking) return
+    if (/[\r\n]/.test(data)) {
+      this.asking = false
+      this.typedOnQuestion = false
+      // What was on screen before the answer says nothing about what comes after it.
+      this.textAt = null
+      this.shellLike = false
+      this.refused = false
+    } else {
+      this.typedOnQuestion = true
+    }
+  }
+
+  /** Output arrived: `raw` as received, `tail` the stripped tail after it. Returns the line
+   *  to type now, or null. */
+  output(raw: string, tail: string, now: number): string[] | null {
+    if (this.released) return null
+    if (SHELL_READY_RE.test(raw)) return this.release()
+    const text = stripAnsi(raw)
+    if (text.trim() === '') return null
+    this.textAt = now
+    this.refused = AUTH_FAILED_RE.test(text)
+    if (endsOnQuestion(tail)) {
+      this.asking = true
+      this.typedOnQuestion = false
+    } else if (this.asking && !this.typedOnQuestion) {
+      this.asking = false
+    }
+    this.shellLike = !this.asking && !this.refused && SHELL_PROMPT_RE.test(lastVisibleLine(tail))
+    return null
+  }
+
+  /** How long until `settle` could release, or null when there is nothing to wait for. */
+  dueIn(now: number): number | null {
+    if (this.released || !this.pending || this.textAt === null || this.asking || this.refused) return null
+    const quiet = this.shellLike ? LAUNCH_SHELL_QUIET_MS : LAUNCH_QUIET_MS
+    return Math.max(0, this.textAt + quiet - now)
+  }
+
+  /** Called when the quiet time may have passed. */
+  settle(now: number): string[] | null {
+    return this.dueIn(now) === 0 ? this.release() : null
+  }
+
+  /** The login window ran out (`last`: for the last time). */
+  expire(atPasswordPrompt: boolean, last: boolean): string[] | null {
+    if (this.released || atPasswordPrompt) return null
+    if (this.asking && !last) return null
+    return this.release()
+  }
+
+  private release(): string[] {
+    this.released = true
+    const out = this.queue
+    this.queue = []
+    return out
+  }
+}

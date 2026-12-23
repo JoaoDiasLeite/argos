@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import { ProviderId, type HostSecretFlags, type RemoteShellSecretHintEvent } from '../types'
 import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
+import { useScreenReaderMode } from '../hooks/useScreenReader'
 import { TERMINAL_THEME } from './terminal-theme'
 import TerminalContextMenu, { terminalMenuItems } from './TerminalContextMenu'
 import { TerminalAccelContext } from './terminal-accel'
@@ -163,6 +164,18 @@ function hasVisibleContent(term: Terminal): boolean {
   return false
 }
 
+// A line that waits for an answer before the remote shell is up: ssh asking for a passphrase,
+// a password or a code, or offering yes/no.
+const LOGIN_QUESTION_RE = /(?:[:?]|\((?:yes\/no|y\/n)[^)]*\)\??)\s*$/i
+
+/** Whether the line the cursor sits on is such a question. */
+function cursorLineAsks(term: Terminal): boolean {
+  const buf = term.buffer.active
+  const line = buf.getLine(buf.baseY + buf.cursorY)
+  const text = line ? line.translateToString(true).trim() : ''
+  return text !== '' && LOGIN_QUESTION_RE.test(text)
+}
+
 // The folder-trust question Claude Code ("Yes, I trust this folder") and Codex ("Do you
 // trust the files in this folder?") ask on a folder they have not seen. A seeded prompt
 // typed into it is lost, and its Enter answers the question with the default — "No,
@@ -222,6 +235,14 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
+  // xterm's screen-reader mode, which costs speed, so it follows the preference and the
+  // system's signal (hooks/useScreenReader) instead of being always on.
+  const screenReader = useScreenReaderMode()
+  const screenReaderRef = useRef(screenReader)
+  screenReaderRef.current = screenReader
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.screenReaderMode = screenReader
+  }, [screenReader])
   const fitRef = useRef<FitAddon | null>(null)
   const idRef = useRef(terminalId)
   // Keep the latest resume id available to the auto-launch timer below.
@@ -264,7 +285,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   const awaitingClearRef = useRef(false)
   // Debounced "output went quiet" timer, (re)armed by every data chunk while awaiting
   // reveal; fires setStarting(false) once REVEAL_QUIET_MS passes with no further output.
-  const quietTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const quietTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // The seeded prompt and its one-shot latch. Refs, not props read directly: the terminal's
   // setup effect runs once per mount and cannot close over a prop that arrives later.
   const promptRef = useRef(initialPrompt)
@@ -272,7 +293,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   const onPromptSentRef = useRef(onInitialPromptSent)
   onPromptSentRef.current = onInitialPromptSent
   const sentPromptRef = useRef(false)
-  const promptTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const promptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // The seeded prompt is waiting for a folder-trust question to be answered (TRUST_PROMPT_RE).
   const holdingPromptRef = useRef(false)
   // A pty outlives this component (see the effect cleanup below), so remounting reattaches to
@@ -312,6 +333,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
     if (!host) return
     const term = new Terminal({
       cursorBlink: true,
+      screenReaderMode: screenReaderRef.current,
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
       scrollback: 5000,
@@ -756,8 +778,17 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
     // A typed WSL launch that has not cleared the shell yet waits on (STARTING_WSL_CLEAR_CAP_MS).
     const startedAt = Date.now()
     let typedWsl = false
+    // A typed launch over ssh whose login asked the user something: the terminal is shown
+    // for the answer, and the launch (with the prompt handed over) still waits for the shell.
+    let typedSsh = false
+    let shownForQuestion = false
+    let launchAsked = false
+    let revealed = false
     let backstopTimer = setTimeout(backstop, STARTING_BACKSTOP_MS)
     function backstop(): void {
+      // Already on screen for a login question, and the CLI has not started: revealing now
+      // would type the handed-over prompt into that question.
+      if (shownForQuestion && awaitingClearRef.current) return
       if (typedWsl && awaitingClearRef.current && Date.now() - startedAt < STARTING_WSL_CLEAR_CAP_MS) {
         backstopTimer = setTimeout(backstop, STARTING_BACKSTOP_MS)
         return
@@ -773,6 +804,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
     // its hidden input textarea, whose NATIVE blinking caret is drawn by the compositor
     // above our overlay (ignoring z-index), showing a stray caret at 0,0 while loading.
     function reveal(): void {
+      revealed = true
       setStarting(false)
       clearTimeout(backstopTimer)
       clearTimeout(quietTimerRef.current)
@@ -841,6 +873,13 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       // Checked once xterm has parsed the chunk (its write is asynchronous), so the buffer
       // the check reads is the one this chunk produced.
       term.write(data, () => {
+        // ssh is asking before the shell is up: lift the loader so the question can be read
+        // and answered. The reveal proper still comes once the launch has cleared the screen.
+        if (typedSsh && !shownForQuestion && !revealed && (!launchAsked || awaitingClearRef.current) && cursorLineAsks(term)) {
+          shownForQuestion = true
+          setStarting(false)
+          termRef.current?.focus()
+        }
         if (awaitingRevealRef.current && !awaitingClearRef.current && hasVisibleContent(term)) {
           awaitingRevealRef.current = false
           clearTimeout(quietTimerRef.current)
@@ -967,9 +1006,11 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
           // chat's session (claude only). A short delay lets the shell print its prompt
           // first. A Restart comes through here too — it is the first open all over again.
           typedWsl = res.shell === 'wsl'
+          typedSsh = res.shell === 'ssh'
           autoStartTimer = setTimeout(() => {
             // Arm the reveal gate right as we launch — and hold it until the launch's
             // own `clear` has wiped the shell and the echoed command off the screen.
+            launchAsked = true
             awaitingClearRef.current = true
             awaitingRevealRef.current = true
             window.electronAPI.terminalStartCli(

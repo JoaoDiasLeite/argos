@@ -1,6 +1,8 @@
-import { useEffect, useId, useState } from 'react'
+import { useId } from 'react'
 import { ProjectArtifact } from '../lib/project-artifacts'
+import { useConfirmed } from '../hooks/useConfirmed'
 import { useT } from '../i18n'
+import Confirmed from './Confirmed'
 
 interface Props {
   artifact: ProjectArtifact
@@ -13,21 +15,16 @@ interface Props {
 /** One artifact in the Projects list: what it is, where it came from, and its link. */
 export default function ArtifactRow({ artifact, age, selected, onSelect }: Props) {
   const t = useT()
-  const [copied, setCopied] = useState(false)
+  const [copied, confirm] = useConfirmed()
   // Both actions read the same on every row; the title is what tells them apart.
   const titleId = useId()
-  useEffect(() => {
-    if (!copied) return
-    const id = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(id)
-  }, [copied])
   const copy = (): void => {
     // The main process's clipboard when the renderer's is refused (no focus, no permission).
     navigator.clipboard
       .writeText(artifact.url)
       .catch(() => window.electronAPI.clipboardWrite(artifact.url))
       .then(
-        () => setCopied(true),
+        () => confirm(),
         () => {}
       )
   }
@@ -56,7 +53,7 @@ export default function ArtifactRow({ artifact, age, selected, onSelect }: Props
       <span className="pv-art-time">{age}</span>
       <div className="pv-art-actions">
         <button type="button" className="btn-ghost small pv-art-copy" onClick={copy} aria-describedby={titleId}>
-          {copied ? t('projects.artifacts.copied') : t('projects.artifacts.copyLink')}
+          {copied ? <Confirmed>{t('projects.artifacts.copied')}</Confirmed> : t('projects.artifacts.copyLink')}
         </button>
         <a
           className="btn-ghost small"

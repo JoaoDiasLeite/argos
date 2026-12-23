@@ -42,7 +42,9 @@ Starting a new in-progress version (right after the previous release):
 1. Bump `version` in `package.json`.
 2. Add a new entry to the top of the `CHANGELOG` array in
    `src/renderer/src/components/ChangelogModal.tsx`, with `tag: 'new'` (renders as
-   "Unreleased").
+   "Unreleased"). Every item added to the in-progress version also gets its pt-PT line, in
+   the same place, in `src/renderer/src/components/changelog-pt.ts`; a test fails until
+   the newest entry is translated item for item.
 3. Commit as `chore: begin X.Y.Z (unreleased)` on a branch and merge it through a PR.
 
 Cutting the release once the version's work is merged to `main`:

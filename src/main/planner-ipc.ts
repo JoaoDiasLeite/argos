@@ -28,6 +28,8 @@ import {
   BACKFILL_TIMEOUT_MS,
   PLANNER_ASSIST_TIMEOUT_MS,
   STANDUP_TIMEOUT_MS,
+  CANCEL_REASON,
+  HeadlessRuns,
   backfillRunRequest,
   forgeReadToolNames,
   forgeServerConfig,
@@ -42,6 +44,7 @@ import type { PlannerIntent } from './assistant-proposals-pure'
 import { moveSprintItem, plannerDayIndex, withPlannerTask } from '../shared/assistant-planner'
 import { buildAssistPrompt, buildStandupPrompt, extractJson, type PlannerAssistMode } from './planner-ai-pure'
 import { t } from './i18n'
+import { stateLoadText } from './json-load-pure'
 import { sendToMainWindow } from './main-window'
 
 export interface PlannerIpcDeps {
@@ -50,6 +53,21 @@ export interface PlannerIpcDeps {
 }
 // Set by registerPlannerIpc, which index.ts calls while it loads: before any sprint is saved.
 let deps: PlannerIpcDeps
+
+/** The planner's model runs in flight, by the id the window gave each, so `planner:cancel` can stop one. */
+const runs = new HeadlessRuns()
+
+/** What a run the user stopped answers: no error, so the window just goes back. */
+const CANCELLED = { ok: false as const, cancelled: true as const, costUsd: 0 }
+
+/**
+ * A handler whose run the user can stop. The run is registered under the payload's
+ * `runId` before the handler awaits anything (git, the forge server lookup), so a cancel
+ * sent right after the request finds it, and forgotten when the handler answers.
+ */
+function cancellable<P extends { runId?: string }, R>(run: (payload: P, abort: AbortController) => Promise<R>) {
+  return (_: unknown, payload: P): Promise<R> => runs.run(payload?.runId, (abort) => run(payload, abort))
+}
 
 /** `planner:save`: a week saved as given. Also what a confirmed Planner card of Argos saves through. */
 function plannerSave(week: WeekPlan): WeekPlan {
@@ -120,7 +138,16 @@ function forgeTextNotice(d: Extract<ForgeTextRunDecision, { run: true }>): strin
 export function registerPlannerIpc(d: PlannerIpcDeps): void {
   deps = d
 
-  ipcMain.handle('planner:get', (_, weekStart: string) => getWeek(weekStart))
+  // A week that is there but could not be read is reported in the operator's language;
+  // getWeek's own message stays English for the assistant's tool, which reads it too.
+  ipcMain.handle('planner:get', (_, weekStart: string) => {
+    try {
+      return getWeek(weekStart)
+    } catch (e) {
+      const said = stateLoadText(e, t, { damaged: 'main.load.week.damaged', unreadable: 'main.load.week.unreadable' }, { week: weekStart })
+      throw said === null ? e : new Error(said)
+    }
+  })
 
   ipcMain.handle('planner:save', (_, week: WeekPlan) => plannerSave(week))
 
@@ -138,8 +165,7 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
 
   ipcMain.handle(
     'planner:assist',
-    async (
-      _,
+    cancellable(async (
       payload: {
         mode: PlannerAssistMode
         week: WeekPlan
@@ -147,9 +173,11 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
         images?: { mediaType: string; data: string }[]
         model?: string
         accountId?: string
-      }
+        /** Names the run for `planner:cancel`. */
+        runId?: string
+      },
+      abort
     ) => {
-      const abort = new AbortController()
       const env = buildSubprocessEnv()
       // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
       env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
@@ -167,6 +195,7 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
         Object.assign(env, providerAccountEnv(providerId, payload.accountId))
       }
       try {
+        if (abort.signal.reason === CANCEL_REASON) return CANCELLED
         const stream = getEngine(providerFor(policy.model)).run({
           prompt: buildPrompt(buildAssistPrompt(payload.mode, payload.week, payload.notes), payload.images, undefined, '') as string,
           ...policy,
@@ -177,8 +206,9 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
         })
 
         const out = await withTimeout(collectText(stream), abort, PLANNER_ASSIST_TIMEOUT_MS)
-        if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: PLANNER_ASSIST_TIMEOUT_MS / 1000 }), costUsd: 0 }
-        const { text, costUsd, isError, errorText } = out
+        if (out.status === 'cancelled') return CANCELLED
+        if (out.status === 'timed-out') return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: PLANNER_ASSIST_TIMEOUT_MS / 1000 }), costUsd: 0 }
+        const { text, costUsd, isError, errorText } = out.value
 
         if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd }
         try {
@@ -188,25 +218,28 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
           return { ok: false as const, error: t('main.ipc.ai.unparsableJson'), raw: text, costUsd }
         }
       } catch (err: unknown) {
+        if (abort.signal.reason === CANCEL_REASON) return CANCELLED
         const msg = err instanceof Error ? err.message : String(err)
         return { ok: false as const, error: msg, costUsd: 0 }
       }
-    }
+    })
   )
 
   // ─── Standup generation (git log + board state → draft standup) ─────────────────
 
   ipcMain.handle(
     'standup:generate',
-    async (
-      _,
+    cancellable(async (
       payload: {
         projectPath?: string
         date: string
         boardSummary?: string
         model?: string
         accountId?: string
-      }
+        /** Names the run for `planner:cancel`. */
+        runId?: string
+      },
+      abort
     ) => {
       // The board's items can come from the forge backfill (issue titles others wrote), so
       // the run is held to no tool at all, which only Claude Code can be (forge-text-run-pure.ts).
@@ -221,7 +254,6 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
       })
       if (!decision.run) return { ok: false as const, error: forgeTextRefusal(decision), costUsd: 0, commitCount: 0 }
       const notice = forgeTextNotice(decision)
-      const abort = new AbortController()
       const env = buildSubprocessEnv()
       // No claude.ai connectors: the policy is strict, and this stops them connecting at all.
       env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
@@ -245,6 +277,7 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
       } catch {
         /* git is best-effort context — a failure just means no commits in the digest */
       }
+      if (abort.signal.reason === CANCEL_REASON) return { ...CANCELLED, commitCount: commits.length }
       try {
         const stream = getEngine('claude').run({
           prompt: buildPrompt(buildStandupPrompt(payload.date, commits, payload.boardSummary), undefined, undefined, '') as string,
@@ -255,8 +288,9 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
           permissionMode: 'bypassPermissions'
         })
         const out = await withTimeout(collectText(stream), abort, STANDUP_TIMEOUT_MS)
-        if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: STANDUP_TIMEOUT_MS / 1000 }), costUsd: 0, commitCount: commits.length, notice }
-        const { text, costUsd, isError, errorText } = out
+        if (out.status === 'cancelled') return { ...CANCELLED, commitCount: commits.length }
+        if (out.status === 'timed-out') return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: STANDUP_TIMEOUT_MS / 1000 }), costUsd: 0, commitCount: commits.length, notice }
+        const { text, costUsd, isError, errorText } = out.value
         if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd, commitCount: commits.length, notice }
         try {
           const data = extractJson(text)
@@ -265,18 +299,18 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
           return { ok: false as const, error: t('main.ipc.ai.unparsableJson'), raw: text, costUsd, commitCount: commits.length, notice }
         }
       } catch (err: unknown) {
+        if (abort.signal.reason === CANCEL_REASON) return { ...CANCELLED, commitCount: commits.length }
         const msg = err instanceof Error ? err.message : String(err)
         return { ok: false as const, error: msg, costUsd: 0, commitCount: commits.length, notice }
       }
-    }
+    })
   )
 
   // ─── Sprint backfill (a forge's MCP → sprint items) ─────────────────────────────
 
   ipcMain.handle(
     'sprint:backfill',
-    async (
-      _,
+    cancellable(async (
       payload: {
         projectPath?: string
         instructions?: string
@@ -286,7 +320,10 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
         kind?: BackfillKind
         /** Overrides the forge derived from the git remote. */
         forge?: Forge
-      }
+        /** Names the run for `planner:cancel`. */
+        runId?: string
+      },
+      abort
     ) => {
       const asked = payload.model || getConfig().defaultModel
 
@@ -349,16 +386,27 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
       }
 
       // ── WSL-hosted MCP: that distro's `claude -p`, given the forge server alone.
+      // Nothing was started yet: a cancel while the forge server was looked for ends here.
+      if (abort.signal.reason === CANCEL_REASON) return CANCELLED
       if (distro) {
         const wslConfig = forgeServerConfig(forgeServer.name, forgeServer.config, {})
         if (!wslConfig) return { ok: false as const, error: t('main.ipc.ai.noForgeMcp'), costUsd: 0 }
-        const res = await runWslOneShot(distro, promptText, {
-          model: policy.model,
-          allowedTools: readTools,
-          noAccountConnectors: true,
-          mcpServers: { [forgeServer.name]: wslConfig },
-          timeoutMs: BACKFILL_TIMEOUT_MS
-        })
+        // The same bound and cancel as the local run: an abort stops wsl.exe and its tree.
+        const out = await withTimeout(
+          runWslOneShot(distro, promptText, {
+            model: policy.model,
+            allowedTools: readTools,
+            noAccountConnectors: true,
+            mcpServers: { [forgeServer.name]: wslConfig },
+            timeoutMs: BACKFILL_TIMEOUT_MS,
+            signal: abort.signal
+          }),
+          abort,
+          BACKFILL_TIMEOUT_MS
+        )
+        if (out.status === 'cancelled') return CANCELLED
+        if (out.status === 'timed-out') return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: BACKFILL_TIMEOUT_MS / 1000 }), costUsd: 0, notice }
+        const res = out.value
         if (!res.ok) return { ok: false as const, error: res.error || t('main.ipc.ai.wslBackfillFailed'), costUsd: 0, notice }
         try {
           const parsed = extractJson(res.text)
@@ -373,7 +421,6 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
       // ── Local MCP: SDK path with the forge server alone (sprint-backfill-run-pure.ts).
       const serverConfig = forgeServerConfig(forgeServer.name, forgeServer.config, mcpServersForProject(payload.projectPath))
       if (!serverConfig) return { ok: false as const, error: t('main.ipc.ai.noForgeMcp'), costUsd: 0 }
-      const abort = new AbortController()
       const env = buildSubprocessEnv()
       // No claude.ai connectors: the forge server comes from ~/.claude.json, never the account.
       env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
@@ -390,8 +437,9 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
           abortController: abort
         })
         const out = await withTimeout(collectText(stream), abort, BACKFILL_TIMEOUT_MS)
-        if (!out) return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: BACKFILL_TIMEOUT_MS / 1000 }), costUsd: 0, notice }
-        const { text, costUsd, isError, errorText } = out
+        if (out.status === 'cancelled') return CANCELLED
+        if (out.status === 'timed-out') return { ok: false as const, error: t('main.ipc.ai.timedOut', { s: BACKFILL_TIMEOUT_MS / 1000 }), costUsd: 0, notice }
+        const { text, costUsd, isError, errorText } = out.value
         if (isError) return { ok: false as const, error: errorText || t('main.ipc.ai.modelError'), costUsd, notice }
         try {
           const data = extractJson(text)
@@ -402,9 +450,14 @@ export function registerPlannerIpc(d: PlannerIpcDeps): void {
           return { ok: false as const, error: t('main.ipc.ai.unparsableJson'), raw: text, costUsd, notice }
         }
       } catch (err: unknown) {
+        if (abort.signal.reason === CANCEL_REASON) return CANCELLED
         const msg = err instanceof Error ? err.message : String(err)
         return { ok: false as const, error: msg, costUsd: 0, notice }
       }
-    }
+    })
   )
+
+  // Stops one run of the three above, named by the id its window gave it; any other run,
+  // of the same kind or not, goes on.
+  ipcMain.handle('planner:cancel', (_, runId: unknown) => typeof runId === 'string' && runs.cancel(runId))
 }

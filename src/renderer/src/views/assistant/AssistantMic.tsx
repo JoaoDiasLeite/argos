@@ -1,5 +1,5 @@
 import { useT } from '../../i18n'
-import { IS_DARWIN } from '../../lib/platform'
+import { PLATFORM } from '../../lib/platform'
 import { noticeKey, SEND_DELAY_MS } from '../../lib/assistant-voice-pure'
 import type { AssistantVoice } from '../../lib/assistant-voice'
 
@@ -118,7 +118,7 @@ export function AssistantVoiceLine({ voice }: { voice: AssistantVoice }) {
   if (s.notice) {
     return (
       <p className="assistant-voice-line assistant-voice-notice" role="status">
-        <span>{t(noticeKey(s.notice, IS_DARWIN))}</span>
+        <span>{t(noticeKey(s.notice, PLATFORM))}</span>
         {s.notice === 'needsModel' && (
           <button type="button" className="btn-ghost small" onClick={voice.install}>
             {t('companion.voice.download')}

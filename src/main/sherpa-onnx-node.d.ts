@@ -1,4 +1,4 @@
-// The slice of sherpa-onnx-node (1.13.8) the companion's dictation uses. The package ships
+// The slice of sherpa-onnx-node (2.0.4) the companion's dictation uses. The package ships
 // JSDoc, not .d.ts. Electron forbids external ArrayBuffers, so every call that takes an
 // `enableExternalBuffer` flag must be given `false` (companion-voice.ts does).
 declare module 'sherpa-onnx-node' {

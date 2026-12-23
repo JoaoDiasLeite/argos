@@ -74,7 +74,7 @@ function NumberRow({
 }
 
 /** The summon shortcut: an accelerator typed as text ("Ctrl+Alt+K"), saved on blur or Enter;
- *  empty is none. Under it, when one was asked for and none registered (another shortcut of
+ *  empty is none. After its label, when one was asked for and none registered (another shortcut of
  *  the app or of another program holds it, or it is not one electron can read), says so. */
 function ShortcutRow({ value, registered, onCommit }: { value: string; registered: string | null; onCommit: (s: string) => void }) {
   const t = useT()
@@ -92,13 +92,14 @@ function ShortcutRow({ value, registered, onCommit }: { value: string; registere
       <div className="srow-text">
         <span className="srow-label">
           {t('settings.assistant.shortcut.label')}
+          {/* The row's state after the label; the full sentence is the tooltip. */}
+          {taken && (
+            <span className="srow-value warn" role="status" title={t('settings.assistant.shortcut.taken', { shortcut: displayAccelerator(value) })} aria-label={t('settings.assistant.shortcut.taken', { shortcut: displayAccelerator(value) })}>
+              {t('settings.shortcut.notRegistered')}
+            </span>
+          )}
           <Hint text={t('settings.assistant.shortcut.hint')} />
         </span>
-        {taken && (
-          <span className="help settings-warn" role="status">
-            {t('settings.assistant.shortcut.taken', { shortcut: displayAccelerator(value) })}
-          </span>
-        )}
       </div>
       <div className="srow-end">
         <input

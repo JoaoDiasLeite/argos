@@ -5,6 +5,8 @@ import DiffView from './DiffView'
 import { useModalA11y } from '../hooks/useModalA11y'
 import { backdropClose } from '../lib/backdrop-close'
 import { useT } from '../i18n'
+import { useConfirmed } from '../hooks/useConfirmed'
+import Confirmed from './Confirmed'
 import { plural } from '../../../shared/i18n'
 import './ChangesViewer.css'
 
@@ -112,7 +114,7 @@ export default function ChangesViewer({ mode, repo, cwd, onClose, onOpenRepo }: 
   const files = repo.files ?? []
   const [selected, setSelected] = useState<string | null>(files[0]?.path ?? null)
   const [diffs, setDiffs] = useState<Record<string, DiffEntry>>({})
-  const [copied, setCopied] = useState(false)
+  const [copied, confirm] = useConfirmed()
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useModalA11y(dialogRef, onClose, { enabled: mode === 'modal' })
@@ -144,12 +146,6 @@ export default function ChangesViewer({ mode, repo, cwd, onClose, onOpenRepo }: 
     }
   }, [cwd, selected, diffs])
 
-  useEffect(() => {
-    if (!copied) return
-    const id = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(id)
-  }, [copied])
-
   const totals = changeTotals(files)
   const entry = selected ? diffs[selected] : undefined
   const patch = entry?.diff?.patch ?? ''
@@ -157,7 +153,7 @@ export default function ChangesViewer({ mode, repo, cwd, onClose, onOpenRepo }: 
   const copyDiff = () => {
     if (!patch) return
     navigator.clipboard.writeText(patch).then(
-      () => setCopied(true),
+      () => confirm(),
       () => {}
     )
   }
@@ -255,7 +251,7 @@ export default function ChangesViewer({ mode, repo, cwd, onClose, onOpenRepo }: 
         <div className="changes-foot">
           {openTerminal(t('home.changes.openTerminal'))}
           <button className="btn-ghost small" onClick={copyDiff} disabled={!patch}>
-            {copied ? t('home.changes.copied') : t('home.changes.copyDiff')}
+            {copied ? <Confirmed>{t('home.changes.copied')}</Confirmed> : t('home.changes.copyDiff')}
           </button>
         </div>
       </div>

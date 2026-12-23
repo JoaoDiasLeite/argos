@@ -10,7 +10,9 @@ import { registerCwdReports } from '../lib/terminal-cwd'
 import { registerTerminalLinks } from '../lib/terminal-links'
 import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
-import type { ContainerLogsOptions, RemoteContainerTarget, RemoteShellSecretHintEvent, SshHostPublic } from '../types'
+import { useScreenReaderMode } from '../hooks/useScreenReader'
+import { prefillToType } from '../lib/terminal-prefill-pure'
+import type { ContainerLogsOptions, RemoteCli, RemoteContainerTarget, RemoteShellSecretHintEvent, SshHostPublic } from '../types'
 import './ChatTerminal.css'
 
 /** Only flags: the renderer never holds a host's secrets. */
@@ -39,11 +41,21 @@ interface Props {
   /** With `container`: a logs tab, which runs `<runtime> logs` with these options instead of
    *  a shell. Changing them restarts the stream. Fixed as logs-or-not for the tab's life. */
   logs?: ContainerLogsOptions
+  /** A CLI tab (experimental features): main starts that CLI in the login shell, from the
+   *  path saved on the host. Fixed for the tab's life; a Restart starts it again. */
+  cli?: RemoteCli
   /** Bumped by the owner to re-run the channel (a logs tab's Restart in its header). */
   restartSignal?: number
   /** The host's saved-secret flags, for the "Send password" and "Elevate" actions. Main
    *  picks and types the secret itself; these only decide which buttons show. */
   secrets?: SecretFlags | null
+  /** A command to put on the shell's line once the shell first paints (a login banner may
+   *  come before the prompt; the shell then reads it as typeahead), never followed by
+   *  Enter: the operator reviews it and sends it. Typed once per mount, never again on a
+   *  Restart or Reconnect, and not at all when the shell sits at a password prompt or the
+   *  text holds a control character. The caller has checked it already; this is the
+   *  second look. */
+  prefill?: string
 }
 
 /**
@@ -52,7 +64,8 @@ interface Props {
  * Ctrl/Cmd-C, right-click copy/paste + menu, font-size controls, resize/fit,
  * reveal-on-content gate) — keep the clipboard/theme bits in step with it — but with all
  * provider/resume/CLI-launch logic stripped: the remote login shell IS the whole point —
- * there's nothing to type into it on our behalf.
+ * nothing is ever sent to it on our behalf. The one thing it may type is `prefill`, an
+ * intervention's command put on the line for the operator to send.
  */
 
 // The palette (and the reason it's fixed rather than themed) lives in terminal-theme.ts,
@@ -94,7 +107,9 @@ export default function RemoteTerminal({
   container,
   logs,
   restartSignal = 0,
-  secrets
+  secrets,
+  prefill,
+  cli
 }: Props) {
   const t = useT()
   const labs = useLabs()
@@ -107,10 +122,19 @@ export default function RemoteTerminal({
   tRef.current = t
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
+  // xterm's screen-reader mode, which costs speed, so it follows the preference and the
+  // system's signal (hooks/useScreenReader) instead of being always on.
+  const screenReader = useScreenReaderMode()
+  const screenReaderRef = useRef(screenReader)
+  screenReaderRef.current = screenReader
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.screenReaderMode = screenReader
+  }, [screenReader])
   const fitRef = useRef<FitAddon | null>(null)
   const idRef = useRef(terminalId)
   // Fixed for the tab's life; read by the create effect without making it a dependency.
   const containerRef = useRef(container)
+  const cliRef = useRef(cli)
   // A logs tab or not, fixed at mount (the scrollback and the Ctrl+F binding depend on it).
   const isLogsRef = useRef(logs !== undefined)
   const isLogs = isLogsRef.current
@@ -142,11 +166,18 @@ export default function RemoteTerminal({
   // Where the Shift+right-click menu is open, in viewport coords; null when closed.
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const awaitingRevealRef = useRef(false)
-  const quietTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const quietTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Main's hint that the shell sits at a password prompt: it only lights the key button up.
   const [secretHint, setSecretHint] = useState<RemoteShellSecretHintEvent['kind']>(null)
   // The "send anyway?" confirmation after a no-prompt answer, or a short note on a refusal.
   const [secretPanel, setSecretPanel] = useState<'confirm' | { note: string } | null>(null)
+  // Read by the shell effect, which must not re-run (and reconnect) for either.
+  const secretHintRef = useRef(secretHint)
+  secretHintRef.current = secretHint
+  const prefillRef = useRef(prefill)
+  prefillRef.current = prefill
+  // Set once the prefill was typed, or its moment passed: a Restart never types it again.
+  const prefillDoneRef = useRef(false)
 
   // Create the xterm instance once for this component's lifetime.
   useEffect(() => {
@@ -154,6 +185,7 @@ export default function RemoteTerminal({
     if (!host) return
     const term = new Terminal({
       cursorBlink: true,
+      screenReaderMode: screenReaderRef.current,
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
       scrollback: isLogsRef.current ? LOGS_SCROLLBACK : SHELL_SCROLLBACK,
@@ -374,7 +406,10 @@ export default function RemoteTerminal({
       // ignore
     }
 
-    const backstopTimer = setTimeout(reveal, STARTING_BACKSTOP_MS)
+    const backstopTimer = setTimeout(() => {
+      reveal()
+      typePrefill(true)
+    }, STARTING_BACKSTOP_MS)
 
     function reveal(): void {
       setStarting(false)
@@ -382,6 +417,19 @@ export default function RemoteTerminal({
       clearTimeout(quietTimerRef.current)
       awaitingRevealRef.current = false
       term?.focus()
+    }
+
+    // The prefill goes on the line once the shell has painted something, never with Enter
+    // (lib/terminal-prefill-pure.ts decides). Its one chance is this first reveal: skipped,
+    // the operator copies the command from the card.
+    function typePrefill(byBackstop: boolean): void {
+      const text = prefillToType(prefillRef.current, {
+        done: prefillDoneRef.current,
+        byBackstop,
+        atSecretPrompt: !!secretHintRef.current
+      })
+      prefillDoneRef.current = true
+      if (text !== null) window.electronAPI.remoteShellWrite(terminalId, text)
     }
 
     const offData = window.electronAPI.onRemoteShellData((e) => {
@@ -393,7 +441,10 @@ export default function RemoteTerminal({
         if (awaitingRevealRef.current && hasVisibleContent(term)) {
           awaitingRevealRef.current = false
           clearTimeout(quietTimerRef.current)
-          quietTimerRef.current = setTimeout(reveal, REVEAL_PAINT_GRACE_MS)
+          quietTimerRef.current = setTimeout(() => {
+            reveal()
+            typePrefill(false)
+          }, REVEAL_PAINT_GRACE_MS)
         }
       })
     })
@@ -415,13 +466,15 @@ export default function RemoteTerminal({
     })
 
     const offHint = window.electronAPI.onRemoteShellSecretHint((e) => {
-      if (e.id === terminalId) setSecretHint(e.kind)
+      if (e.id !== terminalId) return
+      secretHintRef.current = e.kind
+      setSecretHint(e.kind)
     })
 
     // Set by the cleanup: a create still connecting when the effect tears down is killed in
     // main and resolves as a failure — that's not an error to paint into the terminal.
     let disposed = false
-    window.electronAPI.remoteShellCreate(terminalId, hostId, cols, rows, containerRef.current, logsRef.current).then((res) => {
+    window.electronAPI.remoteShellCreate(terminalId, hostId, cols, rows, containerRef.current, logsRef.current, cliRef.current).then((res) => {
       if (disposed) return
       if (!res.ok) {
         term.write(
@@ -516,7 +569,7 @@ export default function RemoteTerminal({
   return (
     <div className="chat-terminal">
       <div className="chat-terminal-bar">
-        <span className="chat-terminal-label">{t('remote.terminal.label')}</span>
+        <span className="chat-terminal-label">{cli ? `${t('remote.terminal.label')} · ${cli}` : t('remote.terminal.label')}</span>
         <div className="chat-terminal-actions">
           {canElevate && (
             <button

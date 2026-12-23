@@ -96,6 +96,7 @@ describe(`assistant eval (${which}, ${tier}: ${policy.model}${lang ? `, ${lang}`
       const prompt = buildAskPrompt({
         snapshot,
         history: c.history ?? [],
+        facts: c.facts,
         question: c.question,
         language: c.language,
         spoken: c.spoken,

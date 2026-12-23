@@ -107,7 +107,7 @@ export default function McpView() {
           </div>
         ) : (
           <div className="mcp-list">
-            {changeError && !adding && <p className="field-hint" role="alert" style={{ color: 'var(--error)' }}>{changeError}</p>}
+            {changeError && !adding && <p className="help" role="alert" style={{ color: 'var(--error)' }}>{changeError}</p>}
             {servers.map((s) => {
               const key = `${s.source}-${s.scope}-${s.name}`
               return (
@@ -146,7 +146,7 @@ export default function McpView() {
                     <svg
                       width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                       strokeWidth="2" strokeLinecap="round"
-                      style={{ transform: expanded === key ? '' : 'rotate(-90deg)', transition: 'transform 0.15s', color: 'var(--text-2)' }}
+                      style={{ transform: expanded === key ? '' : 'rotate(-90deg)', transition: 'transform var(--motion-base)', color: 'var(--text-2)' }}
                       aria-hidden="true"
                     >
                       <path d="M6 9l6 6 6-6" />
@@ -207,8 +207,8 @@ export default function McpView() {
                   <input className="text-input mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/mcp" />
                 </div>
               )}
-              <p className="field-hint">{t('mcp.add.hint')}</p>
-              {changeError && <p className="field-hint" role="alert" style={{ color: 'var(--error)' }}>{changeError}</p>}
+              <p className="help">{t('mcp.add.hint')}</p>
+              {changeError && <p className="help" role="alert" style={{ color: 'var(--error)' }}>{changeError}</p>}
             </div>
             <div className="modal-footer">
               <button className="btn-ghost" onClick={resetForm}>{t('common.cancel')}</button>

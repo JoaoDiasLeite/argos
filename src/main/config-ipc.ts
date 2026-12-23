@@ -9,7 +9,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { is } from '@electron-toolkit/utils'
 import { isProviderId } from '../shared/providers'
-import { getConfig, setDefaultModel, setLimits, setUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, UsageLimits, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
+import { getConfig, setDefaultModel, setLimits, setUiPrefs, setSystemPrefs, setOpsPrefs, setCompanionPrefs, setLabs, setDevMode, setAssistant, setProviderEnabled, setUpdateClis, opsDirsView, getClaudeSettings, getClaudePermissions, setClaudePermissions, getClaudeHooks, setClaudeHooks, UiPrefs, UiPrefsPatch, SystemPrefs, OpsPrefsPatch } from './config'
 import { buildModelsCatalog, invalidateModelsCatalog } from './models-catalog'
 import { awaitCliUpdates, cliUpdatesState, runCliUpdates } from './cli-updates'
 import { currentLanguage } from './i18n'
@@ -53,7 +53,7 @@ export function registerConfigIpc(deps: ConfigIpcDeps): void {
     claudeSettings: getClaudeSettings()
   }))
   ipcMain.handle('config:models', () => buildModelsCatalog())
-  ipcMain.handle('config:set-default-model', (_, modelId: string) => {
+  ipcMain.handle('config:set-default-model', (_, modelId: unknown) => {
     setDefaultModel(modelId)
     return { defaultModel: getConfig().defaultModel }
   })
@@ -75,7 +75,7 @@ export function registerConfigIpc(deps: ConfigIpcDeps): void {
   })
   ipcMain.handle('cli-updates:run', () => runCliUpdates())
   ipcMain.handle('cli-updates:wait', () => awaitCliUpdates())
-  ipcMain.handle('config:set-limits', (_, limits: Partial<UsageLimits>) => setLimits(limits))
+  ipcMain.handle('config:set-limits', (_, limits: unknown) => setLimits(limits))
   ipcMain.handle('config:set-ui', (_, prefs: UiPrefsPatch) => {
     const prevLanguage = currentLanguage()
     const ui = setUiPrefs(prefs)
@@ -87,6 +87,14 @@ export function registerConfigIpc(deps: ConfigIpcDeps): void {
       if (process.platform !== 'darwin') refreshJumpList()
     }
     return ui
+  })
+  // Whether the system reports an assistive technology: the terminals turn screen-reader
+  // mode on from it. A read-only boolean, so every window with a terminal may ask.
+  ipcMain.handle('accessibility:support', () => app.accessibilitySupportEnabled)
+  app.on('accessibility-support-changed', (_event, enabled) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('accessibility:support-changed', enabled)
+    }
   })
   // The hidden "experimental features" switch. Every window hears it, so the UI it gates
   // appears or goes without a restart; main reads it at use time (labs.ts). Turning it off

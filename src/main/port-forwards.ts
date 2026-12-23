@@ -2,6 +2,7 @@ import type { Client } from 'ssh2'
 import { getHost } from './ssh'
 import { getRemoteClient } from './sftp'
 import { t } from './i18n'
+import { byPlatform } from '../shared/platform-text'
 import { openForwardListener, type ForwardListener } from './port-forwards-net'
 import {
   ForwardTable,
@@ -117,7 +118,14 @@ function listenFailure(f: PortForward, code: string | undefined, message: string
     case 'inUse':
       return t('main.forwards.portInUse', { port: f.localPort })
     case 'denied':
-      return t('main.forwards.portDenied', { port: f.localPort })
+      return t(
+        byPlatform(process.platform, {
+          windows: 'main.forwards.portDenied',
+          mac: 'main.forwards.portDeniedOther',
+          other: 'main.forwards.portDeniedOther'
+        }),
+        { port: f.localPort }
+      )
     default:
       return t('main.forwards.listenFailed', { error: message })
   }

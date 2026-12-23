@@ -116,7 +116,7 @@
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
   opacity: 0;
-  transition: opacity 0.12s, color 0.12s;
+  transition: opacity var(--motion-fast), color var(--motion-fast);
 }
 .md-code-block:hover .md-code-copy { opacity: 1; }
 .md-code-copy:hover { color: var(--text-0); background: var(--bg-hover); }

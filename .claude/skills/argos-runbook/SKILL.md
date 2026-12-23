@@ -173,7 +173,7 @@ a Windows checkout. A runbook in `../runbooks` is pinned with the `node -e` hash
 `resources/runbooks/intervention/` is the base intervention shipped with Argos: the
 diagnosis plus one rule per Jarvis catalog command. Its `policy.json` and `scripts/` are
 generated: never edit them, run `npm run pin:intervention` after every `pin:diagnosis` (and
-`npm run pin:intervention -- --fetch` to take a new Jarvis catalog), and edit only its
+`ARGOS_CATALOG_URL=<url> npm run pin:intervention -- --fetch` to take a new Jarvis catalog), and edit only its
 `RUNBOOK.md` by hand. A runbook in `../runbooks` that adds to the base needs only the rules
 the base lacks.
 

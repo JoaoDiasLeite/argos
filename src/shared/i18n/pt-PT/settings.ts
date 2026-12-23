@@ -16,6 +16,8 @@ const settings: Record<keyof typeof en, string> = {
 
   'row.actionAria': '{action} {label}',
   'shortcut.busy': '{wanted} está ocupado. Em uso: {shortcut}',
+  'shortcut.notRegistered': 'Não registado',
+  'shortcut.using': 'A usar {shortcut}',
 
   'general.backgroundModel.label': 'Modelo para tarefas em segundo plano',
   'general.backgroundModel.hint': 'Executa o trabalho sem interface: standup, preenchimento de sprints e assistente do planeador.',
@@ -35,7 +37,7 @@ const settings: Record<keyof typeof en, string> = {
   'general.providers.gemini.label': 'Antigravity',
   'general.providers.gemini.hint': 'Disponibiliza o Antigravity, a CLI agêntica da Google para os modelos Gemini, iniciada com agy. Desligado, deixa de aparecer ao iniciar um chat, nos seletores de conta, em Contas e entre os modelos; os chats mantêm-se. Pelo menos uma CLI fica ligada.',
   'general.cliUpdates.auto.label': 'Atualizá-las quando o Argos abre',
-  'general.cliUpdates.auto.hint': 'Atualiza em segundo plano as CLIs ligadas sempre que o Argos abre, nesta máquina e em cada distribuição WSL de onde lê chats; todas as contas aí partilham a mesma instalação. O Claude Code, o Codex e o Antigravity atualizam-se a si próprios; a Gemini CLI é reinstalada com o npm quando foi o npm a instalá-la. Os servidores SSH ficam como estão.',
+  'general.cliUpdates.auto.hint': 'Atualiza em segundo plano as CLIs ligadas sempre que o Argos abre, nesta máquina e em cada distribuição WSL de onde lê chats; todas as contas aí partilham a mesma instalação. O Claude Code, o Codex e o Antigravity atualizam-se a si próprios; a Gemini CLI é reinstalada com o npm quando foi o npm a instalá-la. Uma versão do npm só é instalada alguns dias depois de publicada. Os servidores SSH ficam como estão.',
   'general.cliUpdates.now.label': 'Atualizações das CLIs',
   'general.cliUpdates.now.action': 'Atualizar agora',
   'general.cliUpdates.running': 'A atualizar…',
@@ -119,6 +121,11 @@ const settings: Record<keyof typeof en, string> = {
   'appearance.sizes.ui.hint': 'Ajusta a escala de toda a interface, não só do texto. O conteúdo da janela redimensiona-se enquanto arrastas.',
   'appearance.sizes.code.label': 'Tamanho da letra do código',
   'appearance.sizes.code.hint': 'Apenas blocos de código, diffs e resultados de ferramentas.',
+  'appearance.screenReader.label': 'Suporte para leitores de ecrã',
+  'appearance.screenReader.hint': 'Torna os terminais legíveis por um leitor de ecrã, com algum custo de velocidade quando há muita saída. O modo automático liga-o enquanto o sistema indicar que há um leitor de ecrã ativo.',
+  'appearance.screenReader.auto': 'Automático',
+  'appearance.screenReader.on': 'Ligado',
+  'appearance.screenReader.off': 'Desligado',
 
   // Connection
   'connection.lead': 'As contas com que esta aplicação executa os chats. O Claude e o Codex iniciam sessão através da respetiva CLI; adiciona-as em Contas.',
@@ -147,6 +154,7 @@ const settings: Record<keyof typeof en, string> = {
   'companion.shortcut.label': 'Atalho para chamar o companheiro',
   'companion.shortcut.hint': 'Funciona em qualquer parte do Windows, mesmo com o Argos escondido.',
   'companion.shortcut.hintMac': 'Funciona em qualquer parte do teu Mac, mesmo com o Argos escondido.',
+  'companion.shortcut.hintOther': 'Funciona com o Argos escondido, se o teu ambiente de trabalho deixar usar atalhos globais.',
   'companion.shortcut.failed': 'Não foi possível registar um atalho para o companheiro. Outra aplicação pode estar a usá-lo.',
   'companion.shortcut.auto': 'Automático ({shortcut})',
   'companion.stay.label': 'Ficar no ecrã',
@@ -466,6 +474,7 @@ const settings: Record<keyof typeof en, string> = {
   'import.status.missing': 'Pasta não encontrada aqui, as conversas são importadas na mesma',
   'import.status.skipped': 'Ignorado: falta a conta ou a distro WSL aqui',
   'import.status.tooLong': 'Ignorado: o nome da pasta é demasiado longo para o Windows (mais de 255 caracteres)',
+  'import.status.tooLongOther': 'Ignorado: o nome da pasta é demasiado longo (mais de 255 caracteres)',
   'import.accounts.title': 'Contas',
   'import.accounts.note': 'Os inícios de sessão não viajam. Volta a iniciar sessão em Contas depois da importação.',
   'import.folders.title': 'Pastas',

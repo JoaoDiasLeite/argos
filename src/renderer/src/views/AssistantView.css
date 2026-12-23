@@ -182,7 +182,7 @@
   min-width: 0;
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -217,7 +217,7 @@
   align-items: baseline;
   gap: 8px;
   padding: 4px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-surface);
   cursor: pointer;
   color: var(--text-1);
 }
@@ -248,7 +248,7 @@
   color: var(--text-1);
   background: transparent;
   border: 1px solid var(--border, currentColor);
-  border-radius: 999px;
+  border-radius: var(--radius);
   padding: 4px 12px;
   cursor: pointer;
 }
@@ -341,14 +341,16 @@
   gap: 12px;
   text-align: left;
   color: var(--text-0);
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  /* A flat block in the column, not a card: a border only on the one that needs you. */
+  background: var(--bg-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-surface);
   cursor: pointer;
 }
 .assistant-tile b { flex: none; min-width: 22px; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .assistant-tile span { flex: 1; min-width: 0; font-size: 13px; }
-.assistant-tile:hover:not(:disabled) { background: var(--bg-hover); }
+/* On a --bg-2 block the hover step is --bg-3; --bg-hover is lighter than --bg-2 in light. */
+.assistant-tile:hover:not(:disabled) { background: var(--bg-3); }
 .assistant-tile.needs { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 .assistant-tile.needs b { color: var(--accent); }
 /* Nothing to ask about: still read, but not a button to press. */

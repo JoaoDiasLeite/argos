@@ -16,6 +16,14 @@ export function isSafeRemotePath(p: unknown): boolean {
 }
 
 /**
+ * The local files an upload was handed (dropped on the file browser): none, so main asks
+ * with its own dialog, or a list of paths. Anything else is not what the window sends.
+ */
+export function isLocalPathList(v: unknown): v is string[] | undefined | null {
+  return v === undefined || v === null || (Array.isArray(v) && v.every((p) => typeof p === 'string' && p.length > 0))
+}
+
+/**
  * Keyed single-flight cache for long-lived connections: it stores the *promise* of an
  * open, not the opened value, so concurrent callers for the same key share one attempt
  * in flight instead of each dialing in (and the losers leaking). A failed open (a result
@@ -88,4 +96,32 @@ export function parseHistoryLines(raw: string, cap = 500): string[] {
     out.push(cmd)
   }
   return out.length > cap ? out.slice(out.length - cap) : out
+}
+
+/**
+ * Whether opening a file channel failed because what came back was not the file protocol:
+ * the first bytes are read as a packet length or type and make no sense. The usual cause is
+ * a shell that writes at startup even in sessions without a terminal (a banner, a notice
+ * from a tool it loads), since the server starts the file service through that shell.
+ */
+export function isGarbledSftpStart(raw: string): boolean {
+  return /Packet length \d+ exceeds max length|Invalid packet length|Unknown packet type \d+|Expected VERSION packet/i.test(String(raw ?? ''))
+}
+
+/** The same failure for the ops agent, which reads English: the library's words and what they mean. */
+export function explainSftpOpenForAgent(raw: string): string {
+  return isGarbledSftpStart(raw)
+    ? `${raw} (the server's shell writes text at startup in sessions without a terminal, which breaks SFTP: file transfer is unavailable on this server until its startup files write only in interactive sessions; commands still run)`
+    : raw
+}
+
+/**
+ * The version line in what `claude --version` answered, or null. A shell that writes at
+ * startup puts its own lines first, and they may hold version-like numbers of their own (a
+ * kernel release), so the line has to begin with the version, and the last such line wins.
+ */
+export function versionLineOf(output: string): string | null {
+  const lines = String(output ?? '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '').split('\n').map((l) => l.trim())
+  for (let i = lines.length - 1; i >= 0; i--) if (/^v?\d+\.\d+\.\d+/.test(lines[i])) return lines[i]
+  return null
 }

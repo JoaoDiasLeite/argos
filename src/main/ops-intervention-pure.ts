@@ -72,6 +72,26 @@ export function parseIntervention(
   }
 }
 
+/** An intervention still running in main, as a reloaded main window reads it back
+ *  (`ops:running`): its terminal, its run, and the intervention as main opened it. Never
+ *  the session's token or config. */
+export interface LiveIntervention {
+  terminalId: string
+  runId: string
+  intervention: OpsIntervention
+}
+
+/** The terminal ops sessions whose run has not ended, in opening order. */
+export function liveInterventions(
+  sessions: Iterable<[string, { runId: string; intervention: OpsIntervention; ctx: { ended: boolean } }]>
+): LiveIntervention[] {
+  const out: LiveIntervention[] = []
+  for (const [terminalId, s] of sessions) {
+    if (!s.ctx.ended) out.push({ terminalId, runId: s.runId, intervention: s.intervention })
+  }
+  return out
+}
+
 /** Whether a folder is one of the runbooks shipped with Argos. */
 export function isBuiltinRunbookPath(dir: string, builtinRunbookDir: (name: BuiltinRunbook) => string): boolean {
   const norm = (p: string): string => path.resolve(p).toLowerCase()

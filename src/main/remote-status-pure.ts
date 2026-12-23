@@ -94,6 +94,9 @@ export function statusCommand(services: readonly string[]): string {
   const names = readStatusServices(services)
   const mark = (name: string) => `printf '%s ${name}\\n' "$M"`
   const script = [
+    // A line of its own first: a shell that writes at startup without ending its last line
+    // would otherwise glue it to the first line of the answer.
+    'echo',
     'export LC_ALL=C',
     'T=""; command -v timeout >/dev/null 2>&1 && T="timeout 5"',
     `M=${shQuote(STATUS_MARK)}`,

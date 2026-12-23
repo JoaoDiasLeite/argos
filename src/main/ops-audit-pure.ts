@@ -466,7 +466,7 @@ export function runEvents(lines: OpsAuditLine[], runId: string): OpsAuditLine[] 
   return lines.filter((l) => l.event.runId === runId)
 }
 
-/** The run.end error of a run closed at startup because the app went away under it (ARCH-01). */
+/** The run.end error of a run closed at startup because the app went away under it. */
 export const INTERRUPTED_RUN_ERROR = 'interrupted: the app closed while the run was live'
 
 /**
@@ -687,6 +687,10 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
       case 'host.syslog-unavailable':
         ;(s.syslogUnavailable ??= []).push({ hostId: e.hostId, host: e.host, reason: e.reason })
         break
+      // The call itself carries its failure; these lines are for the operator's notice.
+      case 'host.unreachable':
+      case 'host.reachable':
+        break
       case 'host.approved':
       case 'host.denied':
         ;(s.hostAnswers ??= []).push({ hostId: e.hostId, host: e.host, answer: e.kind === 'host.approved' ? 'approved' : 'denied' })
@@ -696,6 +700,10 @@ export function summarizeRun(lines: OpsAuditLine[], runId: string): OpsRunSummar
         break
       case 'run.referenced':
         ;(s.referencedRunIds ??= []).push(e.refRunId)
+        break
+      // The operator's own terminal, opened from an ask's card: the ask and its answer are
+      // what the report reads, this line only says where the operator ran it.
+      case 'operator.terminal':
         break
       case 'history.read': {
         const r = (s.historyReads ??= { runIds: [], lists: 0 })

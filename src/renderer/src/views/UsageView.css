@@ -86,9 +86,13 @@
 .us-chart-bar.on { opacity: 1; }
 
 /* ── Tables ── */
-.us-tables { display: flex; gap: 28px; margin-top: 10px; align-items: flex-start; }
+/* Side by side while each table has room for its names; in a narrow window they stack, so
+   a project's path is not squeezed into a column a few letters wide. */
+.us-tables { display: flex; flex-wrap: wrap; gap: 18px 28px; margin-top: 10px; align-items: flex-start; }
 .us-tables-empty { margin-top: 10px; }
-.us-table { flex: 1; min-width: 0; border-collapse: collapse; font-size: 12.5px; }
+.us-table { flex: 1 1 300px; min-width: 0; border-collapse: collapse; font-size: 12.5px; }
+/* A model id is one word: it never breaks at its hyphens. */
+.us-table td.us-mono { white-space: nowrap; }
 .us-table th {
   padding: 6px 8px 6px 0;
   font-size: 11px;

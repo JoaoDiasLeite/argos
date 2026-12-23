@@ -3,7 +3,8 @@
  * search, archive, move, tags and labels), the matching of Codex and Antigravity chats to
  * their threads, and the global MCP servers. No state of its own.
  */
-import { ipcMain } from 'electron'
+import * as path from 'path'
+import { app, ipcMain } from 'electron'
 import { isProviderEnabled } from './config'
 import {
   getAllProjects,
@@ -36,12 +37,19 @@ import {
   setLabelColor
 } from './labels'
 import { listMcpServers, upsertGlobalMcpServer, removeGlobalMcpServer } from './mcp'
+import { isMcpServerConfig, isMcpServerName } from './mcp-args-pure'
+import { t } from './i18n'
 import { getFavoriteProjects, setProjectFavorite, setProjectArchived } from './store'
 import { providerAccountConfigDir } from './provider-accounts'
 import { listCodexThreads } from './codex-threads'
 import { listAgyThreads } from './agy-threads'
 import { pickThreadsForChats, titleForThread, type LinkableChat } from './codex-thread-link-pure'
 import { getPlanUsageForIpc } from './plan-usage'
+import { enableTranscriptIndex } from './transcript-index'
+import { enableSearchIndex } from './search-index'
+import { SEARCH_INDEX_FILE } from './search-index-pure'
+import { TRANSCRIPT_INDEX_FILE } from './transcript-index-pure'
+import { stateLoadText } from './json-load-pure'
 
 export interface CcIpcDeps {
   /** Folders a run is working in right now: a project move refuses while one is. */
@@ -50,6 +58,13 @@ export interface CcIpcDeps {
 
 /** Registers the handlers; called once, from index.ts as it loads. */
 export function registerCcIpc(deps: CcIpcDeps): void {
+  // What the session lists learned about unchanged transcripts, kept across restarts. Read
+  // in the background: a listing that comes first simply reads its transcripts itself.
+  void enableTranscriptIndex(path.join(app.getPath('userData'), TRANSCRIPT_INDEX_FILE), app.getVersion())
+  // Per transcript, a signature of what it can match, so a search skips the transcripts
+  // that cannot hold the query (search-index-pure.ts). Read on the first search.
+  enableSearchIndex(path.join(app.getPath('userData'), SEARCH_INDEX_FILE), app.getVersion())
+
   // ─── Claude Code data (real projects / sessions / usage, local + WSL) ──────────
 
   ipcMain.handle('cc:sources', () => listSources())
@@ -237,9 +252,25 @@ export function registerCcIpc(deps: CcIpcDeps): void {
 
   // ─── MCP ────────────────────────────────────────────────────────────────────
 
-  ipcMain.handle('mcp:list', () => listMcpServers())
-  ipcMain.handle('mcp:upsert', (_, name: string, cfg: Record<string, unknown>) =>
-    upsertGlobalMcpServer(name, cfg)
-  )
-  ipcMain.handle('mcp:remove', (_, name: string) => removeGlobalMcpServer(name))
+  // ~/.claude.json that is there but could not be read refuses the list and every change;
+  // the window shows why in the operator's language.
+  const claudeJsonText = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run()
+    } catch (e) {
+      const said = stateLoadText(e, t, { damaged: 'main.load.claudeJson.damaged', unreadable: 'main.load.claudeJson.unreadable' }, { file: '~/.claude.json' })
+      throw said === null ? e : new Error(said)
+    }
+  }
+  ipcMain.handle('mcp:list', () => claudeJsonText(() => listMcpServers()))
+  // Written into the user's ~/.claude.json, which every CLI reads: a name that is not an
+  // ordinary key, or settings that are not an object, are refused before the file is read.
+  ipcMain.handle('mcp:upsert', (_, name: unknown, cfg: unknown) => {
+    if (!isMcpServerName(name) || !isMcpServerConfig(cfg)) throw new Error(t('main.ipc.mcp.invalidServer'))
+    return claudeJsonText(() => upsertGlobalMcpServer(name, cfg))
+  })
+  ipcMain.handle('mcp:remove', (_, name: unknown) => {
+    if (!isMcpServerName(name)) throw new Error(t('main.ipc.mcp.invalidServer'))
+    return claudeJsonText(() => removeGlobalMcpServer(name))
+  })
 }

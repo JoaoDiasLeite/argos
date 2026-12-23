@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  isRemoteCli,
+  remoteCliLaunchLine,
   mergeSecrets,
   cleanHostFields,
   cleanHostText,
@@ -200,6 +202,8 @@ describe('host secrets allowlist', () => {
     passphrase: 'pp',
     remotePath: '/r',
     claudePath: 'claude',
+    codexPath: 'codex',
+    agyPath: 'agy',
     elevation: 'other',
     elevationPassword: 'ep',
     elevateCommand: 'su -',
@@ -330,12 +334,14 @@ describe('hostFieldProblem', () => {
     expect(hostFieldProblem({ ...ok, host: '-oProxyCommand=x' })).toBe('host')
     expect(hostFieldProblem({ ...ok, remotePath: '/srv\u0003touch /tmp/x\r' })).toBe('remotePath')
     expect(hostFieldProblem({ ...ok, claudePath: 'claude\nrm -rf ~' })).toBe('claudePath')
+    expect(hostFieldProblem({ ...ok, codexPath: 'codex\rid' })).toBe('codexPath')
+    expect(hostFieldProblem({ ...ok, agyPath: 'agy\u0003' })).toBe('agyPath')
   })
 
   it('maps to a key both dictionaries carry', () => {
     const tEn = makeT('en')
     const tPt = makeT('pt-PT')
-    for (const p of ['username', 'host', 'remotePath', 'claudePath'] as const) {
+    for (const p of ['username', 'host', 'remotePath', 'claudePath', 'codexPath', 'agyPath'] as const) {
       const key = hostFieldProblemKey(p)
       expect(tEn(key)).not.toBe(key)
       expect(tPt(key)).not.toBe(key)
@@ -430,5 +436,27 @@ describe('cleanHostFields, organisation fields', () => {
       id: 'i', ...base, port: 22, authType: 'agent', favorite: true, production: true, tags: ['a'], notes: 'n', statusServices: ['nginx']
     })
     expect(pub).toMatchObject({ favorite: true, production: true, tags: ['a'], notes: 'n', statusServices: ['nginx'] })
+  })
+})
+
+describe('remoteCliLaunchLine', () => {
+  it('types the saved path as one word, from the project folder when there is one', () => {
+    expect(remoteCliLaunchLine({ claudePath: 'claude' }, 'claude')).toBe("'claude'\r")
+    expect(remoteCliLaunchLine({ remotePath: "/srv/o'neil app", codexPath: '~/.local/bin/codex' }, 'codex')).toBe(
+      "cd -- '/srv/o'\\''neil app' && ~/'.local/bin/codex'\r"
+    )
+    expect(remoteCliLaunchLine({ agyPath: 'agy; id' }, 'agy')).toBe("'agy; id'\r")
+  })
+
+  it('is null without a path for that CLI, or with one that may not be typed', () => {
+    expect(remoteCliLaunchLine({ claudePath: 'claude' }, 'codex')).toBeNull()
+    expect(remoteCliLaunchLine({ claudePath: '' }, 'claude')).toBeNull()
+    expect(remoteCliLaunchLine({ claudePath: 'claude\nid' }, 'claude')).toBeNull()
+    expect(remoteCliLaunchLine({ claudePath: 'claude', remotePath: '/srv\rid' }, 'claude')).toBeNull()
+  })
+
+  it('knows its CLIs by name only', () => {
+    expect(isRemoteCli('claude') && isRemoteCli('codex') && isRemoteCli('agy')).toBe(true)
+    for (const v of ['gemini', 'toString', '__proto__', '', 1, null, undefined]) expect(isRemoteCli(v), String(v)).toBe(false)
   })
 })

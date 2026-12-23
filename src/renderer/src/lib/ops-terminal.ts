@@ -12,7 +12,9 @@ export interface OpsTerminalLaunch {
   mcpConfigPath: string
 }
 
-export type OpsTerminalSessionResult = Awaited<ReturnType<typeof window.electronAPI.opsTerminalSession>>
+// Indexed rather than dotted: ChatTerminal (a pop-out loads it) imports this file for its
+// types, and window-trust-pure.test.ts counts any dotted member name as a call.
+export type OpsTerminalSessionResult = Awaited<ReturnType<Window['electronAPI']['opsTerminalSession']>>
 
 /** A short, stable, alphanumeric id for a string (cyrb53, base 36). Terminal ids must match
  *  `^[A-Za-z0-9_-]+$`, which a path never does. */

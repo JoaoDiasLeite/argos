@@ -134,7 +134,7 @@ export const MASKED_WRITE_REFUSED =
 
 /**
  * Added to the result of a call that ran but whose outcome (call.finished, write.backup)
- * the ledger could not take (ARCH-16). The call cannot be taken back, so the model is told,
+ * the ledger could not take. The call cannot be taken back, so the model is told,
  * and asked to tell the operator, rather than the gap staying silent.
  */
 export function outcomeNotLoggedNote(error: string): string {
@@ -187,17 +187,22 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
 
   /**
    * After every call that tried to reach a host: a connection failure tells the operator
-   * (onHostUnreachable), once per host until a later call reaches it again. The model is
-   * told in the result itself (HOST_UNREACHABLE_NOTE).
+   * (onHostUnreachable, and a host.unreachable line naming the call whose outcome is now
+   * unknown, which the workspace shows), once per host until a later call reaches it
+   * again, which logs host.reachable. The model is told in the result itself
+   * (HOST_UNREACHABLE_NOTE).
    */
-  function reachability(hostId: string, hostName: string, error: string | undefined): void {
+  async function reachability(hostId: string, hostName: string, error: string | undefined, callId: string): Promise<void> {
     const down = (ctx.unreachableHosts ??= new Set())
     if (!isConnectionFailure(error)) {
-      down.delete(hostId)
+      if (down.delete(hostId)) await ctx.log({ kind: 'host.reachable', runId, hostId, host: hostName, callId })
       return
     }
     if (down.has(hostId)) return
     down.add(hostId)
+    // The call's own line records what failed; this one is only the notice, so a ledger
+    // that cannot take it changes nothing about the call.
+    await ctx.log({ kind: 'host.unreachable', runId, hostId, host: hostName, callId })
     try {
       ctx.onHostUnreachable?.(hostName)
     } catch {
@@ -365,7 +370,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
       // `sudo -n` runs as sent, never with a password: one that sudo refuses goes to the
       // operator's own session through ask_operator instead.
       const r = await loggedExec(input.hostId, hostName, call, () => backend.exec(input.hostId, argv, opts))
-      reachability(input.hostId, hostName, r.error)
+      await reachability(input.hostId, hostName, r.error, callId)
       const shown = shownExec(r)
       const lost = await logOutcome(finishedEventFrom(shown.result, runId, callId))
       const note = sudoNonInteractiveRefused(argv, r) ? `\n${SUDO_ASK_OPERATOR_NOTE}` : ''
@@ -376,7 +381,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
     // read by the command itself. Only once sudo has said it wants one does the password
     // go out, and then with -k (withSudoStdin), so sudo reads it rather than skip the prompt.
     const first = await loggedExec(input.hostId, hostName, call, () => backend.exec(input.hostId, argv, opts))
-    reachability(input.hostId, hostName, first.error)
+    await reachability(input.hostId, hostName, first.error, callId)
     const firstShown = shownExec(first)
     const lostFirst = await logOutcome(finishedEventFrom(firstShown.result, runId, callId))
     // The first attempt's text, with the warning when its outcome went unrecorded.
@@ -425,7 +430,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
     const retry = await loggedExec(input.hostId, hostName, { ...call, callId: retryId }, () =>
       backend.exec(input.hostId, withSudoStdin(argv), { ...opts, stdin: `${password}\n` })
     )
-    reachability(input.hostId, hostName, retry.error)
+    await reachability(input.hostId, hostName, retry.error, retryId)
     const retryShown = shownExec(retry)
     const lostRetry = await logOutcome(finishedEventFrom(retryShown.result, runId, retryId))
     // Refused again: the password is wrong (or was changed), so the next sudo asks anew,
@@ -540,7 +545,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
             })
             if (!ended) await hostLog(input.hostId, hostName, call, { event: 'end', result })
           }
-          reachability(input.hostId, hostName, result.error)
+          await reachability(input.hostId, hostName, result.error, callId)
           const shown = shownExec(result, gate.reveal)
           const lost = await logOutcome(finishedEventFrom(shown.result, runId, callId))
           // A script that runs sudo inside gets no password: the model gets the stderr and
@@ -552,7 +557,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
         case 'read': {
           const p = gate.path ?? input.path
           const r = await backend.read(input.hostId, p, limits.readMaxBytes, opts.signal)
-          reachability(input.hostId, hostName, r.ok ? undefined : r.error)
+          await reachability(input.hostId, hostName, r.ok ? undefined : r.error, callId)
           const raw = readResultText(r)
           const masked = raw.isError ? { value: raw.text, count: 0 } : maskOutputText(raw.text)
           // Remembered, so a write of this file that still holds the mask is refused.
@@ -571,7 +576,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
 
         case 'list': {
           const r = await backend.list(input.hostId, gate.path ?? input.path, opts.signal)
-          reachability(input.hostId, hostName, r.ok ? undefined : r.error)
+          await reachability(input.hostId, hostName, r.ok ? undefined : r.error, callId)
           const shown = listResultText(r)
           const lost = await logOutcome(
             finishedEventFrom(
@@ -593,7 +598,7 @@ export function createOpsToolHandlers(ctx: OpsRunContext): OpsToolHandlers {
           const call = syslogCall(input, gate, callId)
           await hostLog(input.hostId, hostName, call, { event: 'start' })
           const r = await backend.write(input.hostId, p, input.content, backup, opts.signal)
-          reachability(input.hostId, hostName, r.ok ? undefined : r.error)
+          await reachability(input.hostId, hostName, r.ok ? undefined : r.error, callId)
           await hostLog(input.hostId, hostName, call, {
             event: 'end',
             result: { ok: r.ok, exitCode: r.ok ? 0 : 1, timedOut: false, durationMs: Date.now() - t0, ...(r.ok ? {} : { error: r.error }) }

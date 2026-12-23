@@ -228,7 +228,7 @@
   cursor: pointer;
 }
 .cmp-done-toggle:hover { color: var(--text-1); }
-.cmp-done-toggle svg { transition: transform 120ms ease; }
+.cmp-done-toggle svg { transition: transform var(--motion-fast) ease; }
 .cmp-done-toggle svg.open { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .cmp-done-toggle svg { transition: none; } }
 

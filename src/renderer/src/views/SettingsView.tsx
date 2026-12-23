@@ -15,7 +15,7 @@
 // controls at the end of the row (`.srow-end`, 28 px tall, selects 220 px wide), the
 // explanation behind the "i", the state on the label line.
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
   CCAccountStatus,
   CompanionCharacter,
@@ -55,7 +55,8 @@ import Select from '../components/Select'
 import { migrateRecentRunbooks } from '../lib/runbook-library'
 import { useT } from '../i18n'
 import { useAssistant } from '../hooks/useLabs'
-import { IS_DARWIN, displayAccelerator } from '../lib/platform'
+import { IS_DARWIN, PLATFORM, displayAccelerator } from '../lib/platform'
+import { byPlatform } from '../../../shared/platform-text'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
 import { useEnabledProviders } from '../lib/cli-providers'
 import { PROVIDER_IDS, isLastEnabledProvider } from '../../../shared/providers'
@@ -729,13 +730,24 @@ export default function SettingsView({
   // ── Row builders ──
   // A global shortcut's state, said only when it needs saying: nothing while the OS
   // granted what was asked for, a warning when it handed out a fallback because the
-  // combination was taken, an error when none could be registered.
+  // combination was taken, an error when none could be registered. It is the row's state,
+  // so it follows the label on its own line; the full sentence is its tooltip.
   const shortcutStatus = (wanted: string, registered: string, failed: string) => {
-    if (!registered) return <span className="help settings-error">{failed}</span>
+    if (!registered)
+      return (
+        <span className="srow-value err" role="status" title={failed} aria-label={failed}>
+          {t('settings.shortcut.notRegistered')}
+        </span>
+      )
     if (displayAccelerator(registered) === displayAccelerator(wanted)) return null
     return (
-      <span className="help settings-warn" role="status">
-        {t('settings.shortcut.busy', { wanted: displayAccelerator(wanted), shortcut: displayAccelerator(registered) })}
+      <span
+        className="srow-value warn"
+        role="status"
+        title={t('settings.shortcut.busy', { wanted: displayAccelerator(wanted), shortcut: displayAccelerator(registered) })}
+        aria-label={t('settings.shortcut.busy', { wanted: displayAccelerator(wanted), shortcut: displayAccelerator(registered) })}
+      >
+        {t('settings.shortcut.using', { shortcut: displayAccelerator(registered) })}
       </span>
     )
   }
@@ -1040,8 +1052,11 @@ export default function SettingsView({
               {system && (
                 <div className="srow">
                   <div className="srow-text">
-                    <span className="srow-label">{t('settings.system.shortcut.label')}<Hint text={t('settings.system.shortcut.hint')} /></span>
-                    {shortcutStatus(system.overlayShortcut || AUTO_LAUNCHER_SHORTCUT, registeredShortcut, t('settings.system.shortcut.failed'))}
+                    <span className="srow-label">
+                      {t('settings.system.shortcut.label')}
+                      {shortcutStatus(system.overlayShortcut || AUTO_LAUNCHER_SHORTCUT, registeredShortcut, t('settings.system.shortcut.failed'))}
+                      <Hint text={t('settings.system.shortcut.hint')} />
+                    </span>
                   </div>
                   {end(
                     <Select
@@ -1172,9 +1187,17 @@ export default function SettingsView({
                       <div className="srow-text">
                         <span className="srow-label">
                           {t('settings.companion.shortcut.label')}
-                          <Hint text={t(IS_DARWIN ? 'settings.companion.shortcut.hintMac' : 'settings.companion.shortcut.hint')} />
+                          {shortcutStatus(companion.shortcut || AUTO_COMPANION_SHORTCUT, companionShortcut, t('settings.companion.shortcut.failed'))}
+                          <Hint
+                            text={t(
+                              byPlatform(PLATFORM, {
+                                windows: 'settings.companion.shortcut.hint',
+                                mac: 'settings.companion.shortcut.hintMac',
+                                other: 'settings.companion.shortcut.hintOther'
+                              })
+                            )}
+                          />
                         </span>
-                        {shortcutStatus(companion.shortcut || AUTO_COMPANION_SHORTCUT, companionShortcut, t('settings.companion.shortcut.failed'))}
                       </div>
                       {/* Never Ctrl+Shift+A: Teams takes it to accept a call (companion-window.ts). */}
                       {end(

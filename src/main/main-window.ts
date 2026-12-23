@@ -31,6 +31,7 @@ import {
 import { successBadge, errorBadge, approvalBadge } from './badges'
 import { crashReload, mainWindowCloseAction, popoutTerminalTarget, shouldStartHidden, trafficLightPosition } from './main-window-pure'
 import { isToastContents } from './toast'
+import { serverWindowHost } from './server-window'
 import { appLog } from './app-log'
 import type { WindowKind } from './window-trust-pure'
 
@@ -68,10 +69,12 @@ export function getMainWindow(): BrowserWindow | null {
 }
 
 /** Which window an IPC call came from, for window-trust-pure.ts: the main one, the approvals
- *  toast, or any other (the pill, the pet, the assistant, a popped-out chat). */
+ *  toast, a server's own window, or any other (the pill, the pet, the assistant, a
+ *  popped-out chat). */
 export function senderWindowKind(sender: unknown): WindowKind {
   if (mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents) return 'main'
-  return isToastContents(sender) ? 'toast' : 'other'
+  if (isToastContents(sender)) return 'toast'
+  return serverWindowHost(sender) ? 'server' : 'other'
 }
 
 /** The only writer of isQuitting outside the window's own handlers. */

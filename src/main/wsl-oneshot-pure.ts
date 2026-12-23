@@ -77,3 +77,23 @@ export function oneShotStdin(mcpServers: Record<string, unknown>, prompt: string
   // JSON.stringify escapes any line break inside a value, so the config is one line.
   return `${JSON.stringify({ mcpServers })}\n${prompt}`
 }
+
+/** What stopChildTree needs of a child process: a fake stands in for it in tests. */
+export interface StoppableChild {
+  pid?: number
+  kill(): boolean
+}
+
+/**
+ * Stop a child and whatever it started. On Windows the child is wsl.exe (or cmd.exe), and
+ * killing it alone would leave what runs under it going, so taskkill takes the whole tree,
+ * as the CLI updates and the help probe do. Elsewhere a plain kill.
+ */
+export function stopChildTree(
+  child: StoppableChild,
+  platform: NodeJS.Platform,
+  taskkill: (args: string[]) => void
+): void {
+  if (platform === 'win32' && child.pid) taskkill(['/pid', String(child.pid), '/T', '/F'])
+  else child.kill()
+}

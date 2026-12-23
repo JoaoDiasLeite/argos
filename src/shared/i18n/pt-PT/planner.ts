@@ -103,6 +103,7 @@ const planner: Record<keyof typeof en, string> = {
   'assist.imageDrop': 'Cola, arrasta ou clica para carregar',
   'assist.clear': 'Limpar',
   'assist.thinking': 'O Claude está a analisar a tua semana…',
+  'assist.cancel': 'Cancelar',
   'assist.watchOut': 'Atenção',
   'assist.suggestions': 'Sugestões',
   'assist.saveReview': 'Guardar revisão na semana',

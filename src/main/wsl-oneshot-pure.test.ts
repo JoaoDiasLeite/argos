@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { oneShotCommand, oneShotStdin, shQuote, wslExecArgs } from './wsl-oneshot-pure'
+import { oneShotCommand, oneShotStdin, shQuote, stopChildTree, wslExecArgs } from './wsl-oneshot-pure'
 
 const PRELUDE =
   'cd "$HOME" && ARGOS_MCP_FILE=$(mktemp) && trap \'rm -f "$ARGOS_MCP_FILE"\' EXIT && ' +
@@ -75,5 +75,32 @@ describe('oneShotStdin', () => {
     const [first, ...rest] = stdin.split('\n')
     expect(JSON.parse(first)).toEqual({ mcpServers: servers })
     expect(rest.join('\n')).toBe('line one\nline two')
+  })
+})
+
+describe('stopChildTree', () => {
+  // A fake child: records whether it was killed directly.
+  const fake = (pid?: number) => {
+    const child = { pid, killed: false, kill: () => ((child.killed = true), true) }
+    return child
+  }
+
+  it('takes the whole tree on Windows, by pid, forced', () => {
+    const child = fake(4242)
+    const calls: string[][] = []
+    stopChildTree(child, 'win32', (args) => calls.push(args))
+    expect(calls).toEqual([['/pid', '4242', '/T', '/F']])
+    expect(child.killed).toBe(false)
+  })
+
+  it('kills the child itself elsewhere, and on Windows when it never got a pid', () => {
+    const calls: string[][] = []
+    const linux = fake(4242)
+    stopChildTree(linux, 'linux', (args) => calls.push(args))
+    const unstarted = fake(undefined)
+    stopChildTree(unstarted, 'win32', (args) => calls.push(args))
+    expect(calls).toEqual([])
+    expect(linux.killed).toBe(true)
+    expect(unstarted.killed).toBe(true)
   })
 })

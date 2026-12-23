@@ -1,5 +1,5 @@
 /**
- * Writing a file on a server (ARCH-10), for the ops agent's `write` (ops-exec.ts) and the
+ * Writing a file on a server, for the ops agent's `write` (ops-exec.ts) and the
  * Remote Session editor's save (sftp.ts). Pure: the SFTP calls are handed in as `WriteFs`, so
  * every failure point is tested with a fake. No ssh2, no electron.
  *

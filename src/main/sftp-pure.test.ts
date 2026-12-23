@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isSafeRemotePath, parseHistoryLines, SingleFlightCache } from './sftp-pure'
+import { isLocalPathList, isSafeRemotePath, parseHistoryLines, SingleFlightCache, isGarbledSftpStart, explainSftpOpenForAgent, versionLineOf } from './sftp-pure'
 
 type R = { ok: true; value: string } | { ok: false; error: string }
 
@@ -190,5 +190,53 @@ describe('parseHistoryLines', () => {
 
   it('returns an empty array for empty input', () => {
     expect(parseHistoryLines('')).toEqual([])
+  })
+})
+
+describe('isGarbledSftpStart', () => {
+  it('knows a file channel that answered with something else', () => {
+    expect(isGarbledSftpStart('Packet length 458964786 exceeds max length of 262144')).toBe(true)
+    expect(isGarbledSftpStart('Invalid packet length')).toBe(true)
+    expect(isGarbledSftpStart('Unknown packet type 91')).toBe(true)
+    expect(isGarbledSftpStart('Expected VERSION packet, got 101')).toBe(true)
+  })
+
+  it('leaves other failures alone', () => {
+    for (const raw of ['Unable to start subsystem: sftp', 'Received exit code 127 while establishing SFTP session', 'No such file', ''])
+      expect(isGarbledSftpStart(raw)).toBe(false)
+  })
+
+  it('tells the agent what the failure means, and passes other errors through', () => {
+    expect(explainSftpOpenForAgent('Invalid packet length')).toMatch(/^Invalid packet length \(.*startup.*\)$/)
+    expect(explainSftpOpenForAgent('Permission denied')).toBe('Permission denied')
+  })
+})
+
+describe('versionLineOf', () => {
+  it('reads a plain answer', () => {
+    expect(versionLineOf('2.1.40 (Claude Code)\n')).toBe('2.1.40 (Claude Code)')
+  })
+
+  it('skips what the shell wrote first, version-like numbers and colours included', () => {
+    const out = ['\x1b[?2004l\x1b[32mweb01\x1b[0m', 'Kernel: 5.14.0-1.el9.x86_64', 'node v8.9.1 is old', '', '2.1.40 (Claude Code)', ''].join('\r\n')
+    expect(versionLineOf(out)).toBe('2.1.40 (Claude Code)')
+  })
+
+  it('is null when no line begins with a version', () => {
+    expect(versionLineOf('bash: claude: command not found')).toBeNull()
+    expect(versionLineOf('')).toBeNull()
+  })
+})
+
+describe('isLocalPathList', () => {
+  it('takes no list (main asks) or a list of paths', () => {
+    expect(isLocalPathList(undefined)).toBe(true)
+    expect(isLocalPathList(null)).toBe(true)
+    expect(isLocalPathList([])).toBe(true)
+    expect(isLocalPathList(['C:\\Users\\me\\a.txt', '/home/me/b.txt'])).toBe(true)
+  })
+
+  it('refuses anything else', () => {
+    for (const v of ['a.txt', [''], [1], [{ path: 'a' }], { 0: 'a' }]) expect(isLocalPathList(v)).toBe(false)
   })
 })

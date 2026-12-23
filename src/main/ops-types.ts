@@ -328,12 +328,36 @@ export type OpsAuditEvent =
       declined?: true
     }
   | {
+      /** The operator opened their own terminal on the server of an `operator.asked`, from
+       *  its card ("Run on the server"). Neither the command nor any output is here: the
+       *  ask holds the command and `operator.answered` what was pasted back. */
+      kind: 'operator.terminal'
+      runId: string
+      askId: string
+      hostId: string
+      host: string
+      /** The command was typed on the terminal's line (never sent); false: left for the
+       *  operator to copy, because it was not safe to type in. */
+      prefilled: boolean
+      by: 'operator'
+    }
+  | {
       /** The host's syslog could not take Argos's lines (logger missing or failing); once per host per run. */
       kind: 'host.syslog-unavailable'
       runId: string
       hostId: string
       host: string
       reason: string
+    }
+  | {
+      /** A call lost its connection to the host (`host.unreachable`, with the call whose
+       *  outcome is now unknown), or a later call reached it again (`host.reachable`).
+       *  Once per change: a host already down is not logged down again. */
+      kind: 'host.unreachable' | 'host.reachable'
+      runId: string
+      hostId: string
+      host: string
+      callId?: string
     }
   | {
       /** A diagnosis handed over to a runbook intervention, logged in the diagnosis's run

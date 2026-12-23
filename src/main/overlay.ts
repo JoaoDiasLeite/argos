@@ -6,6 +6,8 @@ import { hardenWebContents } from './window-security'
 // Quick-launcher overlay: a hidden, always-on-top acrylic window summoned with a
 // global shortcut from anywhere in the OS. It dismisses on blur/Esc like a native
 // flyout and hands prompts off to the main window (see overlay:* IPC in index.ts).
+// Created on the first summon, not at startup: most launches never open it, and an idle
+// page is a renderer process held for nothing.
 
 const OVERLAY_WIDTH = 660
 const OVERLAY_HEIGHT = 440
@@ -19,7 +21,7 @@ export function overlayShortcut(): string {
   return registeredShortcut
 }
 
-export function createOverlayWindow(): BrowserWindow {
+function createOverlayWindow(): BrowserWindow {
   overlayWindow = new BrowserWindow({
     width: OVERLAY_WIDTH,
     height: OVERLAY_HEIGHT,
@@ -83,7 +85,8 @@ export function hideOverlay(): void {
 }
 
 export function toggleOverlay(): void {
-  if (!overlayWindow || overlayWindow.isDestroyed()) createOverlayWindow()
+  const fresh = !overlayWindow || overlayWindow.isDestroyed()
+  if (fresh) createOverlayWindow()
   const win = overlayWindow!
   if (win.isVisible()) {
     win.hide()
@@ -108,8 +111,11 @@ export function toggleOverlay(): void {
     win.show()
     win.focus()
   }
-  // Tells the overlay renderer to reset + refocus its input and refresh data.
-  win.webContents.send('overlay:shown')
+  // Tells the overlay renderer to reset + refocus its input and refresh data. Not a page
+  // still loading for this summon: it has no listener yet, and its mount does the same
+  // (reads the data, starts empty, focuses the input). Sent later, it could clear what was
+  // already typed.
+  if (!fresh) win.webContents.send('overlay:shown')
 }
 
 /**

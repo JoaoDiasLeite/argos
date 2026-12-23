@@ -10,13 +10,14 @@
  * carried: written back on every save, under what this build holds, and never read here.
  *
  * What it does not cover: a section whose cleaner always writes every key it knows (companion,
- * assistantPrefs, providers) replaces a value it does not accept with its own, so only keys
- * this build does not know at all survive there; ui and ops leave a refused value out, so it
- * survives too.
+ * assistantPrefs, providers, limits) replaces a value it does not accept with its own, so only
+ * keys this build does not know at all survive there. ui does the same for the settings every
+ * config has (density, fontSize, theme…) and leaves any other refused value out, so that one
+ * survives; ops leaves every refused value out.
  */
 
 /** The sections rebuilt from known keys on load. The other ones keep unknown keys already. */
-export const CARRIED_SECTIONS = ['ui', 'ops', 'companion', 'providers', 'assistantPrefs'] as const
+export const CARRIED_SECTIONS = ['ui', 'ops', 'companion', 'providers', 'assistantPrefs', 'limits'] as const
 export type CarriedSection = (typeof CARRIED_SECTIONS)[number]
 
 /** Keys a section drops on purpose, whose value means nothing any more: not carried. */

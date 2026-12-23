@@ -6,7 +6,13 @@
  * from HOOK_EVENTS.
  */
 import type { Language } from './i18n'
+import type { ServerSpecsResult } from './server-specs'
+import type { ServerActivityResult } from './server-activity'
+
+export type * from './server-specs'
+export type * from './server-activity'
 import type { NavItemId, StartView } from './nav-items'
+import type { ScreenReaderMode } from './screen-reader'
 import type {
   ExportCandidates,
   ExportRequest,
@@ -223,6 +229,8 @@ export interface UiPrefs {
   navOrder?: NavItemId[]
   /** Where the app opens. Absent means Home. */
   startView?: StartView
+  /** Terminal screen-reader mode. Absent means Automatic: on while the system reports an assistive technology. */
+  screenReader?: ScreenReaderMode
 }
 
 /**
@@ -862,7 +870,10 @@ export interface UsageWindows {
 export interface UsageReport {
   entries: UsageEntry[]
   windows: UsageWindows
+  /** When the history (`entries`) was swept. */
   generatedAt: number
+  /** When the transcripts behind `windows` were last checked; the windows are summed at request time. */
+  windowsAt: number
 }
 
 // Real plan usage from Anthropic's (undocumented) oauth/usage endpoint — the same
@@ -1038,6 +1049,8 @@ export interface SshHostPublic {
   privateKeyPath?: string
   remotePath?: string
   claudePath?: string
+  codexPath?: string
+  agyPath?: string
   elevation?: ElevationMode
   elevateCommand?: ElevateCommand
   favorite?: boolean
@@ -1099,6 +1112,8 @@ export interface SshHostInput {
   passphrase?: string | null
   remotePath?: string
   claudePath?: string
+  codexPath?: string
+  agyPath?: string
   elevation?: ElevationMode
   /** Same keep/clear/replace rules as the password; kept only in `other` mode. */
   elevationPassword?: string | null
@@ -1569,6 +1584,13 @@ export interface OpsIntervention {
   onBase?: boolean
 }
 
+/** Where the next page of `ops:runs` starts: a ledger day, and how many of that day's
+ *  runs the earlier pages gave. Opaque to the renderer: it passes back what it got. */
+export interface OpsRunsCursor {
+  day: string
+  skip: number
+}
+
 /** One run in the history list (`ops:runs`), newest first. */
 export interface OpsRunListItem {
   runId: string
@@ -1682,6 +1704,15 @@ export interface OpsPending {
   hostSecrets: HostSecretRequest[]
   operatorAsks: OpsOperatorRequest[]
   toastApprovalIds: string[]
+}
+
+/** An intervention main is still running (`ops:running`), for a reloaded main window to
+ *  reopen: its terminal (the id its prompts and events carry), its run, and the
+ *  intervention as main opened it. */
+export interface OpsLiveIntervention {
+  terminalId: string
+  runId: string
+  intervention: OpsIntervention
 }
 
 export interface OpsOperatorRequest {
@@ -1855,6 +1886,8 @@ export interface PlannerAssistResult {
   error?: string
   raw?: string
   costUsd: number
+  /** The user stopped the run (plannerCancel): nothing to show, not even an error. */
+  cancelled?: boolean
 }
 
 // ─── Terminal (embedded PTY) ────────────────────────────────────────────────
@@ -1954,6 +1987,9 @@ export interface RemoteShellSecretHintEvent {
   id: string
   kind: 'sudo' | 'login' | 'passphrase' | null
 }
+
+/** A CLI a server's session can open a terminal on: Claude Code, Codex, or Antigravity (`agy`). */
+export type RemoteCli = 'claude' | 'codex' | 'agy'
 
 export type RemoteShellSendSecretResult =
   | { ok: true }
@@ -2130,6 +2166,14 @@ export interface ElectronAPI {
   onPopoutClosed: (cb: (sessionId: string) => void) => () => void
   /** A popped-out chat was renamed: its window follows. False when the chat is not out. */
   popoutUpdate: (sessionId: string, patch: { name?: string }) => Promise<boolean>
+  // A server in a window of its own (experimental features)
+  /** Opens the server's window, or brings it forward. False when main refuses it. */
+  serverWindowOpen: (hostId: string) => Promise<boolean>
+  /** In a server window: the server it was opened on and the id of its shell. */
+  serverWindowSpec: () => Promise<{ host: SshHostPublic; terminalId: string } | null>
+  /** The servers with a window open. */
+  serverWindowList: () => Promise<string[]>
+  onServerWindowClosed: (cb: (hostId: string) => void) => () => void
   /** In a pop-out: main changed this window's spec (a rename). */
   onPopoutSpecChanged: (cb: (spec: ChatPopoutSpec) => void) => () => void
 
@@ -2150,6 +2194,10 @@ export interface ElectronAPI {
    * Returns its own unsubscribe.
    */
   onUiPrefs: (cb: (ui: UiPrefs) => void) => () => void
+  /** Whether the system reports an assistive technology (a screen reader) running. */
+  accessibilitySupport: () => Promise<boolean>
+  /** Fires in every window when that changes. Returns its own unsubscribe. */
+  onAccessibilitySupport: (cb: (on: boolean) => void) => () => void
   /** Turns the experimental features on or off; resolves to the saved value. */
   setLabs: (on: boolean) => Promise<boolean>
   /** Fires in every window when the experimental features are turned on or off. */
@@ -2475,7 +2523,12 @@ export interface ElectronAPI {
     images?: { mediaType: string; data: string }[]
     model?: string
     accountId?: string
+    /** Names the run, for plannerCancel. */
+    runId?: string
   }) => Promise<PlannerAssistResult>
+  /** Stop the planner help, standup draft or backfill run started with this `runId`; it
+   *  answers `cancelled`. False when no such run is in flight. Other runs go on. */
+  plannerCancel: (runId: string) => Promise<boolean>
 
   // Sprints (Scrum board / standups / burndown)
   sprintList: () => Promise<SprintList>
@@ -2490,10 +2543,14 @@ export interface ElectronAPI {
     boardSummary?: string
     model?: string
     accountId?: string
+    /** Names the run, for plannerCancel. */
+    runId?: string
   }) => Promise<{
     ok: boolean
     data?: { yesterday?: string; today?: string; blockers?: string }
     error?: string
+    /** The user stopped the run (plannerCancel). */
+    cancelled?: boolean
     raw?: string
     costUsd: number
     commitCount: number
@@ -2511,6 +2568,8 @@ export interface ElectronAPI {
     kind?: BackfillKind
     /** Overrides the forge derived from the project's git remote. */
     forge?: Forge
+    /** Names the run, for plannerCancel. */
+    runId?: string
   }) => Promise<{
     ok: boolean
     data?: {
@@ -2526,6 +2585,8 @@ export interface ElectronAPI {
       note?: string
     }
     error?: string
+    /** The user stopped the run (plannerCancel): nothing was read into the sprint. */
+    cancelled?: boolean
     /** The run worked, but not entirely — e.g. the forge handed back the wrong kind. */
     warning?: string
     /** Set when the run went to Claude Code instead of the model picked, and why. */
@@ -2555,7 +2616,8 @@ export interface ElectronAPI {
   sshTest: (id: string, explicit?: boolean) => Promise<{ ok: boolean; message: string }>
   sshTestClaude: (id: string, explicit?: boolean) => Promise<{ ok: boolean; message: string }>
   sshKeysList: () => Promise<SshKeyInfo[]>
-  sshKeysGenerate: (name: string, comment?: string) => Promise<GenerateKeyResult>
+  /** `passphrase`: encrypts the new private key; none (or empty) writes it unencrypted. */
+  sshKeysGenerate: (name: string, comment?: string, passphrase?: string) => Promise<GenerateKeyResult>
   sshTrustList: () => Promise<{ ok: true; items: TrustedHostKey[] } | { ok: false; error: string }>
   sshTrustForget: (storeKey: string) => Promise<{ ok: true } | { ok: false; error: string }>
   sshSecretStorage: () => Promise<SecretStorageState>
@@ -2599,6 +2661,11 @@ export interface ElectronAPI {
   remoteContainers: (hostId: string) => Promise<RemoteContainerList>
   /** The host's load, memory, disks, failed units and watched services (Status pane). */
   remoteStatus: (hostId: string) => Promise<RemoteStatusResult>
+  /** The server sheet's specifications: the reading main keeps ('cached', no `specs` when
+   *  there is none yet), or a new one taken now ('read'). */
+  remoteSpecs: (hostId: string, mode: 'cached' | 'read') => Promise<ServerSpecsResult>
+  /** What the server recorded of the last two days (experimental). Reads the server each time. */
+  remoteActivity: (hostId: string) => Promise<ServerActivityResult>
   /** This computer's docker (or podman) containers, for the Servers screen. */
   localContainers: () => Promise<RemoteContainerList>
   /** Start, stop or restart one container. `source` is a host id, or null
@@ -2676,6 +2743,8 @@ export interface ElectronAPI {
   opsOperatorResponse: (payload: { requestId: string; output: string | null }) => Promise<{ ok: true }>
   /** Every ops prompt still pending in main, as sent on its channel; pulled on mount after a reload. */
   opsPending: () => Promise<OpsPending>
+  /** The interventions main is still running; pulled on mount after a reload. Main window only. */
+  opsLiveInterventions: () => Promise<OpsLiveIntervention[]>
   /**
    * Open the ops run of a terminal (one run per CLI launch; run.end when the pty exits
    * or the terminal is closed). Idempotent while that run is open: the same terminal id
@@ -2704,7 +2773,13 @@ export interface ElectronAPI {
     | { ok: false; error: string }
   >
   /** Run summaries from the ledger (newest 30 day files), newest first, only those about `hostId` when given. */
-  opsRuns: (opts: { hostId?: string; limit?: number }) => Promise<{ ok: true; runs: OpsRunListItem[] } | { ok: false; error: string }>
+  /** History, newest first, a page at a time: pass a page's `next` back as `cursor` (with
+   *  the same `hostId`) for the runs before it; no `next` means the ledger has no older. */
+  opsRuns: (opts: {
+    hostId?: string
+    limit?: number
+    cursor?: OpsRunsCursor
+  }) => Promise<{ ok: true; runs: OpsRunListItem[]; next?: OpsRunsCursor } | { ok: false; error: string }>
   /** Open a valid runbook's RUNBOOK.md or policy.json in the system's default app. */
   opsOpenRunbookFile: (dir: string, which: 'RUNBOOK.md' | 'policy.json') => Promise<{ ok: true } | { ok: false; error: string }>
   /**
@@ -2734,6 +2809,17 @@ export interface ElectronAPI {
    * not live, the id is not a run id, or the run never touched a host this one may reach.
    */
   opsReference: (terminalId: string, refRunId: string) => Promise<{ ok: true; line: string } | { ok: false; error: string }>
+  /**
+   * "Run on the server" on an ask_operator card, from the operator's click (main window
+   * only): logs operator.terminal and returns the server the ask is for and the command to
+   * type on the terminal's line without Enter (null: not safe to type in, the operator
+   * copies it). Errors when the ask is no longer open, names no saved server of this
+   * intervention, the experimental features are off, or the line could not be logged.
+   */
+  opsOperatorTerminal: (
+    terminalId: string,
+    askId: string
+  ) => Promise<{ ok: true; hostId: string; prefill: string | null } | { ok: false; error: string }>
   /** Write a long prompt to userData/prompts/<sessionId>.md so a terminal can be told to read it. */
   promptFileWrite: (sessionId: string, text: string) => Promise<{ ok: true; path: string } | { ok: false; error: string }>
   sftpDisconnect: (hostId: string) => Promise<{ ok: boolean }>
@@ -2845,14 +2931,17 @@ export interface ElectronAPI {
   // Remote shell (Remote Session SSH terminal, over the SFTP connection)
   /** `container`: run that container's shell (`exec -it`) instead of the login shell.
    *  A null host is this computer: then `container` is required and runs on a local pty.
-   *  `logs` (with `container`): run `<runtime> logs` instead. */
+   *  `logs` (with `container`): run `<runtime> logs` instead.
+   *  `cli` (a host's login shell only, experimental features): start that CLI in it, from
+   *  the path saved on the host. */
   remoteShellCreate: (
     id: string,
     hostId: string | null,
     cols: number,
     rows: number,
     container?: RemoteContainerTarget,
-    logs?: ContainerLogsOptions
+    logs?: ContainerLogsOptions,
+    cli?: RemoteCli
   ) => Promise<{ ok: boolean; error?: string }>
   remoteShellWrite: (id: string, data: string) => void
   remoteShellResize: (id: string, cols: number, rows: number) => void

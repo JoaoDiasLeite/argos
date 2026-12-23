@@ -3,7 +3,8 @@ import * as path from 'path'
 import * as os from 'os'
 import { StringDecoder } from 'string_decoder'
 import { iterJsonlEntries } from './jsonl'
-import { StatCache } from './transcript-cache-pure'
+import { persistedStatCache } from './transcript-index'
+import { goneFrom } from './transcript-index-pure'
 import { boilerplateKeys, previewKey, previewRestatesTitle } from './transcript-text'
 import {
   CodexRolloutFacts,
@@ -167,7 +168,12 @@ function isMissing(err: unknown): boolean {
  * treating unreadable as empty is what makes a real session vanish without a word;
  * the caller decides, and the only failure it forgives is the file being gone.
  */
-async function readRolloutHeader(file: string): Promise<{ cwd: string; createdAt: number } | null> {
+interface RolloutHeader {
+  cwd: string
+  createdAt: number
+}
+
+async function readRolloutHeader(file: string): Promise<RolloutHeader | null> {
   for await (const { obj } of iterJsonlEntries(file, { match: (raw) => raw.includes('"session_meta"') })) {
     if (obj?.type !== 'session_meta') continue
     const cwd = obj?.payload?.cwd
@@ -180,17 +186,24 @@ async function readRolloutHeader(file: string): Promise<{ cwd: string; createdAt
   return null
 }
 
-function statMtime(file: string): number {
+function safeStat(file: string): fs.Stats | null {
   try {
-    return fs.statSync(file).mtimeMs
+    return fs.statSync(file)
   } catch {
-    return 0
+    return null
   }
 }
 
-/** Every `rollout-*.jsonl` under a `sessions/<YYYY>/<MM>/<DD>` tree. */
-function rolloutFiles(sessionsDir: string): { file: string; sessionId: string; startedAt: number }[] {
+/**
+ * Every `rollout-*.jsonl` under a `sessions/<YYYY>/<MM>/<DD>` tree, and whether every folder
+ * of it could be listed (only then does a file missing from the list mean it is gone).
+ */
+function rolloutFiles(sessionsDir: string): {
+  files: { file: string; sessionId: string; startedAt: number }[]
+  listed: boolean
+} {
   const out: { file: string; sessionId: string; startedAt: number }[] = []
+  let listed = true
   const walk = (dir: string, depth: number): void => {
     let entries: fs.Dirent[]
     try {
@@ -198,6 +211,7 @@ function rolloutFiles(sessionsDir: string): { file: string; sessionId: string; s
     } catch {
       // A missing or unreadable date bucket contributes nothing; the tree is
       // rebuilt by Codex on demand and half of it existing is the normal state.
+      listed = false
       return
     }
     for (const entry of entries) {
@@ -214,12 +228,15 @@ function rolloutFiles(sessionsDir: string): { file: string; sessionId: string; s
     }
   }
   walk(sessionsDir, 0)
-  return out
+  return { files: out, listed }
 }
 
 // Same discipline as claude-data.ts's `sourceCache`: a 30s window, so moving between
 // Projects and a project's session list does not re-scan hundreds of headers.
 const SCAN_TTL = 30000
+// And past that window (or a restart), an unchanged rollout's header is not opened again:
+// a home with thousands of rollouts would otherwise open every one of them per scan.
+const headerCache = persistedStatCache<RolloutHeader>('codex-headers', 20000, { cwd: 'string', createdAt: 'number' })
 const scanCache = new Map<string, { at: number; rollouts: CodexRolloutFacts[] }>()
 
 /**
@@ -260,14 +277,28 @@ async function scanDir(cacheKey: string, dir: string, force: boolean): Promise<C
   if (!force && cached && now - cached.at < SCAN_TTL) return cached.rollouts
 
   const rollouts: CodexRolloutFacts[] = []
-  for (const { file, sessionId, startedAt } of rolloutFiles(dir)) {
-    let header: { cwd: string; createdAt: number } | null
-    try {
-      header = await readRolloutHeader(file)
-    } catch (err) {
-      // Deleted or rotated out from under the scan — genuinely nothing to list.
-      if (isMissing(err)) continue
-      throw err
+  const { files, listed } = rolloutFiles(dir)
+  if (listed) {
+    // What the caches hold for rollouts no longer anywhere in this tree can go.
+    const present = new Set(files.map((f) => f.file))
+    const gone = (f: string): boolean => goneFrom(f, dir, present, path.sep, true)
+    headerCache.prune(gone)
+    sessionBodyCache.prune(gone)
+  }
+  for (const { file, sessionId, startedAt } of files) {
+    // Stat first, so a write landing mid-read leaves an older stamp on what is kept.
+    const st = safeStat(file)
+    let header: RolloutHeader | null | undefined = st ? headerCache.get(file, st.mtimeMs, st.size) : undefined
+    if (!header) {
+      try {
+        header = await readRolloutHeader(file)
+      } catch (err) {
+        // Deleted or rotated out from under the scan — genuinely nothing to list.
+        if (isMissing(err)) continue
+        throw err
+      }
+      // No header yet is not remembered: it is a file still being written.
+      if (header && st) headerCache.set(file, st.mtimeMs, st.size, header)
     }
     if (!header) continue
     rollouts.push({
@@ -275,7 +306,7 @@ async function scanDir(cacheKey: string, dir: string, force: boolean): Promise<C
       file,
       cwd: header.cwd,
       createdAt: header.createdAt || startedAt,
-      mtime: statMtime(file)
+      mtime: st?.mtimeMs ?? 0
     })
   }
   scanCache.set(cacheKey, { at: now, rollouts })
@@ -373,11 +404,19 @@ export async function readSessionBody(file: string): Promise<SessionBody> {
   return body
 }
 
-const sessionBodyCache = new StatCache<SessionBody>(3000)
+// Kept across restarts too (transcript-index.ts). Only what the list shows: the opening
+// line cut to the preview's length, the count, the model and a time.
+const sessionBodyCache = persistedStatCache<SessionBody>('codex-sessions', 3000, {
+  preview: 'string',
+  messageCount: 'number',
+  model: 'string?',
+  lastMessageAt: 'number'
+})
 
 /** Exported for the tests. */
 export function clearSessionBodyCache(): void {
   sessionBodyCache.clear()
+  headerCache.clear()
 }
 
 async function parseSessionBody(file: string): Promise<SessionBody> {
@@ -673,6 +712,8 @@ export async function codexMoveSession(
         message: t('main.sessions.codex.noHeader')
       }
     }
+    // The header is what changed; never let a stamp that happens to match keep the old cwd.
+    headerCache.delete(file)
     invalidateAfterWrite()
     return { ok: true }
   } catch (e) {

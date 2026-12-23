@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { RemoteTarget, type ContainerTabMode, type HostSecretFlags, type RemoteContainerTarget, type VpnDownInfo } from '../types'
+import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { RemoteTarget, type ContainerTabMode, type HostSecretFlags, type RemoteCli, type SshHostPublic, type RemoteContainerTarget, type VpnDownInfo } from '../types'
 import ChatTerminal from '../components/ChatTerminal'
 import RemoteTerminal from '../components/RemoteTerminal'
 import SftpBrowser from '../components/SftpBrowser'
 import ContainersPanel from '../components/ContainersPanel'
 import StatusPanel from '../components/StatusPanel'
+import ServerSheet from '../components/ServerSheet'
 import LocalBrowser from '../components/LocalBrowser'
 import FileEditor from '../components/FileEditor'
 import PortForwardsButton from '../components/PortForwardsButton'
@@ -35,6 +36,18 @@ interface Props {
   onStatusChange?: (status: 'connecting' | 'connected' | 'error') => void
   /** The Containers pane's Shell or Logs: a tab of its own on that container (App.tsx). */
   onOpenContainer?: (container: RemoteContainerTarget, name: string, mode: ContainerTabMode) => void
+  /** Moves this server to a window of its own (experimental features, SSH servers). */
+  onPopOut?: () => void
+  /** This session's terminal starts that CLI on the server instead of staying a bare shell. */
+  cli?: RemoteCli
+  /** A header CLI button (experimental features): a new tab on this server running it. */
+  onOpenCli?: (cli: RemoteCli) => void
+  /**
+   * Set in a server's own window (server-window/ServerWindow.tsx), with the id main gave its
+   * shell. What only the main window may do is left out there: tunnels, bringing a VPN up,
+   * sending a saved password or elevating, and a container's own tab.
+   */
+  windowed?: { terminalId: string }
 }
 
 interface RunLogEntry {
@@ -77,10 +90,23 @@ function saveRunLog(targetId: string, log: RunLogEntry[]): void {
 // across runs. Read once per session mount; a drag in one session does not move the others.
 const PANE_WIDTH_KEY = 'argos.remoteSession.paneWidth'
 const PANE_COLLAPSED_KEY = 'argos.remoteSession.paneCollapsed'
+const SHEET_WIDE_KEY = 'argos.remoteSession.sheetWide'
 const PANE_DEFAULT = 440
 const PANE_MIN = 380
 /** The terminal keeps at least this much of the body when the pane is dragged wide. */
 const TERMINAL_MIN = 320
+
+const TabSvg = ({ children }: { children: ReactNode }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+)
+const TabIcon = {
+  files: () => <TabSvg><path d="M3 6h6l2 2h10v11H3z" /></TabSvg>,
+  history: () => <TabSvg><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="8.5" /></TabSvg>,
+  containers: () => <TabSvg><path d="M12 3l8.5 4.5v9L12 21l-8.5-4.5v-9z" /><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9" /></TabSvg>,
+  status: () => <TabSvg><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /></TabSvg>
+}
 
 function loadPaneWidth(): number {
   try {
@@ -91,9 +117,32 @@ function loadPaneWidth(): number {
   }
 }
 
+type SessionPanel = 'files' | 'history' | 'containers' | 'status'
+const PANEL_KEY = 'argos.remoteSession.panel'
+
+/** The tab the pane was last on. Containers and Status exist for SSH servers only, and
+ *  History reads the server when it opens, so a session starts on it only when asked. */
+function loadPanel(isSsh: boolean): SessionPanel {
+  try {
+    const v = localStorage.getItem(PANEL_KEY)
+    if (isSsh && (v === 'containers' || v === 'status')) return v
+  } catch {
+    // storage unavailable: the pane opens on its files.
+  }
+  return 'files'
+}
+
 function loadPaneCollapsed(): boolean {
   try {
     return localStorage.getItem(PANE_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function loadSheetWide(): boolean {
+  try {
+    return localStorage.getItem(SHEET_WIDE_KEY) === '1'
   } catch {
     return false
   }
@@ -106,6 +155,14 @@ function savePane(key: string, value: string): void {
     // storage unavailable: the layout just isn't remembered.
   }
 }
+
+/** The CLIs a session can open a terminal on, with the host field that says where each is
+ *  (REMOTE_CLI_PATH_FIELD in main/ssh-host-pure.ts, which builds the line). */
+const REMOTE_CLIS = [
+  { cli: 'claude', field: 'claudePath' },
+  { cli: 'codex', field: 'codexPath' },
+  { cli: 'agy', field: 'agyPath' }
+] as const
 
 // Quote a command for a POSIX shell — same escaping ssh.ts's shQuote uses.
 function shQuote(s: string): string {
@@ -130,14 +187,14 @@ function uncToPosixPath(distro: string, uncPath: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`
 }
 
-export default function RemoteSessionView({ target, seq, active, onBack, onStatusChange, onOpenContainer }: Props) {
+export default function RemoteSessionView({ target, seq, active, onBack, onStatusChange, onOpenContainer, onPopOut, windowed, cli, onOpenCli }: Props) {
   const t = useT()
   const labs = useLabs()
   const isSsh = target.kind === 'ssh'
   // targetId is per TARGET (the run log is shared by every session on the same box, which
   // is what you want — it's that machine's command history). terminalId is per SESSION.
   const targetId = isSsh ? target.host.id : `wsl_${target.distro}`
-  const terminalId = isSsh ? `remoteterm_${target.host.id}_${seq}` : `wslterm_${target.distro}_${seq}`
+  const terminalId = windowed ? windowed.terminalId : isSsh ? `remoteterm_${target.host.id}_${seq}` : `wslterm_${target.distro}_${seq}`
 
   const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>(
     isSsh ? 'connecting' : 'connected'
@@ -147,7 +204,7 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   const [vpnDown, setVpnDown] = useState<VpnDownInfo | null>(null)
   // With the experimental features off the VPN is not named and not offered: the error reads
   // as a plain failure to connect, with main's reason.
-  const shownVpnDown = labs ? vpnDown : null
+  const shownVpnDown = labs && !windowed ? vpnDown : null
   // Bumped after a retry connects, to start the terminal again (its key).
   const [termEpoch, setTermEpoch] = useState(0)
   const vpnStates = useVpnStates()
@@ -156,7 +213,11 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   // `~` stands for. A ref: read by the terminal's cwd reports, not rendered.
   const homeRef = useRef<string | null>(null)
   const [pathInput, setPathInput] = useState(cwd)
-  const [panel, setPanel] = useState<'files' | 'history' | 'containers' | 'status'>('files')
+  const [panel, setPanelState] = useState<SessionPanel>(() => loadPanel(target.kind === 'ssh'))
+  const setPanel = (next: SessionPanel) => {
+    setPanelState(next)
+    savePane(PANEL_KEY, next)
+  }
   const [openFile, setOpenFile] = useState<string | null>(null)
   const [remoteHistory, setRemoteHistory] = useState<string[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -165,6 +226,13 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   const historyLoadedRef = useRef(false)
   const [paneWidth, setPaneWidth] = useState(loadPaneWidth)
   const [collapsed, setCollapsed] = useState(loadPaneCollapsed)
+  const [wideChoice, setWideChoice] = useState(loadSheetWide)
+  const toggleWide = () => {
+    setWideChoice((v) => {
+      savePane(SHEET_WIDE_KEY, v ? '0' : '1')
+      return !v
+    })
+  }
   const bodyRef = useRef<HTMLDivElement>(null)
   const paneWidthRef = useRef(paneWidth)
   paneWidthRef.current = paneWidth
@@ -236,6 +304,30 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
   // password typed at the connect prompt (kept in memory, or just saved) is not in the host
   // list this view was opened with. Flags only, never the secret.
   const [secretFlags, setSecretFlags] = useState<HostSecretFlags | null>(null)
+  // The CLIs with a path saved on this server, one header button each. Asked of main each
+  // time the tab is shown: `target.host` is the host as it was when the session opened, and
+  // a path typed in the form since then should count.
+  const [cliHost, setCliHost] = useState<SshHostPublic | null>(null)
+  const cliButtons = labs && !windowed && !!onOpenCli && isSsh
+  const cliHostId = isSsh ? target.host.id : null
+  useEffect(() => {
+    if (!cliButtons || !active || !cliHostId) return
+    let cancelled = false
+    window.electronAPI
+      .sshList()
+      .then((hosts) => {
+        if (!cancelled) setCliHost(hosts.find((h) => h.id === cliHostId) ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [cliButtons, active, cliHostId])
+  const cliSource = cliHost ?? (isSsh ? target.host : null)
+  const clis: RemoteCli[] =
+    cliButtons && cliSource
+      ? REMOTE_CLIS.filter((c) => !!cliSource[c.field]?.trim()).map((c) => c.cli)
+      : []
   const refreshSecretFlags = () => {
     if (!isSsh) return
     window.electronAPI
@@ -366,24 +458,26 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
     })
   }
 
-  // The pane's switch. On the files side it opens the browser's own bar (the browser
-  // takes it as a slot, so the switch and the toolbar icons share one line); on the
-  // history side the view draws the same bar around it.
-  const paneSwitch = (
-    <div className="seg-control seg-tabs remote-session-toggle">
-      <button type="button" className={panel === 'files' ? 'on' : ''} onClick={() => setPanel('files')}>{t('remote.session.files')}</button>
-      <button type="button" className={panel === 'history' ? 'on' : ''} onClick={openHistoryPanel}>{t('remote.session.history')}</button>
+  // The pane's tabs: a line of their own over whichever panel is open, so a panel's own
+  // controls never compete with them for the width.
+  const tab = (id: SessionPanel, label: string, icon: JSX.Element, onClick: () => void) => (
+    <button type="button" role="tab" aria-selected={panel === id} className={panel === id ? 'on' : ''} onClick={onClick} title={label}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  )
+  const paneTabs = (
+    <div className="remote-session-tabs" role="tablist" aria-label={t('remote.session.panels')}>
+      {tab('files', t('remote.session.files'), <TabIcon.files />, () => setPanel('files'))}
+      {tab('history', t('remote.session.history'), <TabIcon.history />, openHistoryPanel)}
       {/* SSH only for now: the listing rides the host's ssh2 connection. */}
-      {isSsh && (
-        <>
-          <button type="button" className={panel === 'containers' ? 'on' : ''} onClick={() => setPanel('containers')}>{t('remote.session.containers')}</button>
-          <button type="button" className={panel === 'status' ? 'on' : ''} onClick={() => setPanel('status')}>{t('remote.session.status')}</button>
-        </>
-      )}
+      {isSsh && tab('containers', t('remote.session.containers'), <TabIcon.containers />, () => setPanel('containers'))}
+      {/* With the experiments on, the Status tab is the server sheet. */}
+      {isSsh && tab('status', labs ? t('remote.sheet.tab') : t('remote.session.status'), <TabIcon.status />, () => setPanel('status'))}
     </div>
   )
 
-  // The folder the browser is on, typed: its own line under the bar, full width.
+  // The folder the browser is on, typed: in the browser's bar, between Up and Refresh.
   const pathField = (
     <input
       className="text-input mono remote-session-path"
@@ -399,21 +493,30 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
     />
   )
 
+  // The server sheet over the whole body (experimental), in the main window, once the session
+  // is connected. One that is still connecting or that failed shows as usual: what it asks and
+  // its error with the retry live in the pane and the shell.
+  const canWide = labs && isSsh && !windowed
+  const sheetWide = canWide && wideChoice && status === 'connected'
+
   return (
     <div className="view remote-session-view">
       <div className="remote-session-header">
-        <button type="button" className="remote-session-back" onClick={onBack} title={t('remote.session.back')} aria-label={t('remote.session.back')}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </button>
+        {/* A server's own window has no list to go back to: closing it is the way out. */}
+        {!windowed && (
+          <button type="button" className="remote-session-back" onClick={onBack} title={t('remote.session.back')} aria-label={t('remote.session.back')}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+        )}
         <div className="remote-session-title">
           <span className={`remote-session-dot ${status}`} title={status === 'error' ? statusError || t('remote.session.couldNotConnect') : t(STATUS_LABEL[status])} />
           <span className="remote-session-name">{isSsh ? target.host.name : target.distro}</span>
           {isSsh && target.host.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
           <span className="remote-session-target">
             {isSsh ? `${target.host.username}@${target.host.host}` : `wsl -d ${target.distro}`}
-            {labs && isSsh && target.host.jumpHostName && (
+            {isSsh && target.host.jumpHostName && (
               <span title={t('remote.viaTitle', { name: target.host.jumpHostName })}> {t('remote.via', { name: target.host.jumpHostName })}</span>
             )}
             {labs && isSsh && target.host.jumpHostName && target.host.vpnName && target.host.jumpViaId && target.host.vpnViaId && (
@@ -426,7 +529,54 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           </span>
         </div>
         <span className="remote-session-spacer" />
-        {isSsh && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
+        {clis.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className="btn-ghost small remote-session-cli"
+            onClick={() => onOpenCli?.(c)}
+            disabled={status !== 'connected'}
+            title={t('remote.session.openCli', { command: c })}
+            aria-label={t('remote.session.openCli', { command: c })}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 17l6-5-6-5" />
+              <path d="M12 19h8" />
+            </svg>
+            {c}
+          </button>
+        ))}
+        {isSsh && !windowed && <PortForwardsButton hostId={target.host.id} connected={status === 'connected'} />}
+        {labs && isSsh && !windowed && onPopOut && (
+          <button
+            type="button"
+            className="remote-session-pane-toggle"
+            onClick={onPopOut}
+            title={t('remote.session.openWindow')}
+            aria-label={t('remote.session.openWindow')}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 4h6v6" />
+              <path d="M20 4l-8 8" />
+              <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+            </svg>
+          </button>
+        )}
+        {canWide && (
+          <button
+            type="button"
+            className={`remote-session-pane-toggle${sheetWide ? ' on' : ''}`}
+            onClick={toggleWide}
+            title={wideChoice ? t('remote.session.sheetNarrow') : t('remote.session.sheetWide')}
+            aria-label={t('remote.session.sheetWide')}
+            aria-pressed={wideChoice}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M7 9h4M7 13h4M14 9h3M14 13h3M14 16h3" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           className={`remote-session-pane-toggle${collapsed ? '' : ' on'}`}
@@ -442,11 +592,18 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
         </button>
       </div>
 
-      <div className="remote-session-body" ref={bodyRef}>
+      <div className={`remote-session-body${sheetWide ? ' sheet-wide' : ''}`} ref={bodyRef}>
+        {/* Over the pane and the shell, which stay laid out underneath (hidden and inert, not
+            removed): the shell keeps its size and goes on running. */}
+        {sheetWide && isSsh && (
+          <div className="remote-session-sheet">
+            <ServerSheet host={target.host} ready={status === 'connected'} wide />
+          </div>
+        )}
         {/* Folded away by hiding, not unmounting: the listing, the containers and the
             folder the shell is on all survive a hide and show. */}
-        <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }}>
-          {panel === 'history' && <div className="remote-session-pane-bar">{paneSwitch}</div>}
+        <div className="remote-session-left" style={{ width: paneWidth, display: collapsed ? 'none' : undefined }} inert={sheetWide}>
+          {paneTabs}
           {/* The connection's failure lives in the pane it is about. The terminal rides the
               same SSH connection as the file browser (sftp.ts getRemoteClient), so when this
               fails neither has anything to show. */}
@@ -479,17 +636,21 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
               serverName={target.host.name}
               production={target.host.production === true}
               ready={status === 'connected'}
-              barSlot={paneSwitch}
-              onOpen={(c, name, mode) => onOpenContainer?.(c, name, mode)}
+              pane
+              onOpen={onOpenContainer ? (c, name, mode) => onOpenContainer(c, name, mode) : undefined}
             />
           ) : panel === 'status' && isSsh ? (
-            <StatusPanel hostId={target.host.id} ready={status === 'connected'} barSlot={paneSwitch} />
+            labs ? (
+              // Wide, the sheet is over the body: not a second one reading underneath.
+              sheetWide ? null : <ServerSheet host={target.host} ready={status === 'connected'} />
+            ) : (
+              <StatusPanel hostId={target.host.id} ready={status === 'connected'} />
+            )
           ) : panel === 'files' ? (
             isSsh ? (
               <SftpBrowser
                 hostId={target.host.id}
                 cwd={cwd}
-                barSlot={paneSwitch}
                 pathSlot={pathField}
                 onNavigate={setCwd}
                 onOpenFile={(entry) => setOpenFile(entry.path)}
@@ -498,7 +659,6 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
             ) : (
               <LocalBrowser
                 dir={wslUncPath(target.distro, cwd)}
-                barSlot={paneSwitch}
                 pathSlot={pathField}
                 onNavigate={(dir) => setCwd(uncToPosixPath(target.distro, dir))}
                 onOpenFile={(entry) => setOpenFile(entry.path)}
@@ -567,11 +727,12 @@ export default function RemoteSessionView({ target, seq, active, onBack, onStatu
           />
         )}
 
+        {/* A CLI tab gets no Send password or Elevate: they would type into the CLI. */}
         {/* No close button on the terminal: the session's tab is what closes it, and a
             "close" that only went back to the targets list read as if it had. */}
-        <div className="remote-session-right">
+        <div className="remote-session-right" inert={sheetWide}>
           {isSsh ? (
-            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} active={active} closable={false} onCwdChange={followShell} secrets={secretFlags ? { ...target.host, ...secretFlags } : target.host} />
+            <RemoteTerminal key={termEpoch} terminalId={terminalId} hostId={target.host.id} cli={cli} active={active} closable={false} onCwdChange={followShell} secrets={windowed || cli ? null : secretFlags ? { ...target.host, ...secretFlags } : target.host} />
           ) : (
             <ChatTerminal
               terminalId={terminalId}

@@ -1,6 +1,6 @@
 /**
  * Who is using a host's pooled SSH connection (sftp.ts), so one user letting go never ends
- * it under another (ARCH-17: closing the last Remote Session tab on a host used to end the
+ * it under another (closing the last Remote Session tab on a host used to end the
  * connection a running ops command was on).
  *
  * Every user takes a named hold: `remote-session` for the user's tabs on the host, `ops:<runId>`

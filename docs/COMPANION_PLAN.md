@@ -210,7 +210,7 @@ path (§5).
 | `System.Speech` via PowerShell (SAPI desktop) | yes | no | Uses installed desktop recognizers, which on a normal Windows 11 install means `en-US` only, and its dictation grammar is from the Windows 7 era. Unusable for pt-PT free speech. |
 | `Windows.Media.SpeechRecognition` (WinRT) | yes (with a language pack) | yes, if the pt-PT speech pack is installed | Genuinely decent quality and zero model shipping. Cost: no maintained Node ↔ WinRT bridge (the `nodert-win10-*` packages are abandoned), so it means shipping a small C# helper exe and talking to it over stdio — a new build toolchain in a repo that has none, plus the pt-PT speech pack is a manual OS install João must do by hand. **[unverified: whether pt-PT is offered in Settings → Time & language → Speech on his machine.]** |
 | **whisper.cpp binary + model** | yes | yes, good | **Recommended.** Spawn a prebuilt `whisper-cli.exe` on a recorded WAV, same shape as every other subprocess in this app. `ggml-small` quantised (q5_1, ~190 MB) is the sweet spot for Portuguese; `base` (~57 MB q5) makes too many errors on names like "Câmara de Vila Real". A 5-second clip on a modern laptop CPU with 4 threads transcribes in roughly 1–3 s **[unverified: benchmark on João's machine before committing to it]** — fine for push-to-talk with a `thinking` pose, not fine for a wake word. |
-| Cloud STT (OpenAI, Deepgram, …) | no | excellent | **Refused by policy.** Dictated audio will contain client names, ticket numbers and server hostnames. The Wiremaze GDPR rules put that in the "do not send" column. Not an option even as a fallback, and the settings pane should say so rather than offering a toggle. |
+| Cloud STT (OpenAI, Deepgram, …) | no | excellent | **Refused by policy.** Dictated audio will contain client names, ticket numbers and server hostnames. The company's GDPR rules put that in the "do not send" column. Not an option even as a fallback, and the settings pane should say so rather than offering a toggle. |
 
 **Packaging:** do **not** put a 190 MB model in `extraResources` — the installer is a
 one-click NSIS build (`package.json` → `build.nsis.oneClick: true`) and tripling it to buy
@@ -246,8 +246,8 @@ judged in real use. Installed voices are en-US only (David, Zira, Mark), so the 
 checkbox ships disabled with its reason.
 
 **Engine changed (2026-11-02): sherpa-onnx, as in the team's `meeting-notes` plugin.**
-That plugin (wm-devsecops) already runs Silero VAD + Whisper large-v3-turbo int8 through
-sherpa-onnx, and its models sit in `%LOCALAPPDATA%\meeting-notes\models` on João's PC.
+That plugin (from an internal repository) already runs Silero VAD + Whisper large-v3-turbo int8 through
+sherpa-onnx, and its models sit in `%LOCALAPPDATA%\meeting-notes\models` on the owner's PC.
 `sherpa-onnx-node@1.13.8` (N-API, prebuilt win-x64/linux-x64) loads in Electron 42.5.2:
 recognizer load 3.9 s once, then ~1.3 s per 5 s clip at 8 threads, and it got "Rui"
 right where whisper-cli `small` wrote "Ruii". Electron forbids external ArrayBuffers, so

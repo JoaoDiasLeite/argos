@@ -18,6 +18,7 @@ import type {
   HostSecretRequest,
   OpsLiveEvent,
   OpsOperatorRequest,
+  OpsRunsCursor,
   OpsSecretRequest,
   PlanUsageReport,
   RemoteShellDataEvent,
@@ -197,6 +198,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('popout:closed', fn)
   },
   popoutUpdate: (sessionId: string, patch: { name?: string }) => ipcRenderer.invoke('popout:update', sessionId, patch),
+  // A server in a window of its own (src/main/server-window.ts)
+  serverWindowOpen: (hostId: string) => ipcRenderer.invoke('server-window:open', hostId),
+  serverWindowSpec: () => ipcRenderer.invoke('server-window:spec'),
+  serverWindowList: () => ipcRenderer.invoke('server-window:list'),
+  onServerWindowClosed: (cb: (hostId: string) => void) => {
+    const fn = (_: unknown, hostId: string) => cb(hostId)
+    ipcRenderer.on('server-window:closed', fn)
+    return () => ipcRenderer.removeListener('server-window:closed', fn)
+  },
   onPopoutSpecChanged: (cb: (spec: ChatPopoutSpec) => void) => {
     const fn = (_: unknown, spec: ChatPopoutSpec) => cb(spec)
     ipcRenderer.on('popout:spec-changed', fn)
@@ -220,6 +230,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const fn = (_: unknown, ui: UiPrefs) => cb(ui)
     ipcRenderer.on('config:ui', fn)
     return () => ipcRenderer.removeListener('config:ui', fn)
+  },
+  accessibilitySupport: () => ipcRenderer.invoke('accessibility:support'),
+  onAccessibilitySupport: (cb: (on: boolean) => void) => {
+    const fn = (_: unknown, on: unknown) => cb(on === true)
+    ipcRenderer.on('accessibility:support-changed', fn)
+    return () => ipcRenderer.removeListener('accessibility:support-changed', fn)
   },
   setSystemPrefs: (prefs: unknown) => ipcRenderer.invoke('config:set-system', prefs),
   // The hidden "experimental features" switch, and its change broadcast to every window.
@@ -531,6 +547,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   plannerAssist: (payload: unknown) => ipcRenderer.invoke('planner:assist', payload),
+  plannerCancel: (runId: string) => ipcRenderer.invoke('planner:cancel', runId),
 
   // Sprints (Scrum board / standups / burndown)
   sprintList: () => ipcRenderer.invoke('sprint:list'),
@@ -564,8 +581,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sshTest: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test', id, explicit === true),
   sshTestClaude: (id: string, explicit?: boolean) => ipcRenderer.invoke('ssh:test-claude', id, explicit === true),
   sshKeysList: () => ipcRenderer.invoke('ssh:keys-list'),
-  sshKeysGenerate: (name: string, comment?: string) =>
-    ipcRenderer.invoke('ssh:keys-generate', name, comment),
+  sshKeysGenerate: (name: string, comment?: string, passphrase?: string) =>
+    ipcRenderer.invoke('ssh:keys-generate', name, comment, passphrase),
   sshTrustList: () => ipcRenderer.invoke('ssh:trust-list'),
   sshTrustForget: (storeKey: string) => ipcRenderer.invoke('ssh:trust-forget', storeKey),
   sshSecretStorage: () => ipcRenderer.invoke('ssh:secret-storage'),
@@ -607,6 +624,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sftpHistory: (hostId: string) => ipcRenderer.invoke('sftp:history', hostId),
   remoteContainers: (hostId: string) => ipcRenderer.invoke('remote:containers', hostId),
   remoteStatus: (hostId: string) => ipcRenderer.invoke('remote:status', hostId),
+  remoteSpecs: (hostId: string, mode: 'cached' | 'read') => ipcRenderer.invoke('remote:specs', hostId, mode),
+  remoteActivity: (hostId: string) => ipcRenderer.invoke('remote:activity', hostId),
   localContainers: () => ipcRenderer.invoke('local:containers'),
   containerAction: (source: string | null, id: string, action: string) =>
     ipcRenderer.invoke('containers:action', source, id, action),
@@ -671,6 +690,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('ops:operator-response', payload),
   // Every ops prompt still pending in main, pulled on mount so a reload does not lose them.
   opsPending: () => ipcRenderer.invoke('ops:pending'),
+  // The interventions still running in main, pulled on mount so a reload reopens their tabs.
+  opsLiveInterventions: () => ipcRenderer.invoke('ops:running'),
   // An ops terminal (plan §9 Phase 5): opens the run and returns the env + MCP config to launch the CLI with.
   // One intervention (docs/INTERVENTIONS_PLAN.md §2): runbook, scope, task, ticket, client, and
   // the diagnosis it follows when it was handed over from one.
@@ -688,8 +709,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       onBase?: boolean
     }
   ) => ipcRenderer.invoke('ops:terminal-session', terminalId, intervention),
-  // The start screen's history: run summaries from the ledger, newest first.
-  opsRuns: (opts: { hostId?: string; limit?: number }) => ipcRenderer.invoke('ops:runs', opts),
+  // The start screen's history: run summaries from the ledger, newest first, a page at a time.
+  opsRuns: (opts: { hostId?: string; limit?: number; cursor?: OpsRunsCursor }) => ipcRenderer.invoke('ops:runs', opts),
   // Open a valid runbook's RUNBOOK.md or policy.json in the system's editor.
   opsOpenRunbookFile: (dir: string, which: 'RUNBOOK.md' | 'policy.json') =>
     ipcRenderer.invoke('ops:open-runbook-file', dir, which),
@@ -701,6 +722,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // The operator points a live run at an earlier intervention: logs run.referenced and
   // returns the one line to type into the CLI.
   opsReference: (terminalId: string, refRunId: string) => ipcRenderer.invoke('ops:reference', terminalId, refRunId),
+  // The operator's click on "Run on the server": logs operator.terminal and returns the
+  // ask's server and the command to type (never sent) in the terminal it opens.
+  opsOperatorTerminal: (terminalId: string, askId: string) => ipcRenderer.invoke('ops:operator-terminal', terminalId, askId),
   promptFileWrite: (sessionId: string, text: string) => ipcRenderer.invoke('prompts:write', sessionId, text),
   sftpDisconnect: (hostId: string) => ipcRenderer.invoke('sftp:disconnect', hostId),
 
@@ -801,8 +825,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     cols: number,
     rows: number,
     container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
-    logs?: { follow: boolean; tail: '200' | '500' | '2000' | 'all'; timestamps: boolean }
-  ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container, logs),
+    logs?: { follow: boolean; tail: '200' | '500' | '2000' | 'all'; timestamps: boolean },
+    cli?: 'claude' | 'codex' | 'agy'
+  ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container, logs, cli),
   remoteShellWrite: (id: string, data: string) => ipcRenderer.send('remote-shell:write', id, data),
   remoteShellResize: (id: string, cols: number, rows: number) =>
     ipcRenderer.send('remote-shell:resize', id, cols, rows),

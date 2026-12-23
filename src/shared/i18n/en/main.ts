@@ -130,6 +130,10 @@ export default {
   'ipc.ops.resumeRunUnknown': 'The intervention to resume ({runId}) is not in the ledger on this machine.',
   'ipc.ops.referenceOutOfScope': 'That intervention did not touch a server this intervention may reach.',
   'ipc.ops.referenceNotLogged': 'The reference could not be recorded in the ledger, so it was not sent.',
+  'ipc.ops.operatorTerminalNoAsk': 'This request is no longer waiting for you.',
+  'ipc.ops.operatorTerminalOff': 'Opening a terminal from an intervention needs the experimental features on.',
+  'ipc.ops.operatorTerminalNoServer': 'This request does not name a saved server of this intervention, so no terminal was opened.',
+  'ipc.ops.operatorTerminalNotLogged': 'Opening the terminal could not be recorded in the ledger, so it was not opened.',
   'ipc.prompts.invalidSessionId': 'Invalid session id.',
   'ipc.prompts.textInvalid': 'Prompt text is missing or too long.',
   'ipc.ai.modelError': 'The model returned an error.',
@@ -138,6 +142,7 @@ export default {
   'ipc.ai.noForgeMcp':
     'No GitLab or GitHub MCP server was found (checked local and WSL). Configure one in the CLI, then try again.',
   'ipc.ai.wslBackfillFailed': 'The WSL backfill run failed.',
+  'ipc.mcp.invalidServer': 'That MCP server’s name or settings are not valid.',
   'ipc.ai.forgeText.movedToClaude':
     'This ran on Claude Code, not {provider}: it reads text other people wrote on GitLab or GitHub, and {provider} cannot be limited to reading only.',
   'ipc.ai.forgeText.noClaude':
@@ -172,7 +177,14 @@ export default {
   'files.noHomeDir': 'Could not resolve home directory',
 
   'sftp.invalidRemotePath': 'Invalid remote path',
+  'sftp.invalidLocalPaths': 'Invalid local files',
   'sftp.fileNotFound': 'File not found',
+  'sftp.statFailed': 'Could not read the file on the server',
+  // A state file that is there but could not be used; the system's error code follows.
+  'load.week.damaged': 'The plan for the week of {week} is damaged and could not be read',
+  'load.week.unreadable': 'The plan for the week of {week} could not be read',
+  'load.claudeJson.damaged': "Claude Code's settings file {file} is damaged and could not be read",
+  'load.claudeJson.unreadable': "Claude Code's settings file {file} could not be read",
   'sftp.dirMayNotBeEmpty': '{error} (directory may not be empty)',
   'sftp.dialog.save': 'Save file',
   'sftp.dialog.upload': 'Upload files',
@@ -186,6 +198,9 @@ export default {
   'sftp.write.partial':
     "Couldn't save: {error}. The file on the server may now be empty or incomplete. Save again before closing the editor, which still has your full text.",
   'sftp.write.tempLeft': '{message} A temporary file may remain at {temp}.',
+  'sftp.noFiles.noisyShell':
+    "File transfer does not work on this server: its shell writes text when it starts, even in sessions without a terminal, and that text breaks the file channel. The terminal and the readings are not affected. On the server, make the shell's startup files (~/.bashrc, for instance) write only in interactive sessions. ({raw})",
+  'sftp.noFiles.other': 'File transfer could not be opened on this server: {error}',
 
   'containers.timedOut': 'No answer from the server within 20 s',
   'containers.failed': '{runtime} is installed but could not list containers (no sudo without a password either): {detail}',
@@ -231,6 +246,9 @@ export default {
   'ssh.invalid.host': 'Invalid address: use a hostname, an IPv4 address or an IPv6 address, without spaces or a leading "-".',
   'ssh.invalid.remotePath': 'The remote project path may not contain control characters.',
   'ssh.invalid.claudePath': 'The Claude path may not contain control characters.',
+  'ssh.invalid.codexPath': 'The Codex path may not contain control characters.',
+  'ssh.invalid.agyPath': 'The Antigravity path may not contain control characters.',
+  'ssh.cliPathMissing': 'This server has no path saved for {command}.',
   'ssh.hostsSaveFailed': 'Could not save the servers file: {error}',
   'ssh.hostsUnreadable':
     'The saved servers file could not be read ({error}); refusing to overwrite it. Move {file} aside to start over.',
@@ -275,6 +293,9 @@ export default {
   'ssh.keys.exists': 'A key named "{name}" already exists in ~/.ssh.',
   'ssh.keys.keygenMissing': 'ssh-keygen not found. Install OpenSSH client and try again.',
   'ssh.keys.keygenExit': 'ssh-keygen exited with code {code}.',
+  'ssh.keys.passphraseInvalid': 'The passphrase must be text of at most {max} characters.',
+  'ssh.keys.generateFailed': 'Could not generate the key: {error}',
+  'ssh.keys.notReadBack': 'the key that was made could not be read back',
 
   'forwards.connectionClosed': 'The SSH connection closed. Start the tunnel again when the server is back.',
   'forwards.notFound': 'This tunnel is no longer saved on the server.',
@@ -282,6 +303,7 @@ export default {
   'forwards.channelFailed': 'The server refused the last connection: {error}',
   'forwards.portInUse': 'Local port {port} is already in use on this computer. Pick another, or leave it empty for a free one.',
   'forwards.portDenied': 'Windows does not allow listening on local port {port}. Pick another, or leave it empty for a free one.',
+  'forwards.portDeniedOther': 'This system does not allow listening on local port {port}. Pick another, or leave it empty for a free one.',
   'forwards.listenFailed': 'Could not open the local port: {error}',
   'forwards.invalid.tooMany': 'A server can have at most 20 tunnels.',
   'forwards.invalid.id': 'Tunnel {n} is not valid. Remove it and add it again.',
@@ -423,6 +445,7 @@ export default {
   'profile.error.hostsUnreadable': 'The servers saved on this machine could not be read, so nothing was imported: {error}',
   'profile.error.notPreviewed': 'Choose the file with Import… first.',
   'profile.skip.tooLong': 'The folder name would be longer than {max} characters, which Windows does not allow.',
+  'profile.skip.tooLongOther': 'The folder name would be longer than {max} characters, which the file system does not allow.',
   'profile.skip.files': '{count} files could not be written: {error}',
   'cliUpdates.failed.title': 'Agent CLI update failed',
   'cliUpdates.failed.single': 'Could not update {cli} on {env}. Details are in Settings, General.',

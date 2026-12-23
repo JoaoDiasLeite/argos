@@ -5,7 +5,8 @@
  * terminal ops sessions; index.ts's quit guard and the terminal handlers read those through
  * the functions exported here. The prompts a run asks come in through registerOpsIpc.
  */
-import { app, ipcMain, clipboard, shell } from 'electron'
+import { app, ipcMain, shell } from 'electron'
+import { writeClipboardText } from './clipboard-read'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -20,7 +21,7 @@ import { decideForgeTextRun } from './forge-text-run-pure'
 import { forgeTextRefusal } from './planner-ipc'
 import { localTranscriptExists } from './claude-data'
 import { listHosts } from './ssh'
-import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind } from './ops-audit'
+import { createLedger, RUN_LIST_MAX, type OpsLedger, type OpsReportKind, type OpsRunsCursor } from './ops-audit'
 import { earlierRunsInScope } from './ops-tools'
 import { handoverFileName } from './ops-handover-pure'
 import { reportFileName } from './ops-report-pure'
@@ -47,8 +48,10 @@ import { removeOpsMcpConfig, writeOpsMcpConfig } from './ops-mcp-config'
 import { opsRelayCommand, type OpsCli } from './ops-mcp-config-pure'
 import { OPS_MAX_TIMEOUT_MS } from './ops-types'
 import { buildExplainPrompt, cleanExplanation, explainArgv, explainCacheKey, type OpsExplainLanguage } from './ops-explain-pure'
-import { isBuiltinRunbookPath, isRunId, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
+import { isBuiltinRunbookPath, isRunId, liveInterventions, parseIntervention, type OpsIntervention } from './ops-intervention-pure'
 import type { requestOpsOperator, requestOpsSecret, requestToolApproval } from './ops-prompts'
+import { operatorTerminalDecision, type OpenOperatorAsk } from './ops-operator-terminal-pure'
+import { isLabsOn } from './labs'
 import { currentLanguage, t } from './i18n'
 import { notifyCompanion, send } from './main-window'
 import { writePromptFile } from './prompt-files'
@@ -90,7 +93,6 @@ function opsHostRefs(): { id: string; name: string; host: string }[] {
   return listHosts().map((h) => ({ id: h.id, name: h.name, host: h.host }))
 }
 
-/** `user@host:port` for the approval modal's header. */
 /** The operator named in each host's syslog line: the OS account running Argos. */
 export function opsOperator(): string {
   try {
@@ -100,6 +102,7 @@ export function opsOperator(): string {
   }
 }
 
+/** `user@host:port` for the approval modal's header. */
 function opsHostAddress(hostId: string): string {
   const h = listHosts().find((x) => x.id === hostId)
   return h ? `${h.username}@${h.host}:${h.port}` : hostId
@@ -200,6 +203,9 @@ export interface TerminalOpsSession {
   runbookPath: string
   /** The intervention as asked for, so a remount with the same one reattaches. */
   interventionKey: string
+  /** That intervention as checked here, handed back to a reloaded window (ops:running) so it
+   *  can reopen the workspace and reattach with the same key. */
+  intervention: OpsIntervention
   initialPrompt: string
   /** The Claude session the CLI continues (a resume whose transcript is on disk) or
    *  creates under; exactly one is set. Logged as run.start.cliSessionId. */
@@ -222,6 +228,11 @@ export interface TerminalOpsSession {
   abort: AbortController
 }
 const terminalOps = new Map<string, TerminalOpsSession>()
+// The ask_operator requests each terminal's run is waiting on (`<terminalId>\0<askId>`), as
+// main sent them: "Run on the server" reads the server and the command from here, never
+// from the renderer. Removed once the ask is answered, declined or its run stopped.
+const openOperatorAsks = new Map<string, OpenOperatorAsk>()
+const operatorAskKey = (terminalId: string, askId: string): string => `${terminalId}\0${askId}`
 // A second request for the same terminal while the first is still checking hosts gets
 // the first one's answer rather than a second run.
 const terminalOpsOpening = new Map<string, Promise<TerminalOpsResult>>()
@@ -413,7 +424,17 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
       }
     },
     askSecret: (req) => deps.requestOpsSecret(terminalId, req, abort.signal),
-    askOperator: (req) => deps.requestOpsOperator(terminalId, req, abort.signal),
+    askOperator: (req) => {
+      const key = operatorAskKey(terminalId, req.askId)
+      openOperatorAsks.set(key, {
+        runId: req.runId,
+        askId: req.askId,
+        cmd: req.cmd,
+        ...(req.hostId !== undefined ? { hostId: req.hostId } : {}),
+        ...(req.hostName !== undefined ? { host: req.hostName } : {})
+      })
+      return deps.requestOpsOperator(terminalId, req, abort.signal).finally(() => openOperatorAsks.delete(key))
+    },
     onEvent: (line) => send('ops:event', { appSessionId: terminalId, runId: line.event.runId, line }),
     onLedgerError: (error) => {
       if (ledgerFailureShown) return
@@ -451,6 +472,7 @@ async function openTerminalOps(terminalId: string, intervention: OpsIntervention
       runId: ctx.runId,
       runbookPath,
       interventionKey,
+      intervention,
       initialPrompt:
         resumesRunId && cli.resumeSessionId
           ? interventionPrompt(task, { ...promptOpts, resume: { runId: resumesRunId, conversation: true } })
@@ -553,12 +575,20 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     return error ? { ok: false, error } : { ok: true }
   })
 
-  // The start screen's "Earlier on <server>": run summaries from the ledger, newest first.
-  ipcMain.handle('ops:runs', async (_, opts?: { hostId?: string; limit?: number }) => {
+  // The start screen's "Earlier on <server>": run summaries from the ledger, newest first,
+  // a page at a time: `cursor` is the `next` of the page before (only a well-formed one is
+  // taken; anything else reads from the newest day).
+  ipcMain.handle('ops:runs', async (_, opts?: { hostId?: string; limit?: number; cursor?: OpsRunsCursor }) => {
     const o = opts && typeof opts === 'object' ? opts : {}
+    const c = o.cursor
+    const cursor =
+      c && typeof c === 'object' && typeof c.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.day) && Number.isSafeInteger(c.skip) && c.skip >= 0
+        ? { day: c.day, skip: c.skip }
+        : undefined
     return getOpsLedger().listRuns({
       ...(typeof o.hostId === 'string' && o.hostId !== '' ? { hostId: o.hostId } : {}),
-      ...(typeof o.limit === 'number' ? { limit: o.limit } : {})
+      ...(typeof o.limit === 'number' ? { limit: o.limit } : {}),
+      ...(cursor ? { cursor } : {})
     })
   })
 
@@ -582,7 +612,7 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     if (!r.proposal) return { ok: false, error: t('main.ipc.ops.nothingToPropose') }
     // The issue is in English like the rest of its body, whatever the UI language.
     const { url, viaClipboard } = issueUrl(r.proposal, 'The proposal was too long for the link: Argos copied it to the clipboard, paste it here.')
-    if (viaClipboard) clipboard.writeText(r.proposal.body)
+    if (viaClipboard) await writeClipboardText(r.proposal.body)
     await shell.openExternal(url)
     return { ok: true, viaClipboard }
   })
@@ -716,6 +746,11 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     return { ok: true, events: r.lines.map((line) => ({ appSessionId, runId: line.event.runId, line })) }
   })
 
+  // The interventions still running, for a main window that reloaded while they ran: it
+  // reopens their tabs and its workspace reattaches to each live session. Read-only; no
+  // token or config goes with them.
+  ipcMain.handle('ops:running', () => liveInterventions(terminalOps))
+
   // The timeline's "Stop run" for a terminal's ops session (plan H4). endTerminalOps aborts
   // the session's controller (a pending approval or sudo prompt, any exec in flight on a
   // host), revokes the relay's token and logs run.end as aborted; the CLI itself keeps
@@ -760,6 +795,37 @@ export function registerOpsIpc(d: OpsIpcDeps): void {
     const logged = await s.ctx.log({ kind: 'run.referenced', runId: s.runId, refRunId, by: 'operator' })
     if (!logged.ok) return { ok: false, error: t('main.ipc.ops.referenceNotLogged') }
     return { ok: true, line: referenceLine(item) }
+  })
+
+  // "Run on the server" on an ask_operator card: the operator's click opens their own
+  // terminal on the ask's server, with the command typed on its line and never sent. Main
+  // window only (window-trust-pure.ts). The server and the command are main's own copy of
+  // the ask, and the click is logged as operator.terminal before the renderer may open
+  // anything, so a click that cannot be recorded opens no terminal.
+  ipcMain.handle('ops:operator-terminal', async (_, terminalId: unknown, askId: unknown) => {
+    if (typeof terminalId !== 'string' || typeof askId !== 'string') return { ok: false, error: t('main.ipc.ops.noLiveSession') }
+    const s = terminalOps.get(terminalId)
+    const decision = operatorTerminalDecision({
+      labs: isLabsOn(),
+      session: s ? { runId: s.runId, ended: s.ctx.ended, ...(s.ctx.scope ? { scope: s.ctx.scope } : {}) } : undefined,
+      ask: openOperatorAsks.get(operatorAskKey(terminalId, askId)),
+      runbookHost: (hostId) => s?.ctx.hosts.byId.get(hostId)?.host.name,
+      savedServer: (hostId) => listHosts().some((h) => h.id === hostId)
+    })
+    if (!decision.ok) {
+      const key =
+        decision.reason === 'no-session'
+          ? 'main.ipc.ops.noLiveSession'
+          : decision.reason === 'no-ask'
+            ? 'main.ipc.ops.operatorTerminalNoAsk'
+            : decision.reason === 'labs-off'
+              ? 'main.ipc.ops.operatorTerminalOff'
+              : 'main.ipc.ops.operatorTerminalNoServer'
+      return { ok: false, error: t(key) }
+    }
+    const logged = await s!.ctx.log(decision.event)
+    if (!logged.ok) return { ok: false, error: t('main.ipc.ops.operatorTerminalNotLogged') }
+    return { ok: true, hostId: decision.hostId, prefill: decision.prefill }
   })
 
   // A terminal can only be typed into one line at a time (raw "\n" is not bracketed paste

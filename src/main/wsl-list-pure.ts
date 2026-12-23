@@ -84,3 +84,47 @@ export function distrosToProbe<T extends { name: string; running: boolean }>(
     (d) => !opts.skip.has(d.name) && !opts.hidden.has(d.name) && (opts.wake || d.running)
   )
 }
+
+/**
+ * A per-distro answer cache for probes that each start a `wsl.exe` (resolving $HOME, for
+ * one). An answer is kept `okMs`; a failure, which for a distro that cannot start means a
+ * full timeout, is kept `failMs` so one broken distro does not cost that wait again on the
+ * next read a moment later. Callers asking for the same distro at the same time share one
+ * probe instead of starting one each.
+ */
+export function probeCache<T>(
+  probe: (distro: string) => Promise<T | null>,
+  opts: { okMs: number; failMs: number; now?: () => number }
+): (distro: string) => Promise<T | null> {
+  const now = opts.now ?? Date.now
+  const kept = new Map<string, { value: T | null; at: number }>()
+  const inFlight = new Map<string, Promise<T | null>>()
+  return (distro) => {
+    const hit = kept.get(distro)
+    if (hit && now() - hit.at < (hit.value === null ? opts.failMs : opts.okMs)) return Promise.resolve(hit.value)
+    const pending = inFlight.get(distro)
+    if (pending) return pending
+    const run = Promise.resolve()
+      .then(() => probe(distro))
+      .catch(() => null)
+      .then((value) => {
+        kept.set(distro, { value, at: now() })
+        inFlight.delete(distro)
+        return value
+      })
+    inFlight.set(distro, run)
+    return run
+  }
+}
+
+/**
+ * Runs `probe` for every distro at once and pairs each with its answer, in the order the
+ * distros came in. One slow or stopped distro then delays the whole read by its own wait
+ * only, instead of adding it to every distro listed after it.
+ */
+export function probeAll<D extends { name: string }, T>(
+  distros: D[],
+  probe: (distro: string) => Promise<T>
+): Promise<Array<{ distro: D; value: T }>> {
+  return Promise.all(distros.map(async (distro) => ({ distro, value: await probe(distro.name) })))
+}

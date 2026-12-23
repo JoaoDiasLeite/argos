@@ -4,9 +4,9 @@ import * as fs from 'fs'
 import { getHiddenDistros } from './store'
 import { parseHistoryLines } from './sftp-pure'
 import { t } from './i18n'
-import { oneShotCommand, oneShotStdin, wslExecArgs, type OneShotOptions } from './wsl-oneshot-pure'
+import { oneShotCommand, oneShotStdin, stopChildTree, wslExecArgs, type OneShotOptions } from './wsl-oneshot-pure'
 import { claudeHelpConfinesRun } from './forge-text-run-pure'
-import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, resolveRunning } from './wsl-list-pure'
+import { decodeWslOutput, distrosToProbe, parseDistroList, parseRunningNames, probeAll, probeCache, resolveRunning } from './wsl-list-pure'
 
 export interface WslDistro {
   name: string
@@ -184,11 +184,12 @@ export async function getWslCredentialsPaths(
 export async function getWslClaudeRoots(wake = true): Promise<WslClaudeRoot[]> {
   if (!isWindows) return []
   const distros = await listDistros()
-  const roots: WslClaudeRoot[] = []
   // `wake` false is a background poll: a stopped distro is left alone, since resolving its
-  // $HOME or touching its share would boot it. Only a user action passes true.
-  for (const d of distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })) {
-    const home = await sourceHome(d.name)
+  // $HOME or touching its share would boot it. Only a user action passes true. The homes
+  // are resolved side by side (see probeAll).
+  const probed = distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })
+  const roots: WslClaudeRoot[] = []
+  for (const { distro: d, value: home } of await probeAll(probed, sourceHome)) {
     if (!home) continue
     const unc = `${wslShareRoot(d.name)}${home.replace(/\//g, '\\')}`
     const projectsDir = `${unc}\\.claude\\projects`
@@ -206,17 +207,12 @@ export async function getWslClaudeRoots(wake = true): Promise<WslClaudeRoot[]> {
 /**
  * $HOME per distro for the source probes, kept a minute. `getSources` asks for the
  * Claude Code roots and the Codex homes back to back, and each `wslHome` boots a
- * `wsl.exe`; without this every refresh paid that twice per distro. Only an answer is
- * kept, so a distro that failed to start is asked again next time.
+ * `wsl.exe`; without this every refresh paid that twice per distro. A distro that failed
+ * to answer is remembered for half a minute: long enough that the second read of the same
+ * refresh does not wait out its timeout again, short enough that starting it by hand shows
+ * its chats on the next refresh.
  */
-const sourceHomeCache = new Map<string, { home: string; at: number }>()
-async function sourceHome(distro: string): Promise<string | null> {
-  const cached = sourceHomeCache.get(distro)
-  if (cached && Date.now() - cached.at < 60_000) return cached.home
-  const home = await wslHome(distro)
-  if (home) sourceHomeCache.set(distro, { home, at: Date.now() })
-  return home
-}
+const sourceHome = probeCache(wslHome, { okMs: 60_000, failMs: 30_000 })
 
 export interface WslCodexHome {
   distro: string
@@ -233,9 +229,9 @@ export interface WslCodexHome {
 export async function getWslCodexHomes(wake = true): Promise<WslCodexHome[]> {
   if (!isWindows) return []
   const distros = await listDistros()
+  const probed = distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })
   const out: WslCodexHome[] = []
-  for (const d of distrosToProbe(distros, { wake, skip: SKIP_DISTROS, hidden: new Set(getHiddenDistros()) })) {
-    const home = await sourceHome(d.name)
+  for (const { distro: d, value: home } of await probeAll(probed, sourceHome)) {
     if (!home) continue
     const codexHome = `${wslShareRoot(d.name)}${home.replace(/\//g, '\\')}\\.codex`
     try {
@@ -446,32 +442,45 @@ export function wslClaudeConfinesRun(distro: string): Promise<boolean> {
  * that one server (`mcpServers`) and the tools in `allowedTools`, and nothing of the
  * distro's own configuration (see oneShotCommand). Call wslClaudeConfinesRun first: a CLI
  * that does not know those flags is not to be given the run.
- * Returns the concatenated assistant text (or the final result string).
+ * Returns the concatenated assistant text (or the final result string). `signal` stops the
+ * run (and everything under wsl.exe) when it aborts, as the bound does.
  */
 export function runWslOneShot(
   distro: string,
   prompt: string,
-  opts: OneShotOptions & { mcpServers: Record<string, unknown>; timeoutMs?: number }
+  opts: OneShotOptions & { mcpServers: Record<string, unknown>; timeoutMs?: number; signal?: AbortSignal }
 ): Promise<{ ok: boolean; text: string; error?: string }> {
   if (!isWindows) return Promise.resolve({ ok: false, text: '', error: t('main.wsl.windowsOnly') })
+  if (opts.signal?.aborted) return Promise.resolve({ ok: false, text: '', error: String(opts.signal.reason) })
   return new Promise((resolve) => {
     const cmd = oneShotCommand(opts)
     const child = spawn(systemExe('wsl.exe'), wslExecArgs(distro, ['bash', CLAUDE_SHELL_FLAG, cmd]), {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
+    const stop = () =>
+      stopChildTree(child, process.platform, (args) =>
+        spawn(systemExe('taskkill.exe'), args, { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
+      )
     let out = ''
     let stderr = ''
     let done = false
+    const onAbort = () => {
+      stop()
+      finish({ ok: false, text: '', error: String(opts.signal?.reason) })
+    }
     const finish = (r: { ok: boolean; text: string; error?: string }) => {
       if (done) return
       done = true
+      clearTimeout(timer)
+      opts.signal?.removeEventListener('abort', onAbort)
       resolve(r)
     }
     const timer = setTimeout(() => {
-      child.kill()
+      stop()
       finish({ ok: false, text: '', error: t('main.wsl.timedOut', { s: (opts.timeoutMs ?? 120000) / 1000 }) })
     }, opts.timeoutMs ?? 120000)
+    opts.signal?.addEventListener('abort', onAbort, { once: true })
 
     child.stdout?.on('data', (d: Buffer) => (out += d.toString('utf8')))
     child.stderr?.on('data', (d: Buffer) => (stderr += d.toString('utf8')))

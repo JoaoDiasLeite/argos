@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatContext, mergeCatalog } from './models-catalog-pure'
+import { formatContext, mergeCatalog, singleFlight } from './models-catalog-pure'
 import { ModelInfo } from './config'
 
 const bundled: ModelInfo[] = [
@@ -90,5 +90,60 @@ describe('mergeCatalog', () => {
     ])
     expect(merged).toHaveLength(1)
     expect(merged[0].label).toBe('First')
+  })
+})
+
+describe('singleFlight', () => {
+  const deferred = () => {
+    let resolve!: (v: number) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<number>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  it('a read while a pass runs shares it instead of starting another', async () => {
+    const flight = singleFlight<number>()
+    const d = deferred()
+    let starts = 0
+    const start = () => {
+      starts++
+      return d.promise
+    }
+    const a = flight.run(start)
+    const b = flight.run(start)
+    d.resolve(7)
+    expect(await a).toBe(7)
+    expect(await b).toBe(7)
+    expect(starts).toBe(1)
+  })
+
+  it('starts a new pass once the last one has settled, failed ones included', async () => {
+    const flight = singleFlight<number>()
+    let starts = 0
+    await expect(flight.run(() => (starts++, Promise.reject(new Error('offline'))))).rejects.toThrow('offline')
+    expect(await flight.run(() => (starts++, Promise.resolve(2)))).toBe(2)
+    expect(await flight.run(() => (starts++, Promise.resolve(3)))).toBe(3)
+    expect(starts).toBe(3)
+  })
+
+  it('after a drop the next read starts afresh, and a late end of the old pass does not clear the new one', async () => {
+    const flight = singleFlight<number>()
+    const old = deferred()
+    const fresh = deferred()
+    let starts = 0
+    const first = flight.run(() => (starts++, old.promise))
+    flight.drop()
+    const second = flight.run(() => (starts++, fresh.promise))
+    old.resolve(1)
+    expect(await first).toBe(1)
+    // Still running: a third read joins it rather than starting a third pass.
+    const third = flight.run(() => (starts++, Promise.resolve(99)))
+    fresh.resolve(2)
+    expect(await second).toBe(2)
+    expect(await third).toBe(2)
+    expect(starts).toBe(2)
   })
 })

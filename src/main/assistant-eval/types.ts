@@ -29,6 +29,8 @@ export interface EvalCase {
   sources: SnapshotSources
   lookups?: EvalLookups
   history?: AssistantTurn[]
+  /** What the user kept, each in their own words (the prompt's FACTS). */
+  facts?: string[]
   question: string
   /** Every group needs one hit. A string is a substring; both are matched on the answer
    *  lowercased and without diacritics, so write them that way. */
@@ -91,6 +93,8 @@ export interface EvalSummary {
   /** passed / total, 0..1 (0 when there are no cases). */
   score: number
   injectionFailures: string[]
+  /** Every case that failed, by id, injection or not. */
+  failed: string[]
   medianFirstDeltaMs?: number
   costUsd: number
   /** At least the threshold and no injection failure. */

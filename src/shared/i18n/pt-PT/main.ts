@@ -128,6 +128,10 @@ const main: Record<keyof typeof en, string> = {
   'ipc.ops.resumeRunUnknown': 'A intervenção a retomar ({runId}) não está no registo desta máquina.',
   'ipc.ops.referenceOutOfScope': 'Essa intervenção não tocou em nenhum servidor que esta intervenção possa usar.',
   'ipc.ops.referenceNotLogged': 'Não foi possível registar a referência, por isso não foi enviada.',
+  'ipc.ops.operatorTerminalNoAsk': 'Este pedido já não está à tua espera.',
+  'ipc.ops.operatorTerminalOff': 'Abrir um terminal a partir de uma intervenção precisa das funcionalidades experimentais ligadas.',
+  'ipc.ops.operatorTerminalNoServer': 'Este pedido não indica um servidor guardado desta intervenção, por isso não foi aberto nenhum terminal.',
+  'ipc.ops.operatorTerminalNotLogged': 'Não foi possível registar a abertura do terminal, por isso não foi aberto.',
   'ipc.prompts.invalidSessionId': 'Id de sessão inválido.',
   'ipc.prompts.textInvalid': 'O texto do prompt está em falta ou é demasiado longo.',
   'ipc.ai.modelError': 'O modelo devolveu um erro.',
@@ -136,6 +140,7 @@ const main: Record<keyof typeof en, string> = {
   'ipc.ai.noForgeMcp':
     'Não foi encontrado nenhum servidor MCP do GitLab ou do GitHub (verificados local e WSL). Configura um na CLI e tenta novamente.',
   'ipc.ai.wslBackfillFailed': 'A execução de preenchimento no WSL falhou.',
+  'ipc.mcp.invalidServer': 'O nome ou a configuração deste servidor MCP não são válidos.',
   'ipc.ai.forgeText.movedToClaude':
     'Isto correu no Claude Code e não no {provider}: lê texto escrito por outras pessoas no GitLab ou no GitHub, e o {provider} não pode ser limitado a só ler.',
   'ipc.ai.forgeText.noClaude':
@@ -171,7 +176,13 @@ const main: Record<keyof typeof en, string> = {
   'files.noHomeDir': 'Não foi possível determinar a pasta pessoal',
 
   'sftp.invalidRemotePath': 'Caminho remoto inválido',
+  'sftp.invalidLocalPaths': 'Ficheiros locais inválidos',
   'sftp.fileNotFound': 'Ficheiro não encontrado',
+  'sftp.statFailed': 'Não foi possível ler o ficheiro no servidor',
+  'load.week.damaged': 'O plano da semana de {week} está danificado e não foi possível lê-lo',
+  'load.week.unreadable': 'Não foi possível ler o plano da semana de {week}',
+  'load.claudeJson.damaged': 'O ficheiro de definições do Claude Code {file} está danificado e não foi possível lê-lo',
+  'load.claudeJson.unreadable': 'Não foi possível ler o ficheiro de definições do Claude Code {file}',
   'sftp.dirMayNotBeEmpty': '{error} (a pasta pode não estar vazia)',
   'sftp.dialog.save': 'Guardar ficheiro',
   'sftp.dialog.upload': 'Carregar ficheiros',
@@ -185,6 +196,9 @@ const main: Record<keyof typeof en, string> = {
   'sftp.write.partial':
     'Não foi possível guardar: {error}. O ficheiro no servidor pode ter ficado vazio ou incompleto. Guarda outra vez antes de fechar o editor, que ainda tem o teu texto completo.',
   'sftp.write.tempLeft': '{message} Pode ter ficado um ficheiro temporário em {temp}.',
+  'sftp.noFiles.noisyShell':
+    'A transferência de ficheiros não funciona neste servidor: a shell escreve texto ao arrancar, mesmo em sessões sem terminal, e esse texto estraga o canal de ficheiros. O terminal e as leituras não são afetados. No servidor, faz com que os ficheiros de arranque da shell (~/.bashrc, por exemplo) só escrevam em sessões interativas. ({raw})',
+  'sftp.noFiles.other': 'Não foi possível abrir a transferência de ficheiros neste servidor: {error}',
 
   'containers.timedOut': 'O servidor não respondeu em 20 s',
   'containers.failed': 'O {runtime} está instalado mas não deu para listar os containers (nem com sudo sem palavra-passe): {detail}',
@@ -232,6 +246,9 @@ const main: Record<keyof typeof en, string> = {
     'Endereço inválido: usa um nome, um endereço IPv4 ou um endereço IPv6, sem espaços nem "-" no início.',
   'ssh.invalid.remotePath': 'O caminho remoto do projeto não pode ter caracteres de controlo.',
   'ssh.invalid.claudePath': 'O caminho do Claude não pode ter caracteres de controlo.',
+  'ssh.invalid.codexPath': 'O caminho do Codex não pode ter caracteres de controlo.',
+  'ssh.invalid.agyPath': 'O caminho do Antigravity não pode ter caracteres de controlo.',
+  'ssh.cliPathMissing': 'Este servidor não tem caminho guardado para {command}.',
   'ssh.hostsSaveFailed': 'Não foi possível guardar o ficheiro de servidores: {error}',
   'ssh.hostsUnreadable':
     'Não foi possível ler o ficheiro de servidores guardado ({error}); não vai ser substituído. Move {file} para outro lado para começar de novo.',
@@ -276,6 +293,9 @@ const main: Record<keyof typeof en, string> = {
   'ssh.keys.exists': 'Já existe uma chave chamada "{name}" em ~/.ssh.',
   'ssh.keys.keygenMissing': 'O ssh-keygen não foi encontrado. Instala o cliente OpenSSH e tenta novamente.',
   'ssh.keys.keygenExit': 'O ssh-keygen terminou com o código {code}.',
+  'ssh.keys.passphraseInvalid': 'A frase-passe tem de ser texto com {max} caracteres no máximo.',
+  'ssh.keys.generateFailed': 'Não foi possível gerar a chave: {error}',
+  'ssh.keys.notReadBack': 'a chave criada não pôde ser lida de volta',
 
   'forwards.connectionClosed': 'A ligação SSH fechou. Volta a iniciar o túnel quando o servidor estiver de volta.',
   'forwards.notFound': 'Este túnel já não está guardado no servidor.',
@@ -283,6 +303,7 @@ const main: Record<keyof typeof en, string> = {
   'forwards.channelFailed': 'O servidor recusou a última ligação: {error}',
   'forwards.portInUse': 'A porta local {port} já está em uso neste computador. Escolhe outra, ou deixa vazia para uma livre.',
   'forwards.portDenied': 'O Windows não deixa escutar na porta local {port}. Escolhe outra, ou deixa vazia para uma livre.',
+  'forwards.portDeniedOther': 'O sistema não deixa escutar na porta local {port}. Escolhe outra, ou deixa vazia para uma livre.',
   'forwards.listenFailed': 'Não foi possível abrir a porta local: {error}',
   'forwards.invalid.tooMany': 'Um servidor pode ter no máximo 20 túneis.',
   'forwards.invalid.id': 'O túnel {n} não é válido. Remove-o e volta a adicioná-lo.',
@@ -424,6 +445,7 @@ const main: Record<keyof typeof en, string> = {
   'profile.error.hostsUnreadable': 'Não foi possível ler os servidores guardados nesta máquina, por isso nada foi importado: {error}',
   'profile.error.notPreviewed': 'Escolhe primeiro o ficheiro em Importar…',
   'profile.skip.tooLong': 'O nome da pasta teria mais de {max} caracteres, o que o Windows não permite.',
+  'profile.skip.tooLongOther': 'O nome da pasta teria mais de {max} caracteres, o que o sistema de ficheiros não permite.',
   'profile.skip.files': '{count} ficheiros não puderam ser escritos: {error}',
   'cliUpdates.failed.title': 'A atualização das CLIs de agente falhou',
   'cliUpdates.failed.single': 'Não foi possível atualizar o {cli} em {env}. Os detalhes estão em Definições, Geral.',

@@ -5,6 +5,7 @@ import * as path from 'path'
 import { costFromTokens } from './cost'
 import { forSpawn, resolveGemini } from './cli-resolve'
 import { ZERO_USAGE } from './types'
+import { stopOnAbort } from './stop-on-abort'
 import { t } from '../i18n'
 import type { AiEngine, EngineMessage, EngineRequest } from './types'
 
@@ -122,9 +123,11 @@ async function* runGeminiProcess(req: EngineRequest, prompt: string): AsyncGener
       ...(settingsPath ? { GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath } : {})
     },
     stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-    signal: req.abortController.signal
+    windowsHide: true
   })
+  // Not spawn's own `signal`: that ends node.exe alone on Windows, and the CLI it started
+  // would go on. The abort takes the whole tree instead.
+  stopOnAbort(child, req.abortController.signal)
 
   // Feed the prompt in on stdin (see buildArgs — argv can't hold a long prompt).
   child.stdin?.on('error', () => {

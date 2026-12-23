@@ -173,10 +173,15 @@ Walk of one real intervention (estimates from code; "context lost" is what the r
 - Proposed fix: Do not assert it. Add an optional "window" (start, end) to the intervention and have the motive line say what the data says ("executada entre X e Y") or stay neutral; the same field is the basis for a guard that warns before an approved mutating call outside the window (Opportunities). Effort: S for the wording, M for the guard. Risk: wording change touches a client-facing template; confirm with the maintainer.
 - Confidence: high on the string; medium on the absence of a window guard (not read in full).
 
-### PROD-15 · Commands the agent may not run
+### PROD-15 · Running a command the agent may not run means leaving the run to open the server yourself
+- Status: Fixed in #225
+- Team / role: Product / Power-user
 - Severity: Medium
-- Status: Open
-- Summary: Running a command the agent may not run still means leaving the run.
+- Type: UX
+- Evidence: `README.md:52-54` ("a command the agent may not run is handed to you to run in your own session and paste back"); `src/shared/i18n/en/sessions.ts:121-132` (card: "For you to run", Copy, "Paste the output here", Send output); `src/renderer/src/views/OpsWorkspace.tsx` had no session or terminal for the host.
+- Scenario (reduced): To run a command the policy refuses, the operator copied it, left the run, opened the host's session in Servers, ran it and came back to paste the output: about eight steps.
+- Proposed fix: A "Run in a terminal" button on the card that opens the host's session beside the run. Effort: M. Risk: reuse of `RemoteTerminal` needs the same trust and secret flows.
+- Confidence: medium.
 
 ### PROD-17 · Operator feedback on connection loss mid-run
 - Severity: Low

@@ -16,6 +16,8 @@ export default {
 
   'row.actionAria': '{action} {label}',
   'shortcut.busy': '{wanted} is taken. In use: {shortcut}',
+  'shortcut.notRegistered': 'Not registered',
+  'shortcut.using': 'Using {shortcut}',
 
   'general.backgroundModel.label': 'Model for background tasks',
   'general.backgroundModel.hint': 'Runs headless work: standup, sprint backfill and planner assist.',
@@ -35,7 +37,7 @@ export default {
   'general.providers.gemini.label': 'Antigravity',
   'general.providers.gemini.hint': 'Offers Antigravity, Google’s agentic CLI for Gemini models, launched with agy. Off hides it when starting a chat, in the account pickers, in Accounts and among the models; its chats stay. At least one CLI stays on.',
   'general.cliUpdates.auto.label': 'Update them when Argos opens',
-  'general.cliUpdates.auto.hint': 'Brings the CLIs that are on up to date in the background each time Argos opens, on this machine and in each WSL distro it reads chats from; every account there shares the same install. Claude Code, Codex and Antigravity update themselves; the Gemini CLI is reinstalled with npm when npm installed it. SSH servers are left alone.',
+  'general.cliUpdates.auto.hint': 'Brings the CLIs that are on up to date in the background each time Argos opens, on this machine and in each WSL distro it reads chats from; every account there shares the same install. Claude Code, Codex and Antigravity update themselves; the Gemini CLI is reinstalled with npm when npm installed it. A version from npm is only installed a few days after it was published. SSH servers are left alone.',
   'general.cliUpdates.now.label': 'CLI updates',
   'general.cliUpdates.now.action': 'Update now',
   'general.cliUpdates.running': 'Updating…',
@@ -119,6 +121,11 @@ export default {
   'appearance.sizes.ui.hint': 'Scales the whole interface, not just text. Expect the window to resize its contents as you drag.',
   'appearance.sizes.code.label': 'Code font size',
   'appearance.sizes.code.hint': 'Code blocks, diffs and tool output only.',
+  'appearance.screenReader.label': 'Screen reader support',
+  'appearance.screenReader.hint': 'Makes the terminals readable by a screen reader, at some cost in speed on busy output. Automatic turns it on while your system reports a screen reader running.',
+  'appearance.screenReader.auto': 'Automatic',
+  'appearance.screenReader.on': 'On',
+  'appearance.screenReader.off': 'Off',
 
   // Connection
   'connection.lead': 'Which logins this app runs chats under. Claude and Codex each sign in through their own CLI; add them under Accounts.',
@@ -147,6 +154,7 @@ export default {
   'companion.shortcut.label': 'Shortcut to summon the companion',
   'companion.shortcut.hint': 'Works anywhere in Windows, even with Argos hidden.',
   'companion.shortcut.hintMac': 'Works anywhere on your Mac, even with Argos hidden.',
+  'companion.shortcut.hintOther': 'Works with Argos hidden, where your desktop allows global shortcuts.',
   'companion.shortcut.failed': 'Could not register a shortcut for the companion. Another app may be using it.',
   'companion.shortcut.auto': 'Auto ({shortcut})',
   'companion.stay.label': 'Stay on screen',
@@ -466,6 +474,7 @@ export default {
   'import.status.missing': 'Folder not found here, chats still imported',
   'import.status.skipped': 'Skipped: account or WSL distro missing here',
   'import.status.tooLong': 'Skipped: the folder name is too long for Windows (over 255 characters)',
+  'import.status.tooLongOther': 'Skipped: the folder name is too long (over 255 characters)',
   'import.accounts.title': 'Accounts',
   'import.accounts.note': 'Logins do not travel. Log in again in Accounts after the import.',
   'import.folders.title': 'Folders',

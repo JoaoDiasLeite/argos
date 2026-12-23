@@ -161,3 +161,97 @@ Two rules were added along the way and belong here:
 - **Alpha.** Unfinished features are listed only in the Alpha menu, opened from
   the version once developer mode is unlocked. Each has its own switch and one
   sentence. The wrench is the only mark of developer mode in the chrome.
+
+## 11. Motion and feedback
+
+Argos is a tool that is open all day, so motion is the exception. The first part of this
+section describes what the renderer does today, read from the code on 2026-12-16; the
+second is what is worth adding; the third is what was looked at and is not recommended.
+The second and third parts are proposals: none is built, and only what says so has been
+decided with the owner. The motion tokens, the confirmation pattern and the hit targets were
+on the second list and have been built since.
+
+### What the renderer does today
+
+- **The more often a surface opens, the less it moves.** The command palette, menus,
+  selects, sheets and modals appear and disappear with no entrance animation. Keep it
+  so: they are opened hundreds of times a day. The one panel that does animate in is
+  the changes viewer (`changes-panel-in`, 160 ms), which is opened far less often.
+- **Motion marks a change the operator did not cause or could lose track of**: a detail
+  column sliding in (160 ms, §9), an activity row arriving (`ac-slot`, 160–220 ms), the
+  row a search result led to (`srow-flash`), a freshly saved review (`review-flash`), a
+  state that waits for them (the halo on a session dot, nav badge or pending run).
+- **Transitions are short and plain, and take their duration from a token**:
+  `--motion-fast` (120 ms) for hover and state colour, `--motion-base` (160 ms) for a
+  control or panel changing state, `--motion-slow` (220 ms) for something that travels
+  or resizes. `ease` or `ease-out`, no spring or overshoot. Never write a duration as a
+  literal in a transition. Looping state indicators (halos, pulses, the spinner),
+  fading flashes, level meters and progress fills keep their own figures and are not
+  transitions.
+- **One confirmation for "copied" and "saved".** The control shows a check that fades
+  in beside the word for 1.5 s, then goes back: `useConfirmed` holds the state and
+  `Confirmed` draws it (`.confirmed` in `shared.css`). No blur, no colour pulse; the
+  check is the confirmation. Every copy button and both settings sheets use it; a new
+  one must too.
+- **Nothing you press is smaller than 28 px.** A button drawn smaller (a 20 px close in
+  a tab, an 18 px remover in a chip) keeps its size and gets an invisible `::after`,
+  28 px tall and up to 28 px wide, that takes the click. The list and the rule are in
+  `shared.css` under "Hit targets"; a new small button is added to that list. The area
+  never reaches sideways over a sibling, and a chip's remover never grows towards its
+  label. Checkboxes and colour inputs are not covered yet.
+- **`prefers-reduced-motion` is honoured** by every stylesheet that animates, and the
+  reduced version still shows the state (an outline in place of a flash). The only
+  animations without a reduced version are the two spinners (`spin` in `global.css`,
+  `chat-terminal-spin`), which is acceptable for a busy indicator.
+- **Focus is staged with a scrim, not blur.** A sheet or the palette dims the content
+  with 55 % `--bg-0`, a modal with 60 % black. `backdrop-filter` is used only by the
+  optional translucent sidebar.
+- **A decision cannot be confirmed by accident.** Approvals ignore input for the first
+  400 ms (`useArmedAfter`, §6); a destructive row action asks again in place (remove an
+  account, delete a remote file) instead of opening a modal.
+- **A menu opens below its trigger**, aligned to its left or right edge as the caller
+  says (`Menu` `align`). It does not look at the room available.
+
+### Worth adding
+
+Ordered by value. Each is small and fits the behaviour above.
+
+1. **Answer within 400 ms.** A click should change something on screen at once. When the
+   result comes from the main process or a server, update the renderer state first and
+   reconcile after (renaming a session already does); when that is not possible, the
+   control itself shows it is busy (disabled, with the `.spin` icon). Today this is done
+   case by case; the Status pane, containers and SFTP are the places to check.
+2. **Menus that mind the edge.** A menu near the bottom of the window should open
+   upwards, still anchored to the corner of its trigger. Placement only: it stays
+   instant.
+3. **A cap on menu length.** About seven items, grouped, the destructive one last (§10
+   already caps row buttons at three). A longer list becomes a select with search or
+   moves to the palette. The current menus were not counted one by one.
+4. **The sliding segment.** In a framed segmented control the `--bg-2` fill may slide to
+   the chosen segment over `--motion-base`. Only there; plain tabs (`.seg-tabs`) switch
+   content and stay instant.
+5. **Placeholders that keep the layout.** A list that loads from a server should hold
+   its rows' height while it loads, as still `--bg-2` bars, so nothing jumps when the
+   data lands. No shimmer. There are no placeholders of any kind today.
+6. **Button that becomes its progress.** For the few long actions with a known length
+   (voice model download, CLI install, profile export), the button that started it shows
+   the progress in place and returns to its label, instead of a bar appearing elsewhere.
+
+### Looked at, not recommended
+
+- **Rubber-band scrolling**: the platform's job. macOS does it natively; Windows with a
+  mouse has no overscroll, and faking it is wrong there.
+- **Shared-element expansion** (a card growing into its detail): needs a layout
+  animation library and contradicts the sheet model (§2). The sliding column is the
+  Argos answer to "where did this come from".
+- **Search that expands on focus**: every search field has a fixed width in a fixed
+  layout (sidebar, Projects, Settings, palette), and a field that grows pushes its
+  neighbours. The palette is already the wide search.
+- **Mask reveals, blur crossfades, shimmer**: decoration on content that is text and
+  terminal output; blur and masks are also the costly ones next to a WebGL terminal.
+- **Squash and stretch on the toggle, magnetic buttons, velocity tilt, liquid fills**:
+  playful physics that suits a consumer app. The toggle keeps its 150 ms slide.
+- **Hold to confirm** for irreversible actions: turned down by the owner on 2026-12-16.
+  Asking again in place stays the one pattern; it already works from the keyboard, and
+  two patterns for the same action are worse than either.
+- **Entrance animations on the palette, menus and modals**: see the first point.

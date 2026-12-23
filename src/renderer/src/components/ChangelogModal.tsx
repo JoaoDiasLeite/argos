@@ -2,8 +2,10 @@ import { useRef } from 'react'
 import { useModalA11y } from '../hooks/useModalA11y'
 import { backdropClose } from '../lib/backdrop-close'
 import './ChangelogModal.css'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
 import type { MessageKey } from '../../../shared/i18n'
+import { sectionsToShow } from '../lib/changelog-pure'
+import { CHANGELOG_PT } from './changelog-pt'
 
 interface Props {
   onClose: () => void
@@ -18,9 +20,124 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.18.1',
+    date: '2026-12-18',
+    tag: 'latest',
+    sections: [
+      {
+        title: 'Servers',
+        items: [
+          'A server whose shell writes text when it starts, or that offers no file transfer, connects again: before, the terminal, the sheet and the containers failed with the files. The Files pane now says why it is empty and what to change on the server, and files come back without reconnecting once that is done.',
+          'The server sheet (experimental features) scrolls again in the side pane when it is taller than the pane, instead of squeezing its sections. At full width, the sections share the whole width in rows, up to 1400 px, with the specifications\' button beside them.',
+          'A server\'s session (experimental features) has a button for each CLI with a path saved on the server: claude, codex and agy. It opens a new tab on that server with the CLI running in its login shell, from the server\'s project folder when it has one. The server\'s form takes a path for Codex and for Antigravity beside the Claude one.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '3.18.0',
+    date: '2026-12-17',
+    sections: [
+      {
+        title: 'Servers',
+        items: [
+          'Generate key in the SSH keys sheet takes an optional passphrase, with a confirmation, to encrypt the new private key. Save it in the server\'s form so Argos can connect with the key.',
+          'A chat on a server waits for you to answer what ssh asks (a passphrase, a password, a code) before it starts the CLI, and shows the question at once. The start line no longer lands on that question.',
+          'A server sheet (experimental features) takes the place of the Status pane in a server\'s session: large figures for load, memory, the fullest filesystem and uptime, the warnings of that reading, and sections for resources, services and access that open and close and stay as you leave them.',
+          'A server opens in a window of its own (experimental features), from a button in its session: the shell, the files, the containers and the sheet, to keep on another screen. The window starts a shell of its own, and works on that server only; tunnels, saved passwords and approvals stay in the main window.',
+          'The server sheet (experimental features) reads a server\'s specifications when you ask: system, disks and filesystems, addresses, listening ports and installed packages with a search, plus CPU and network use for the figures on top. It runs fixed read-only commands without sudo, and Argos keeps the last reading of each server, with its time, until it closes.',
+          'The server sheet (experimental features) has an Activity view: charts of CPU, memory, load, network and disk for today and yesterday, drawn from what the server\'s own sysstat recorded, and the latest boots, service changes and package changes. It is read from the server each time with fixed read-only commands, without sudo, and Argos keeps none of it.',
+          'The server sheet (experimental features) can take the whole width of a server\'s session: a button in the session\'s header puts a summary of the server on the left and the sections in columns beside it, with the shell still running underneath and one press away.',
+        ],
+      },
+      {
+        title: 'Performance',
+        items: [
+          'Searching your conversations skips the ones that cannot contain what you typed, using a small saved index that holds none of their text, so searches for specific words, and any search inside a project, are much faster.',
+        ],
+      },
+      {
+        title: 'Settings',
+        items: [
+          'The side menu entries in Settings stay on one line down to the narrowest window, with their label above them. Drag an entry to move it, as before.',
+        ],
+      },
+      {
+        title: 'Interface',
+        items: [
+          'Copying or saving is confirmed the same way everywhere: a check appears beside "Copied" or "Saved" for a moment, then the button goes back. Before, each place swapped its label on its own, and one never went back.',
+          'Small buttons are easier to hit: the close on a server tab or a pending run, the removers in chips, the row buttons in the file browser and the like now take a click anywhere in a 28 px area around them. They look the same.',
+        ],
+      },
+      {
+        title: 'Security',
+        items: [
+          'Interventions answer only the main window: the approvals toast, the pet, the assistant and popped-out chats can no longer start, stop or read an intervention, save its reports or open its files.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '3.17.0',
+    date: '2026-12-15',
+    sections: [
+      {
+        title: 'Servers',
+        items: [
+          'Connecting a server through another saved server (a gateway) no longer needs the Alpha menu: the "Connect through" choice is in every server and group form.',
+          'The side panel of a server session has a row of tabs of its own (Files, History, Containers, Status), and each panel keeps its buttons in a bar under it, so none is cut off in a narrow panel. In Files the path sits between Up and Refresh.',
+          'Container projects start closed. The ones you open, and the "Running only" choice, are remembered for this computer and for each server.',
+        ],
+      },
+      {
+        title: 'Interventions',
+        items: [
+          'The interventions history now reaches back as far as the ledger goes: “Load older interventions” reads the next page, and a server’s history shows more than its latest 15.',
+          'When a server stops answering in the middle of an intervention (a dropped VPN, a server down), the workspace says so above the terminal, names the command whose outcome is unknown, and lets you check the connection again.'
+        ]
+      },
+      {
+        title: 'Planner',
+        items: [
+          'Closing the Planner’s help drawer or the backlog import stops the model run it started. A reflection still finishes and is saved to its week.',
+          'Stopping a model run on Codex or Gemini also ends, on Windows, the processes it started, on cancel and on timeout.'
+        ]
+      },
+      {
+        title: 'Performance',
+        items: [
+          'Opening a project after restarting Argos no longer reads every transcript again: what the session list shows is kept, privately, for transcripts that have not changed (Claude Code and Codex).',
+          'Very large WSL folders in the file browser now draw only the rows in view, like remote folders.',
+          'WSL: opening Projects asks every distro at once, and a distro that does not answer no longer holds up each refresh twice.'
+        ]
+      },
+      {
+        title: 'Language and first run',
+        items: [
+          'First run: pick the language on the first screen, and a new step shows where interventions start, where runbooks come from and how to turn on session notifications.',
+          'Errors from remote files, a damaged week plan or Claude Code’s settings file now show in Portuguese when the app is in Portuguese.',
+          'Linux and macOS: microphone, shortcut, local port and import messages no longer point at Windows settings or Windows limits.',
+          'Usage: in a narrow window the chart no longer drops the label of the day next to the highlighted one.'
+        ]
+      },
+      {
+        title: 'Security',
+        items: [
+          'An intervention terminal starts only with the configuration Argos wrote for it, and adding an MCP server, uploading files and saving the Planner accept only well-formed requests from the window that shows them.',
+          'Releases are built with a pinned npm and carry a build provenance attestation; the installer no longer ships the terminal and markdown libraries twice.'
+        ]
+      },
+      {
+        title: 'Under the hood',
+        items: [
+          'Argos now runs on Electron 45 (Chromium 156, Node 24).'
+        ]
+      }
+    ]
+  },
+  {
     version: '3.16.0',
-    date: '2026-12-07',
-    tag: 'new',
+    date: '2026-12-12',
     sections: [
       {
         title: 'Interventions',
@@ -43,7 +160,9 @@ const CHANGELOG: Entry[] = [
           'A colleague’s ledger for a day you already have is kept beside yours on import. A run records who ran it. A server that stops answering notifies you, and a refused sudo password is asked again in other words, but not a third time.',
           'The “?” explanation of a command runs with no tools, or says why it cannot.',
           'Stopping an intervention and removing an MCP server ask for a second click.',
-          '“Send password” asks before typing a secret at a generic prompt.'
+          '“Send password” asks before typing a secret at a generic prompt.',
+          'Reloading the window during an intervention brings its tab back, attached to the same run, with any pending approval, question or password prompt.',
+          'A command the agent hands you to run now has “Run on the server”, which opens your own terminal on that server beside the intervention with the command typed on the line, not sent (experimental features).'
         ]
       },
       {
@@ -72,12 +191,6 @@ const CHANGELOG: Entry[] = [
         ]
       },
       {
-        title: 'Projects',
-        items: [
-          'A project lists the claude.ai artifacts its Claude Code sessions created or updated: switch from Sessions to Artifacts to search them, open one in the browser, copy its link, or go back to the session it came from.'
-        ]
-      },
-      {
         title: 'Profile export',
         items: [
           'The export sheet asks who the file is for. A team file carries the servers and groups and the chats you tick, with no keys, secrets, credentials, accounts, settings or ledger, and needs no passphrase.',
@@ -92,7 +205,10 @@ const CHANGELOG: Entry[] = [
           'Secondary text and, in the light theme, the status colours and the primary button now reach WCAG AA contrast in every palette, and keyboard focus is visible everywhere.',
           'Each thing has one name across the app: Servers and Interventions in English, Servidores and Intervenções in Portuguese. Money, counts and file sizes follow the app’s language.',
           'A planner, sprint, MCP or servers list that cannot be read now says so, with the cause and a retry, and Argos never saves over a file it could not read. A damaged sprint file is skipped and named while the others load.',
-          'Keyboard and screen readers: a navigation landmark, announced badges and toasts, cards and the file tree operable by keyboard, and motion reduced when the system asks.'
+          'Keyboard and screen readers: a navigation landmark, announced badges and toasts, cards and the file tree operable by keyboard, and motion reduced when the system asks.',
+          'Terminals now work with screen readers: screen-reader mode turns on automatically when the system reports one running, and can be forced on or off in Settings > Appearance.',
+          'Tidier at small sizes: one 11 px label size, flat assistant tiles and window corners that follow the shape rules, untinted side-menu chips, shortcut problems shown beside their label, Usage tables that stack in a narrow window, and no stray horizontal scrollbar in Settings.',
+          'What’s new is in Portuguese when the app is, from this version on; older versions stay in English.'
         ]
       },
       {
@@ -103,7 +219,10 @@ const CHANGELOG: Entry[] = [
           'Usage shows the stored report with the time it was made, and only the refresh button starts a new sweep.',
           'Background checks never wake a stopped WSL distro and do nothing while no window is on screen.',
           'Startup shows your saved chats at once, without waiting for the CLI login checks.',
-          'Search cancels the one before it, the label manager counts in one pass, and exporting a large profile uses far less memory.'
+          'Search cancels the one before it, the label manager counts in one pass, and exporting a large profile uses far less memory.',
+          'Startup does less before the window appears: the quick launcher is created on first use, the approvals toast shortly after the main window, and the model catalog runs one discovery pass instead of two.',
+          'Usage: the last hour, 5-hour session and 7-day budget figures are now recomputed on every visit (at most 30 s behind), instead of coming from the 12-hour history cache.',
+          'Remote files: a server folder with more than a thousand entries opens and scrolls smoothly, as only the rows in view are drawn.'
         ]
       },
       {
@@ -113,6 +232,8 @@ const CHANGELOG: Entry[] = [
           'Saved servers, credentials, keys and the ledger are stored with private file modes, and Linux without a keyring is reported as not encrypted, with the keyring to install.',
           'Git, the agent CLIs and other programs Argos starts are resolved from PATH or System32 only, never from the current folder.',
           'Sprint backfill and the standup run with only the forge’s read tools on every provider and in WSL. With Codex or Antigravity as the provider they run on Claude Code and say so, or are refused when that is not possible. The Planner’s assist, standup and backfill give up after a timeout.',
+          'The Planner’s help, the standup draft and the backlog import can now be cancelled while they run; cancelling stops the model and saves nothing.',
+          'CLI updates through npm now install an exact version that has been public for at least three days, never the newest publish straight away, and never downgrade a CLI updated by hand.',
           'Terminals on SSH servers ignore clipboard writes sent by the server.',
           'Approvals, sudo passwords and operator answers are accepted only from the window that shows them.',
           'Errors in the main process are written to logs/main.log, and settings written by a newer version survive being opened by this one.',
@@ -124,7 +245,6 @@ const CHANGELOG: Entry[] = [
   {
     version: '3.15.1',
     date: '2026-12-02',
-    tag: 'latest',
     sections: [
       {
         title: 'Fixes',
@@ -1704,7 +1824,9 @@ const CHANGELOG: Entry[] = [
   },
 ]
 
-// The release notes themselves stay English; only the headings that recur in them are translated.
+// The headings that recur in the release notes. From 3.16.0 on, the version in progress is
+// translated in full in changelog-pt.ts (its headings included); older notes stay English
+// and keep these translated headings only.
 const SECTION_TITLES: Record<string, MessageKey> = {
   Fixes: 'settings.changelog.section.fixes',
   Features: 'settings.changelog.section.features',
@@ -1718,6 +1840,7 @@ const SECTION_TITLES: Record<string, MessageKey> = {
 
 export default function ChangelogModal({ onClose }: Props) {
   const t = useT()
+  const { language } = useLanguage()
   const dialogRef = useRef<HTMLDivElement>(null)
   useModalA11y(dialogRef, onClose)
 
@@ -1747,9 +1870,11 @@ export default function ChangelogModal({ onClose }: Props) {
                 <span className="cl-date">{entry.date}</span>
               </div>
 
-              {entry.sections.map((section) => (
-                <div key={section.title} className="cl-section">
-                  <div className="cl-section-title">{SECTION_TITLES[section.title] ? t(SECTION_TITLES[section.title]) : section.title}</div>
+              {sectionsToShow(entry, language, CHANGELOG_PT).map((section) => (
+                <div key={section.key} className="cl-section">
+                  <div className="cl-section-title">
+                    {section.title ?? (SECTION_TITLES[section.key] ? t(SECTION_TITLES[section.key]) : section.key)}
+                  </div>
                   <ul className="cl-list">
                     {section.items.map((item, i) => (
                       <li key={i} className="cl-item">{item}</li>

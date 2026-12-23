@@ -207,7 +207,7 @@
   color: var(--text-2);
   background: transparent;
   opacity: 0;
-  transition: opacity 0.12s, color 0.12s;
+  transition: opacity var(--motion-fast), color var(--motion-fast);
 }
 .pv-icon:hover { color: var(--text-0); background: var(--bg-3); }
 .pv-proj:hover .pv-icon,
@@ -326,7 +326,6 @@
 .pv-model {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 10.5px;
   font-weight: 500;
 }
 .pv-sess-msgs,
@@ -340,6 +339,14 @@
 }
 .pv-sess-msgs { width: 70px; }
 .pv-sess-time { width: 80px; }
+
+/* A project can hold hundreds of sessions, all mounted: the browser skips laying out and
+   painting the rows out of view. Rows vary in height (a search snippet adds a line), and
+   `auto` keeps each one's real height once it has been drawn, so the scrollbar settles. */
+.pv-sess {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 38px;
+}
 
 /* ── Artifacts: the session rows' shape, with the link's two actions ──
    The list is a size container: a narrow row stacks, whatever narrowed it. */
@@ -400,7 +407,7 @@
   white-space: nowrap;
 }
 /* Wide enough for either label, so "Copied" does not move the row. */
-.pv-art-copy.btn-ghost.small { min-width: 86px; }
+.pv-art-copy.btn-ghost.small { min-width: 90px; }
 /* A link dressed as a button: the global `a:hover` underline is not part of it. */
 .pv-art-actions a.btn-ghost:hover { text-decoration: none; }
 
@@ -409,4 +416,3 @@
   .pv-art { flex-wrap: wrap; row-gap: 6px; }
   .pv-art-main { flex-basis: 100%; }
   .pv-art-actions { flex-shrink: 1; flex-wrap: wrap; margin-left: auto; }
-}

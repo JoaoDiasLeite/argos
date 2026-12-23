@@ -6,7 +6,7 @@ import { FakeSftpServer } from './sftp-server-fake'
  * The Remote Session editor's save (sftpWrite) over an in-memory SFTP server, on a private
  * channel: an existing file is written in place, a new one created atomically, and a failed
  * save says truthfully what state it left, without touching the tab's own session channel
- * (ARCH-10).
+ *.
  */
 
 const state = vi.hoisted(() => ({ srv: null as unknown as { channel(): unknown } }))
@@ -37,7 +37,7 @@ vi.mock('./labs', () => ({ isLabsOn: () => false }))
 vi.mock('./vpn-exec', () => ({ ensureVpn: async () => ({ ok: true }), setVpnSecretSource: () => undefined }))
 vi.mock('./i18n', () => ({ t: (k: string, p?: Record<string, unknown>) => (p ? `${k} ${JSON.stringify(p)}` : k) }))
 
-const { sftpWrite, sftpConnect, sftpDisconnectAll } = await import('./sftp')
+const { sftpWrite, sftpRead, sftpList, sftpConnect, sftpDisconnectAll } = await import('./sftp')
 
 let srv: FakeSftpServer
 
@@ -87,5 +87,13 @@ describe('sftpWrite (the editor save)', () => {
     srv.refuse = (op) => (op === 'open' ? Object.assign(new Error('Permission denied'), { code: 3 }) : null)
     expect(await sftpWrite('h1', '/etc/app/app.conf', 'new')).toEqual({ ok: false, error: 'main.sftp.write.unchanged {"error":"Permission denied"}' })
     expect(srv.text('/etc/app/app.conf')).toBe('old')
+  })
+})
+
+describe('what the file browser is told when a read is refused', () => {
+  it('says so in the operator\'s language for a bad path and a file it cannot read', async () => {
+    expect(await sftpRead('h1', 'etc/app.conf')).toEqual({ ok: false, error: 'main.sftp.invalidRemotePath' })
+    expect(await sftpList('h1', 'etc')).toEqual({ ok: false, error: 'main.sftp.invalidRemotePath' })
+    expect(await sftpRead('h1', '/etc/app/missing.conf')).toEqual({ ok: false, error: 'main.sftp.statFailed' })
   })
 })

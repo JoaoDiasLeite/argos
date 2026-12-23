@@ -11,3 +11,13 @@ export function withReflection<W extends { weekStart: string; reflection?: strin
   if (week.weekStart !== forWeek) return null
   return { ...week, reflection }
 }
+
+/**
+ * Whether closing the help drawer stops the run it started. Every mode's answer is shown in
+ * the drawer and nowhere else, so with the drawer gone the run would only be paid for. A
+ * reflection is the exception: it is saved to the week it read, wherever the planner is by
+ * then, so it is left to finish.
+ */
+export function stopsWhenClosed(mode: string): boolean {
+  return mode !== 'reflect'
+}

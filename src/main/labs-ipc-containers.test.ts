@@ -39,9 +39,18 @@ function handler(channel: string): string {
 
 describe('containers, out of labs', () => {
   it('act, read their figures and open their logs without asking for the switch', () => {
-    for (const channel of ['containers:action', 'containers:compose-action', 'containers:stats', 'remote-shell:create']) {
+    for (const channel of ['containers:action', 'containers:compose-action', 'containers:stats']) {
       expect(handler(channel), channel).not.toMatch(/isLabsOn|labsActionAllowed|labs-off/)
     }
+  })
+
+  it('open their shell without asking for the switch: only a CLI tab on that channel waits for it', () => {
+    const create = handler('remote-shell:create')
+    // The one gated branch, cut out whole (a Windows checkout has CRLF line ends): what is left serves shells, containers and logs.
+    const cliBranch = /if \(cli !== undefined\) \{\r?\n[\s\S]*?\n {6}\}\r?\n/
+    expect(create).toMatch(cliBranch)
+    expect(create.match(cliBranch)?.[0]).toContain('labsActionAllowed(isLabsOn())')
+    expect(create.replace(cliBranch, '')).not.toMatch(/isLabsOn|labsActionAllowed|labs-off/)
   })
 })
 

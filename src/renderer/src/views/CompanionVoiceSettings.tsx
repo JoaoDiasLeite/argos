@@ -48,20 +48,36 @@ export default function CompanionVoiceSettings({
     <>
       <div className={`srow sub${off ? ' off' : ''}`}>
         <div className="srow-text">
-          <span className="srow-label">{t('settings.companion.voice.shortcut.label')}<Hint text={t('settings.companion.voice.shortcut.hint')} /></span>
-          {/* Said only when it needs saying: none could be registered, or the OS handed out
-              another combination than the one chosen. */}
-          {!off && !registeredShortcut && <span className="help settings-error">{t('settings.companion.voice.shortcut.failed')}</span>}
-          {!off &&
-            registeredShortcut &&
-            displayAccelerator(registeredShortcut) !== displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT) && (
-              <span className="help settings-warn" role="status">
-                {t('settings.shortcut.busy', {
-                  wanted: displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT),
-                  shortcut: displayAccelerator(registeredShortcut)
-                })}
+          <span className="srow-label">
+            {t('settings.companion.voice.shortcut.label')}
+            {/* Said only when it needs saying, as the row's state after the label: none could
+                be registered, or the OS handed out another combination than the one chosen.
+                The full sentence is the tooltip. */}
+            {!off && !registeredShortcut && (
+              <span className="srow-value err" role="status" title={t('settings.companion.voice.shortcut.failed')} aria-label={t('settings.companion.voice.shortcut.failed')}>
+                {t('settings.shortcut.notRegistered')}
               </span>
             )}
+            {!off &&
+              registeredShortcut &&
+              displayAccelerator(registeredShortcut) !== displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT) && (
+                <span
+                  className="srow-value warn"
+                  role="status"
+                  title={t('settings.shortcut.busy', {
+                    wanted: displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT),
+                    shortcut: displayAccelerator(registeredShortcut)
+                  })}
+                  aria-label={t('settings.shortcut.busy', {
+                    wanted: displayAccelerator(prefs.voiceShortcut || AUTO_DICTATION_SHORTCUT),
+                    shortcut: displayAccelerator(registeredShortcut)
+                  })}
+                >
+                  {t('settings.shortcut.using', { shortcut: displayAccelerator(registeredShortcut) })}
+                </span>
+              )}
+            <Hint text={t('settings.companion.voice.shortcut.hint')} />
+          </span>
         </div>
         {/* Never one of Teams' Ctrl+Shift letters (M/A/S/E/K/O/D/H/B). */}
         <div className="srow-end">

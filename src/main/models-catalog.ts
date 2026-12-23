@@ -3,11 +3,10 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import Anthropic from '@anthropic-ai/sdk'
 import { MODELS, ModelInfo, isProviderEnabled, setCatalog } from './config'
 import { forSpawn, resolveCodex } from './providers/cli-resolve'
 import { readJsonFile } from './json-file'
-import { DiscoveredModel, mergeCatalog } from './models-catalog-pure'
+import { DiscoveredModel, mergeCatalog, singleFlight } from './models-catalog-pure'
 
 const execFileAsync = promisify(execFile)
 
@@ -108,8 +107,13 @@ async function discoverCodexModels(): Promise<DiscoveredModel[]> {
 //
 // Never throws — no credentials, a network failure, or a timeout all just
 // skip discovery, and the on-disk cache covers the gap.
+//
+// The SDK is loaded here, on the first pass, rather than with the main bundle: it is only
+// ever used for this call, and parsing it would otherwise hold up every launch before the
+// window. A failure to load it skips discovery like any other.
 async function discoverClaudeModels(): Promise<DiscoveredModel[]> {
   try {
+    const { Anthropic } = await import('@anthropic-ai/sdk')
     const client = new Anthropic({ timeout: 4000, maxRetries: 0 })
     const out: DiscoveredModel[] = []
     for await (const model of client.models.list()) {
@@ -130,6 +134,10 @@ async function discoverClaudeModels(): Promise<DiscoveredModel[]> {
 }
 
 let cached: { at: number; models: ModelInfo[] } | null = null
+// The discovery pass a read joins when one is already running (see singleFlight).
+const pass = singleFlight<ModelInfo[]>()
+// Bumped by invalidateModelsCatalog: a pass started before it does not fill the cache.
+let generation = 0
 
 /**
  * Effective model catalog: bundled defaults from config.ts, overridden or
@@ -141,7 +149,13 @@ let cached: { at: number; models: ModelInfo[] } | null = null
  */
 export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
   if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) return offered(cached.models)
+  if (force) pass.drop()
+  return offered(await pass.run(discoverAndMerge))
+}
 
+/** One discovery pass: the full catalog, every CLI's models included. */
+async function discoverAndMerge(): Promise<ModelInfo[]> {
+  const startedIn = generation
   // Run both discovery calls concurrently — one CLI/API being slow (or
   // hanging up to its own timeout) shouldn't serialize with the other. Codex is
   // not probed while it is switched off: that would spawn its CLI in the
@@ -168,14 +182,16 @@ export async function buildModelsCatalog(force = false): Promise<ModelInfo[]> {
   // Publish the full catalog to config.ts so cost math uses override/discovered
   // pricing too, the CLIs that are switched off included, so their old chats still price.
   setCatalog(all)
-  cached = { at: Date.now(), models: all }
-  return offered(all)
+  if (startedIn === generation) cached = { at: Date.now(), models: all }
+  return all
 }
 
 /** Drops the memoized catalog so the next read rebuilds it. Called when an agent CLI is
  *  switched on, because a catalog built while it was off holds none of its fresh discovery. */
 export function invalidateModelsCatalog(): void {
   cached = null
+  generation++
+  pass.drop()
 }
 
 /** The models of the agent CLIs that are on. Filtered on the way out, never in the cache,

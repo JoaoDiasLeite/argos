@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ApprovalRequest, OpsIntervention, OpsOperatorRequest, OpsRunbookInfo } from '../types'
+import type { ApprovalRequest, OpsIntervention, OpsOperatorRequest, OpsRunbookInfo, SshHostPublic } from '../types'
 import ChatTerminal from '../components/ChatTerminal'
-import ActivityColumn from '../components/ActivityColumn'
+import ActivityColumn, { type RunOnServer } from '../components/ActivityColumn'
+import RemoteTerminal from '../components/RemoteTerminal'
+import { useLabs } from '../hooks/useLabs'
+import { operatorTerminalId, runOnServerHostId } from './ops/run-on-server-pure'
 import OpsHandoverDialog from '../components/OpsHandoverDialog'
 import { useOpsEvents } from '../hooks/useOpsEvents'
-import { foldOpsEvents, splitRuns, touchedHosts, type OpsRun } from '../lib/ops-timeline'
+import { foldOpsEvents, splitRuns, touchedHosts, unreachableNotices, type OpsRun } from '../lib/ops-timeline'
 import { opsTerminalIdFor, type OpsTerminalProvider, type OpsTerminalSessionResult } from '../lib/ops-terminal'
+import { reattachesLiveRun } from '../lib/ops-running'
 import { interventionLabel, type OpsLabelInfo } from '../lib/intervention-label'
 import { samePath, useBaseRunbook, useBuiltinRunbook } from '../lib/builtin-runbook'
 import { useSshHostNames } from '../lib/ssh-host-names'
@@ -57,10 +61,68 @@ type HostDot = 'checking' | 'ok' | 'error'
 
 const PANEL_OPEN_KEY = 'argos.ops.side-panel'
 
+/** The operator's own terminal on an ask's server, opened by their click on the ask's card. */
+interface ServerTerminal {
+  requestId: string
+  hostId: string
+  /** The command for its line (never sent); absent when it was not safe to type. */
+  prefill?: string
+}
+
 const clock = (iso: string | undefined, locale: string | undefined): string => {
   if (!iso) return ''
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+}
+
+type Recheck = 'checking' | 'ok' | 'down'
+
+/**
+ * A server the run lost mid-intervention, said to the operator where they work (the model
+ * is told in the call's result, and an OS notification goes out as it happens): what
+ * dropped, the command whose outcome is unknown when it could change the server, and a
+ * check of the connection on request. It goes once a later call reaches the server again.
+ */
+function UnreachableNotice({
+  notice,
+  onReachable
+}: {
+  notice: { hostId: string; host: string; at: string; interrupted?: string }
+  onReachable: (hostId: string, ok: boolean) => void
+}) {
+  const t = useT()
+  const [check, setCheck] = useState<Recheck | null>(null)
+  // A new drop of the same server starts from no check.
+  useEffect(() => setCheck(null), [notice.hostId, notice.at])
+  const recheck = (): void => {
+    setCheck('checking')
+    window.electronAPI
+      .sshTest(notice.hostId, true)
+      .then((r) => r.ok)
+      .catch(() => false)
+      .then((ok) => {
+        setCheck(ok ? 'ok' : 'down')
+        onReachable(notice.hostId, ok)
+      })
+  }
+  return (
+    <div className="ops-ws-down" role="alert">
+      <div className="ops-ws-down-text">
+        <strong>{t('ops.workspace.unreachable.title', { host: notice.host })}</strong>
+        <span>{t('ops.workspace.unreachable.body')}</span>
+        {notice.interrupted && (
+          <span>
+            {t('ops.workspace.unreachable.unknown', { what: notice.interrupted })}
+          </span>
+        )}
+        {check === 'down' && <span>{t('ops.workspace.unreachable.stillDown')}</span>}
+        {check === 'ok' && <span>{t('ops.workspace.unreachable.back', { host: notice.host })}</span>}
+      </div>
+      <button type="button" className="ops-ws-btn" disabled={check === 'checking'} onClick={recheck}>
+        {check === 'checking' ? t('ops.workspace.unreachable.checking') : t('ops.workspace.unreachable.check')}
+      </button>
+    </div>
+  )
 }
 
 /** A ticking clock while `on`, for the header's elapsed time. */
@@ -215,8 +277,25 @@ export default function OpsWorkspace({
             setTerm({ kind: 'ready', launch: known, key: ++keyRef.current })
             return
           }
-          // Alive but nothing remembered (the renderer reloaded): end it and start a new
-          // run, rather than hold a terminal whose Restart would come back ungated.
+          // Alive but nothing remembered (the renderer reloaded): when main still runs this
+          // terminal's intervention, ask for its session again with the intervention main
+          // holds, which hands back the same launch, and reattach as above. Only a reply
+          // for that same run counts.
+          if (alive) {
+            const live = (await window.electronAPI.opsLiveInterventions()).find((l) => l.terminalId === terminalId)
+            if (seq !== startSeqRef.current) return
+            if (live) {
+              const res = await window.electronAPI.opsTerminalSession(terminalId, live.intervention)
+              if (seq !== startSeqRef.current) return
+              if (reattachesLiveRun(live, res)) {
+                launches.set(terminalId, res)
+                setTerm({ kind: 'ready', launch: res, key: ++keyRef.current })
+                return
+              }
+            }
+          }
+          // Otherwise end it and start a new run, rather than hold a terminal whose Restart
+          // would come back ungated.
           launches.delete(terminalId)
           if (alive) await window.electronAPI.terminalKill(terminalId)
         }
@@ -301,6 +380,49 @@ export default function OpsWorkspace({
   }, [terminalId, onTerminalVisible])
   const mine = waiting?.appSessionId === terminalId && waiting.ops && onDecide ? waiting : undefined
 
+  // ── "Run on the server" on an ask_operator card ──
+  // The operator's own remote terminal on the ask's server, in a column beside the CLI. It
+  // opens only from a click on the card (main logs it first and names the server and the
+  // command), with the experimental features on and the server a saved one; otherwise the
+  // card has no such button. The shell rides the server's pooled connection, so an open
+  // session or the run's own connection is reused rather than logging in again.
+  const labs = useLabs()
+  const askCount = operatorRequests?.length ?? 0
+  const [savedHosts, setSavedHosts] = useState<SshHostPublic[] | null>(null)
+  useEffect(() => {
+    if (!labs || askCount === 0) return
+    let cancelled = false
+    window.electronAPI
+      .sshList()
+      .then((list) => !cancelled && setSavedHosts(list))
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [labs, askCount])
+  const savedHostIds = useMemo(() => (savedHosts ? new Set(savedHosts.map((h) => h.id)) : null), [savedHosts])
+  const [serverTerm, setServerTerm] = useState<ServerTerminal | null>(null)
+  const serverTermRef = useRef(serverTerm)
+  serverTermRef.current = serverTerm
+  const runOnServer: RunOnServer | undefined = labs
+    ? {
+        serverFor: (req) => {
+          const hostId = runOnServerHostId(req, { labs, lockedHostId, savedHostIds })
+          return hostId ? (savedHosts?.find((h) => h.id === hostId)?.name ?? req.hostName ?? hostId) : null
+        },
+        open: async (req) => {
+          // Already open for this request: a second click opens nothing new and logs nothing.
+          const shown = serverTermRef.current
+          if (shown?.requestId === req.requestId) return { ok: true, typed: shown.prefill !== undefined }
+          const r = await window.electronAPI.opsOperatorTerminal(terminalId, req.askId)
+          if (!r.ok) return r
+          setServerTerm({ requestId: req.requestId, hostId: r.hostId, ...(r.prefill !== null ? { prefill: r.prefill } : {}) })
+          return { ok: true, typed: r.prefill !== null }
+        }
+      }
+    : undefined
+  const serverTermHost = serverTerm ? savedHosts?.find((h) => h.id === serverTerm.hostId) : undefined
+
   // ── The runs of this terminal ──
   const { events, loading } = useOpsEvents(terminalId)
   const launch = term.kind === 'ready' || term.kind === 'exited' ? term.launch : undefined
@@ -308,6 +430,19 @@ export default function OpsWorkspace({
     // Until a launch is known there is no current run, only earlier ones.
     () => splitRuns(foldOpsEvents(events), launch?.runId ?? ''),
     [events, launch?.runId]
+  )
+
+  const downNotices = useMemo(() => (current ? unreachableNotices(current) : []), [current])
+  // The locked server's dot follows what the run found, not only the probe at mount.
+  const downKey = downNotices.map((n) => `${n.hostId}@${n.at}`).join('\n')
+  useEffect(() => {
+    if (lockedHostId && downKey.split('\n').some((k) => k.startsWith(`${lockedHostId}@`))) setHostDot('error')
+  }, [downKey, lockedHostId])
+  const onRecheck = useCallback(
+    (hostId: string, ok: boolean) => {
+      if (hostId === lockedHostId) setHostDot(ok ? 'ok' : 'error')
+    },
+    [lockedHostId]
   )
 
   // The last run of this terminal, which Retomar continues: the launch's, else the newest seen.
@@ -466,6 +601,10 @@ export default function OpsWorkspace({
         </button>
       </div>
 
+      {downNotices.map((n) => (
+        <UnreachableNotice key={n.hostId} notice={n} onReachable={onRecheck} />
+      ))}
+
       <div className="ops-ws-body">
         <div className="ops-ws-main">
           {term.kind === 'starting' && <div className="ops-ws-state">{t('ops.workspace.starting')}</div>}
@@ -493,6 +632,20 @@ export default function OpsWorkspace({
             />
           )}
         </div>
+        {serverTerm && labs && (
+          <div className="ops-ws-server-term" aria-label={t('ops.workspace.serverTerminal', { host: serverTermHost?.name ?? serverTerm.hostId })}>
+            <div className="ops-ws-server-term-head">{t('ops.workspace.serverTerminal', { host: serverTermHost?.name ?? serverTerm.hostId })}</div>
+            <RemoteTerminal
+              key={serverTerm.requestId}
+              terminalId={operatorTerminalId(serverTerm.requestId)}
+              hostId={serverTerm.hostId}
+              active
+              onClose={() => setServerTerm(null)}
+              secrets={serverTermHost ?? null}
+              prefill={serverTerm.prefill}
+            />
+          </div>
+        )}
         <ActivityColumn
           terminalId={terminalId}
           runbookPath={runbookPath}
@@ -504,6 +657,7 @@ export default function OpsWorkspace({
           onDenyStop={onStop ? () => void endIntervention(onStop) : undefined}
           operatorRequests={operatorRequests}
           onOperatorAnswer={onOperatorAnswer}
+          runOnServer={runOnServer}
           collapsed={!panelOpen}
           serverLabel={label.title}
           modeLabel={builtin ? `${label.tag} · ${t('ops.label.readOnly')}` : label.tag}

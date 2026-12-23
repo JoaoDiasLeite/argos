@@ -111,6 +111,8 @@ export default {
   'standup.todayButton': 'Today',
   'standup.generate': 'Generate',
   'standup.generating': 'Generating…',
+  // Stops the draft in flight.
+  'standup.cancelGenerate': 'Cancel',
   'standup.generateTitle': 'Draft this standup from your git commits and board',
   'standup.generateTitleNoProject':
     'Draft from your board (set a project folder in Sprint settings to include git commits)',
@@ -202,6 +204,8 @@ export default {
   'backfill.add.other': 'Add {n} items',
   'backfill.addNone': 'Add items',
   'backfill.resolving': 'Loading the forge MCP and finding the attributed repository…',
+  // Stops the reading in flight; the sheet stays open (its footer Cancel closes it).
+  'backfill.cancelRun': 'Cancel',
   'backfill.project': 'Attributed project',
   'backfill.projectPlaceholder': 'group/subgroup/project, or a filter',
   'backfill.whatToImport': 'What to import',

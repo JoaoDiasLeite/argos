@@ -25,6 +25,7 @@ import Hint from './Hint'
 import Toggle from './Toggle'
 import { useT } from '../i18n'
 import type { MessageKey } from '../../../shared/i18n'
+import { SCREEN_READER_MODES } from '../../../shared/screen-reader'
 
 /**
  * The clamps, mirrored.
@@ -580,6 +581,18 @@ export default function AppearanceSettings({ ui, onSetUi }: Props) {
         />
         <Slider min={CODE_FONT_SIZE.min} max={CODE_FONT_SIZE.max} value={codeSlider.shown} onChange={codeSlider.onChange} label={t('settings.appearance.sizes.code.label')} />
         <span className="ap-number">{codeSlider.shown}px</span>
+      </Row>
+      <Row label={t('settings.appearance.screenReader.label')} hint={t('settings.appearance.screenReader.hint')}>
+        <div className="seg-control" role="group" aria-label={t('settings.appearance.screenReader.label')}>
+          {SCREEN_READER_MODES.map((m) => {
+            const on = (ui.screenReader ?? 'auto') === m
+            return (
+              <button type="button" key={m} className={on ? 'on' : ''} aria-pressed={on} onClick={() => onSetUi({ screenReader: m })}>
+                {t(`settings.appearance.screenReader.${m}`)}
+              </button>
+            )
+          })}
+        </div>
       </Row>
     </div>
   )

@@ -66,7 +66,7 @@
 .settings-search-empty { padding: 6px 10px; }
 .settings-nav-item.settings-hit { flex-direction: column; align-items: flex-start; gap: 1px; height: auto; padding-top: 6px; padding-bottom: 6px; text-align: left; }
 .settings-hit-label { color: var(--text-0); }
-.settings-hit-section { font-size: 10.5px; color: var(--text-2); }
+.settings-hit-section { font-size: 11px; color: var(--text-2); }
 /* The row a result led to, lit for a moment so the eye lands on it. */
 .srow-flash { animation: srow-flash 1.6s ease-out; }
 @keyframes srow-flash {
@@ -211,12 +211,13 @@
   text-transform: none;
   letter-spacing: normal;
   white-space: normal;
-  opacity: 0;
-  visibility: hidden;
+  /* Out of the layout while hidden, not just invisible: a hidden tip still counted in the
+     pane's scroll width, and an "i" after a long label put a horizontal scrollbar under
+     the narrow window. */
+  display: none;
   pointer-events: none;
-  transition: opacity 0.1s;
 }
-.srow-info:hover::after, .srow-info:focus-visible::after { opacity: 1; visibility: visible; }
+.srow-info:hover::after, .srow-info:focus-visible::after { display: block; }
 /* ── The end of a row ──
    Everything a row holds sits in one cluster that ends at the same edge on every row.
    Controls here are 28 px tall and a select is always 220 px wide; in sheets and forms
@@ -233,19 +234,24 @@
 .srow-end .seg-control button { min-height: 22px; padding: 0 12px; }
 .srow-end .model-picker.as-select { width: 220px; }
 .srow-end .btn-ghost, .srow-end .btn-primary { white-space: nowrap; }
-/* The side menu's chips wrap inside the row rather than push it wider. */
-.srow-end.settings-chips-end { flex-shrink: 1; min-width: 0; }
+/* The side menu's chips are too many for the end of a row: beside the label they broke
+   onto a ragged second line. The row is two lines by design instead, the label over the
+   chips, which then have the row's whole width and start under the label. */
+.srow:has(> .settings-chips-end) { flex-direction: column; align-items: stretch; gap: 8px; }
+.srow-end.settings-chips-end { min-width: 0; justify-content: flex-start; }
 
 /* ── Chips ──
-   Several on/off choices of one kind on a single row (the rail's entries). Pressed in
-   the accent's tint; the grip says a chip can also be dragged to a new place. */
-.settings-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+   Several on/off choices of one kind on a single row (the rail's entries). A shown entry
+   is the active choice: --bg-2 and the light border, never a tint, which is kept for what
+   needs the operator (§2). A chip can also be dragged to a new place: the cursor says so,
+   and no grip is drawn, so that all of them fit one line at the window's narrowest. */
+.settings-chips { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
 .settings-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 26px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   /* 8 px, not a pill: it is pressed (§1). */
   border-radius: var(--radius);
@@ -254,25 +260,18 @@
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-.settings-chip[draggable='true']::before {
-  content: '';
-  width: 6px;
-  height: 10px;
-  flex-shrink: 0;
-  opacity: 0.5;
-  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0 0 / 3px 3.4px;
+  transition: background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
 }
 .settings-chip:hover { color: var(--text-0); }
-.settings-chip[draggable='true'] { padding-left: 8px; }
+.settings-chip[draggable='true'] { cursor: grab; }
+.settings-chip[draggable='true']:active { cursor: grabbing; }
 .settings-chip:disabled { opacity: 0.6; cursor: default; }
 .settings-chip.on {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--border-light);
+  background: var(--bg-2);
   color: var(--text-0);
 }
-.settings-chip.drop { border-style: dashed; border-color: var(--text-1); }
+.settings-chip.drop { border-style: dashed; border-color: var(--border-light); }
 .settings-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 
@@ -297,7 +296,7 @@
   background: var(--bg-3);
   overflow: hidden;
 }
-.settings-voice-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.settings-voice-bar > i { display: block; height: 100%; background: var(--accent); transition: width var(--motion-slow); }
 .settings-voice-mb { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A path is something that identifies, so it is mono, and selectable. */
 .settings-path {
@@ -415,7 +414,8 @@
 /* ── Narrow window ──
    The nav gives up its column and becomes a scrolling strip along the top. Nothing
    overlaps: the strip is a flex row that scrolls horizontally, and the pane keeps the
-   rest of the height. */
+   rest of the height. The window is never under 900 px, but the page zoom (the UI size
+   in Appearance, or View > Zoom in) narrows the viewport, so these widths are reached. */
 @media (max-width: 780px) {
   .settings-screen { flex-direction: column; }
   .settings-nav {

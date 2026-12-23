@@ -10,7 +10,7 @@
   max-width: 260px;
   padding: 7px 12px;
   border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: var(--radius-surface);
   background: var(--bg-2);
   color: var(--text-0);
   font-size: 12.5px;

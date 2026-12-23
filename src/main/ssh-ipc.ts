@@ -33,6 +33,8 @@ import {
   type SshGroupInput
 } from './ssh'
 import { toPublicHost } from './ssh-host-pure'
+import { closeServerWindow } from './server-window'
+import { forgetSpecs } from './remote-specs'
 import { credentialConnectionChanged, hostConnectionChanged } from './ssh-credential-pure'
 import { listSshKeys, generateKey } from './ssh-keys'
 import { forgetTrustedKey, listTrustedKeys, setHostKeyAuditSink } from './ssh-trust'
@@ -138,6 +140,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
     for (const id of [hostId, ...hostIdsBehindGateway(hostId)]) {
       stopHostForwards(id)
       sftpForceDisconnect(id)
+      // What was read of it may describe another machine now.
+      forgetSpecs(id)
     }
   }
 
@@ -169,6 +173,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
   ipcMain.handle('ssh:delete', (_, id: string) => {
     const res = deleteHost(id)
     if (res.ok) {
+      // Its window, when it has one, goes with it.
+      closeServerWindow(id)
       closeHostConnection(id)
       forgetGatewayVpns(id)
     }
@@ -272,7 +278,8 @@ export function registerSshIpc(deps: SshIpcDeps): void {
   ipcMain.handle('vpn:known', () => knownVpnStates())
   setVpnChangedSink((ev) => send('vpn:changed', ev))
   ipcMain.handle('ssh:keys-list', () => listSshKeys())
-  ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string) => generateKey(name, comment))
+  // A passphrase, when given, encrypts the new private key; it never reaches a command line.
+  ipcMain.handle('ssh:keys-generate', (_, name: string, comment?: string, passphrase?: string) => generateKey(name, comment, passphrase))
   // Trusted host keys (ssh-trust.ts): the list never carries a key blob. Forgetting one is a
   // trust change, so main window only, an exact store key, and recorded in the audit log.
   ipcMain.handle('ssh:trust-list', () => listTrustedKeys(listHosts()))

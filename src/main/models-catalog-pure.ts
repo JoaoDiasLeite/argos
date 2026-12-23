@@ -59,3 +59,26 @@ export function mergeCatalog(
 
   return [...byId.values()]
 }
+
+/**
+ * One pass at a time: a read made while a pass is running shares it instead of starting a
+ * second one (at startup the app and the page ask together, and each pass spawns the Codex
+ * CLI and calls the Models API). `drop` forgets the running pass, so the next read starts
+ * afresh; whoever already waits on the dropped pass still gets its result.
+ */
+export function singleFlight<T>(): { run: (start: () => Promise<T>) => Promise<T>; drop: () => void } {
+  let current: Promise<T> | null = null
+  return {
+    run(start) {
+      if (current) return current
+      const pass: Promise<T> = start().finally(() => {
+        if (current === pass) current = null
+      })
+      current = pass
+      return pass
+    },
+    drop() {
+      current = null
+    }
+  }
+}

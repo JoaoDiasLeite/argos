@@ -48,7 +48,7 @@ off (see the adjustments at the end).
 5. **Measured, not felt.** A fixed set of questions with expected facts runs against each
    prompt change (phase 3), so "better" means a number moved.
 6. **Client data stays in the allowlist.** Server names and intervention notes go to the
-   model provider; they are client data under the WireMaze AI policy. Nothing that is
+   model provider; they are client data under the company AI policy. Nothing that is
    red under that policy (credentials, personal data, raw output) is ever added.
 
 ## Phase 1: knows itself and the day (3.15.0)
@@ -213,7 +213,7 @@ Argos leaves labs when all hold:
 - the eval set at 90% or better, with no injection case passing;
 - a daily cost under a set budget on the default model;
 - no init-check stop in the logs for two weeks (nothing unexpected tried to attach);
-- the WireMaze AI policy review of what the snapshot sends, signed off;
+- the company AI policy review of what the snapshot sends, signed off;
 - a Settings section of its own, a changelog entry, README and onboarding text.
 
 ## Order and size

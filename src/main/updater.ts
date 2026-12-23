@@ -108,7 +108,7 @@ export function initUpdater(notifyFn: (channel: string, payload: unknown) => voi
 
     // Nudge the user out-of-band too — the settings modal isn't always open when the
     // download finishes. Clicking it only opens Settings, where "install now" is: a click
-    // meant to dismiss a toast must never quit under a live intervention (PROD-13).
+    // meant to dismiss a toast must never quit under a live intervention.
     if (Notification.isSupported()) {
       const n = new Notification({
         title: t('main.updater.readyTitle'),

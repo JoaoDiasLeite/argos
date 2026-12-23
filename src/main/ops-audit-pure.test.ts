@@ -179,7 +179,7 @@ describe('verifyChain', () => {
 /** Lines as a file, each ending in `\n`. */
 const file = (lines: string[]): string => lines.map((l) => l + '\n').join('')
 
-describe('torn writes (ARCH-12)', () => {
+describe('torn writes', () => {
   /** The three events with a cut-off line after the first, marked the way the writer does. */
   function withTornLine(fragments: string[]): string[] {
     const first = buildLine(null, three[0], at(0)).raw
@@ -236,7 +236,7 @@ describe('torn writes (ARCH-12)', () => {
   })
 })
 
-describe('the manifest (SEC-25, TEST-01)', () => {
+describe('the manifest', () => {
   const DAY = '2026-03-05'
   const recorded = (text: string): OpsLedgerManifest => ({ [DAY]: dayHead(text)! })
   const check = (text: string | null, m: OpsLedgerManifest | null) => verifyDay(text, null, undefined, { manifest: m, date: DAY })
