@@ -52,7 +52,11 @@ const DAY = 86_400_000
  * Only meaningful for the date ordering — a date header over a title-sorted list
  * describes nothing, so the caller skips grouping there.
  */
-export function groupByAge(sessions: CCSessionMeta[], t: TFunction, now: number = Date.now()): SessionGroup[] {
+export function groupItemsByAge<T extends { updatedAt: number }>(
+  items: T[],
+  t: TFunction,
+  now: number = Date.now()
+): { label: string; items: T[] }[] {
   const today = startOfDay(now)
   const bands: { label: string; from: number }[] = [
     { label: t('sessions.groups.today'), from: today },
@@ -62,14 +66,18 @@ export function groupByAge(sessions: CCSessionMeta[], t: TFunction, now: number 
     { label: t('sessions.groups.older'), from: -Infinity }
   ]
 
-  const groups: SessionGroup[] = []
-  for (const s of sessions) {
-    const band = bands.find((b) => s.updatedAt >= b.from) ?? bands[bands.length - 1]
+  const groups: { label: string; items: T[] }[] = []
+  for (const item of items) {
+    const band = bands.find((b) => item.updatedAt >= b.from) ?? bands[bands.length - 1]
     const last = groups[groups.length - 1]
     // Appending to the last group rather than bucketing by label keeps the input
     // order intact and drops empty bands for free.
-    if (last && last.label === band.label) last.sessions.push(s)
-    else groups.push({ label: band.label, sessions: [s] })
+    if (last && last.label === band.label) last.items.push(item)
+    else groups.push({ label: band.label, items: [item] })
   }
   return groups
+}
+
+export function groupByAge(sessions: CCSessionMeta[], t: TFunction, now: number = Date.now()): SessionGroup[] {
+  return groupItemsByAge(sessions, t, now).map((g) => ({ label: g.label, sessions: g.items }))
 }

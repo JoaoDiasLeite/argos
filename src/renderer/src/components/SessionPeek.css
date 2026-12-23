@@ -60,6 +60,31 @@
   font-size: 11px;
 }
 
+/* Five artifacts, then it scrolls. */
+.sp-arts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.sp-art {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  font-size: 12.5px;
+}
+.sp-art-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+.sp-art-open { flex-shrink: 0; font-size: 12px; }
+
 /* The part that scrolls, when the two quotes do not fit. */
 .sp-body {
   flex: 1 1 auto;

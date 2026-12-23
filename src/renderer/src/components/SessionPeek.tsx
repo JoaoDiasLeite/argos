@@ -283,6 +283,34 @@ export default function SessionPeek({
         </div>
       </section>
 
+      {session.artifacts.length > 0 && (
+        <section className="sp-sec">
+          <div className="eyebrow">{t('sessions.peek.artifacts')}</div>
+          <ul className="sp-arts">
+            {session.artifacts.map((a) => {
+              const title = a.title || t('projects.artifacts.untitled')
+              return (
+                <li key={a.id} className="sp-art">
+                  <span className="sp-art-title" title={title}>
+                    {title}
+                  </span>
+                  {/* Enter here opens the link; the view's own Enter would resume instead. */}
+                  <a
+                    className="sp-art-open"
+                    href={a.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    {t('projects.artifacts.open')}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="sp-sec sp-body">
         {loading ? (
           <p className="help">{t('sessions.peek.reading')}</p>
