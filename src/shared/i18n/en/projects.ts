@@ -67,6 +67,16 @@ export default {
   'sessions.msgs.one': '{n} msg',
   'sessions.msgs.other': '{n} msgs',
 
+  'artifacts.which': 'Show sessions or artifacts',
+  'artifacts.sessionsTab': 'Sessions',
+  'artifacts.tab': 'Artifacts',
+  'artifacts.search': 'Search artifacts',
+  'artifacts.noMatch': 'No artifact matches “{query}”.',
+  'artifacts.untitled': 'Untitled artifact',
+  'artifacts.open': 'Open in browser',
+  'artifacts.copyLink': 'Copy link',
+  'artifacts.copied': 'Copied',
+
   'actions.archive': 'Archive project',
   'actions.unarchive': 'Unarchive project',
   'actions.archiveNote': 'Filing only: archiving a project does not touch any conversation.',

@@ -52,6 +52,7 @@ const sessions: Record<keyof typeof en, string> = {
   'peek.resume': 'Retomar',
   'peek.archive': 'Arquivar',
   'peek.unarchive': 'Desarquivar',
+  'peek.artifacts': 'Artifacts desta sessão',
 
   'activity.label': 'Atividade',
   'activity.loading': 'A carregar…',

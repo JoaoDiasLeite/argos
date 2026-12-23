@@ -72,6 +72,12 @@ const CHANGELOG: Entry[] = [
         ]
       },
       {
+        title: 'Projects',
+        items: [
+          'A project lists the claude.ai artifacts its Claude Code sessions created or updated: switch from Sessions to Artifacts to search them, open one in the browser, copy its link, or go back to the session it came from.'
+        ]
+      },
+      {
         title: 'Profile export',
         items: [
           'The export sheet asks who the file is for. A team file carries the servers and groups and the chats you tick, with no keys, secrets, credentials, accounts, settings or ledger, and needs no passphrase.',

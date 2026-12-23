@@ -107,6 +107,7 @@ Each box gives the action, the expected result and the pull request. Sections ru
 - [ ] Start a local Claude chat with a prompt that ends in a backslash. Expected: the prompt is typed and submitted (#200).
 - [ ] In the light theme, look at the file-type colours in the chat Files tab and at the budget banner. Expected: both are readable (#194).
 - [ ] Turn reduced motion on and open the Servers and Interventions views. Expected: no pulses (#194).
+- [ ] Open a project with artifacts, switch from Sessions to Artifacts, open one, copy a link, and press Enter on each button. Expected: the switch shows only in a project that has artifacts, Open in browser and Copy link work, and Enter on either button does not resume the session.
 
 ## 5. Profile export and import
 
