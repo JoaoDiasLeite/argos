@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { CCProject, CCSessionMeta, LifecycleResult, SessionPeek as Peek } from '../types'
 import { TagChips, TagEditor } from './SessionTags'
 import { shortModel } from '../lib/model-id'
@@ -82,6 +82,7 @@ export default function SessionPeek({
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const artId = useId()
   const colRef = useRef<HTMLElement>(null)
   const deleteRef = useRef<HTMLDivElement>(null)
   const promptAt = useRef(0)
@@ -291,16 +292,15 @@ export default function SessionPeek({
               const title = a.title || t('projects.artifacts.untitled')
               return (
                 <li key={a.id} className="sp-art">
-                  <span className="sp-art-title" title={title}>
+                  <span id={`${artId}-${a.id}`} className="sp-art-title" title={title}>
                     {title}
                   </span>
-                  {/* Enter here opens the link; the view's own Enter would resume instead. */}
                   <a
                     className="sp-art-open"
                     href={a.url}
                     target="_blank"
                     rel="noreferrer"
-                    onKeyDown={(e) => e.stopPropagation()}
+                    aria-describedby={`${artId}-${a.id}`}
                   >
                     {t('projects.artifacts.open')}
                   </a>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ProjectArtifact } from '../lib/project-artifacts'
 import { useT } from '../i18n'
 
@@ -10,13 +10,12 @@ interface Props {
   onSelect: () => void
 }
 
-/** The view's window listener resumes the peeked session on Enter; an action is not that. */
-const keepKey = (e: KeyboardEvent): void => e.stopPropagation()
-
 /** One artifact in the Projects list: what it is, where it came from, and its link. */
 export default function ArtifactRow({ artifact, age, selected, onSelect }: Props) {
   const t = useT()
   const [copied, setCopied] = useState(false)
+  // Both actions read the same on every row; the title is what tells them apart.
+  const titleId = useId()
   useEffect(() => {
     if (!copied) return
     const id = setTimeout(() => setCopied(false), 1500)
@@ -47,7 +46,7 @@ export default function ArtifactRow({ artifact, age, selected, onSelect }: Props
           if (e.key === 'Tab') onSelect()
         }}
       >
-        <span className="pv-art-title" title={title}>
+        <span id={titleId} className="pv-art-title" title={title}>
           {title}
         </span>
         <span className="pv-art-session" title={artifact.session.title}>
@@ -56,10 +55,16 @@ export default function ArtifactRow({ artifact, age, selected, onSelect }: Props
       </button>
       <span className="pv-art-time">{age}</span>
       <div className="pv-art-actions">
-        <button type="button" className="btn-ghost small pv-art-copy" onClick={copy} onKeyDown={keepKey}>
+        <button type="button" className="btn-ghost small pv-art-copy" onClick={copy} aria-describedby={titleId}>
           {copied ? t('projects.artifacts.copied') : t('projects.artifacts.copyLink')}
         </button>
-        <a className="btn-ghost small" href={artifact.url} target="_blank" rel="noreferrer" onKeyDown={keepKey}>
+        <a
+          className="btn-ghost small"
+          href={artifact.url}
+          target="_blank"
+          rel="noreferrer"
+          aria-describedby={titleId}
+        >
           {t('projects.artifacts.open')}
         </a>
       </div>

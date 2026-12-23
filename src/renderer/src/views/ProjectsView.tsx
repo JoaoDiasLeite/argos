@@ -1174,6 +1174,10 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
         e.preventDefault()
         step(-1)
       } else if (e.key === 'Enter' && peeked) {
+        // Enter on a button or a link is that control's own. An artifact's title is the
+        // exception: it is the row, so Enter there resumes like anywhere else in the list.
+        const control = el?.closest('button, a')
+        if (control && !control.classList.contains('pv-art-main')) return
         e.preventDefault()
         resumeOrPeek(peeked)
       } else if (e.key === 'Escape' && peeked) {
@@ -1576,7 +1580,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                       <p className="pv-nothing">{t('projects.artifacts.noMatch', { query: projectQuery.trim() })}</p>
                     ) : (
                       groupItemsByAge(visibleArtifacts, t).map((group) => (
-                        <div key={group.label} className="pv-group">
+                        <div key={group.label} className="pv-group pv-arts">
                           <div className="divider-caption pv-divcap">
                             {group.label} · {group.items.length}
                           </div>

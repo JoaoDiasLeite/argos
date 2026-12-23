@@ -40,13 +40,20 @@ describe('projectArtifacts', () => {
     expect(list.map((a) => [a.session.sessionId, a.updatedAt])).toEqual([['late', 9]])
   })
 
-  it('gives a tie to the earliest-created session', () => {
-    // A forked transcript repeats its history, timestamps included.
+  it('gives a tie to the first in list order', () => {
+    // A forked transcript repeats its history, timestamps and creation time included.
+    const list = projectArtifacts([s('first', [art({})]), s('second', [art({})])])
+    expect(list.map((a) => a.session.sessionId)).toEqual(['first'])
+  })
+
+  it('folds rows that a later entry shows to be one artifact', () => {
+    const uuid = '0b6f2c1e-9a4d-4c7e-8f31-2d5a6b7c8d9e'
     const list = projectArtifacts([
-      s('fork', [art({})], { createdAt: 9 }),
-      s('original', [art({})], { createdAt: 1 })
+      s('c', [art({ id: 'short', url: '/artifact/short', updatedAt: 3 })]),
+      s('a', [art({ id: uuid, url: `/code/artifact/${uuid}`, updatedAt: 2 })]),
+      s('b', [art({ id: uuid, url: '/artifact/short', updatedAt: 1 })])
     ])
-    expect(list.map((a) => a.session.sessionId)).toEqual(['original'])
+    expect(list.map((a) => a.session.sessionId)).toEqual(['c'])
   })
 
   it('treats one url under two ids as one artifact', () => {

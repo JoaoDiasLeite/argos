@@ -341,8 +341,11 @@
 .pv-sess-msgs { width: 70px; }
 .pv-sess-time { width: 80px; }
 
-/* ── Artifacts: the session rows' shape, with the link's two actions ── */
+/* ── Artifacts: the session rows' shape, with the link's two actions ──
+   The list is a size container: a narrow row stacks, whatever narrowed it. */
+.pv-arts { container-type: inline-size; }
 .pv-art {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -361,8 +364,20 @@
   text-align: left;
   background: transparent;
 }
+/* The title button answers for the whole row; the actions sit above it. */
+.pv-art-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-surface);
+}
+.pv-art-main:focus-visible { outline: none; }
+.pv-art-main:focus-visible::after { box-shadow: inset 0 0 0 1px var(--border-light); }
 .pv-art-title,
 .pv-art-session {
+  /* Above the overlay, so a truncated name still shows its tooltip. */
+  position: relative;
+  z-index: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -376,8 +391,22 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.pv-art-actions { flex-shrink: 0; display: flex; gap: 6px; white-space: nowrap; }
+.pv-art-actions {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
 /* Wide enough for either label, so "Copied" does not move the row. */
 .pv-art-copy.btn-ghost.small { min-width: 86px; }
 /* A link dressed as a button: the global `a:hover` underline is not part of it. */
 .pv-art-actions a.btn-ghost:hover { text-decoration: none; }
+
+/* The age and the actions take about 320px; below this the title would get too little. */
+@container (max-width: 540px) {
+  .pv-art { flex-wrap: wrap; row-gap: 6px; }
+  .pv-art-main { flex-basis: 100%; }
+  .pv-art-actions { flex-shrink: 1; flex-wrap: wrap; margin-left: auto; }
+}

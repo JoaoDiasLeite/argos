@@ -12,23 +12,32 @@ export interface ProjectArtifact extends SessionArtifact {
 
 /** One entry per artifact across sessions, newest first. */
 export function projectArtifacts(sessions: CCSessionMeta[]): ProjectArtifact[] {
-  // In order of precedence, so the first entry seen for an artifact is the one kept. A
-  // tie is a forked transcript repeating its history: the original session owns it.
+  // In order of precedence, so the first entry seen for an artifact is the one kept. On
+  // a tie (a forked transcript repeats its history) that is the first in list order.
   const all = sessions
     .flatMap((session) => session.artifacts.map((a) => ({ ...a, session })))
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.session.createdAt - b.session.createdAt)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
 
-  const out: ProjectArtifact[] = []
-  const byId = new Map<string, ProjectArtifact>()
-  const byUrl = new Map<string, ProjectArtifact>()
+  // Each row remembers every id and url it has gone by.
+  let rows: { entry: ProjectArtifact; ids: Set<string>; urls: Set<string> }[] = []
   for (const a of all) {
-    const kept = byId.get(a.id) ?? byUrl.get(a.url)
-    if (!kept) out.push(a)
-    else if (!kept.title) kept.title = a.title
-    byId.set(a.id, kept ?? a)
-    byUrl.set(a.url, kept ?? a)
+    const [kept, ...others] = rows.filter((r) => r.ids.has(a.id) || r.urls.has(a.url))
+    if (!kept) {
+      rows.push({ entry: a, ids: new Set([a.id]), urls: new Set([a.url]) })
+      continue
+    }
+    // One entry can show that rows taken for different artifacts are the same one.
+    for (const other of others) {
+      other.ids.forEach((id) => kept.ids.add(id))
+      other.urls.forEach((url) => kept.urls.add(url))
+      kept.entry.title ||= other.entry.title
+    }
+    kept.ids.add(a.id)
+    kept.urls.add(a.url)
+    kept.entry.title ||= a.title
+    if (others.length) rows = rows.filter((r) => !others.includes(r))
   }
-  return out
+  return rows.map((r) => r.entry)
 }
 
 function fold(text: string): string {

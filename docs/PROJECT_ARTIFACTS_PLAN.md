@@ -156,17 +156,17 @@ export function groupItemsByAge<T extends { updatedAt: number }>(items: T[], t: 
 ```
 
 **Rules**
-- Merge by id or url. The entry with the latest `updatedAt` wins; on a tie (a forked transcript repeats its history) the session with the earliest `createdAt` wins. An empty title takes any non-empty title from the others.
+- Merge by id or url. The entry with the latest `updatedAt` wins; on a tie (a forked transcript repeats its history, `createdAt` included) the first in list order wins. An entry that matches one row by id and another by url folds them into one. An empty title takes any non-empty title from the others.
 - `ProjectsView` state: `pane: 'sessions' | 'artifacts'` and the selected artifact's id. The pane on screen is `artifacts` only while there is at least one artifact, so losing them all falls back to sessions. Changing project resets to `sessions`.
 - The switch is a `seg-control` that replaces the `pv-count` text when there are artifacts, reading `Sessions <em>n</em>` and `Artifacts <em>n</em>`. With filters or a search on, the sessions count shows `shown/total`. With no artifacts the header is unchanged.
 - On Artifacts: the search field uses `projects.artifacts.search` and filters locally from the first character, without calling `ccSearch`; the sort select and the tag bar are hidden; the Active/Archived control stays. Switching panes clears the search.
 - Rows are grouped by age with the same captions as sessions. Click selects the row and calls `setPeeked(session)`; the row container carries `data-session-row`, so the detail column swaps instead of closing.
-- Row markup: a container with a `<button>` (title over session title), the age, a "Copy link" `<button>` and an "Open in browser" `<a href target="_blank" rel="noreferrer">`. No nested interactive elements. The two actions stop `keydown` propagation, because the view's window listener resumes the peeked session on Enter.
+- Row markup: a container with a `<button>` (title over session title), the age, a "Copy link" `<button>` and an "Open in browser" `<a href target="_blank" rel="noreferrer">`. No nested interactive elements. The view's window listener resumes the peeked session on Enter, so it ignores Enter on a `button` or `a` (the row's title button excepted); no control stops `keydown` propagation.
 - "Copy link" uses `navigator.clipboard.writeText`, falling back to `window.electronAPI.clipboardWrite`, and shows `Copied` for 1.5 s; the timer is cleared on unmount.
 - Arrow keys walk the visible artifacts when that pane is on screen.
-- `SessionPeek` gets a `sp-sec` section after the tags, only when `session.artifacts` is not empty: each title with an "Open in browser" link that also stops `keydown`. Past five it scrolls inside the section.
+- `SessionPeek` gets a `sp-sec` section after the tags, only when `session.artifacts` is not empty: each title with an "Open in browser" link. Past five it scrolls inside the section.
 
-- [ ] **Step 1: Write failing tests** in `project-artifacts.test.ts`: newest first across sessions; one entry for the same id in two sessions, owned by the later update; a tie goes to the earliest-created session; same url with different ids is one entry; a title is kept from an older entry when the latest is empty; filter matches the artifact title, the session title and ignores accents and case; an empty query returns everything. Add to `session-groups.test.ts` one `groupItemsByAge` test with a fixed `now`.
+- [ ] **Step 1: Write failing tests** in `project-artifacts.test.ts`: newest first across sessions; one entry for the same id in two sessions, owned by the later update; a tie goes to the first in list order; same url with different ids is one entry; a title is kept from an older entry when the latest is empty; filter matches the artifact title, the session title and ignores accents and case; an empty query returns everything. Add to `session-groups.test.ts` one `groupItemsByAge` test with a fixed `now`.
 - [ ] **Step 2:** Run them; they fail for missing exports.
 - [ ] **Step 3:** Implement both functions; tests pass, and the existing `groupByAge` tests are untouched.
 - [ ] **Step 4:** Build the pane, the row and the `SessionPeek` section.

@@ -109,6 +109,71 @@ describe('createArtifactCollector', () => {
     }
   })
 
+  it('knows a UUID artifact by the short id of its link too, in either order', () => {
+    const byUuid = [
+      use('a', 'Artifact'),
+      result('a', 'ok', {
+        toolUseResult: { url: 'https://claude.ai/artifact/Short', artifact_id: UUID }
+      })
+    ]
+    const byText = [use('b', 'Artifact'), result('b', 'https://claude.ai/code/artifact/Short')]
+    for (const entries of [
+      [...byUuid, ...byText],
+      [...byText, ...byUuid]
+    ]) {
+      expect(collect(...entries).map((a) => a.id)).toEqual([UUID])
+    }
+  })
+
+  it('takes the title of the newest row when two rows turn out to be one', () => {
+    const out = collect(
+      use('a', 'Artifact'),
+      result('a', 'ok', { toolUseResult: { url: LINK, title: 'Old' } }),
+      use('b', 'Artifact'),
+      result('b', 'ok', {
+        timestamp: T2,
+        toolUseResult: { url: `https://claude.ai/code/artifact/${UUID}`, title: 'New' }
+      }),
+      use('c', 'Artifact'),
+      result('c', 'ok', { toolUseResult: { url: LINK, artifact_id: UUID } })
+    )
+    expect(out.map((a) => a.title)).toEqual(['New'])
+  })
+
+  it('drops a url field that runs on past the id', () => {
+    for (const url of [`${LINK}%20x`, `${LINK}.evil`]) {
+      expect(collect(use('a', 'Artifact'), result('a', 'ok', { toolUseResult: { url } }))).toEqual([])
+      // The next source answers instead.
+      const next = collect(
+        use('a', 'Artifact'),
+        result('a', 'https://claude.ai/artifact/good', { toolUseResult: { url } })
+      )
+      expect(next.map((a) => a.id)).toEqual(['good'])
+    }
+    for (const url of [`${LINK}/`, `${LINK}?v=2`, `${LINK}#top`]) {
+      const out = collect(use('a', 'Artifact'), result('a', 'ok', { toolUseResult: { url } }))
+      expect(out.map((a) => a.url)).toEqual([LINK])
+    }
+  })
+
+  it('still reads a link in prose that punctuation follows', () => {
+    const out = collect(use('a', 'Artifact'), result('a', `Published at ${LINK}.`))
+    expect(out.map((a) => a.url)).toEqual([LINK])
+  })
+
+  it('reads the shape an MCP publish really has', () => {
+    const url = `https://claude.ai/code/artifact/${UUID}`
+    const blocks = text(
+      JSON.stringify({ slug: UUID, url, title: 'Board' }),
+      'Published. See https://claude.ai/artifact/Other for the type.'
+    )
+    const out = collect(
+      use('a', 'mcp__claude-artifacts__publish_files'),
+      result('a', blocks, { toolUseResult: blocks })
+    )
+    expect(out).toEqual([{ id: UUID, title: 'Board', url, updatedAt: Date.parse(T1) }])
+  })
+
   it('ignores calls that only read', () => {
     const calls = [
       ['Artifact', { action: 'read' }],

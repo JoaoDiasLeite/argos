@@ -26,10 +26,16 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-/** A field that should be a link: it has to start with one, and only the link is kept. */
+/**
+ * A field that should be a link: it has to start with one, and only the link is kept.
+ * The id has to end where the match does, or the match is a cut-off piece of something
+ * else.
+ */
 function fieldLink(v: unknown): RegExpExecArray | null {
   const m = LINK.exec(str(v))
-  return m && m.index === 0 ? m : null
+  if (!m || m.index !== 0) return null
+  const next = m.input.charAt(m[0].length)
+  return next === '' || '/?#'.includes(next) ? m : null
 }
 
 function textBlocks(content: unknown): string[] {
@@ -78,7 +84,9 @@ export function createArtifactCollector(): ArtifactCollector {
     const [url, segment] = link
     const namedId = str(meta.artifact_id) || str(json.slug)
     const id = namedId || segment
-    const same = rows.filter((r) => r.ids.has(id) || r.urls.has(url))
+    const same = rows
+      .filter((r) => r.ids.has(id) || r.ids.has(segment) || r.urls.has(url))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
     const named = same.find((r) => r.named)
 
     const row: Row = {
@@ -90,7 +98,8 @@ export function createArtifactCollector(): ArtifactCollector {
         (same.find((r) => r.title)?.title ?? ''),
       url,
       updatedAt: Math.max(Date.parse(str(entry.timestamp)) || 0, ...same.map((r) => r.updatedAt)),
-      ids: new Set([id, ...same.flatMap((r) => [...r.ids])]),
+      // The link's end stays an alias: a later call may name the artifact by nothing else.
+      ids: new Set([id, segment, ...same.flatMap((r) => [...r.ids])]),
       urls: new Set([url, ...same.flatMap((r) => [...r.urls])]),
       named: Boolean(namedId || named)
     }
