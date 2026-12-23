@@ -77,7 +77,8 @@ function hitToSession(h: SearchHit): CCSessionMeta {
     // The snippet is the matched text, which is the whole point of showing it.
     previewRedundant: false,
     // Search covers active sessions only, so a hit is never an archived one.
-    archived: false
+    archived: false,
+    artifacts: []
   }
 }
 

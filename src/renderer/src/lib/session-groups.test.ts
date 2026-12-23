@@ -20,6 +20,7 @@ function s(over: Partial<CCSessionMeta>): CCSessionMeta {
     tags: [],
     previewRedundant: false,
     archived: false,
+    artifacts: [],
     ...over
   }
 }

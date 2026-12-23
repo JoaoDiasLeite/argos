@@ -459,7 +459,8 @@ export async function codexSessions(
       // Codex has no tag concept. An empty array, not undefined: the view maps over it.
       tags: [],
       previewRedundant: false,
-      archived
+      archived,
+      artifacts: []
     })
   }
 
