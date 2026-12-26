@@ -163,6 +163,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   codexUsage: (force?: boolean) => ipcRenderer.invoke('codex-usage:get', force),
   // Antigravity's badge, keyed the same way (its one account is 'default')
   agyUsage: (force?: boolean) => ipcRenderer.invoke('agy-usage:get', force),
+  // Every limit window of either, for the Usage view
+  toolLimits: (provider: 'codex' | 'gemini', force?: boolean) => ipcRenderer.invoke('limits:get', provider, force),
 
   // Approvals (ops terminals)
   onApprovalRequest: (cb: (data: ApprovalRequest) => void) => {

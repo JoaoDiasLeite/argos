@@ -2167,6 +2167,8 @@ export interface ElectronAPI {
   codexUsage: (force?: boolean) => Promise<Record<string, CodexAccountUsage>>
   // Antigravity's badge (src/main/agy-usage.ts): its one account, under 'default'
   agyUsage: (force?: boolean) => Promise<Record<string, CodexAccountUsage>>
+  // Every limit window of either, one entry per account; empty while the CLI is switched off
+  toolLimits: (provider: 'codex' | 'gemini', force?: boolean) => Promise<ToolLimits[]>
 
   // Approvals (ops terminals)
   onApprovalRequest: (cb: (data: ApprovalRequest) => void) => () => void

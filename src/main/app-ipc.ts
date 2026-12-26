@@ -23,8 +23,8 @@ import {
   AgentProvider
 } from './provider-accounts'
 import { getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
-import { getCodexAccountsUsage } from './codex-usage'
-import { getAgyAccountsUsage } from './agy-usage'
+import { getCodexAccountsUsage, getCodexLimits } from './codex-usage'
+import { getAgyAccountsUsage, getAgyLimits } from './agy-usage'
 import { getMainWindow, setQuitting } from './main-window'
 
 export interface AppIpcDeps {
@@ -152,4 +152,8 @@ export function registerAppIpc(deps: AppIpcDeps): void {
   ipcMain.handle('codex-usage:get', (_, force?: boolean) => getCodexAccountsUsage(!!force))
   // The same badge for Antigravity's one account, from `agy usage --json` (agy-usage.ts).
   ipcMain.handle('agy-usage:get', (_, force?: boolean) => getAgyAccountsUsage(!!force))
+  // Every limit window of those two, for the Usage view, from the badges' own caches.
+  ipcMain.handle('limits:get', (_, provider: AgentProvider, force?: boolean) =>
+    provider === 'codex' ? getCodexLimits(!!force) : getAgyLimits(!!force)
+  )
 }

@@ -1,15 +1,13 @@
 import { execFile } from 'child_process'
 import { isProviderEnabled } from './config'
 import { forSpawn, resolveAgy } from './providers/cli-resolve'
-import { agyBadgeUsage, agyStatusFrom, type AgyAccountUsage, type AgyStatus, type AgyUsageRun } from './agy-usage-pure'
+import type { ToolLimits } from '../shared/ipc-contract'
+import { AGY_ACCOUNT_ID, agyBadgeUsage, agyLimits, agyStatusFrom, type AgyAccountUsage, type AgyStatus, type AgyUsageRun } from './agy-usage-pure'
 
 // Antigravity's status and plan-usage badge: the `agy` analog of codex-usage.ts. One
 // `agy usage --json` answers both questions (is it installed and signed in, and how far
 // into its quota is it), starts no conversation and spends no quota. The reading of its
 // output is in agy-usage-pure.ts.
-
-/** Antigravity has one machine-wide login, listed as this one account. */
-export const AGY_ACCOUNT_ID = 'default'
 
 const CACHE_TTL_MS = 5 * 60_000
 // A status that is not "signed in" is asked again soon: the user is likely in the middle
@@ -21,6 +19,8 @@ const RUN_TIMEOUT_MS = 15_000
 
 let cache: { at: number; status: AgyStatus } | null = null
 let inflight: Promise<AgyStatus> | null = null
+/** When a run last answered for itself; a stale status still carries that run's windows. */
+let readAt: number | null = null
 
 /** Never rejects: every way of failing is a run the pure side knows how to read. */
 function runUsage(): Promise<AgyUsageRun> {
@@ -60,6 +60,7 @@ export async function getAgyStatus(force = false): Promise<AgyStatus> {
     .then((run) => {
       const status = agyStatusFrom(run, cache?.status ?? null)
       cache = { at: Date.now(), status }
+      if (!status.stale) readAt = cache.at
       return status
     })
     .finally(() => {
@@ -74,4 +75,11 @@ export async function getAgyAccountsUsage(force = false): Promise<Record<string,
   const status = await getAgyStatus(force)
   const usage = status.loggedIn ? agyBadgeUsage(status.windows) : null
   return usage ? { [AGY_ACCOUNT_ID]: usage } : {}
+}
+
+/** Every quota window, for the Usage view; empty with Antigravity switched off. */
+export async function getAgyLimits(force = false): Promise<ToolLimits[]> {
+  if (!isProviderEnabled('gemini')) return []
+  const status = await getAgyStatus(force)
+  return [agyLimits(status, readAt)]
 }

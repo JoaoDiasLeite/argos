@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agyBadgeUsage, agyStatusFrom, parseAgyUsage, type AgyStatus } from './agy-usage-pure'
+import { agyBadgeUsage, agyLimits, agyStatusFrom, parseAgyUsage, type AgyStatus } from './agy-usage-pure'
 
 // `agy usage --json` as agy 1.5.23 printed it on 2026-12-03, with the descriptions cut.
 const REAL = JSON.stringify({
@@ -155,5 +155,39 @@ describe('agyStatusFrom', () => {
       loggedIn: false,
       windows: []
     })
+  })
+})
+
+describe('agyLimits', () => {
+  const windows = parseAgyUsage(REAL) ?? []
+
+  it('passes on all four windows with their group and length', () => {
+    const l = agyLimits({ installed: true, loggedIn: true, windows }, 1000)
+    expect(l).toMatchObject({ provider: 'gemini', accountId: 'default', isDefault: true, state: 'ok', readAt: 1000 })
+    expect(l.windows.map((w) => [w.id, w.group, w.minutes, w.utilization])).toEqual([
+      ['gemini-weekly', 'Gemini Models', 10080, 5],
+      ['gemini-5h', 'Gemini Models', 300, 0],
+      ['3p-weekly', 'Claude and GPT models', 10080, 0],
+      ['3p-5h', 'Claude and GPT models', 300, 0]
+    ])
+    expect(l.windows[0].resetsAt).toBe('2026-12-09T20:15:40.000Z')
+    expect(l.windows[2]).not.toHaveProperty('resetsAt')
+  })
+
+  it('says not installed, and unclear when it is not known to be signed in', () => {
+    expect(agyLimits({ installed: false, loggedIn: false, windows: [] }, null)).toMatchObject({ state: 'not-installed', windows: [], readAt: null })
+    expect(agyLimits({ installed: true, loggedIn: false, windows: [] }, null)).toMatchObject({ state: 'unclear', windows: [], readAt: null })
+    expect(agyLimits({ installed: true, loggedIn: false, stale: true, windows: [] }, null).state).toBe('unclear')
+  })
+
+  it('keeps the earlier windows and their time when the last run failed', () => {
+    const l = agyLimits({ installed: true, loggedIn: true, stale: true, windows }, 500)
+    expect(l.state).toBe('failed')
+    expect(l.readAt).toBe(500)
+    expect(l.windows).toHaveLength(4)
+  })
+
+  it('is a good reading with no windows after a clean run that listed none', () => {
+    expect(agyLimits({ installed: true, loggedIn: true, windows: [] }, 1000)).toMatchObject({ state: 'ok', windows: [], readAt: 1000 })
   })
 })

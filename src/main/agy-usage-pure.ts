@@ -1,6 +1,8 @@
+import type { ToolLimits } from '../shared/ipc-contract'
+
 /**
  * What `agy usage --json` says, read into the shapes the app shows. Pure: no process is
- * started here (agy-usage.ts does that) and nothing is imported.
+ * started here (agy-usage.ts does that) and only types are imported.
  *
  * The output, as measured on agy 1.5.23, is one JSON object:
  *
@@ -145,4 +147,30 @@ export function agyStatusFrom(run: AgyUsageRun, previous: AgyStatus | null): Agy
   if (run.exitedOk) return { installed: true, loggedIn: true, windows: [] }
   if (previous?.installed) return { installed: true, loggedIn: previous.loggedIn, stale: true, windows: previous.windows }
   return { installed: true, loggedIn: false, windows: [] }
+}
+
+/** Antigravity has one machine-wide login, listed as this one account. */
+export const AGY_ACCOUNT_ID = 'default'
+
+/** Every window, for the Usage view. `readAt` is when the windows in `status` were read. */
+export function agyLimits(status: AgyStatus, readAt: number | null): ToolLimits {
+  const state = !status.installed ? 'not-installed' : !status.loggedIn ? 'unclear' : status.stale ? 'failed' : 'ok'
+  const known = state === 'ok' || state === 'failed'
+  return {
+    provider: 'gemini',
+    accountId: AGY_ACCOUNT_ID,
+    accountName: 'Antigravity',
+    isDefault: true,
+    state,
+    readAt: known ? readAt : null,
+    windows: known
+      ? status.windows.map((w) => ({
+          id: w.id,
+          group: w.group,
+          utilization: w.utilization,
+          ...(w.windowMinutes ? { minutes: w.windowMinutes } : {}),
+          ...(w.resetsAt ? { resetsAt: w.resetsAt } : {})
+        }))
+      : []
+  }
 }
