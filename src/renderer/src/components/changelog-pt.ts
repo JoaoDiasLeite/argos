@@ -5,7 +5,14 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
-  '3.19.0': {},
+  '3.19.0': {
+    Terminal: {
+      title: 'Terminal',
+      items: [
+        'Antigravity: um clique na caixa de texto põe lá o cursor e, no Windows, colar várias linhas passa a entrar inteiro. Antes, só as setas moviam o cursor, e a primeira linha do que colavas era enviada sozinha.',
+      ],
+    },
+  },
   '3.18.1': {
     Servers: {
       title: 'Servidores',
