@@ -12,6 +12,12 @@ export const CHANGELOG_PT: ChangelogTranslations = {
         'Antigravity: um clique na caixa de texto põe lá o cursor e, no Windows, colar várias linhas passa a entrar inteiro. Antes, só as setas moviam o cursor, e a primeira linha do que colavas era enviada sozinha.',
       ],
     },
+    Projects: {
+      title: 'Projetos',
+      items: [
+        'Um projeto lista os artefactos do claude.ai que as suas sessões do Claude Code criaram ou atualizaram: passa de Sessões para Artefactos para os pesquisar, abrir um no browser, copiar a ligação ou voltar à sessão de onde veio.',
+      ],
+    },
     Usage: {
       title: 'Utilização',
       items: [

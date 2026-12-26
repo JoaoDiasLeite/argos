@@ -31,6 +31,12 @@ const CHANGELOG: Entry[] = [
         ],
       },
       {
+        title: 'Projects',
+        items: [
+          'A project lists the claude.ai artifacts its Claude Code sessions created or updated: switch from Sessions to Artifacts to search them, open one in the browser, copy its link, or go back to the session it came from.',
+        ],
+      },
+      {
         title: 'Usage',
         items: [
           'Usage shows the real limits of Claude, Codex and Antigravity side by side, a card for each one you have on: how much of every window is used, when it resets and, at the pace so far, whether it lasts until then. A line at the top names the limit that needs attention and the tools with room to spare. Claude\'s estimated cost, with its own account filter and the budgets, comes below.',
