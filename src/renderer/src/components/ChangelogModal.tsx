@@ -20,6 +20,25 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.19.1',
+    date: '2026-12-26',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Usage',
+        items: [
+          'Usage says when a limit could not be read, puts every warning in words and names the account that has room. Refresh shows the new cost without waiting for the slowest tool.',
+        ],
+      },
+      {
+        title: 'Settings',
+        items: [
+          'A Codex account that is not signed in no longer shows as signed in.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.19.0',
     date: '2026-12-26',
     tag: 'latest',
