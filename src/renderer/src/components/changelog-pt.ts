@@ -5,6 +5,14 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.20.0': {
+    Usage: {
+      title: 'Utilização',
+      items: [
+        'O histórico da Utilização tem um separador para cada ferramenta. O Antigravity mostra o custo estimado por dia, modelo e projeto, a partir das conversas neste computador e aos preços de tabela da Google; um modelo sem preço conhecido aparece como tal. O Codex mostra os tokens por dia, sem custo, porque só indica o total.',
+      ],
+    },
+  },
   '3.19.1': {
     Usage: {
       title: 'Utilização',
