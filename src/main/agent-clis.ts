@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'child_process'
+import { codexLoggedIn } from './agent-clis-pure'
 import { forSpawn, resolveAgy, resolveCodex } from './providers/cli-resolve'
 import { JsonRpcConnection } from './providers/jsonrpc'
 
@@ -120,7 +121,7 @@ export async function checkCodexStatus(codexHome?: string): Promise<AgentCliStat
       detail: 'Codex CLI not found. Install with: npm install -g @openai/codex'
     }
   }
-  const loggedIn = /logged in/i.test(output)
+  const loggedIn = codexLoggedIn(code, output)
   const account = loggedIn ? await readCodexAccount(codexHome) : null
   return {
     id: 'codex',
