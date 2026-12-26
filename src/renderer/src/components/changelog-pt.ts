@@ -12,6 +12,12 @@ export const CHANGELOG_PT: ChangelogTranslations = {
         'Antigravity: um clique na caixa de texto põe lá o cursor e, no Windows, colar várias linhas passa a entrar inteiro. Antes, só as setas moviam o cursor, e a primeira linha do que colavas era enviada sozinha.',
       ],
     },
+    Usage: {
+      title: 'Utilização',
+      items: [
+        'A Utilização mostra os limites reais do Claude, do Codex e do Antigravity lado a lado, com um cartão para cada um que tenhas ligado: quanto já gastaste de cada janela, quando reinicia e, ao ritmo atual, se dura até lá. Uma linha no topo diz qual é o limite que precisa de atenção e que ferramentas têm folga. O custo estimado do Claude, com o seu próprio filtro de contas e os orçamentos, vem abaixo.',
+      ],
+    },
   },
   '3.18.1': {
     Servers: {

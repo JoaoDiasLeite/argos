@@ -30,6 +30,12 @@ const CHANGELOG: Entry[] = [
           'Antigravity: a click in the prompt puts the cursor there, and on Windows a paste of several lines arrives whole. Before, only the arrow keys moved the cursor, and the first line of a paste was sent on its own.',
         ],
       },
+      {
+        title: 'Usage',
+        items: [
+          'Usage shows the real limits of Claude, Codex and Antigravity side by side, a card for each one you have on: how much of every window is used, when it resets and, at the pace so far, whether it lasts until then. A line at the top names the limit that needs attention and the tools with room to spare. Claude\'s estimated cost, with its own account filter and the budgets, comes below.',
+        ],
+      },
     ],
   },
   {
