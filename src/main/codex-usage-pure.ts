@@ -27,19 +27,57 @@ function windowFrom(id: string, v: unknown): LimitWindow | null {
   }
 }
 
+/** As codex answers with no login: "codex account authentication required to read rate limits". */
+function failureOf(error: unknown): 'signed-out' | 'failed' {
+  const text = isRecord(error) && typeof error.message === 'string' ? error.message : ''
+  return /authentication required/i.test(text) ? 'signed-out' : 'failed'
+}
+
 export function codexReadingFrom(msg: { result?: unknown; error?: unknown }): CodexReading {
-  if (msg.error) {
-    // As codex answers it with no login: "codex account authentication required to read
-    // rate limits".
-    const text = isRecord(msg.error) && typeof msg.error.message === 'string' ? msg.error.message : ''
-    return { state: /authentication required/i.test(text) ? 'signed-out' : 'failed' }
-  }
+  if (msg.error) return { state: failureOf(msg.error) }
   const limits = isRecord(msg.result) ? msg.result.rateLimits : undefined
   if (!isRecord(limits)) return { state: 'failed' }
   const windows = [windowFrom('primary', limits.primary), windowFrom('secondary', limits.secondary)].filter(
     (w): w is LimitWindow => w !== null
   )
   return { state: 'ok', ...(typeof limits.planType === 'string' ? { plan: limits.planType } : {}), windows }
+}
+
+export type CodexTokens =
+  | { state: 'ok'; days: { day: string; tokens: number }[]; lifetimeTokens: number | null }
+  | { state: 'not-installed' | 'signed-out' | 'failed' }
+
+/** What `account/usage/read` answers: a total per day and one for all time, and no more. */
+export function codexTokensFrom(msg: { result?: unknown; error?: unknown }): CodexTokens {
+  if (msg.error) return { state: failureOf(msg.error) }
+  const result = isRecord(msg.result) ? msg.result : {}
+  if (!Array.isArray(result.dailyUsageBuckets)) return { state: 'failed' }
+  const days: { day: string; tokens: number }[] = []
+  for (const b of result.dailyUsageBuckets as unknown[]) {
+    if (isRecord(b) && typeof b.startDate === 'string' && typeof b.tokens === 'number') days.push({ day: b.startDate, tokens: b.tokens })
+  }
+  const lifetime = isRecord(result.summary) ? result.summary.lifetimeTokens : null
+  return { state: 'ok', days, lifetimeTokens: typeof lifetime === 'number' ? lifetime : null }
+}
+
+/** Every account together. A lifetime total one of them did not give is not made up. */
+export function sumCodexTokens(accounts: CodexTokens[]): {
+  state: CodexTokens['state']
+  days: { day: string; tokens: number }[]
+  lifetimeTokens: number | null
+  unread: number
+} {
+  const read = accounts.filter((a): a is Extract<CodexTokens, { state: 'ok' }> => a.state === 'ok')
+  const unread = accounts.length - read.length
+  if (read.length === 0) return { state: accounts[0]?.state ?? 'failed', days: [], lifetimeTokens: null, unread }
+  const byDay = new Map<string, number>()
+  for (const a of read) for (const d of a.days) byDay.set(d.day, (byDay.get(d.day) ?? 0) + d.tokens)
+  return {
+    state: 'ok',
+    days: [...byDay].map(([day, tokens]) => ({ day, tokens })),
+    lifetimeTokens: read.reduce<number | null>((sum, a) => (sum === null || a.lifetimeTokens === null ? null : sum + a.lifetimeTokens), 0),
+    unread
+  }
 }
 
 /** The one number the sidebar and Home show: the primary window. */

@@ -9,6 +9,9 @@ export const CLI_PROVIDERS: { id: ProviderId; label: string }[] = [
   { id: 'gemini', label: 'Antigravity' }
 ]
 
+/** The tools by the name of whose limits and use they show, not of the CLI. */
+export const TOOL_NAME: Record<ProviderId, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Antigravity' }
+
 // Which of them are switched on (Settings → General → Agent CLIs). Held here rather than
 // passed down as a prop because the pickers that read it sit at every depth of the tree.
 // App fills it from the config at launch and again after each change; until then it holds

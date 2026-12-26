@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 import ProviderIcon from '../components/ProviderIcon'
 import { useLanguage, useT } from '../i18n'
-import { useVisibleCliProviders } from '../lib/cli-providers'
+import { TOOL_NAME, useVisibleCliProviders } from '../lib/cli-providers'
 import { accountToName, elapsedPct, hasReset, levelOf, noteOf, summarize, type Level, type Summary } from '../lib/limits-pure'
 import { clockOf, dateLocale, relTime } from '../lib/usage-format'
 import type { LimitWindow, ProviderId, ToolLimits } from '../types'
 import type { TFunction } from '../../../shared/i18n'
 
-const TOOL_NAME: Record<ProviderId, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Antigravity' }
 const DAY_MIN = 1440
 
 /** Whole numbers, but never "100" for a window that still has something left. */

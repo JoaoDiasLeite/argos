@@ -953,6 +953,44 @@ export interface ToolLimits {
   windows: LimitWindow[]
 }
 
+/** What one tool used in a day, by model and project. */
+export interface ToolUsageEntry {
+  day: string // YYYY-MM-DD
+  model: string
+  /** Null outside any project. */
+  project: string | null
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+  /** Null when the model has no known price: never 0. */
+  costUsd: number | null
+}
+
+/**
+ * The history of the tools other than Claude. Antigravity keeps the counts of every
+ * response, so it has a cost; Codex gives only a total per day, with no split and no model,
+ * so it has none.
+ */
+export type ToolUsageReport =
+  | {
+      provider: 'gemini'
+      state: 'ok' | 'failed'
+      entries: ToolUsageEntry[]
+      /** Conversations that could not be read. */
+      unread: number
+      readAt: number
+    }
+  | {
+      provider: 'codex'
+      state: 'ok' | 'not-installed' | 'signed-out' | 'failed'
+      days: { day: string; tokens: number }[]
+      /** Includes use older than the first of `days`; null when Codex did not say. */
+      lifetimeTokens: number | null
+      /** Accounts that could not be read. */
+      unread: number
+      readAt: number
+    }
+
 export interface PlanUsageReport {
   accounts: AccountPlanUsage[]
   /** accountKey of the entry ambient UI should feature. */
@@ -2171,6 +2209,7 @@ export interface ElectronAPI {
   agyUsage: (force?: boolean) => Promise<Record<string, CodexAccountUsage>>
   // Every limit window of either, one entry per account; empty while the CLI is switched off
   toolLimits: (provider: 'codex' | 'gemini', force?: boolean) => Promise<ToolLimits[]>
+  toolUsage: (provider: 'codex' | 'gemini', force?: boolean) => Promise<ToolUsageReport>
 
   // Approvals (ops terminals)
   onApprovalRequest: (cb: (data: ApprovalRequest) => void) => () => void
