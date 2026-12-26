@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { CCProject, CCSessionMeta, LifecycleResult, SessionPeek as Peek } from '../types'
 import { TagChips, TagEditor } from './SessionTags'
 import { shortModel } from '../lib/model-id'
@@ -82,6 +82,7 @@ export default function SessionPeek({
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const artId = useId()
   const colRef = useRef<HTMLElement>(null)
   const deleteRef = useRef<HTMLDivElement>(null)
   const promptAt = useRef(0)
@@ -282,6 +283,33 @@ export default function SessionPeek({
           )}
         </div>
       </section>
+
+      {session.artifacts.length > 0 && (
+        <section className="sp-sec">
+          <div className="eyebrow">{t('sessions.peek.artifacts')}</div>
+          <ul className="sp-arts">
+            {session.artifacts.map((a) => {
+              const title = a.title || t('projects.artifacts.untitled')
+              return (
+                <li key={a.id} className="sp-art">
+                  <span id={`${artId}-${a.id}`} className="sp-art-title" title={title}>
+                    {title}
+                  </span>
+                  <a
+                    className="sp-art-open"
+                    href={a.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-describedby={`${artId}-${a.id}`}
+                  >
+                    {t('projects.artifacts.open')}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
 
       <section className="sp-sec sp-body">
         {loading ? (

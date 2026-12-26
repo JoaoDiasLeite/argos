@@ -68,6 +68,17 @@ describe('the saved transcript index', () => {
     expect(parseIndex(text, '1', SPECS)).toEqual({ sessions: [['/p/ok', 1, 2, value('ok')]] })
   })
 
+  it('reads a list of objects, and drops an entry with a missing or malformed one', () => {
+    const fields: IndexCacheSpec['fields'] = { title: 'string', links: { listOf: { url: 'string', at: 'number' } } }
+    const link = { url: 'https://claude.ai/artifact/a', at: 1 }
+    expect(readValue({ title: 't', links: [{ ...link, extra: 'x' }] }, fields)).toEqual({ title: 't', links: [link] })
+    expect(readValue({ title: 't', links: [] }, fields)).toEqual({ title: 't', links: [] })
+    // Saved by a build that did not know the field: read the transcript again.
+    expect(readValue({ title: 't' }, fields)).toBeNull()
+    expect(readValue({ title: 't', links: [link, { url: 5, at: 1 }] }, fields)).toBeNull()
+    expect(readValue({ title: 't', links: [null] }, fields)).toBeNull()
+  })
+
   it('keeps only the fields it knows', () => {
     expect(readValue({ title: 't', count: 1, tags: [], extra: 'conversation text' }, SPECS.sessions.fields)).toEqual({
       title: 't',

@@ -703,6 +703,16 @@ export type ProjectOpResult =
   | { ok: false; error: 'not-empty'; sessions: number; archived: number }
   | { ok: false; error: 'failed'; message: string }
 
+export interface SessionArtifact {
+  /** Stable across calls: the artifact's UUID when the transcript has it, else the link's last segment. */
+  id: string
+  /** Empty when no call ever named it. */
+  title: string
+  url: string
+  /** Time of the last call that created or updated it, ms; 0 when unknown. */
+  updatedAt: number
+}
+
 export interface CCSessionMeta {
   sessionId: string
   encodedDir: string
@@ -733,6 +743,8 @@ export interface CCSessionMeta {
   previewRedundant: boolean
   /** Sitting in the project's `archived/` subdirectory rather than beside it. */
   archived: boolean
+  /** The claude.ai artifacts it created or updated, newest first. */
+  artifacts: SessionArtifact[]
 }
 
 /**

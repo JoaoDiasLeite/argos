@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { CCSessionMeta } from '../types'
 import { makeT } from '../../../shared/i18n'
-import { groupByAge, sortSessions } from './session-groups'
+import { groupByAge, groupItemsByAge, sortSessions } from './session-groups'
 
 const t = makeT('en')
 
@@ -20,6 +20,7 @@ function s(over: Partial<CCSessionMeta>): CCSessionMeta {
     tags: [],
     previewRedundant: false,
     archived: false,
+    artifacts: [],
     ...over
   }
 }
@@ -106,5 +107,19 @@ describe('groupByAge', () => {
 
   it('returns nothing for an empty list', () => {
     expect(groupByAge([], t, NOW)).toEqual([])
+  })
+})
+
+describe('groupItemsByAge', () => {
+  it('bands anything with a timestamp, in the given order', () => {
+    const list = [
+      { id: 'a', updatedAt: NOW - 3600_000 },
+      { id: 'b', updatedAt: NOW - 7200_000 },
+      { id: 'c', updatedAt: NOW - 200 * DAY }
+    ]
+    expect(groupItemsByAge(list, t, NOW)).toEqual([
+      { label: 'Today', items: [list[0], list[1]] },
+      { label: 'Older', items: [list[2]] }
+    ])
   })
 })

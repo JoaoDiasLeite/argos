@@ -41,8 +41,10 @@ import {
 import { readJsonFile } from './json-file'
 import { StatCache } from './transcript-cache-pure'
 import { persistedStatCache } from './transcript-index'
-import { goneFrom } from './transcript-index-pure'
+import { goneFrom, type FieldsOf } from './transcript-index-pure'
 import { ChatTail, chatTail } from './chat-status-pure'
+import { createArtifactCollector } from './session-artifacts-pure'
+import type { SessionArtifact } from '../shared/ipc-contract'
 import { FileSearchResult, SearchDepth, SearchMemo, SearchRun, SearchRuns } from './search-cache-pure'
 import { SignatureBuilder, inGoneProject, mayContain, queryWindows } from './search-index-pure'
 import {
@@ -329,6 +331,8 @@ export interface CCSessionMeta {
   previewRedundant: boolean
   /** Sitting in the project's `archived/` subdirectory rather than beside it. */
   archived: boolean
+  /** The claude.ai artifacts it created or updated, newest first. */
+  artifacts: SessionArtifact[]
 }
 
 /**
@@ -751,7 +755,9 @@ interface TranscriptMeta {
   createdAt: number
   lastMessageAt: number
   tags: string[]
+  artifacts: SessionArtifact[]
 }
+const ARTIFACT_FIELDS: FieldsOf<SessionArtifact> = { id: 'string', title: 'string', url: 'string', updatedAt: 'number' }
 const transcriptMetaCache = persistedStatCache<TranscriptMeta>('claude-sessions', 3000, {
   title: 'string',
   customTitle: 'string',
@@ -760,7 +766,8 @@ const transcriptMetaCache = persistedStatCache<TranscriptMeta>('claude-sessions'
   messageCount: 'number',
   createdAt: 'number',
   lastMessageAt: 'number',
-  tags: 'string[]'
+  tags: 'string[]',
+  artifacts: { listOf: ARTIFACT_FIELDS }
 })
 
 export async function listSessions(
@@ -815,12 +822,16 @@ export async function listSessions(
     // a second walk of the transcript to fetch one line would double the cost of
     // opening a project.
     let tags: string[] = []
+    let artifacts: SessionArtifact[] = []
     let parsedOk = false
     if (cached) {
-      ;({ title, customTitle, preview, model, messageCount, createdAt, lastMessageAt, tags } = cached)
+      ;({ title, customTitle, preview, model, messageCount, createdAt, lastMessageAt, tags, artifacts } =
+        cached)
     } else
     try {
+      const collector = createArtifactCollector()
       for await (const obj of iterJsonl(full)) {
+        collector.visit(obj)
         if (obj.type === 'ai-title' && obj.aiTitle) title = obj.aiTitle
         // A name the owner chose beats one the model generated, and the last one
         // wins — the same precedence the CLI uses, so a `/rename` there shows here
@@ -848,6 +859,7 @@ export async function listSessions(
           }
         }
       }
+      artifacts = collector.artifacts()
       parsedOk = true
     } catch {
       /* skip */
@@ -855,7 +867,7 @@ export async function listSessions(
     // Only a complete read is kept: a failed one may be a transcript caught mid-write.
     if (parsedOk && st) {
       transcriptMetaCache.set(full, st.mtimeMs, st.size, {
-        title, customTitle, preview, model, messageCount, createdAt, lastMessageAt, tags
+        title, customTitle, preview, model, messageCount, createdAt, lastMessageAt, tags, artifacts
       })
     }
     sessions.push({
@@ -873,7 +885,8 @@ export async function listSessions(
       distro: src.distro,
       tags,
       previewRedundant: false,
-      archived
+      archived,
+      artifacts
     })
   }
 

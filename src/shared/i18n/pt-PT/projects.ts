@@ -69,6 +69,16 @@ const projects: Record<keyof typeof en, string> = {
   'sessions.msgs.one': '{n} mensagem',
   'sessions.msgs.other': '{n} mensagens',
 
+  'artifacts.which': 'Mostrar sessões ou artifacts',
+  'artifacts.sessionsTab': 'Sessões',
+  'artifacts.tab': 'Artifacts',
+  'artifacts.search': 'Procurar artifacts',
+  'artifacts.noMatch': 'Nenhum artifact corresponde a “{query}”.',
+  'artifacts.untitled': 'Artifact sem título',
+  'artifacts.open': 'Abrir no browser',
+  'artifacts.copyLink': 'Copiar link',
+  'artifacts.copied': 'Copiado',
+
   'actions.archive': 'Arquivar projeto',
   'actions.unarchive': 'Desarquivar projeto',
   'actions.archiveNote': 'Apenas organização: arquivar um projeto não altera nenhuma conversa.',

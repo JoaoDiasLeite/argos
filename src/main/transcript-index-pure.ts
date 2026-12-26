@@ -13,7 +13,7 @@
 export const TRANSCRIPT_INDEX_FILE = 'transcript-index.json'
 
 /** Bumped when the saved shape changes. The app version is checked too (see parseIndex). */
-export const TRANSCRIPT_INDEX_FORMAT = 1
+export const TRANSCRIPT_INDEX_FORMAT = 2
 
 /** A saved copy larger than this is not read at all; the entry caps keep a real one far below. */
 export const MAX_INDEX_BYTES = 16 * 1024 * 1024
@@ -28,7 +28,11 @@ export const MAX_SAVED_ITEMS = 256
 export type SavedEntry<V = unknown> = [file: string, mtimeMs: number, size: number, value: V]
 
 /** What a field of a saved value must be. `?` allows it to be absent. */
-export type FieldKind = 'string' | 'number' | 'string?' | 'string[]'
+export type FieldKind = 'string' | 'number' | 'string?' | 'string[]' | ListKind
+/** A list of values that each have the shape `listOf` names. */
+export interface ListKind {
+  readonly listOf: FieldSpec
+}
 export type FieldSpec = Readonly<Record<string, FieldKind>>
 /** The spec of a value type, naming every one of its fields, so a field added to the type
  *  cannot be forgotten here (and come back missing after a restart). */
@@ -48,6 +52,13 @@ export function readValue(raw: unknown, spec: FieldSpec): Record<string, unknown
   const out: Record<string, unknown> = {}
   for (const [field, kind] of Object.entries(spec)) {
     const v = src[field]
+    if (typeof kind === 'object') {
+      if (!Array.isArray(v) || v.length > MAX_SAVED_ITEMS) return null
+      const items = v.map((item) => readValue(item, kind.listOf))
+      if (items.includes(null)) return null
+      out[field] = items
+      continue
+    }
     if (kind === 'string') {
       if (!okText(v)) return null
     } else if (kind === 'string?') {

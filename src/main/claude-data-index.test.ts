@@ -87,6 +87,26 @@ describe('session lists across a restart', () => {
     expect(s.model).toBe('claude-x')
   })
 
+  it('keep the artifacts a session made', async () => {
+    const file = writeTranscript('aaaa1111', 'make a page')
+    const url = 'https://claude.ai/artifact/AbC123'
+    const call = { type: 'tool_use', id: 't1', name: 'Artifact', input: { title: 'A page' } }
+    const result = { type: 'tool_result', tool_use_id: 't1', content: `Published at ${url}` }
+    const more = [
+      { type: 'assistant', timestamp: '2026-11-30T10:01:00Z', message: { model: 'claude-x', content: [call] } },
+      { type: 'user', timestamp: '2026-11-30T10:01:05Z', message: { role: 'user', content: [result] } }
+    ]
+    fs.appendFileSync(file, more.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    const made = [{ id: 'AbC123', title: 'A page', url, updatedAt: Date.parse('2026-11-30T10:01:05Z') }]
+    const first = await run()
+    expect((await first.claude.listSessions('local', ENCODED))[0].artifacts).toEqual(made)
+    first.index.saveTranscriptIndex()
+    expect(fs.readFileSync(indexFile, 'utf-8')).toContain(url)
+
+    const second = await run()
+    expect((await second.claude.listSessions('local', ENCODED))[0].artifacts).toEqual(made)
+  })
+
   it('forget a transcript that is no longer in the project', async () => {
     writeTranscript('aaaa1111', 'first one')
     const gone = writeTranscript('bbbb2222', 'second one')

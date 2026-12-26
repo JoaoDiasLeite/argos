@@ -248,6 +248,8 @@
 }
 .pv-sess-head {
   display: flex;
+  /* With the pane switch and the detail column open there is not room for one line. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 12px 20px;
@@ -261,8 +263,11 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.pv-sess-head .seg-control { flex-shrink: 0; white-space: nowrap; }
+/* Takes the free width before the spacer does, up to its own. */
+.pv-sess-head .pv-search-in { flex: 100 1 140px; max-width: 220px; }
 .pv-spacer { flex: 1; }
-.pv-sort { --select-h: 32px; width: 150px; height: 32px; flex-shrink: 0; }
+.pv-sort { --select-h: 32px; width: 150px; height: 32px; flex-shrink: 0; margin-left: auto; }
 
 .pv-tagbar {
   display: flex;
@@ -342,3 +347,72 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 38px;
 }
+
+/* ── Artifacts: the session rows' shape, with the link's two actions ──
+   The list is a size container: a narrow row stacks, whatever narrowed it. */
+.pv-arts { container-type: inline-size; }
+.pv-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-surface);
+}
+.pv-art:hover:not(.sel) { background: var(--bg-1); }
+.pv-art.sel { background: var(--bg-2); }
+.pv-art-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+}
+/* The title button answers for the whole row; the actions sit above it. */
+.pv-art-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-surface);
+}
+.pv-art-main:focus-visible { outline: none; }
+.pv-art-main:focus-visible::after { box-shadow: inset 0 0 0 1px var(--border-light); }
+.pv-art-title,
+.pv-art-session {
+  /* Above the overlay, so a truncated name still shows its tooltip. */
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-art-title { font-size: 13px; color: var(--text-0); }
+.pv-art-session { font-size: 12px; color: var(--text-2); }
+.pv-art-time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pv-art-actions {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+/* Wide enough for either label, so "Copied" does not move the row. */
+.pv-art-copy.btn-ghost.small { min-width: 90px; }
+/* A link dressed as a button: the global `a:hover` underline is not part of it. */
+.pv-art-actions a.btn-ghost:hover { text-decoration: none; }
+
+/* The age and the actions take about 320px; below this the title would get too little. */
+@container (max-width: 540px) {
+  .pv-art { flex-wrap: wrap; row-gap: 6px; }
+  .pv-art-main { flex-basis: 100%; }
+  .pv-art-actions { flex-shrink: 1; flex-wrap: wrap; margin-left: auto; }

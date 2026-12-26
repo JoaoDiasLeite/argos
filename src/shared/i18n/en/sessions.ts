@@ -51,6 +51,7 @@ export default {
   'peek.resume': 'Resume',
   'peek.archive': 'Archive',
   'peek.unarchive': 'Unarchive',
+  'peek.artifacts': 'Artifacts from this session',
 
   'activity.label': 'Activity',
   'activity.loading': 'Loading…',
