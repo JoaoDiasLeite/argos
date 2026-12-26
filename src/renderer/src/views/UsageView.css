@@ -1,6 +1,6 @@
 /* ── UsageView.css ───────────────────────────────────────────────────────────
    Usage, one column: the limits of each CLI as cards (`ul-`, LimitCards.tsx), then
-   Claude's estimated cost (range, sources, four numbers, the chart, the tables that follow
+   the history of the tool picked. Claude's is its estimated cost (range, sources, four numbers, the chart, the tables that follow
    the selected bar) with the budgets beside the chart. Classes are prefixed `us-`. ──── */
 
 .us-grow { flex: 1; }

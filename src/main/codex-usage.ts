@@ -2,8 +2,9 @@ import { spawn } from 'child_process'
 import { forSpawn, resolveCodex } from './providers/cli-resolve'
 import { getDefaultProviderAccountId, getProviderAccounts, type ProviderAccount } from './provider-accounts'
 import { isProviderEnabled } from './config'
-import { codexBadge, codexReadingFrom, keepLastGood, type CodexReading } from './codex-usage-pure'
-import type { CodexAccountUsage, ToolLimits } from '../shared/ipc-contract'
+import { codexBadge, codexReadingFrom, codexTokensFrom, keepLastGood, sumCodexTokens, type CodexTokens } from './codex-usage-pure'
+import { InFlight } from './usage-pure'
+import type { CodexAccountUsage, ToolLimits, ToolUsageReport } from '../shared/ipc-contract'
 
 // Codex plan limits, for the Usage view and the badge — the Codex analog of plan-usage.ts's Claude fetch, but
 // sourced from `codex app-server` (JSON-RPC 2.0 over stdio) instead of an HTTP
@@ -28,12 +29,17 @@ const cache = new Map<string, { at: number; limits: ToolLimits }>()
 const inflight = new Map<string, Promise<ToolLimits>>()
 
 /**
- * Spawn one `codex app-server`, drive it through initialize → initialized →
- * account/rateLimits/read, and resolve with what it answered.
+ * Spawn one `codex app-server`, drive it through initialize → initialized → `method`,
+ * and resolve with what `readAnswer` makes of the reply.
  * Never throws — every failure path (spawn error, malformed output, timeout)
  * resolves a state instead, and the child is always killed before returning.
  */
-async function readCodexRateLimits(configDir: string | null): Promise<CodexReading> {
+async function askCodex<T>(
+  configDir: string | null,
+  method: 'account/rateLimits/read' | 'account/usage/read',
+  readAnswer: (msg: { result?: unknown; error?: unknown }) => T
+): Promise<T | { state: 'not-installed' | 'failed' }> {
+  type Answer = T | { state: 'not-installed' | 'failed' }
   try {
     const { command, prefixArgs } = forSpawn(resolveCodex())
     const child = spawn(command, [...prefixArgs, 'app-server'], {
@@ -41,11 +47,11 @@ async function readCodexRateLimits(configDir: string | null): Promise<CodexReadi
       stdio: ['pipe', 'pipe', 'ignore'],
       windowsHide: true
     })
-    return await new Promise<CodexReading>((resolve) => {
+    return await new Promise<Answer>((resolve) => {
       let settled = false
       let buf = ''
 
-      const finish = (result: CodexReading): void => {
+      const finish = (result: Answer): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
@@ -79,7 +85,7 @@ async function readCodexRateLimits(configDir: string | null): Promise<CodexReadi
             continue // not JSON (or a partial line split oddly) — ignore and keep reading
           }
           if (msg.id !== 2) continue
-          finish(codexReadingFrom(msg))
+          finish(readAnswer(msg))
           return
         }
       })
@@ -102,7 +108,7 @@ async function readCodexRateLimits(configDir: string | null): Promise<CodexReadi
         )
         child.stdin?.write(JSON.stringify({ jsonrpc: '2.0', method: 'initialized' }) + '\n')
         child.stdin?.write(
-          JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read', params: {} }) + '\n'
+          JSON.stringify({ jsonrpc: '2.0', id: 2, method, params: {} }) + '\n'
         )
       } catch {
         finish({ state: 'failed' })
@@ -121,7 +127,7 @@ async function accountLimits(account: ProviderAccount, force: boolean): Promise<
   }
   const running = inflight.get(account.id)
   if (running) return running
-  const run = readCodexRateLimits(account.configDir)
+  const run = askCodex(account.configDir, 'account/rateLimits/read', codexReadingFrom)
     .then((reading) => {
       const at = Date.now()
       const ok = reading.state === 'ok'
@@ -169,4 +175,28 @@ export async function getCodexAccountsUsage(force = false): Promise<Record<strin
     if (usage) data[limits.accountId] = usage
   }
   return data
+}
+
+let tokens: { at: number; report: ToolUsageReport } | null = null
+const tokensRead = new InFlight<ToolUsageReport>()
+
+/**
+ * Tokens per day over every account, which is all `codex` keeps: no split between input,
+ * cache and output and no model, so there is no cost to work out. Asked one account at a
+ * time, like the limits, and cached for as long.
+ */
+export async function getCodexTokens(force = false): Promise<ToolUsageReport> {
+  if (!isProviderEnabled('codex')) return { provider: 'codex', state: 'failed', days: [], lifetimeTokens: null, unread: 0, readAt: Date.now() }
+  if (!force && tokens) {
+    const whole = tokens.report.state === 'ok' && tokens.report.unread === 0
+    if (Date.now() - tokens.at < (whole ? CACHE_TTL_MS : NEGATIVE_TTL_MS)) return tokens.report
+  }
+  return tokensRead.run(async () => {
+    const accounts: CodexTokens[] = []
+    for (const a of [...getProviderAccounts('codex')]) accounts.push(await askCodex(a.configDir, 'account/usage/read', codexTokensFrom))
+    const at = Date.now()
+    const report: ToolUsageReport = { provider: 'codex', ...sumCodexTokens(accounts), readAt: at }
+    tokens = { at, report }
+    return report
+  })
 }

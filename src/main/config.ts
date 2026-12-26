@@ -74,6 +74,11 @@ export function setCatalog(models: ModelInfo[]): void {
   catalog = models.length > 0 ? models : MODELS
 }
 
+/** The models and prices as they stand, the user's models.json included. */
+export function getCatalog(): ModelInfo[] {
+  return catalog
+}
+
 export function priceFor(modelId: string): ModelInfo {
   return catalog.find((m) => modelId.startsWith(m.id)) ?? MODELS[0]
 }

@@ -23,7 +23,8 @@ import {
   AgentProvider
 } from './provider-accounts'
 import { getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
-import { getCodexAccountsUsage, getCodexLimits } from './codex-usage'
+import { getCodexAccountsUsage, getCodexLimits, getCodexTokens } from './codex-usage'
+import { getAgyCost } from './agy-cost'
 import { getAgyAccountsUsage, getAgyLimits } from './agy-usage'
 import { getMainWindow, setQuitting } from './main-window'
 
@@ -155,5 +156,9 @@ export function registerAppIpc(deps: AppIpcDeps): void {
   // Every limit window of those two, for the Usage view, from the badges' own caches.
   ipcMain.handle('limits:get', (_, provider: AgentProvider, force?: boolean) =>
     provider === 'codex' ? getCodexLimits(!!force) : getAgyLimits(!!force)
+  )
+  // What those two used over time: a cost for Antigravity, tokens alone for Codex.
+  ipcMain.handle('tool-usage:get', (_, provider: AgentProvider, force?: boolean) =>
+    provider === 'codex' ? getCodexTokens(!!force) : getAgyCost()
   )
 }

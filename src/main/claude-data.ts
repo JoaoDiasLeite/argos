@@ -1540,8 +1540,8 @@ async function collectUsage(
   agg: Map<string, UsageEntry>,
   seen: Set<string>
 ): Promise<void> {
-  // Codex records no per-message token usage in its rollouts — its plan usage comes
-  // from `codex app-server` instead (codex-usage.ts). Nothing here to collect.
+  // Codex keeps only a total of tokens, with no split and no model: nothing to price.
+  // That total has its own read (codex-usage.ts).
   if (src.provider === 'codex') return
   if (!fs.existsSync(src.projectsDir)) return
   const pathMap = realPathMap(src.claudeJsonPath)

@@ -1,43 +1,23 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, AssistantUsageResult } from '../types'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, AssistantUsageResult, ProviderId } from '../types'
 import { useAssistant } from '../hooks/useLabs'
 import { useToolLimits } from '../hooks/useToolLimits'
+import { useToolUsage } from '../hooks/useToolUsage'
+import { TOOL_NAME, useVisibleCliProviders } from '../lib/cli-providers'
+import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
+import { RANGES, daysOf, rangeOf, usdAxis, type RangeKey } from '../lib/usage-range'
 import { shortModel } from '../lib/model-id'
 import { dateLocale, relTime } from '../lib/usage-format'
 import LimitCards from './LimitCards'
+import ToolCost from './ToolCost'
+import UsageChart, { dayMonth, longDay } from './UsageChart'
 import './views.css'
 import './UsageView.css'
 import { useLanguage, useT } from '../i18n'
-import { plural, type MessageKey } from '../../../shared/i18n'
-import { formatCompact, formatUsd, formatUsdWhole } from '../lib/number-format-pure'
-import { estimateLabelWidth, visibleTicks } from '../lib/chart-ticks-pure'
+import { plural } from '../../../shared/i18n'
+import { formatCompact, formatUsd } from '../lib/number-format-pure'
 
-// ── Formatting ──────────────────────────────────────────────────────────────
 
-/** "$9" / "$0.42" for the chart's y label. */
-const fmtAxis = (n: number, locale: string | undefined): string => (n >= 10 ? formatUsdWhole(n, locale) : formatUsd(n, locale))
-
-type RangeKey = '2d' | 'week' | 'month' | 'year' | 'all'
-const RANGES: { key: RangeKey; label: MessageKey; days: number | null; caption: MessageKey }[] = [
-  { key: '2d', label: 'usage.range.2d.label', days: 2, caption: 'usage.range.2d.caption' },
-  { key: 'week', label: 'usage.range.week.label', days: 7, caption: 'usage.range.week.caption' },
-  { key: 'month', label: 'usage.range.month.label', days: 30, caption: 'usage.range.month.caption' },
-  { key: 'year', label: 'usage.range.year.label', days: 365, caption: 'usage.range.year.caption' },
-  { key: 'all', label: 'usage.range.all.label', days: null, caption: 'usage.range.all.caption' }
-]
-
-const pad2 = (n: number): string => String(n).padStart(2, '0')
-const ymd = (dt: Date): string => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`
-const dayDate = (d: string): Date => new Date(`${d}T00:00:00`)
-/** "Thu 2" */
-const shortDay = (loc: string, d: string): string => {
-  const dt = dayDate(d)
-  return `${dt.toLocaleDateString(loc, { weekday: 'short' })} ${dt.getDate()}`
-}
-/** "Thu 2 Oct" */
-const longDay = (loc: string, d: string): string => `${shortDay(loc, d)} ${dayDate(d).toLocaleDateString(loc, { month: 'short' })}`
-/** "29 Sep" */
-const dayMonth = (loc: string, d: string): string => dayDate(d).toLocaleDateString(loc, { day: 'numeric', month: 'short' })
 
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
@@ -67,138 +47,6 @@ function ChartIcon() {
       <path d="M3 3v18h18" />
       <path d="M8 17v-5M13 17V8M18 17v-9" />
     </svg>
-  )
-}
-
-// ── Chart ───────────────────────────────────────────────────────────────────
-
-type Bucket = { key: string; label: string; cost: number; from: string; to: string }
-
-/** The chart labels' size in `.us-chart-label`. */
-const CHART_LABEL_PX = 9
-let labelCanvas: CanvasRenderingContext2D | null | undefined
-
-/** The drawn width of a chart label, in the app's sans serif at the labels' size. */
-function measureLabel(text: string): number {
-  if (labelCanvas === undefined) labelCanvas = document.createElement('canvas').getContext('2d')
-  const family = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim()
-  if (!labelCanvas || !family) return estimateLabelWidth(text, CHART_LABEL_PX)
-  labelCanvas.font = `${CHART_LABEL_PX}px ${family}`
-  return labelCanvas.measureText(text).width
-}
-
-/**
- * Cost per day (per week past 92 days) as plain SVG bars, drawn in pixels against the
- * measured width so the 9 px labels stay 9 px. The highlighted bar (the selected one, or
- * the latest) is solid and its label carries its total.
- */
-function CostChart({
-  buckets,
-  max,
-  tickEvery,
-  weekly,
-  selected,
-  onSelect
-}: {
-  buckets: Bucket[]
-  max: number
-  tickEvery: number
-  weekly: boolean
-  selected: string | null
-  onSelect: (key: string) => void
-}) {
-  const t = useT()
-  const { locale } = useLanguage()
-  const loc = dateLocale(locale)
-  const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    setWidth(el.clientWidth)
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  const H = 130
-  const base = 110
-  const top = 16
-  const left = 40
-  const n = buckets.length
-  const slot = n > 0 && width > left ? (width - left) / n : 0
-  const barW = Math.max(1, Math.min(slot * 0.8, slot - 1, 72))
-  const hi = selected ?? buckets[n - 1]?.key
-  const hiIdx = buckets.findIndex((b) => b.key === hi)
-  const cx = (i: number) => left + slot * i + slot / 2
-  const hiX = hiIdx >= 0 ? cx(hiIdx) : 0
-  const hiAnchor = hiX > width - 70 ? 'end' : hiX < left + 50 ? 'start' : 'middle'
-  const labelOf = (b: Bucket) => (weekly ? dayMonth(loc, b.from) : shortDay(loc, b.from))
-  const hiText = hiIdx >= 0 ? `${labelOf(buckets[hiIdx])} · ${formatUsd(buckets[hiIdx].cost, locale)}` : ''
-  const hiLabelX = hiAnchor === 'end' ? width : hiAnchor === 'start' ? left : hiX
-  // A tick is left out only where its text would touch the highlighted label or the tick
-  // before it, measured in the labels' own font.
-  const ticks = new Set(
-    width > 0
-      ? visibleTicks({
-          centers: buckets.map((_, i) => cx(i)),
-          labels: buckets.map(labelOf),
-          every: tickEvery,
-          highlight: hiIdx >= 0 ? { index: hiIdx, x: hiLabelX, anchor: hiAnchor, text: hiText } : null,
-          measure: measureLabel
-        })
-      : []
-  )
-
-  return (
-    <div className="us-chart" ref={ref}>
-      {width > 0 && (
-        <svg width={width} height={H} role="img" aria-label={t('usage.chart.aria')}>
-          <line className="us-chart-base" x1={left} y1={base} x2={width} y2={base} />
-          <text className="us-chart-label" x={0} y={top + 3}>{fmtAxis(max, locale)}</text>
-          <text className="us-chart-label" x={0} y={base}>$0</text>
-          {buckets.map((b, i) => {
-            const h = (b.cost / max) * (base - top)
-            const x = left + slot * i + (slot - barW) / 2
-            const tip = t('usage.chart.tip', {
-              label: weekly ? t('usage.chart.weekOf', { date: dayMonth(loc, b.from) }) : longDay(loc, b.from),
-              cost: formatUsd(b.cost, locale)
-            })
-            const pick = () => onSelect(b.key)
-            return (
-              <g
-                key={b.key}
-                className="us-chart-col"
-                role="button"
-                tabIndex={0}
-                aria-label={tip}
-                aria-pressed={selected === b.key}
-                onClick={pick}
-                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), pick())}
-              >
-                <title>{tip}</title>
-                <rect className="us-chart-hit" x={left + slot * i} y={top} width={slot} height={base - top} />
-                {b.cost > 0 && (
-                  <rect className={`us-chart-bar${b.key === hi ? ' on' : ''}`} x={x} y={base - h} width={barW} height={Math.max(h, 1)} />
-                )}
-              </g>
-            )
-          })}
-          {buckets.map((b, i) =>
-            ticks.has(i) ? (
-              <text key={b.key} className="us-chart-label" x={cx(i)} y={H - 3} textAnchor="middle">
-                {labelOf(b)}
-              </text>
-            ) : null
-          )}
-          {hiIdx >= 0 && (
-            <text className="us-chart-label hi" x={hiLabelX} y={H - 3} textAnchor={hiAnchor}>
-              {hiText}
-            </text>
-          )}
-        </svg>
-      )}
-    </div>
   )
 }
 
@@ -262,13 +110,18 @@ export default function UsageView() {
   const [limits, setLimits] = useState<UsageLimits>({ hourUsd: 10, sessionUsd: 25, weekUsd: 150 })
   const [editingLimits, setEditingLimits] = useState(false)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
+  const visible = useVisibleCliProviders()
+  const [picked, setPicked] = useState<ProviderId>('claude')
+  // One switched off in Settings has no tab; the page falls back to Claude, always here.
+  const tool = visible.some((p) => p.id === picked) ? picked : 'claude'
+  const toolUsage = useToolUsage(tool)
   const { tools, claudeReport: planReport, refresh: refreshLimits } = useToolLimits()
   // 'all' or an accountKey: scopes the cost history. The cards have their own switch.
   const [accountFilter, setAccountFilter] = useState<string>('all')
 
   const apply = (rep: UsageReport, srcs: SourceInfo[], lim: UsageLimits) => {
     setReport(rep)
-    // The cost is Claude's: Codex keeps no token counts here, so its sources add nothing.
+    // These are Claude's transcripts; Codex and Antigravity have their own tabs and reads.
     const own = srcs.filter((s) => s.provider !== 'codex')
     setSources(own)
     setLimits(lim)
@@ -279,7 +132,7 @@ export default function UsageView() {
   const refresh = async () => {
     setRefreshing(true)
     // Read side by side: the slowest CLI holds back the button, not the new cost.
-    const limitsRead = refreshLimits()
+    const others = Promise.all([refreshLimits(), toolUsage.refresh()])
     try {
       const [rep, srcs, cfg] = await Promise.all([
         window.electronAPI.ccUsage(true),
@@ -287,7 +140,7 @@ export default function UsageView() {
         window.electronAPI.getConfig()
       ])
       apply(rep, srcs, cfg.limits)
-      await limitsRead
+      await others
     } finally {
       setRefreshing(false)
     }
@@ -317,7 +170,7 @@ export default function UsageView() {
   // calls are not in the CLIs' logs the report reads, so they are shown apart.
   const argosOn = useAssistant()
   const [argosUsage, setArgosUsage] = useState<AssistantUsageResult | null>(null)
-  const rangeDays = RANGES.find((r) => r.key === range)?.days ?? 365
+  const rangeDays = daysOf(range) ?? 365
   useEffect(() => {
     if (argosOn !== true) {
       setArgosUsage(null)
@@ -389,60 +242,14 @@ export default function UsageView() {
 
   const view = useMemo(() => {
     if (!report) return null
-    const days = RANGES.find((r) => r.key === range)?.days ?? null
-    const cutoff = days ? ymd(new Date(Date.now() - (days - 1) * 86400_000)) : null
-    const entries = report.entries.filter(
-      (e) => effectiveSources.has(e.source) && e.day !== 'unknown' && (!cutoff || e.day >= cutoff)
-    )
+    const days = daysOf(range)
+    const entries = report.entries.filter((e) => effectiveSources.has(e.source) && e.day !== 'unknown' && inRange(e.day, days))
     const byDay = new Map<string, number>()
     for (const e of entries) byDay.set(e.day, (byDay.get(e.day) ?? 0) + e.costUsd)
     return { entries, byDay, total: aggregate(entries, srcMeta) }
   }, [report, range, activeSources, srcMeta, accountFilter, accounts])
 
-  // A CONTINUOUS timeline (empty days at $0) over the range, clamped to the first active
-  // day; past 92 days it buckets by week to stay legible.
-  const chart = useMemo(() => {
-    if (!view) return null
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const days = RANGES.find((r) => r.key === range)?.days ?? null
-    const firstDay = [...view.byDay.keys()].sort()[0]
-    let start: Date
-    if (days) {
-      start = new Date(today)
-      start.setDate(start.getDate() - (days - 1))
-    } else {
-      start = firstDay ? dayDate(firstDay) : new Date(today)
-    }
-    if (firstDay && dayDate(firstDay) > start) start = dayDate(firstDay)
-    if (start > today) start = new Date(today)
-    const spanDays = Math.round((today.getTime() - start.getTime()) / 86_400_000) + 1
-    const weekly = spanDays > 92
-    const buckets: Bucket[] = []
-    if (!weekly) {
-      const cur = new Date(start)
-      for (let i = 0; i < spanDays; i++) {
-        const k = ymd(cur)
-        buckets.push({ key: k, label: k, cost: view.byDay.get(k) ?? 0, from: k, to: k })
-        cur.setDate(cur.getDate() + 1)
-      }
-    } else {
-      const cur = new Date(start)
-      cur.setDate(cur.getDate() - ((cur.getDay() + 6) % 7)) // align to Monday
-      while (cur <= today) {
-        let sum = 0
-        for (let i = 0; i < 7; i++) {
-          sum += view.byDay.get(ymd(new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + i))) ?? 0
-        }
-        const end = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 6)
-        buckets.push({ key: ymd(cur), label: ymd(cur), cost: sum, from: ymd(cur), to: ymd(end) })
-        cur.setDate(cur.getDate() + 7)
-      }
-    }
-    const max = Math.max(...buckets.map((b) => b.cost), 0.0001)
-    const tickEvery = Math.max(1, Math.ceil(buckets.length / 8))
-    return { buckets, max, weekly, tickEvery }
-  }, [view, range])
+  const chart = useMemo(() => (view ? bucketsFor(view.byDay, daysOf(range)) : null), [view, range])
 
   const selBucket = chart?.buckets.find((b) => b.key === selectedDay) ?? null
   // The tables follow the selected bar; the numbers row stays on the whole range.
@@ -480,22 +287,88 @@ export default function UsageView() {
     </div>
   )
 
+  // The tools' tabs, and the range they share, stay when one of them has nothing to show.
+  const section = (body: ReactNode, sub: ReactNode = t('usage.cost.sub')) => (
+    <section className="us-cost">
+      <div className="us-cost-head">
+        <div className="us-cost-title">
+          <h2>{tool === 'codex' ? t('usage.cost.titleTokens') : t('usage.cost.title')}</h2>
+          <p className="us-sub">{sub}</p>
+        </div>
+        {visible.some((p) => p.id !== 'claude') && (
+          <div className="seg-control" role="group" aria-label={t('usage.cost.tool')}>
+            {(['claude', 'codex', 'gemini'] as const)
+              .filter((p) => p === 'claude' || visible.some((v) => v.id === p))
+              .map((p) => (
+                <button key={p} className={tool === p ? 'on' : ''} aria-pressed={tool === p} onClick={() => setPicked(p)}>
+                  {TOOL_NAME[p]}
+                </button>
+              ))}
+          </div>
+        )}
+        <div className="seg-control">
+          {RANGES.map((r) => (
+            <button key={r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
+              {t(r.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {body}
+    </section>
+  )
+
+  const argos = argosOn === true && (
+    <section className="us-argos">
+      <div className="us-sec-head">
+        <h2>{t('usage.argos.title')}</h2>
+      </div>
+      {argosDays.length === 0 ? (
+        <p className="help">{t('usage.argos.empty')}</p>
+      ) : (
+        argosDays.map((d) => (
+          <div key={d.day} className="us-limit">
+            <div className="us-limit-head">
+              <span className="us-limit-label">{d.day}</span>
+              <span className="us-budget-figs">
+                <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: formatUsd(d.costUsd, locale, 3) })}</span>
+              </span>
+            </div>
+          </div>
+        ))
+      )}
+    </section>
+  )
+
+  if (tool !== 'claude')
+    return page(
+      <>
+        {section(
+          <ToolCost key={tool} tool={tool} report={toolUsage.report} failed={toolUsage.failed} range={range} />,
+          t(tool === 'codex' ? 'usage.cost.subCodex' : 'usage.cost.subGemini')
+        )}
+        {argos}
+      </>
+    )
   if (loading)
     return page(
-      <div className="us-state">
-        <div className="view-spinner" />
-        <p className="help">{t('usage.loading')}</p>
-      </div>
+      section(
+        <div className="us-state">
+          <div className="view-spinner" />
+          <p className="help">{t('usage.loading')}</p>
+        </div>
+      )
     )
   if (!report || !view || !chart || !tables)
     return page(
-      <div className="us-state">
-        <span className="us-muted"><ChartIcon /></span>
-        <p className="help">{t('usage.empty')}</p>
-      </div>
+      section(
+        <div className="us-state">
+          <span className="us-muted"><ChartIcon /></span>
+          <p className="help">{t('usage.empty')}</p>
+        </div>
+      )
     )
 
-  const rangeInfo = RANGES.find((r) => r.key === range)!
   const tot = view.total
   const cacheShare = tot.inTok + tot.cacheTok > 0 ? Math.round((tot.cacheTok / (tot.inTok + tot.cacheTok)) * 100) : 0
 
@@ -503,20 +376,8 @@ export default function UsageView() {
 
   return page(
     <>
-      <section className="us-cost">
-        <div className="us-cost-head">
-          <div className="us-cost-title">
-            <h2>{t('usage.cost.title')}</h2>
-            <p className="us-sub">{t('usage.cost.sub')}</p>
-          </div>
-          <div className="seg-control">
-            {RANGES.map((r) => (
-              <button key={r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
-                {t(r.label)}
-              </button>
-            ))}
-          </div>
-        </div>
+      {section(
+        <>
         {(accounts.length > 1 || shownSources.length > 1) && (
           <div className="us-range-row">
             {accounts.length > 1 && (
@@ -558,7 +419,7 @@ export default function UsageView() {
             <div className="us-stats">
               <div className="us-stat">
                 <span className="us-num">{formatUsd(tot.cost, locale)}</span>
-                <span className="us-cap">{t(rangeInfo.caption)}</span>
+                <span className="us-cap">{t(rangeOf(range).caption)}</span>
               </div>
               <div className="us-stat">
                 <span className="us-num">{formatCompact(tot.inTok, locale)}</span>
@@ -574,13 +435,16 @@ export default function UsageView() {
               </div>
             </div>
 
-            <CostChart
+            <UsageChart
               buckets={chart.buckets}
               max={chart.max}
               tickEvery={chart.tickEvery}
               weekly={chart.weekly}
               selected={selBucket?.key ?? null}
               onSelect={(k) => setSelectedDay((cur) => (cur === k ? null : k))}
+              format={(n) => formatUsd(n, locale)}
+              axis={(n) => usdAxis(n, locale)}
+              aria={t('usage.chart.aria')}
             />
             <p className="help">
               {selBucket
@@ -686,29 +550,10 @@ export default function UsageView() {
             </table>
           </div>
         )}
-      </section>
-
-      {argosOn === true && (
-        <section className="us-argos">
-          <div className="us-sec-head">
-            <h2>{t('usage.argos.title')}</h2>
-          </div>
-          {argosDays.length === 0 ? (
-            <p className="help">{t('usage.argos.empty')}</p>
-          ) : (
-            argosDays.map((d) => (
-              <div key={d.day} className="us-limit">
-                <div className="us-limit-head">
-                  <span className="us-limit-label">{d.day}</span>
-                  <span className="us-budget-figs">
-                    <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: formatUsd(d.costUsd, locale, 3) })}</span>
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </section>
+        </>
       )}
+
+      {argos}
     </>
   )
 }
