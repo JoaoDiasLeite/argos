@@ -23,7 +23,14 @@ const CHANGELOG: Entry[] = [
     version: '3.19.0',
     date: '2026-12-26',
     tag: 'new',
-    sections: []
+    sections: [
+      {
+        title: 'Terminal',
+        items: [
+          'Antigravity: a click in the prompt puts the cursor there, and on Windows a paste of several lines arrives whole. Before, only the arrow keys moved the cursor, and the first line of a paste was sent on its own.',
+        ],
+      },
+    ],
   },
   {
     version: '3.18.1',
