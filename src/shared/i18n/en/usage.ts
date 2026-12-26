@@ -44,6 +44,7 @@ export default {
 
   // Limits: the cards and the line above them
   'limits.calm': 'No limit is close.',
+  'limits.calmPartial': 'No limit is close, but not every limit could be read.',
   'limits.unknown': 'No limits could be read.',
   'limits.alert.runsOut': '{tool}: the {window} runs out around {time}',
   'limits.alert.runsOutDay': '{tool}: the {window} runs out around {day} {time}',
@@ -71,6 +72,10 @@ export default {
   'limits.lasts': 'lasts until the reset',
   'limits.ends': 'runs out {time}',
   'limits.endsDay': 'runs out {day} {time}',
+  'limits.near': 'nearly used up',
+  'limits.nearLasts': 'nearly used up, but lasts until the reset',
+  'limits.high': 'well used',
+  'limits.highLasts': 'well used, but lasts until the reset',
   'limits.mayBeOver': 'may have run out already',
   'limits.passed': 'already reset; refresh',
   'limits.legend.used': 'used',
