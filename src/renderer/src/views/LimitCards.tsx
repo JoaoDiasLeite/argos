@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import ProviderIcon from '../components/ProviderIcon'
 import { useLanguage, useT } from '../i18n'
 import { useVisibleCliProviders } from '../lib/cli-providers'
-import { elapsedPct, hasReset, levelOf, paceOf, summarize, type Level, type Summary } from '../lib/limits-pure'
+import { accountToName, elapsedPct, hasReset, levelOf, noteOf, summarize, type Level, type Summary } from '../lib/limits-pure'
 import { clockOf, dateLocale, relTime } from '../lib/usage-format'
 import type { LimitWindow, ProviderId, ToolLimits } from '../types'
 import type { TFunction } from '../../../shared/i18n'
@@ -46,14 +46,10 @@ function inlineName(t: TFunction, w: LimitWindow): string {
 }
 
 function paceText(t: TFunction, locale: string | undefined, w: LimitWindow, now: number, readAt: number | null): string {
-  if (hasReset(w, now)) return t('usage.limits.passed')
-  if (w.utilization >= 100) return t('usage.limits.usedUp')
-  if (w.utilization <= 0) return t('usage.limits.unused')
-  const pace = paceOf(w, now, readAt)
-  if (!pace) return ''
-  if (pace.lasts) return t('usage.limits.lasts')
-  if (pace.endsAt <= now) return t('usage.limits.mayBeOver')
-  const { time, day } = clockOf(locale, pace.endsAt, now)
+  const note = noteOf(w, now, readAt)
+  if (!note) return ''
+  if (note.kind !== 'ends') return t(`usage.limits.${note.kind}`)
+  const { time, day } = clockOf(locale, note.endsAt, now)
   return day ? t('usage.limits.endsDay', { day, time }) : t('usage.limits.ends', { time })
 }
 
@@ -179,10 +175,19 @@ function SignIn({ tool }: { tool: ToolLimits }) {
   )
 }
 
-function ToolCard({ provider, accounts, now, onRefresh }: { provider: ProviderId; accounts: ToolLimits[] | undefined; now: number; onRefresh: () => void }) {
+function ToolCard({ provider, accounts, now, onRefresh }: { provider: ProviderId; accounts: ToolLimits[] | undefined; now: number; onRefresh: (only: ProviderId) => Promise<void> }) {
   const t = useT()
   const { locale } = useLanguage()
   const [picked, setPicked] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const retry = async () => {
+    setRetrying(true)
+    try {
+      await onRefresh(provider)
+    } finally {
+      setRetrying(false)
+    }
+  }
   const name = TOOL_NAME[provider]
   // The account picked here, while it exists; the default one otherwise.
   const tool = accounts && (accounts.find((a) => a.accountId === picked) ?? accounts.find((a) => a.isDefault) ?? accounts[0])
@@ -191,7 +196,7 @@ function ToolCard({ provider, accounts, now, onRefresh }: { provider: ProviderId
   const note = tool ? stateText(t, tool) : null
   const plan = tool?.plan ? tool.plan.charAt(0).toUpperCase() + tool.plan.slice(1) : ''
   return (
-    <section className={`ul-card ${level}`} aria-busy={!tool}>
+    <section className={`ul-card ${level}`} aria-busy={!tool || retrying}>
       <div className="ul-card-head">
         <ProviderIcon provider={provider} size={18} />
         <h2>{name}</h2>
@@ -214,7 +219,9 @@ function ToolCard({ provider, accounts, now, onRefresh }: { provider: ProviderId
           {note && <p className="ul-note">{note}</p>}
           {canSignIn(tool) && <SignIn key={tool.accountId} tool={tool} />}
           {tool.state === 'failed' && tool.windows.length === 0 && (
-            <button className="btn-secondary small ul-retry" onClick={onRefresh}>{t('usage.refresh')}</button>
+            <button className="btn-secondary small ul-retry" onClick={retry} disabled={retrying}>
+              {t(retrying ? 'usage.limits.loading' : 'usage.refresh')}
+            </button>
           )}
           {tool.readAt !== null && tool.windows.length > 0 && (
             <p className="ul-source">
@@ -232,11 +239,14 @@ function ToolCard({ provider, accounts, now, onRefresh }: { provider: ProviderId
 function SummaryLine({ summary, tools, now }: { summary: Summary; tools: ToolLimits[]; now: number }) {
   const t = useT()
   const { locale } = useLanguage()
-  if (summary.kind !== 'alert') return <p className="ul-quiet" role="status">{t(summary.kind === 'calm' ? 'usage.limits.calm' : 'usage.limits.unknown')}</p>
+  if (summary.kind === 'unknown') return <p className="ul-quiet" role="status">{t('usage.limits.unknown')}</p>
+  if (summary.kind === 'calm') return <p className="ul-quiet" role="status">{t(summary.partial ? 'usage.limits.calmPartial' : 'usage.limits.calm')}</p>
   const { tool, window: w, endsAt, level } = summary
-  const several = tools.filter((x) => x.provider === tool.provider).length > 1
-  const who = several ? `${TOOL_NAME[tool.provider]} (${tool.accountName})` : TOOL_NAME[tool.provider]
-  const params = { tool: who, window: inlineName(t, w) }
+  const who = (x: ToolLimits): string => {
+    const account = accountToName(x, tools)
+    return account ? `${TOOL_NAME[x.provider]} (${account})` : TOOL_NAME[x.provider]
+  }
+  const params = { tool: who(tool), window: inlineName(t, w) }
   const end = endsAt !== null ? clockOf(locale, endsAt, now) : null
   const title =
     w.utilization >= 100
@@ -249,7 +259,10 @@ function SummaryLine({ summary, tools, now }: { summary: Summary; tools: ToolLim
             : t('usage.limits.alert.runsOut', { ...params, time: end.time })
         : t('usage.limits.alert.high', { ...params, pct: pctText(w.utilization) })
   const reset = w.resetsAt ? clockOf(locale, Date.parse(w.resetsAt), now) : null
-  const room = new Intl.ListFormat(dateLocale(locale), { type: 'conjunction' }).format(summary.room.map((p) => TOOL_NAME[p]))
+  const room = new Intl.ListFormat(dateLocale(locale), { type: 'conjunction' }).format(
+    // Room is the default account's.
+    tools.filter((x) => x.isDefault && summary.room.includes(x.provider)).map(who)
+  )
   const detail = [
     reset && (reset.day ? t('usage.limits.alert.resetsDay', { day: reset.day, time: reset.time }) : t('usage.limits.alert.resets', { time: reset.time })),
     room && t(summary.room.length === 1 ? 'usage.limits.room.one' : 'usage.limits.room.other', { tools: room })
@@ -266,7 +279,7 @@ function SummaryLine({ summary, tools, now }: { summary: Summary; tools: ToolLim
 }
 
 /** What can stop you: one line on the limit that needs attention, then a card per CLI. */
-export default function LimitCards({ tools, onRefresh }: { tools: Partial<Record<ProviderId, ToolLimits[]>>; onRefresh: () => void }) {
+export default function LimitCards({ tools, onRefresh }: { tools: Partial<Record<ProviderId, ToolLimits[]>>; onRefresh: (only: ProviderId) => Promise<void> }) {
   const t = useT()
   const providers = useVisibleCliProviders()
   // The clock moves on between readings: marks, paces and ages are redrawn every minute.

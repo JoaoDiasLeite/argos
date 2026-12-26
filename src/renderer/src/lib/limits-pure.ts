@@ -39,7 +39,8 @@ const CLAUDE_STATE: Record<PlanStatus, LimitState> = {
 export function claudeLimits(report: PlanUsageReport): ToolLimits[] {
   const real = report.accounts.filter((a) => a.status !== 'no-credentials' || a.windows.length > 0)
   const accounts = real.length > 0 ? real : report.accounts.slice(0, 1)
-  const def = accounts.find((a) => a.accountKey === report.primary) ?? accounts.find((a) => a.isDefault) ?? accounts[0]
+  // `primary` falls back to any login with numbers; new chats still use the default one.
+  const def = accounts.find((a) => a.isDefault) ?? accounts.find((a) => a.accountKey === report.primary) ?? accounts[0]
   return [...accounts]
     .sort((a, b) => Number(b === def) - Number(a === def))
     .map((a) => {
@@ -118,7 +119,29 @@ export function levelOf(w: LimitWindow, now: number, readAt: number | null): Lev
   return w.utilization >= 25 && paceOf(w, now, readAt)?.lasts === false ? 'warn' : 'ok'
 }
 
+export type WindowNote =
+  | { kind: 'passed' | 'usedUp' | 'unused' | 'mayBeOver' | 'near' | 'nearLasts' | 'high' | 'highLasts' | 'lasts' }
+  | { kind: 'ends'; endsAt: number }
+
+/** What a window says under its bar. Whatever `levelOf` colours is also said here in words. */
+export function noteOf(w: LimitWindow, now: number, readAt: number | null): WindowNote | null {
+  if (hasReset(w, now)) return { kind: 'passed' }
+  if (w.utilization >= 100) return { kind: 'usedUp' }
+  if (w.utilization <= 0) return { kind: 'unused' }
+  const pace = paceOf(w, now, readAt)
+  if (pace && !pace.lasts) return pace.endsAt <= now ? { kind: 'mayBeOver' } : { kind: 'ends', endsAt: pace.endsAt }
+  const level = levelOf(w, now, readAt)
+  if (level === 'err') return { kind: pace ? 'nearLasts' : 'near' }
+  if (level === 'warn') return { kind: pace ? 'highLasts' : 'high' }
+  return pace ? { kind: 'lasts' } : null
+}
+
 // ── Across the tools ────────────────────────────────────────────────────────
+
+/** The account's name where its CLI has several, so a sentence says which one it means. */
+export function accountToName(tool: ToolLimits, all: ToolLimits[]): string | null {
+  return all.filter((t) => t.provider === tool.provider).length > 1 ? tool.accountName : null
+}
 
 /**
  * The CLIs to read again while the view stays open. Claude's report is pushed; one that is
@@ -130,11 +153,22 @@ export function toRenew(read: Partial<Record<ProviderId, ToolLimits[]>>): Provid
 
 export type Summary =
   | { kind: 'alert'; level: 'warn' | 'err'; tool: ToolLimits; window: LimitWindow; endsAt: number | null; room: ProviderId[] }
-  | { kind: 'calm' }
+  /** `partial`: a limit that may matter could not be read. */
+  | { kind: 'calm'; partial: boolean }
   | { kind: 'unknown' }
 
 function hasRoom(t: ToolLimits, now: number): boolean {
   return t.isDefault && t.state === 'ok' && t.windows.length > 0 && t.windows.every((w) => !hasReset(w, now) && levelOf(w, now, t.readAt) === 'ok')
+}
+
+/**
+ * It has no number that holds now. A CLI that is not installed, or a second account that is
+ * signed out, has no limit to miss; one that reports no limits was read.
+ */
+function isUnread(t: ToolLimits, now: number): boolean {
+  if (t.windows.length > 0) return t.windows.every((w) => hasReset(w, now))
+  if (t.state === 'signed-out') return t.isDefault
+  return t.state === 'failed' || t.state === 'unclear' || t.state === 'rate-limited'
 }
 
 /** The one limit that needs attention: the highest level, then the earliest end, then the fullest. */
@@ -154,7 +188,7 @@ export function summarize(tools: ToolLimits[], now: number): Summary {
         b.window.utilization - a.window.utilization
     )
   const top = alerts.find((a) => a.level !== 'ok')
-  if (!top || top.level === 'ok') return { kind: 'calm' }
+  if (!top || top.level === 'ok') return { kind: 'calm', partial: tools.some((t) => isUnread(t, now)) }
   const room = [...new Set(tools.filter((t) => hasRoom(t, now)).map((t) => t.provider))]
   return { kind: 'alert', level: top.level, tool: top.tool, window: top.window, endsAt: top.endsAt, room }
 }

@@ -23,7 +23,12 @@ const RENEW_MS = 60_000
  * up no other. A provider missing from `tools` is still being read. Claude's report also
  * comes pushed by main's watcher; `claudeReport` is that report as it arrived.
  */
-export function useToolLimits(): { tools: Read; claudeReport: PlanUsageReport | null; refresh: () => Promise<void> } {
+export function useToolLimits(): {
+  tools: Read
+  claudeReport: PlanUsageReport | null
+  /** Reads one CLI again, or every one that is on. */
+  refresh: (only?: ProviderId) => Promise<void>
+} {
   const enabled = useEnabledProviders()
   const [read, setRead] = useState<Read>({})
   const [claudeReport, setClaudeReport] = useState<PlanUsageReport | null>(null)
@@ -58,9 +63,11 @@ export function useToolLimits(): { tools: Read; claudeReport: PlanUsageReport | 
     [store, takeClaude]
   )
 
-  // Nothing is asked of a CLI that is switched off; it is read when it comes back on.
+  // Nothing is asked of Codex or Antigravity while switched off; each is read when it comes
+  // back on. Claude's report is read either way: main polls it all the time, and the cost
+  // section needs its accounts.
   useEffect(() => {
-    if (enabled.claude) void load('claude', false)
+    void load('claude', false)
   }, [enabled.claude, load])
   useEffect(() => {
     if (enabled.codex) void load('codex', false)
@@ -70,8 +77,8 @@ export function useToolLimits(): { tools: Read; claudeReport: PlanUsageReport | 
   }, [enabled.gemini, load])
   useEffect(() => window.electronAPI.onPlanUsage(takeClaude), [takeClaude])
 
-  const refresh = useCallback(async () => {
-    const on = (['claude', 'codex', 'gemini'] as const).filter((p) => enabled[p])
+  const refresh = useCallback(async (only?: ProviderId) => {
+    const on = (['claude', 'codex', 'gemini'] as const).filter((p) => enabled[p] && (!only || p === only))
     await Promise.all(on.map((p) => load(p, true)))
   }, [enabled, load])
 

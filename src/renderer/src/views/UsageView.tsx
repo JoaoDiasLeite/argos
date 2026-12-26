@@ -278,14 +278,16 @@ export default function UsageView() {
   // Recompute in the background (no full-screen spinner) and update in place.
   const refresh = async () => {
     setRefreshing(true)
+    // Read side by side: the slowest CLI holds back the button, not the new cost.
+    const limitsRead = refreshLimits()
     try {
       const [rep, srcs, cfg] = await Promise.all([
         window.electronAPI.ccUsage(true),
         window.electronAPI.ccSources(),
-        window.electronAPI.getConfig(),
-        refreshLimits()
+        window.electronAPI.getConfig()
       ])
       apply(rep, srcs, cfg.limits)
+      await limitsRead
     } finally {
       setRefreshing(false)
     }
@@ -356,7 +358,7 @@ export default function UsageView() {
     () =>
       (planReport?.accounts ?? [])
         .filter((a) => !(a.status === 'no-credentials' && a.windows.length === 0))
-        .sort((a, b) => (a.accountKey === planReport?.primary ? -1 : b.accountKey === planReport?.primary ? 1 : 0)),
+        .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault)),
     [planReport]
   )
   // An account that went away (logged out) drops the filter back to All.
@@ -471,7 +473,7 @@ export default function UsageView() {
           </button>
         </div>
         <div className="us-body">
-          <LimitCards tools={tools} onRefresh={() => void refreshLimits()} />
+          <LimitCards tools={tools} onRefresh={refreshLimits} />
           {body}
         </div>
       </div>

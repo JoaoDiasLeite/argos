@@ -45,6 +45,7 @@ const usage: Record<keyof typeof en, string> = {
 
   // Limits: the cards and the line above them
   'limits.calm': 'Nenhum limite está perto do fim.',
+  'limits.calmPartial': 'Nenhum limite está perto do fim, mas nem todos puderam ser lidos.',
   'limits.unknown': 'Não foi possível ler nenhum limite.',
   'limits.alert.runsOut': '{tool}: a {window} acaba por volta das {time}',
   'limits.alert.runsOutDay': '{tool}: a {window} acaba por volta de {day}, {time}',
@@ -72,6 +73,10 @@ const usage: Record<keyof typeof en, string> = {
   'limits.lasts': 'dura até reiniciar',
   'limits.ends': 'acaba às {time}',
   'limits.endsDay': 'acaba {day} às {time}',
+  'limits.near': 'quase esgotado',
+  'limits.nearLasts': 'quase esgotado, mas dura até reiniciar',
+  'limits.high': 'já bastante gasto',
+  'limits.highLasts': 'já bastante gasto, mas dura até reiniciar',
   'limits.mayBeOver': 'pode já ter acabado',
   'limits.passed': 'já reiniciou; atualiza',
   'limits.legend.used': 'já gasto',

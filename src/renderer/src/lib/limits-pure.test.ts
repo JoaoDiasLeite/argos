@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountPlanUsage, LimitWindow, PlanUsageReport, ToolLimits } from '../types'
-import { claudeLimits, elapsedPct, hasReset, levelOf, paceOf, summarize, toRenew } from './limits-pure'
+import { accountToName, claudeLimits, elapsedPct, hasReset, levelOf, noteOf, paceOf, summarize, toRenew } from './limits-pure'
 
 const NOW = new Date(2026, 11, 26, 16, 20).getTime()
 const MIN = 60_000
@@ -148,7 +148,7 @@ describe('summarize', () => {
   })
 
   it('is calm with good readings, and unknown with none', () => {
-    expect(summarize([tool('claude', [win(5, 100)])], NOW)).toEqual({ kind: 'calm' })
+    expect(summarize([tool('claude', [win(5, 100)])], NOW)).toEqual({ kind: 'calm', partial: false })
     expect(summarize([tool('claude', [], { state: 'failed' }), tool('codex', [], { state: 'signed-out' })], NOW)).toEqual({ kind: 'unknown' })
     expect(summarize([], NOW)).toEqual({ kind: 'unknown' })
   })
@@ -156,6 +156,54 @@ describe('summarize', () => {
   it('is unknown when every reading is older than its reset', () => {
     const old: LimitWindow = { id: 'old', minutes: 300, utilization: 5, resetsAt: at(26, 9) }
     expect(summarize([tool('codex', [old])], NOW)).toEqual({ kind: 'unknown' })
+  })
+})
+
+describe('a calm summary', () => {
+  const good = tool('claude', [win(5, 100)])
+  const calm = (...more: ToolLimits[]) => {
+    const s = summarize([good, ...more], NOW)
+    return s.kind === 'calm' && s.partial
+  }
+  it('says so when a limit could not be read', () => {
+    for (const state of ['failed', 'unclear', 'signed-out', 'rate-limited'] as const) expect(calm(tool('gemini', [], { state }))).toBe(true)
+    expect(calm(tool('codex', [{ id: 'old', minutes: 300, utilization: 5, resetsAt: at(26, 9) }]))).toBe(true)
+    expect(calm(tool('codex', [win(5, 100)]), tool('codex', [], { state: 'failed', accountId: 'b', isDefault: false }))).toBe(true)
+  })
+  it('does not when there is nothing to miss', () => {
+    expect(calm(tool('codex', [], { state: 'not-installed' }))).toBe(false)
+    expect(calm(tool('codex', []))).toBe(false)
+    expect(calm(tool('codex', [win(5, 100)], { state: 'failed' }))).toBe(false)
+    expect(calm(tool('codex', [win(5, 100)]), tool('codex', [], { state: 'signed-out', accountId: 'b', isDefault: false }))).toBe(false)
+  })
+})
+
+describe('noteOf', () => {
+  const kind = (w: LimitWindow) => noteOf(w, NOW, NOW)?.kind
+  it('puts every warning in words, not only in the colour', () => {
+    expect(kind(win(75, 299))).toBe('highLasts')
+    expect(kind(win(92, 299))).toBe('nearLasts')
+    // Too early in the window for a pace.
+    expect(kind(win(75, 5))).toBe('high')
+    expect(kind(win(92, 5))).toBe('near')
+    expect(noteOf(win(62, 100), NOW, NOW)).toMatchObject({ kind: 'ends' })
+  })
+  it('keeps the rest as it was', () => {
+    expect(kind(win(40, 200))).toBe('lasts')
+    expect(kind(win(0, 100))).toBe('unused')
+    expect(kind(win(100, 100))).toBe('usedUp')
+    expect(kind(win(40, 5))).toBeUndefined()
+    expect(kind({ id: 'old', minutes: 300, utilization: 95, resetsAt: at(26, 9) })).toBe('passed')
+    expect(noteOf(win(62, 180), NOW, NOW - 100 * MIN)).toEqual({ kind: 'mayBeOver' })
+  })
+})
+
+describe('accountToName', () => {
+  it('names the account only when its CLI has several', () => {
+    const personal = tool('codex', [], { accountName: 'Personal' })
+    const work = tool('codex', [], { accountId: 'b', accountName: 'Work', isDefault: false })
+    expect(accountToName(personal, [personal, tool('claude', [])])).toBeNull()
+    expect(accountToName(personal, [personal, work])).toBe('Personal')
   })
 })
 
@@ -212,6 +260,14 @@ describe('claudeLimits', () => {
     expect(l.map((x) => [x.accountId, x.isDefault])).toEqual([
       ['default', true],
       ['acct:a', false]
+    ])
+  })
+
+  it('keeps the default account first when its login expired and main fell back to another', () => {
+    const l = claudeLimits(report([acc({ accountKey: 'acct:b', accountIds: ['b'] }), acc({ isDefault: true, status: 'unauthorized' })], 'acct:b'))
+    expect(l.map((x) => [x.accountId, x.isDefault, x.state])).toEqual([
+      ['default', true, 'signed-out'],
+      ['b', false, 'ok']
     ])
   })
 
