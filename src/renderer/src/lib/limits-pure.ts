@@ -95,26 +95,38 @@ export function elapsedPct(w: LimitWindow, now: number): number | null {
 /**
  * At the rate the window has filled so far, whether it lasts until the reset. Null when
  * there is too little to go on: nothing used, or under 5 % (or 10 minutes) of it gone.
+ * The rate is the one at `readAt`: measured up to `now`, an old reading would seem to slow
+ * down and drop its own warning. So `endsAt` can be past: it may have run out since.
  */
-export function paceOf(w: LimitWindow, now: number): Pace | null {
-  const elapsed = elapsedMs(w, now)
+export function paceOf(w: LimitWindow, now: number, readAt: number | null): Pace | null {
+  if (hasReset(w, now)) return null
+  const at = Math.min(readAt ?? now, now)
+  const elapsed = elapsedMs(w, at)
   const reset = resetMs(w)
   if (elapsed === null || reset === null || !w.minutes) return null
   if (w.utilization <= 0 || w.utilization >= 100) return null
   if (elapsed < Math.max(10 * MIN, w.minutes * MIN * 0.05)) return null
-  const endsAt = now + ((100 - w.utilization) / w.utilization) * elapsed
+  const endsAt = at + ((100 - w.utilization) / w.utilization) * elapsed
   return endsAt >= reset ? { lasts: true } : { lasts: false, endsAt }
 }
 
-export function levelOf(w: LimitWindow, now: number): Level {
+export function levelOf(w: LimitWindow, now: number, readAt: number | null): Level {
   if (hasReset(w, now)) return 'ok'
   if (w.utilization >= 90) return 'err'
   if (w.utilization >= 70) return 'warn'
   // The floor keeps a short burst at the start of a window from raising a warning.
-  return w.utilization >= 25 && paceOf(w, now)?.lasts === false ? 'warn' : 'ok'
+  return w.utilization >= 25 && paceOf(w, now, readAt)?.lasts === false ? 'warn' : 'ok'
 }
 
 // ── Across the tools ────────────────────────────────────────────────────────
+
+/**
+ * The CLIs to read again while the view stays open. Claude's report is pushed; one that is
+ * signed out or missing waits for the user, rather than being started every minute.
+ */
+export function toRenew(read: Partial<Record<ProviderId, ToolLimits[]>>): ProviderId[] {
+  return (['codex', 'gemini'] as const).filter((p) => read[p]?.some((t) => t.state === 'ok' || t.state === 'failed'))
+}
 
 export type Summary =
   | { kind: 'alert'; level: 'warn' | 'err'; tool: ToolLimits; window: LimitWindow; endsAt: number | null; room: ProviderId[] }
@@ -122,7 +134,7 @@ export type Summary =
   | { kind: 'unknown' }
 
 function hasRoom(t: ToolLimits, now: number): boolean {
-  return t.isDefault && t.state === 'ok' && t.windows.length > 0 && t.windows.every((w) => !hasReset(w, now) && levelOf(w, now) === 'ok')
+  return t.isDefault && t.state === 'ok' && t.windows.length > 0 && t.windows.every((w) => !hasReset(w, now) && levelOf(w, now, t.readAt) === 'ok')
 }
 
 /** The one limit that needs attention: the highest level, then the earliest end, then the fullest. */
@@ -131,9 +143,9 @@ export function summarize(tools: ToolLimits[], now: number): Summary {
   if (live.length === 0) return { kind: 'unknown' }
   const alerts = live
     .map(({ tool, window }) => {
-      const pace = paceOf(window, now)
+      const pace = paceOf(window, now, tool.readAt)
       const endsAt = pace && !pace.lasts ? pace.endsAt : null
-      return { tool, window, level: levelOf(window, now), endsAt, order: window.utilization >= 100 ? now : (endsAt ?? Infinity) }
+      return { tool, window, level: levelOf(window, now, tool.readAt), endsAt, order: window.utilization >= 100 ? 0 : (endsAt ?? Infinity) }
     })
     .sort(
       (a, b) =>

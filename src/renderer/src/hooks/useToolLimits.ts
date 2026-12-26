@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEnabledProviders } from '../lib/cli-providers'
-import { claudeLimits } from '../lib/limits-pure'
+import { claudeLimits, toRenew } from '../lib/limits-pure'
 import type { LimitState, PlanUsageReport, ProviderId, ToolLimits } from '../types'
 
 const blank = (provider: ProviderId, state: LimitState): ToolLimits => ({
@@ -14,6 +14,9 @@ const blank = (provider: ProviderId, state: LimitState): ToolLimits => ({
 })
 
 type Read = Partial<Record<ProviderId, ToolLimits[]>>
+
+/** Main answers from its cache for 5 minutes, so most of these start nothing. */
+const RENEW_MS = 60_000
 
 /**
  * The limits of every CLI that is switched on, each read on its own so a slow one holds
@@ -78,6 +81,17 @@ export function useToolLimits(): { tools: Read; claudeReport: PlanUsageReport | 
     for (const p of ['claude', 'codex', 'gemini'] as const) if (enabled[p] && read[p]) out[p] = read[p]
     return out
   }, [enabled, read])
+
+  // Codex and Antigravity push nothing, so the open view asks again: for newer numbers, and
+  // to follow a change of default account.
+  const shown = useRef(tools)
+  shown.current = tools
+  useEffect(() => {
+    const timer = setInterval(() => {
+      for (const p of toRenew(shown.current)) void load(p, false)
+    }, RENEW_MS)
+    return () => clearInterval(timer)
+  }, [load])
 
   return { tools, claudeReport, refresh }
 }

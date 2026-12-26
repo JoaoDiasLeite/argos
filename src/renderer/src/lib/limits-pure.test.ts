@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountPlanUsage, LimitWindow, PlanUsageReport, ToolLimits } from '../types'
-import { claudeLimits, elapsedPct, hasReset, levelOf, paceOf, summarize } from './limits-pure'
+import { claudeLimits, elapsedPct, hasReset, levelOf, paceOf, summarize, toRenew } from './limits-pure'
 
 const NOW = new Date(2026, 11, 26, 16, 20).getTime()
 const MIN = 60_000
@@ -28,34 +28,34 @@ describe('pace', () => {
   it('sees a session that runs out before its reset', () => {
     const w: LimitWindow = { id: 's', minutes: 300, utilization: 62, resetsAt: at(26, 19, 40) }
     expect(Math.round(elapsedPct(w, NOW)!)).toBe(33)
-    const pace = paceOf(w, NOW)
+    const pace = paceOf(w, NOW, NOW)
     expect(pace?.lasts).toBe(false)
     const end = new Date(pace && !pace.lasts ? pace.endsAt : 0)
     expect([end.getHours(), end.getMinutes()]).toEqual([17, 21])
-    expect(levelOf(w, NOW)).toBe('warn')
+    expect(levelOf(w, NOW, NOW)).toBe('warn')
   })
 
   it('sees windows that last, short and long', () => {
     const session: LimitWindow = { id: 's', minutes: 300, utilization: 18, resetsAt: at(26, 18, 5) }
     const week: LimitWindow = { id: 'w', minutes: 10080, utilization: 41, resetsAt: at(29, 9) }
-    expect(paceOf(session, NOW)).toEqual({ lasts: true })
-    expect(paceOf(week, NOW)).toEqual({ lasts: true })
-    expect(levelOf(session, NOW)).toBe('ok')
+    expect(paceOf(session, NOW, NOW)).toEqual({ lasts: true })
+    expect(paceOf(week, NOW, NOW)).toEqual({ lasts: true })
+    expect(levelOf(session, NOW, NOW)).toBe('ok')
   })
 
   it('works for a 30-day window', () => {
     const w = win(50, 10 * 1440, 43200)
-    expect(paceOf(w, NOW)).toEqual({ lasts: false, endsAt: NOW + 10 * 1440 * MIN })
-    expect(levelOf(w, NOW)).toBe('warn')
+    expect(paceOf(w, NOW, NOW)).toEqual({ lasts: false, endsAt: NOW + 10 * 1440 * MIN })
+    expect(levelOf(w, NOW, NOW)).toBe('warn')
   })
 
   it('says nothing when there is too little to go on', () => {
-    expect(paceOf(win(0, 100), NOW)).toBeNull()
-    expect(paceOf(win(100, 100), NOW)).toBeNull()
-    expect(paceOf(win(40, 14), NOW)).toBeNull()
-    expect(paceOf(win(40, 9, 60), NOW)).toBeNull()
-    expect(paceOf({ id: 'x', utilization: 40, resetsAt: at(26, 19) }, NOW)).toBeNull()
-    expect(paceOf({ id: 'x', utilization: 40, minutes: 300 }, NOW)).toBeNull()
+    expect(paceOf(win(0, 100), NOW, NOW)).toBeNull()
+    expect(paceOf(win(100, 100), NOW, NOW)).toBeNull()
+    expect(paceOf(win(40, 14), NOW, NOW)).toBeNull()
+    expect(paceOf(win(40, 9, 60), NOW, NOW)).toBeNull()
+    expect(paceOf({ id: 'x', utilization: 40, resetsAt: at(26, 19) }, NOW, NOW)).toBeNull()
+    expect(paceOf({ id: 'x', utilization: 40, minutes: 300 }, NOW, NOW)).toBeNull()
     expect(elapsedPct({ id: 'x', utilization: 40, minutes: 300 }, NOW)).toBeNull()
     expect(elapsedPct({ id: 'x', utilization: 40, resetsAt: at(26, 19) }, NOW)).toBeNull()
   })
@@ -63,11 +63,11 @@ describe('pace', () => {
 
 describe('levelOf', () => {
   it('follows the percentage when the window lasts', () => {
-    expect([69, 70, 89, 90].map((u) => levelOf(win(u, 299), NOW))).toEqual(['ok', 'warn', 'warn', 'err'])
+    expect([69, 70, 89, 90].map((u) => levelOf(win(u, 299), NOW, NOW))).toEqual(['ok', 'warn', 'warn', 'err'])
   })
   it('warns of an early end only from 25 %', () => {
-    expect(levelOf(win(24, 30), NOW)).toBe('ok')
-    expect(levelOf(win(25, 30), NOW)).toBe('warn')
+    expect(levelOf(win(24, 30), NOW, NOW)).toBe('ok')
+    expect(levelOf(win(25, 30), NOW, NOW)).toBe('warn')
   })
 })
 
@@ -76,11 +76,48 @@ describe('a window whose reset has passed', () => {
   it('raises nothing and gives no room', () => {
     expect(hasReset(w, NOW)).toBe(true)
     expect(elapsedPct(w, NOW)).toBeNull()
-    expect(paceOf(w, NOW)).toBeNull()
-    expect(levelOf(w, NOW)).toBe('ok')
+    expect(paceOf(w, NOW, NOW)).toBeNull()
+    expect(levelOf(w, NOW, NOW)).toBe('ok')
     expect(summarize([tool('codex', [w])], NOW).kind).not.toBe('alert')
     const s = summarize([tool('claude', [win(95, 200)]), tool('codex', [w])], NOW)
     expect(s.kind === 'alert' && s.room).toEqual([])
+  })
+})
+
+describe('a reading that ages on screen', () => {
+  // 62 % read at 16:20, resets 19:40: at that rate it runs out about 17:21.
+  const w: LimitWindow = { id: 's', minutes: 300, utilization: 62, resetsAt: at(26, 19, 40) }
+  const later = (min: number) => NOW + min * MIN
+
+  it('keeps its estimate and its warning, however long ago it was read', () => {
+    const first = paceOf(w, NOW, NOW)
+    for (const min of [30, 60, 90, 190]) {
+      expect(paceOf(w, later(min), NOW)).toEqual(first)
+      expect(levelOf(w, later(min), NOW)).toBe('warn')
+      const s = summarize([tool('codex', [w])], later(min))
+      expect(s).toMatchObject({ kind: 'alert', window: { id: 's' } })
+    }
+  })
+
+  it('still moves the mark and still ends at the reset', () => {
+    expect(elapsedPct(w, later(60))!).toBeGreaterThan(elapsedPct(w, NOW)!)
+    expect(paceOf(w, later(201), NOW)).toBeNull()
+    expect(levelOf(w, later(201), NOW)).toBe('ok')
+  })
+
+  it('puts a limit known to be used up before one that may be', () => {
+    const near: LimitWindow = { ...w, id: 'near', utilization: 95 }
+    const full: LimitWindow = { ...w, id: 'full', utilization: 100 }
+    expect(summarize([tool('codex', [near]), tool('claude', [full])], later(120))).toMatchObject({ window: { id: 'full' } })
+  })
+})
+
+describe('toRenew', () => {
+  it('asks again only where a new reading can come without the user', () => {
+    expect(toRenew({ claude: [tool('claude', [])], codex: [tool('codex', [])], gemini: [tool('gemini', [], { state: 'failed' })] })).toEqual(['codex', 'gemini'])
+    expect(toRenew({ codex: [tool('codex', [], { state: 'signed-out' })], gemini: [tool('gemini', [], { state: 'not-installed' })] })).toEqual([])
+    expect(toRenew({ codex: [tool('codex', [], { state: 'signed-out' }), tool('codex', [])] })).toEqual(['codex'])
+    expect(toRenew({})).toEqual([])
   })
 })
 

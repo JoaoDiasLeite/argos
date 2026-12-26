@@ -45,13 +45,14 @@ function inlineName(t: TFunction, w: LimitWindow): string {
   return extra ? `${base} (${extra})` : base
 }
 
-function paceText(t: TFunction, locale: string | undefined, w: LimitWindow, now: number): string {
+function paceText(t: TFunction, locale: string | undefined, w: LimitWindow, now: number, readAt: number | null): string {
   if (hasReset(w, now)) return t('usage.limits.passed')
   if (w.utilization >= 100) return t('usage.limits.usedUp')
   if (w.utilization <= 0) return t('usage.limits.unused')
-  const pace = paceOf(w, now)
+  const pace = paceOf(w, now, readAt)
   if (!pace) return ''
   if (pace.lasts) return t('usage.limits.lasts')
+  if (pace.endsAt <= now) return t('usage.limits.mayBeOver')
   const { time, day } = clockOf(locale, pace.endsAt, now)
   return day ? t('usage.limits.endsDay', { day, time }) : t('usage.limits.ends', { time })
 }
@@ -63,12 +64,12 @@ function resetText(t: TFunction, locale: string | undefined, w: LimitWindow, now
   return day ? t('usage.reset.atDay', { day, time }) : t('usage.reset.at', { time })
 }
 
-function WindowRow({ w, name, now }: { w: LimitWindow; name: string; now: number }) {
+function WindowRow({ w, name, now, readAt }: { w: LimitWindow; name: string; now: number; readAt: number | null }) {
   const t = useT()
   const { locale } = useLanguage()
-  const level = levelOf(w, now)
+  const level = levelOf(w, now, readAt)
   const mark = elapsedPct(w, now)
-  const pace = paceText(t, locale, w, now)
+  const pace = paceText(t, locale, w, now, readAt)
   return (
     <div className={`ul-win ${level}${hasReset(w, now) ? ' old' : ''}`}>
       <div className="ul-win-head">
@@ -111,7 +112,7 @@ function Windows({ tool, now }: { tool: ToolLimits; now: number }) {
               <p className="ul-note">{t('usage.limits.group.unused')}</p>
             ) : (
               rows.map((w) => (
-                <WindowRow key={w.id} w={w} now={now} name={[TOOL_NAME[tool.provider], group, windowName(t, w)].filter(Boolean).join(' · ')} />
+                <WindowRow key={w.id} w={w} now={now} readAt={tool.readAt} name={[TOOL_NAME[tool.provider], group, windowName(t, w)].filter(Boolean).join(' · ')} />
               ))
             )}
           </div>
@@ -185,7 +186,7 @@ function ToolCard({ provider, accounts, now, onRefresh }: { provider: ProviderId
   const name = TOOL_NAME[provider]
   // The account picked here, while it exists; the default one otherwise.
   const tool = accounts && (accounts.find((a) => a.accountId === picked) ?? accounts.find((a) => a.isDefault) ?? accounts[0])
-  const levels = tool ? tool.windows.map((w) => levelOf(w, now)) : []
+  const levels = tool ? tool.windows.map((w) => levelOf(w, now, tool.readAt)) : []
   const level: Level = levels.includes('err') ? 'err' : levels.includes('warn') ? 'warn' : 'ok'
   const note = tool ? stateText(t, tool) : null
   const plan = tool?.plan ? tool.plan.charAt(0).toUpperCase() + tool.plan.slice(1) : ''
@@ -241,9 +242,11 @@ function SummaryLine({ summary, tools, now }: { summary: Summary; tools: ToolLim
     w.utilization >= 100
       ? t('usage.limits.alert.usedUp', params)
       : end
-        ? end.day
-          ? t('usage.limits.alert.runsOutDay', { ...params, day: end.day, time: end.time })
-          : t('usage.limits.alert.runsOut', { ...params, time: end.time })
+        ? endsAt !== null && endsAt <= now
+          ? t('usage.limits.alert.mayBeOver', params)
+          : end.day
+            ? t('usage.limits.alert.runsOutDay', { ...params, day: end.day, time: end.time })
+            : t('usage.limits.alert.runsOut', { ...params, time: end.time })
         : t('usage.limits.alert.high', { ...params, pct: pctText(w.utilization) })
   const reset = w.resetsAt ? clockOf(locale, Date.parse(w.resetsAt), now) : null
   const room = new Intl.ListFormat(dateLocale(locale), { type: 'conjunction' }).format(summary.room.map((p) => TOOL_NAME[p]))
