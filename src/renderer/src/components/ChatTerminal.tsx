@@ -13,6 +13,7 @@ import { TerminalAccelContext } from './terminal-accel'
 import { registerOsc52Copy, terminalKindOf } from '../lib/osc52'
 import { registerCwdReports } from '../lib/terminal-cwd'
 import { imagePasteRoute } from '../lib/terminal-image-paste'
+import { agyClickKeys, type ScreenRow } from '../lib/agy-click-pure'
 import { registerTerminalLinks } from '../lib/terminal-links'
 import { terminalPathsText } from '../lib/terminal-file-paths'
 import { isTerminalReport } from '../lib/terminal-reports'
@@ -386,7 +387,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       }
     }
 
-    const localPtyEatsBrackets = LOCAL_PTY_EATS_BRACKETS_PLATFORM && !wslDistro && !remoteHostId
+    const runsAgy = provider === 'gemini' && autoLaunchCli
+    const localPtyEatsBrackets = LOCAL_PTY_EATS_BRACKETS_PLATFORM && !wslDistro && !remoteHostId && !runsAgy
 
     /**
      * Deliver pasted text to the pty.
@@ -401,6 +403,10 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
      * Measured, not guessed: a 57-character paste produced a 69-byte write, the twelve
      * extra bytes being exactly the two markers, and the text appeared twice on Windows
      * and once in WSL.
+     *
+     * Antigravity is the exception on Windows: it reads the markers through ConPTY and
+     * the text lands once. It also needs them: without them each line break is an Enter,
+     * so the first line was submitted on its own and the rest left in the prompt.
      */
     const pasteText = (text: string) => {
       if (localPtyEatsBrackets) window.electronAPI.terminalWrite(idRef.current, text)
@@ -622,6 +628,47 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
 
     host.addEventListener('contextmenu', onContextMenu)
 
+    // A plain click in Antigravity's prompt puts its cursor there (lib/agy-click-pure.ts).
+    // A drag or a double click is a selection, a modifier belongs to the links, and a CLI
+    // that asked for the mouse gets the click from xterm itself.
+    let pressedAt: { x: number; y: number } | null = null
+    const onPress = (e: MouseEvent) => {
+      pressedAt = { x: e.clientX, y: e.clientY }
+    }
+    const onAgyClick = (e: MouseEvent) => {
+      const from = pressedAt
+      pressedAt = null
+      if (!from || Math.abs(e.clientX - from.x) > 3 || Math.abs(e.clientY - from.y) > 3) return
+      if (e.button !== 0 || e.detail !== 1 || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return
+      // Bracketed paste is on for as long as the CLI is reading its prompt.
+      if (term.hasSelection() || term.modes.mouseTrackingMode !== 'none' || !term.modes.bracketedPasteMode) return
+      const buf = term.buffer.active
+      const box = host.querySelector('.xterm-screen')?.getBoundingClientRect()
+      // Scrolled back, the prompt is not where the cursor's row says it is.
+      if (!box?.width || !box.height || buf.viewportY !== buf.baseY) return
+      const click = {
+        x: Math.floor(((e.clientX - box.left) / box.width) * term.cols),
+        y: Math.floor(((e.clientY - box.top) / box.height) * term.rows)
+      }
+      const rows: ScreenRow[] = []
+      for (let y = 0; y < term.rows; y++) {
+        const line = buf.getLine(buf.baseY + y)
+        const row: ScreenRow = []
+        for (let x = 0; x < term.cols; x++) {
+          const cell = line?.getCell(x)
+          row.push(cell?.getWidth() === 0 ? '' : cell?.getChars() || ' ')
+        }
+        rows.push(row)
+      }
+      const cursor = { x: buf.cursorX, y: buf.cursorY }
+      const keys = agyClickKeys(rows, cursor, click, term.modes.applicationCursorKeysMode)
+      if (keys) window.electronAPI.terminalWrite(idRef.current, keys)
+    }
+    if (runsAgy) {
+      host.addEventListener('mousedown', onPress, true)
+      host.addEventListener('click', onAgyClick)
+    }
+
     // A file dragged in from Explorer is typed as its path, as Windows Terminal does.
     // Only a drag carrying files is claimed: a chat dragged from the sidebar onto this
     // pane is the pane grid's to answer, and has to reach it.
@@ -696,6 +743,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       if (resizeDebounceTimer) clearTimeout(resizeDebounceTimer)
       window.removeEventListener('panedragend', onPaneDragEnd)
       host.removeEventListener('contextmenu', onContextMenu)
+      host.removeEventListener('mousedown', onPress, true)
+      host.removeEventListener('click', onAgyClick)
       host.removeEventListener('dragover', onDragOver)
       host.removeEventListener('drop', onDrop)
       host.removeEventListener('mousedown', swallowRightButton, true)
