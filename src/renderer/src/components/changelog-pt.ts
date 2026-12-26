@@ -5,6 +5,20 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.19.1': {
+    Usage: {
+      title: 'Utilização',
+      items: [
+        'A Utilização diz quando um limite não pôde ser lido, põe todos os avisos em palavras e indica que conta tem folga. Atualizar mostra o custo novo sem esperar pela ferramenta mais lenta.',
+      ],
+    },
+    Settings: {
+      title: 'Definições',
+      items: [
+        'Uma conta do Codex sem sessão iniciada deixa de aparecer como ligada.',
+      ],
+    },
+  },
   '3.19.0': {
     Terminal: {
       title: 'Terminal',
