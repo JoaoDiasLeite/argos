@@ -20,6 +20,19 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.20.0',
+    date: '2026-12-26',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Usage',
+        items: [
+          'The history in Usage has a tab for each tool. Antigravity shows its estimated cost by day, model and project, from the conversations on this computer and at Google\'s list prices; a model with no known price says so. Codex shows its tokens by day, without a cost, because it gives only the total.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.19.1',
     date: '2026-12-26',
     tag: 'latest',
