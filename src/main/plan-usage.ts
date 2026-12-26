@@ -55,6 +55,8 @@ export interface AccountPlanUsage {
   error?: string
   /** True when `windows` is carried over from an older successful fetch. */
   stale?: boolean
+  /** When carried-over `windows` were read; `fetchedAt` is then the fetch that failed. */
+  windowsAt?: number
   subscriptionType?: string
   rateLimitTier?: string
   fetchedAt: number
@@ -306,6 +308,7 @@ function failure(
     fetchedAt: Date.now(),
     windows: carryOver ? st.lastGood!.windows : [],
     stale: carryOver || undefined,
+    windowsAt: carryOver ? st.lastGood!.fetchedAt : undefined,
     subscriptionType: partial.subscriptionType ?? st.lastGood?.subscriptionType,
     rateLimitTier: partial.rateLimitTier ?? st.lastGood?.rateLimitTier
   }

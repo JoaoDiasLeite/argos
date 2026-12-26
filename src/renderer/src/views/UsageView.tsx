@@ -1,11 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, PlanUsageReport, PlanWindow, AssistantUsageResult } from '../types'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, AssistantUsageResult } from '../types'
 import { useAssistant } from '../hooks/useLabs'
+import { useToolLimits } from '../hooks/useToolLimits'
 import { shortModel } from '../lib/model-id'
+import { dateLocale, relTime } from '../lib/usage-format'
+import LimitCards from './LimitCards'
 import './views.css'
 import './UsageView.css'
 import { useLanguage, useT } from '../i18n'
-import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
+import { plural, type MessageKey } from '../../../shared/i18n'
 import { formatCompact, formatUsd, formatUsdWhole } from '../lib/number-format-pure'
 import { estimateLabelWidth, visibleTicks } from '../lib/chart-ticks-pure'
 
@@ -23,31 +26,6 @@ const RANGES: { key: RangeKey; label: MessageKey; days: number | null; caption: 
   { key: 'all', label: 'usage.range.all.label', days: null, caption: 'usage.range.all.caption' }
 ]
 
-/** Day and time formatting stays British English unless the user picked another language. */
-const dateLocale = (locale: string | undefined): string => locale ?? 'en-GB'
-
-/** "resets 19:40" today, "resets Mon 09:00" on another day. */
-function resetLabel(t: TFunction, locale: string | undefined, iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return ''
-  const loc = dateLocale(locale)
-  const hm = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' })
-  const sameDay = d.toDateString() === new Date().toDateString()
-  return sameDay
-    ? t('usage.reset.at', { time: hm })
-    : t('usage.reset.atDay', { day: d.toLocaleDateString(loc, { weekday: 'short' }), time: hm })
-}
-
-function relTime(t: TFunction, locale: string | undefined, ts: number): string {
-  const m = Math.floor((Date.now() - ts) / 60000)
-  if (m < 1) return t('usage.rel.justNow')
-  if (m < 60) return t('usage.rel.minutes', { n: m })
-  const h = Math.floor(m / 60)
-  if (h < 24) return t('usage.rel.hours', { n: h })
-  return new Date(ts).toLocaleString(locale)
-}
-
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 const ymd = (dt: Date): string => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`
 const dayDate = (d: string): Date => new Date(`${d}T00:00:00`)
@@ -61,121 +39,16 @@ const longDay = (loc: string, d: string): string => `${shortDay(loc, d)} ${dayDa
 /** "29 Sep" */
 const dayMonth = (loc: string, d: string): string => dayDate(d).toLocaleDateString(loc, { day: 'numeric', month: 'short' })
 
-// ── Plan windows ────────────────────────────────────────────────────────────
-
-/** The row label: "Session · 5 hours", "Week · all models", "Week · Opus". */
-function windowLabel(t: TFunction, w: PlanWindow): string {
-  return w.key === 'five_hour' ? t('usage.window.sessionLabel') : w.label
-}
-/** The name in the tinted block's title: "Session window at 76 %". */
-function windowTitle(t: TFunction, w: PlanWindow): string {
-  return w.key === 'five_hour' ? t('usage.window.sessionTitle') : w.label
-}
-/** Window length, for the pace estimate. */
-function windowMs(key: string): number | null {
-  if (key === 'five_hour') return 5 * 3600_000
-  if (key.startsWith('seven_day')) return 7 * 86400_000
-  return null
-}
+// ── Budgets ─────────────────────────────────────────────────────────────────
 
 type Level = 'ok' | 'warn' | 'err'
-const levelOf = (pct: number): Level => (pct >= 90 ? 'err' : pct >= 70 ? 'warn' : 'ok')
-
-/** "Max 5x" from `max` + `default_claude_max_5x`. */
-function planName(a: AccountPlanUsage): string {
-  if (!a.subscriptionType) return ''
-  const base = a.subscriptionType.charAt(0).toUpperCase() + a.subscriptionType.slice(1)
-  const mult = a.rateLimitTier?.match(/(\d+x)\b/)?.[1]
-  return mult ? `${base} ${mult}` : base
-}
-
-const worstOf = (a: AccountPlanUsage): number =>
-  a.windows.reduce((m, w) => Math.max(m, w.utilization), -1)
-
-/**
- * At the rate the window has filled so far, how long until it is full. Uses only the
- * utilization and the reset time, both of which the endpoint returns, so no extra data:
- * elapsed = length − time to reset, rate = used ÷ elapsed. Null when the window is too
- * young to say anything (under 10 minutes) or its length is unknown.
- */
-function paceLine(t: TFunction, w: PlanWindow): string | null {
-  const len = windowMs(w.key)
-  if (!len || !w.resetsAt) return null
-  const toReset = new Date(w.resetsAt).getTime() - Date.now()
-  if (!isFinite(toReset) || toReset <= 0) return null
-  const elapsed = len - toReset
-  if (elapsed < 10 * 60_000 || w.utilization <= 0) return null
-  const toFull = ((100 - w.utilization) / w.utilization) * elapsed
-  if (toFull >= toReset) return t('usage.pace.untilReset')
-  const mins = Math.max(1, Math.round(toFull / 60_000))
-  const span =
-    mins < 60
-      ? t('usage.pace.minutes', { m: mins })
-      : mins % 60
-        ? t('usage.pace.hoursMinutes', { h: Math.floor(mins / 60), m: pad2(mins % 60) })
-        : t('usage.pace.hours', { h: Math.floor(mins / 60) })
-  return t('usage.pace.left', { span })
-}
-
-function statusHint(t: TFunction, a: AccountPlanUsage): { text: string; err?: boolean } | null {
-  switch (a.status) {
-    case 'ok':
-      return a.windows.length === 0 ? { text: t('usage.status.noWindows') } : null
-    case 'unauthorized':
-      return { text: t('usage.status.unauthorized') }
-    case 'no-credentials':
-      return { text: t('usage.status.noCredentials') }
-    case 'rate-limited':
-      return { text: a.stale ? t('usage.status.rateLimitedStale') : t('usage.status.rateLimited') }
-    case 'error': {
-      const error = a.error ?? t('usage.status.unknownError')
-      return {
-        text: a.stale ? t('usage.status.errorStale', { error }) : t('usage.status.error', { error }),
-        err: true
-      }
-    }
-  }
-  return null
-}
+const budgetLevel = (pct: number): Level => (pct >= 90 ? 'err' : pct >= 70 ? 'warn' : 'ok')
 
 function Bar({ pct, level }: { pct: number; level: Level }) {
   return (
     <div className="us-bar">
       <span className={level} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
     </div>
-  )
-}
-
-function LimitRow({ w }: { w: PlanWindow }) {
-  const t = useT()
-  const { locale } = useLanguage()
-  const reset = resetLabel(t, locale, w.resetsAt)
-  return (
-    <div className="us-limit">
-      <div className="us-limit-head">
-        <span className="us-limit-label">{windowLabel(t, w)}</span>
-        <span className="us-muted">
-          {w.utilization.toFixed(0)} %{reset ? ` · ${reset}` : ''}
-        </span>
-      </div>
-      <Bar pct={w.utilization} level={levelOf(w.utilization)} />
-    </div>
-  )
-}
-
-/** One account's limit rows and status hint, minus the window already in the tinted block. */
-function AccountLimits({ acc, skip }: { acc: AccountPlanUsage; skip?: PlanWindow }) {
-  const t = useT()
-  const hint = statusHint(t, acc)
-  return (
-    <>
-      {acc.windows
-        .filter((w) => w !== skip)
-        .map((w) => (
-          <LimitRow key={w.key} w={w} />
-        ))}
-      {hint && <p className={`help${hint.err ? ' us-err' : ''}`}>{hint.text}</p>}
-    </>
   )
 }
 
@@ -389,26 +262,28 @@ export default function UsageView() {
   const [limits, setLimits] = useState<UsageLimits>({ hourUsd: 10, sessionUsd: 25, weekUsd: 150 })
   const [editingLimits, setEditingLimits] = useState(false)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
-  const [planReport, setPlanReport] = useState<PlanUsageReport | null>(null)
-  // 'all' or an accountKey: scopes the column AND the history on the page.
+  const { tools, claudeReport: planReport, refresh: refreshLimits } = useToolLimits()
+  // 'all' or an accountKey: scopes the cost history. The cards have their own switch.
   const [accountFilter, setAccountFilter] = useState<string>('all')
 
   const apply = (rep: UsageReport, srcs: SourceInfo[], lim: UsageLimits) => {
     setReport(rep)
-    setSources(srcs)
+    // The cost is Claude's: Codex keeps no token counts here, so its sources add nothing.
+    const own = srcs.filter((s) => s.provider !== 'codex')
+    setSources(own)
     setLimits(lim)
-    setActiveSources((prev) => (prev.size ? prev : new Set(srcs.map((s) => s.id))))
+    setActiveSources((prev) => (prev.size ? prev : new Set(own.map((s) => s.id))))
   }
 
   // Recompute in the background (no full-screen spinner) and update in place.
   const refresh = async () => {
     setRefreshing(true)
-    window.electronAPI.ccPlanUsage(true).then(setPlanReport).catch(() => {})
     try {
       const [rep, srcs, cfg] = await Promise.all([
         window.electronAPI.ccUsage(true),
         window.electronAPI.ccSources(),
-        window.electronAPI.getConfig()
+        window.electronAPI.getConfig(),
+        refreshLimits()
       ])
       apply(rep, srcs, cfg.limits)
     } finally {
@@ -419,7 +294,6 @@ export default function UsageView() {
   useEffect(() => {
     let cancelled = false
     const init = async () => {
-      window.electronAPI.ccPlanUsage(false).then((r) => { if (!cancelled) setPlanReport(r) }).catch(() => {})
       // Paint the cached report (main decides when it is too old to reuse); the refresh
       // button is the only thing that forces a new sweep of the transcripts.
       const [rep, srcs, cfg] = await Promise.all([
@@ -436,9 +310,6 @@ export default function UsageView() {
       cancelled = true
     }
   }, [])
-
-  // Live-update from the main-process watcher (every ~10 min and after IPC fetches).
-  useEffect(() => window.electronAPI.onPlanUsage(setPlanReport), [])
 
   // Argos's own tally per day (labs, and its switch), for the range on screen: the model's
   // calls are not in the CLIs' logs the report reads, so they are shown apart.
@@ -480,7 +351,7 @@ export default function UsageView() {
     await window.electronAPI.setLimits(next)
   }
 
-  // Accounts in the column: every login the poller knows, except ones with no login.
+  // Accounts the history can be scoped to: every login the poller knows, except ones with no login.
   const accounts = useMemo(
     () =>
       (planReport?.accounts ?? [])
@@ -582,31 +453,43 @@ export default function UsageView() {
     )
   }, [view, selBucket, srcMeta])
 
-  // Per-account cost over the last 7 days, for the "Other accounts" rows.
-  const weekCostFor = (acc: AccountPlanUsage): number | null => {
-    if (!report) return null
-    const ids = sourcesFor(acc)
-    if (ids.size === 0) return null
-    const cutoff = ymd(new Date(Date.now() - 6 * 86400_000))
-    return report.entries.reduce((s, e) => (ids.has(e.source) && e.day >= cutoff ? s + e.costUsd : s), 0)
-  }
+  // The limits do not wait for the history, and show when there is none.
+  const page = (body: ReactNode) => (
+    <div className="view">
+      <div className="us-main">
+        <div className="us-head">
+          <div className="us-head-text">
+            <h1>{t('usage.title')}</h1>
+            {report && (
+              <p className="us-sub">
+                {refreshing ? t('usage.refreshing') : t('usage.updated', { when: relTime(t, locale, report.generatedAt) })}
+              </p>
+            )}
+          </div>
+          <button className="btn-ghost us-icon-btn" onClick={refresh} disabled={refreshing} aria-label={t('usage.refresh')} title={t('usage.refresh')}>
+            <RefreshIcon spinning={refreshing} />
+          </button>
+        </div>
+        <div className="us-body">
+          <LimitCards tools={tools} onRefresh={() => void refreshLimits()} />
+          {body}
+        </div>
+      </div>
+    </div>
+  )
 
   if (loading)
-    return (
-      <div className="view">
-        <div className="us-state">
-          <div className="view-spinner" />
-          <p className="help">{t('usage.loading')}</p>
-        </div>
+    return page(
+      <div className="us-state">
+        <div className="view-spinner" />
+        <p className="help">{t('usage.loading')}</p>
       </div>
     )
   if (!report || !view || !chart || !tables)
-    return (
-      <div className="view">
-        <div className="us-state">
-          <span className="us-muted"><ChartIcon /></span>
-          <p className="help">{t('usage.empty')}</p>
-        </div>
+    return page(
+      <div className="us-state">
+        <span className="us-muted"><ChartIcon /></span>
+        <p className="help">{t('usage.empty')}</p>
       </div>
     )
 
@@ -614,66 +497,62 @@ export default function UsageView() {
   const tot = view.total
   const cacheShare = tot.inTok + tot.cacheTok > 0 ? Math.round((tot.cacheTok / (tot.inTok + tot.cacheTok)) * 100) : 0
 
-  // ── Column: which accounts, and the one limit closest to its ceiling ──
-  const inScope = selectedAcc ? [selectedAcc] : accounts
-  const closest = inScope
-    .flatMap((acc) => acc.windows.map((w) => ({ acc, w })))
-    .reduce<{ acc: AccountPlanUsage; w: PlanWindow } | null>(
-      (best, c) => (!best || c.w.utilization > best.w.utilization ? c : best),
-      null
-    )
-  // Below 70 % nothing needs the operator, so nothing is tinted.
-  const tinted = closest && closest.w.utilization >= 70 ? closest : null
-  // With All, whatever needs attention sorts to the top: the tinted account, then by worst window.
-  const blocks = [...inScope].sort((a, b) =>
-    tinted?.acc === a ? -1 : tinted?.acc === b ? 1 : worstOf(b) - worstOf(a)
-  )
-  const others = selectedAcc ? accounts.filter((a) => a !== selectedAcc) : []
   const win = report.windows
 
-  return (
-    <div className="view">
-      <div className="us-page">
-        {/* ── Left: history ── */}
-        <div className="us-main">
-          <div className="us-head">
-            <div className="us-head-text">
-              <h1>{t('usage.title')}</h1>
-              <p className="us-sub">
-                {t('usage.subtitle', {
-                  status: refreshing ? t('usage.refreshing') : t('usage.updated', { when: relTime(t, locale, report.generatedAt) })
-                })}
-              </p>
-            </div>
-            <button className="btn-ghost us-icon-btn" onClick={refresh} disabled={refreshing} aria-label={t('usage.refresh')} title={t('usage.refresh')}>
-              <RefreshIcon spinning={refreshing} />
-            </button>
+  return page(
+    <>
+      <section className="us-cost">
+        <div className="us-cost-head">
+          <div className="us-cost-title">
+            <h2>{t('usage.cost.title')}</h2>
+            <p className="us-sub">{t('usage.cost.sub')}</p>
           </div>
-
-          <div className="us-body">
-            <div className="us-range-row">
-              <div className="seg-control">
-                {RANGES.map((r) => (
-                  <button key={r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
-                    {t(r.label)}
+          <div className="seg-control">
+            {RANGES.map((r) => (
+              <button key={r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
+                {t(r.label)}
+              </button>
+            ))}
+          </div>
+        </div>
+        {(accounts.length > 1 || shownSources.length > 1) && (
+          <div className="us-range-row">
+            {accounts.length > 1 && (
+              <div className="seg-control us-accounts" role="group" aria-label={t('usage.limits.accounts', { tool: 'Claude' })}>
+                <button className={accountFilter === 'all' ? 'on' : ''} aria-pressed={accountFilter === 'all'} onClick={() => setAccountFilter('all')}>
+                  {t('usage.plan.all')}
+                </button>
+                {accounts.map((a) => (
+                  <button
+                    key={a.accountKey}
+                    className={accountFilter === a.accountKey ? 'on' : ''}
+                    aria-pressed={accountFilter === a.accountKey}
+                    onClick={() => setAccountFilter(a.accountKey)}
+                    title={a.email}
+                  >
+                    {a.accountName}
                   </button>
                 ))}
               </div>
-              <span className="us-grow" />
-              {shownSources.length > 1 &&
-                shownSources.map((s) => (
-                  <button
-                    key={s.id}
-                    className={`chip us-src${activeSources.has(s.id) ? ' on' : ''}`}
-                    onClick={() => toggleSource(s.id)}
-                    aria-pressed={activeSources.has(s.id)}
-                    title={s.account?.email}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-            </div>
+            )}
+            <span className="us-grow" />
+            {shownSources.length > 1 &&
+              shownSources.map((s) => (
+                <button
+                  key={s.id}
+                  className={`chip us-src${activeSources.has(s.id) ? ' on' : ''}`}
+                  onClick={() => toggleSource(s.id)}
+                  aria-pressed={activeSources.has(s.id)}
+                  title={s.account?.email}
+                >
+                  {s.label}
+                </button>
+              ))}
+          </div>
+        )}
 
+        <div className="us-cost-row">
+          <div className="us-cost-main">
             <div className="us-stats">
               <div className="us-stat">
                 <span className="us-num">{formatUsd(tot.cost, locale)}</span>
@@ -710,131 +589,11 @@ export default function UsageView() {
                   ? t('usage.chart.clickWeek')
                   : t('usage.chart.clickDay')}
             </p>
-
-            {tables.byModel.length === 0 ? (
-              <p className="help us-tables-empty">{t('usage.tables.empty')}</p>
-            ) : (
-              <div className="us-tables">
-                <table className="us-table">
-                  <thead>
-                    <tr><th>{t('usage.tables.model')}</th><th className="r">{t('usage.tables.in')}</th><th className="r">{t('usage.tables.out')}</th><th className="r">{t('usage.tables.cost')}</th></tr>
-                  </thead>
-                  <tbody>
-                    {tables.byModel.map((m) => (
-                      <tr key={m.model}>
-                        <td className="us-mono" title={m.model}>{shortModel(m.model)}</td>
-                        <td className="r">{formatCompact(m.inputTokens, locale)}</td>
-                        <td className="r">{formatCompact(m.outputTokens, locale)}</td>
-                        <td className="r">{formatUsd(m.costUsd, locale)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <table className="us-table">
-                  <thead>
-                    <tr><th>{t('usage.tables.project')}</th><th className="r">{t('usage.tables.tokens')}</th><th className="r">{t('usage.tables.cost')}</th></tr>
-                  </thead>
-                  <tbody>
-                    {tables.byProject.map((p) => (
-                      <tr key={p.project}>
-                        <td>
-                          <span className="us-project">
-                            <span className="us-project-name">{p.project}</span>
-                            {p.distros.map((d) => (
-                              <span key={d} className="chip">{d}</span>
-                            ))}
-                          </span>
-                        </td>
-                        <td className="r">{formatCompact(p.tokens, locale)}</td>
-                        <td className="r">{formatUsd(p.costUsd, locale)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Right: what can stop you ── */}
-        <aside className="us-side">
-          <div className="us-sec us-side-head">
-            <span className="us-t3">{t('usage.plan.title')}</span>
-            <span className="us-grow" />
-            {accounts.length > 1 && (
-              <div className="seg-control">
-                <button className={accountFilter === 'all' ? 'on' : ''} onClick={() => setAccountFilter('all')}>
-                  {t('usage.plan.all')}
-                </button>
-                {accounts.map((a) => (
-                  <button
-                    key={a.accountKey}
-                    className={accountFilter === a.accountKey ? 'on' : ''}
-                    onClick={() => setAccountFilter(a.accountKey)}
-                    title={a.email}
-                  >
-                    {a.accountName}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
-          {tinted && (() => {
-            const level = levelOf(tinted.w.utilization)
-            const reset = resetLabel(t, locale, tinted.w.resetsAt)
-            const pace = paceLine(t, tinted.w)
-            const who = [tinted.acc.accountName, planName(tinted.acc)].filter(Boolean).join(' · ')
-            return (
-              <div className={`block ${level} us-tint`}>
-                <div className="us-tint-head">
-                  <span className={`us-tint-title ${level}`}>
-                    {t('usage.plan.windowAt', { title: windowTitle(t, tinted.w), pct: tinted.w.utilization.toFixed(0) })}
-                  </span>
-                  {reset && <span className="us-muted">{reset}</span>}
-                </div>
-                <Bar pct={tinted.w.utilization} level={level} />
-                <p className="help">
-                  {pace && !selectedAcc && accounts.length > 1 ? t('usage.plan.accountPace', { account: tinted.acc.accountName, pace }) : pace ?? who}
-                </p>
-              </div>
-            )
-          })()}
-
-          <div className="us-sec">
-            {accounts.length === 0 ? (
-              <p className="help">{t('usage.plan.noLogin')}</p>
-            ) : selectedAcc || accounts.length === 1 ? (
-              (() => {
-                const a = selectedAcc ?? accounts[0]
-                const live = a.status === 'ok' && a.windows.length > 0
-                return (
-                  <>
-                    <AccountLimits acc={a} skip={tinted?.acc === a ? tinted.w : undefined} />
-                    {live && (
-                      <p className="help">
-                        {[t('usage.plan.live'), planName(a), a.email].filter(Boolean).join(' · ')}
-                      </p>
-                    )}
-                  </>
-                )
-              })()
-            ) : (
-              blocks.map((a) => (
-                <div key={a.accountKey} className="us-acct">
-                  <div className="us-acct-head">
-                    <span className="eyebrow">{a.accountName}</span>
-                    {planName(a) && <span className="chip">{planName(a)}</span>}
-                  </div>
-                  <AccountLimits acc={a} skip={tinted?.acc === a ? tinted.w : undefined} />
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="us-sec">
+          <div className="us-budgets">
             <div className="us-sec-head">
-              <span className="eyebrow">{t('usage.budgets.title')}</span>
+              <h3>{t('usage.budgets.title')}</h3>
               {/* The windows are fresher than the history above: they carry their own time. */}
               <span className="us-muted">{t('usage.updated', { when: relTime(t, locale, report.windowsAt) })}</span>
               <span className="us-grow" />
@@ -876,57 +635,78 @@ export default function UsageView() {
                       <span className="us-muted">{cap > 0 ? t('usage.budgets.of', { cap }) : t('usage.budgets.none')}</span>
                     </span>
                   </div>
-                  {cap > 0 && <Bar pct={pct} level={levelOf(pct)} />}
+                  {cap > 0 && <Bar pct={pct} level={budgetLevel(pct)} />}
                 </div>
               )
             })}
           </div>
+        </div>
 
-          {argosOn === true && (
-            <div className="us-sec">
-              <div className="us-sec-head">
-                <span className="eyebrow">{t('usage.argos.title')}</span>
-              </div>
-              {argosDays.length === 0 ? (
-                <p className="help">{t('usage.argos.empty')}</p>
-              ) : (
-                argosDays.map((d) => (
-                  <div key={d.day} className="us-limit">
-                    <div className="us-limit-head">
-                      <span className="us-limit-label">{d.day}</span>
-                      <span className="us-budget-figs">
-                        <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: formatUsd(d.costUsd, locale, 3) })}</span>
+        {tables.byModel.length === 0 ? (
+          <p className="help us-tables-empty">{t('usage.tables.empty')}</p>
+        ) : (
+          <div className="us-tables">
+            <table className="us-table">
+              <thead>
+                <tr><th>{t('usage.tables.model')}</th><th className="r">{t('usage.tables.in')}</th><th className="r">{t('usage.tables.out')}</th><th className="r">{t('usage.tables.cost')}</th></tr>
+              </thead>
+              <tbody>
+                {tables.byModel.map((m) => (
+                  <tr key={m.model}>
+                    <td className="us-mono" title={m.model}>{shortModel(m.model)}</td>
+                    <td className="r">{formatCompact(m.inputTokens, locale)}</td>
+                    <td className="r">{formatCompact(m.outputTokens, locale)}</td>
+                    <td className="r">{formatUsd(m.costUsd, locale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="us-table">
+              <thead>
+                <tr><th>{t('usage.tables.project')}</th><th className="r">{t('usage.tables.tokens')}</th><th className="r">{t('usage.tables.cost')}</th></tr>
+              </thead>
+              <tbody>
+                {tables.byProject.map((p) => (
+                  <tr key={p.project}>
+                    <td>
+                      <span className="us-project">
+                        <span className="us-project-name">{p.project}</span>
+                        {p.distros.map((d) => (
+                          <span key={d} className="chip">{d}</span>
+                        ))}
                       </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+                    </td>
+                    <td className="r">{formatCompact(p.tokens, locale)}</td>
+                    <td className="r">{formatUsd(p.costUsd, locale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-          {others.length > 0 && (
-            <div className="us-sec">
-              <div className="divider-caption">{t('usage.others.title', { n: others.length })}</div>
-              {others.map((a) => {
-                const worst = worstOf(a)
-                const session = a.windows.find((w) => w.key === 'five_hour')
-                const week = weekCostFor(a)
-                const right = [
-                  session ? t('usage.others.session', { pct: session.utilization.toFixed(0) }) : null,
-                  week !== null ? t('usage.others.week', { cost: formatUsd(week, locale) }) : null
-                ].filter(Boolean).join(' · ')
-                return (
-                  <button key={a.accountKey} className="us-other" onClick={() => setAccountFilter(a.accountKey)} title={a.email}>
-                    <span className={`us-dot${worst >= 0 ? ` ${levelOf(worst)}` : ''}`} />
-                    <span className="us-other-name">{[a.accountName, planName(a)].filter(Boolean).join(' · ')}</span>
-                    {right && <span className="us-muted us-other-right">{right}</span>}
-                  </button>
-                )
-              })}
-            </div>
+      {argosOn === true && (
+        <section className="us-argos">
+          <div className="us-sec-head">
+            <h2>{t('usage.argos.title')}</h2>
+          </div>
+          {argosDays.length === 0 ? (
+            <p className="help">{t('usage.argos.empty')}</p>
+          ) : (
+            argosDays.map((d) => (
+              <div key={d.day} className="us-limit">
+                <div className="us-limit-head">
+                  <span className="us-limit-label">{d.day}</span>
+                  <span className="us-budget-figs">
+                    <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: formatUsd(d.costUsd, locale, 3) })}</span>
+                  </span>
+                </div>
+              </div>
+            ))
           )}
-        </aside>
-      </div>
-    </div>
+        </section>
+      )}
+    </>
   )
 }

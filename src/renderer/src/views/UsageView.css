@@ -1,10 +1,8 @@
 /* ── UsageView.css ───────────────────────────────────────────────────────────
-   Usage (wireframe 7B): history on the left (range, sources, four numbers, the cost
-   chart, by-model and by-project tables that follow the selected bar); on the right a
-   460 px column with the plan limits, the one closest to its ceiling as the only tinted
-   block, budgets, and the other accounts folded. Classes are prefixed `us-`. ──────── */
+   Usage, one column: the limits of each CLI as cards (`ul-`, LimitCards.tsx), then
+   Claude's estimated cost (range, sources, four numbers, the chart, the tables that follow
+   the selected bar) with the budgets beside the chart. Classes are prefixed `us-`. ──── */
 
-.us-page { flex: 1; min-height: 0; display: flex; }
 .us-grow { flex: 1; }
 .us-muted { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .us-mono { font-family: var(--font-mono); font-size: 12px; }
@@ -12,7 +10,6 @@
 
 /* Loading and empty: centred, one helper line. */
 .us-state {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -21,8 +18,7 @@
   padding: 48px 24px;
 }
 
-/* ── Left: history ── */
-.us-main { flex: 1; min-width: 0; overflow-y: auto; padding-bottom: 28px; }
+.us-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding-bottom: 28px; }
 
 .us-head {
   display: flex;
@@ -42,7 +38,7 @@
 .us-sub { margin-top: 4px; font-size: 12px; color: var(--text-2); }
 .us-icon-btn { width: 36px; padding: 0; flex-shrink: 0; }
 
-.us-body { padding: 14px 24px 0; display: flex; flex-direction: column; }
+.us-body { padding: 14px 24px 0; display: flex; flex-direction: column; gap: 22px; }
 
 .us-range-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .us-range-row .seg-control { margin-right: 4px; }
@@ -115,35 +111,6 @@
 .us-project { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .us-project-name { overflow-wrap: anywhere; }
 
-/* ── Right: the plan column ── */
-.us-side {
-  flex: 0 0 460px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-1);
-  border-left: 1px solid var(--border);
-  overflow-y: auto;
-}
-.us-sec {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.us-side-head { flex-direction: row; align-items: center; gap: 8px; }
-.us-t3 { font-size: 13px; font-weight: 650; color: var(--text-0); }
-.us-sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.us-tint + .us-sec { padding-top: 12px; }
-
-/* The one tinted element on the screen. */
-.block.us-tint { margin: 12px 12px 0; gap: 6px; }
-.us-tint-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.us-tint-title { font-size: 12.5px; font-weight: 650; }
-.us-tint-title.warn { color: var(--warn); }
-.us-tint-title.err { color: var(--error); }
-
 /* A limit or budget: label and figures on one line, a 4 px bar under it. */
 .us-limit { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 .us-limit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -155,36 +122,81 @@
 .us-bar span.warn { background: var(--warn); }
 .us-bar span.err { background: var(--error); }
 
-/* With All: one sub-block per account. */
-.us-acct { display: flex; flex-direction: column; gap: 2px; }
-.us-acct + .us-acct { margin-top: 12px; }
-.us-acct-head { display: flex; align-items: center; gap: 8px; }
-
 .us-budget-edit { display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 0 8px; }
 .us-budget-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-1); }
 .us-budget-field .text-input { width: 90px; }
 
-/* Other accounts, folded to one line each. */
-.us-sec .divider-caption { margin-bottom: 4px; }
-.us-other {
+
+/* ── Cost and the assistant: sections under the limits ── */
+.us-cost, .us-argos { padding-top: 18px; border-top: 1px solid var(--border); }
+.us-cost h2, .us-argos h2 { font-size: 15px; font-weight: 650; color: var(--text-0); }
+.us-cost-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 10px; }
+.us-cost-title { flex: 1 1 280px; min-width: 0; }
+.us-cost-title .us-sub { margin-top: 2px; }
+.us-cost-row { display: flex; flex-wrap: wrap; gap: 18px 36px; }
+.us-cost-main { flex: 999 1 420px; min-width: 0; }
+.us-budgets { flex: 1 1 320px; min-width: 0; padding-top: 12px; }
+.us-budgets h3 { font-size: 13px; font-weight: 650; color: var(--text-0); }
+.us-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.us-accounts { flex-wrap: wrap; }
+
+/* ── Limits ── */
+.ul { display: flex; flex-direction: column; gap: 14px; }
+.ul-quiet { font-size: 13px; color: var(--text-1); }
+
+/* The one tinted element on the screen. */
+.block.ul-alert { flex-direction: row; align-items: center; gap: 14px; padding: 14px 16px; }
+.ul-alert svg, .ul-alert-title { color: var(--warn); }
+.ul-alert.err svg, .ul-alert.err .ul-alert-title { color: var(--error); }
+.ul-alert-title { font-size: 17px; font-weight: 650; line-height: 1.3; }
+.ul-alert-detail { margin-top: 2px; font-size: 13px; color: var(--text-1); }
+
+.ul-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+.ul-card {
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  width: calc(100% + 16px);
-  margin: 0 -8px;
-  padding: 5px 8px;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  background: var(--bg-1);
+  border: 1px solid var(--border);
   border-radius: var(--radius-surface);
-  font-size: 12px;
-  color: var(--text-0);
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
 }
-.us-other:hover,
-.us-other:focus-visible { background: var(--bg-2); outline: none; }
-.us-other-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.us-other-right { margin-left: auto; }
-.us-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--text-2); }
-.us-dot.ok { background: var(--success); }
-.us-dot.warn { background: var(--warn); }
-.us-dot.err { background: var(--error); }
+.ul-card.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.ul-card.err { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
+.ul-card-head { display: flex; align-items: center; gap: 8px; }
+.ul-card-head svg { color: var(--text-0); }
+.ul-card-head h2 { font-size: 15px; font-weight: 650; color: var(--text-0); }
+.ul-accounts { flex-wrap: wrap; }
+
+.ul-group { display: flex; flex-direction: column; gap: 14px; }
+.ul-group h3 { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.ul-note { font-size: 13px; line-height: 1.5; color: var(--text-1); }
+.ul-group h3 + .ul-note { margin-top: -8px; }
+
+.ul-win { display: flex; flex-direction: column; gap: 7px; }
+.ul-win-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ul-win-name { font-size: 13px; color: var(--text-1); }
+.ul-pct { font-size: 20px; font-weight: 650; line-height: 1.2; color: var(--text-0); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ul-win-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; min-height: 18px; font-size: 12px; color: var(--text-2); }
+.ul-bar { position: relative; height: 10px; border-radius: var(--radius-surface); background: var(--bg-3); }
+.ul-fill { display: block; height: 100%; border-radius: var(--radius-surface); background: var(--success); }
+.ul-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text-0); }
+.ul-win.warn .ul-fill { background: var(--warn); }
+.ul-win.err .ul-fill { background: var(--error); }
+.ul-win.warn .ul-pct, .ul-win.warn .ul-pace { color: var(--warn); }
+.ul-win.err .ul-pct, .ul-win.err .ul-pace { color: var(--error); }
+/* Read before its reset, which has passed: the number no longer holds. */
+.ul-win.old .ul-fill { background: var(--text-2); }
+.ul-win.old .ul-pct { color: var(--text-2); }
+
+.ul-source { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+.ul-signin { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.ul-command { max-width: 100%; padding: 6px 8px; border-radius: var(--radius-surface); background: var(--bg-2); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.ul-retry { align-self: flex-start; }
+
+.ul-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--text-2); }
+.ul-legend span { display: inline-flex; align-items: center; gap: 8px; }
+.ul-legend i { flex-shrink: 0; }
+.ul-legend-used { width: 22px; height: 8px; border-radius: 3px; background: var(--success); }
+.ul-legend-mark { width: 2px; height: 16px; background: var(--text-0); }
