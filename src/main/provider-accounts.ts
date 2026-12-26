@@ -149,6 +149,10 @@ export function getProviderAccounts(provider: AgentProvider): ProviderAccount[] 
   return group(provider).accounts
 }
 
+export function getDefaultProviderAccountId(provider: AgentProvider): string {
+  return group(provider).defaultAccountId
+}
+
 /** Config dir to inject (CODEX_HOME for codex; fake HOME for gemini), or null for the
  *  machine default. */
 export function providerAccountConfigDir(provider: AgentProvider, accountId?: string): string | null {

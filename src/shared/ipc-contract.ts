@@ -922,6 +922,35 @@ export interface CodexAccountUsage {
   planType?: string
 }
 
+/** One limit window of a tool's account, whichever tool reported it. */
+export interface LimitWindow {
+  id: string
+  /** The provider's own group name (Antigravity's "Gemini Models"). */
+  group?: string
+  /** The provider's own label, for a window its length alone does not name (Claude's Opus week). */
+  label?: string
+  minutes?: number
+  /** 0 to 100: how much of the window is used. */
+  utilization: number
+  resetsAt?: string
+}
+
+/** How the last reading went. 'unclear': agy cannot tell signed out from offline. */
+export type LimitState = 'ok' | 'not-installed' | 'signed-out' | 'unclear' | 'rate-limited' | 'failed'
+
+/** The limits of one account of one tool (the Usage view's cards). */
+export interface ToolLimits {
+  provider: ProviderId
+  accountId: string
+  accountName: string
+  isDefault: boolean
+  plan?: string
+  state: LimitState
+  /** When `windows` were read; null when they never were. */
+  readAt: number | null
+  windows: LimitWindow[]
+}
+
 export interface PlanUsageReport {
   accounts: AccountPlanUsage[]
   /** accountKey of the entry ambient UI should feature. */
