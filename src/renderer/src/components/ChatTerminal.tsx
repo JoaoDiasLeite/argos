@@ -4,8 +4,10 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { ProviderId, type HostSecretFlags, type RemoteShellSecretHintEvent } from '../types'
+import { plural } from '../../../shared/i18n'
 import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
+import { useAwayNews } from '../hooks/useAwayNews'
 import { useScreenReaderMode } from '../hooks/useScreenReader'
 import { TERMINAL_THEME } from './terminal-theme'
 import TerminalContextMenu, { terminalMenuItems } from './TerminalContextMenu'
@@ -246,6 +248,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   useEffect(() => {
     if (termRef.current) termRef.current.options.screenReaderMode = screenReader
   }, [screenReader])
+  // Only a chat's own window: the main one already marks unread chats in its list.
+  const { news, seen, jump } = useAwayNews(terminalId, termRef, !!onPopIn, t('chat.news.line'))
   const fitRef = useRef<FitAddon | null>(null)
   const idRef = useRef(terminalId)
   // Keep the latest resume id available to the auto-launch timer below.
@@ -340,6 +344,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
       scrollback: 5000,
+      // registerDecoration (the "New" line, useAwayNews) is still behind this flag.
+      allowProposedApi: true,
       theme: TERMINAL_THEME
     })
     const fit = new FitAddon()
@@ -1306,6 +1312,27 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       )}
       <div className="chat-terminal-host-wrap">
         <div ref={hostRef} className="chat-terminal-host" />
+        {(news.answers > 0 || news.waiting) && !starting && !exited && (
+          <button
+            type="button"
+            className={`chat-terminal-news${news.waiting ? ' waiting' : ''}`}
+            onClick={() => {
+              jump?.()
+              seen()
+              termRef.current?.focus()
+            }}
+            title={jump ? t('chat.news.jump') : t('chat.news.dismiss')}
+          >
+            {jump && (
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            )}
+            <span role="status">
+              {news.waiting ? t('chat.news.waiting') : plural(t, 'chat.news.answers', news.answers)}
+            </span>
+          </button>
+        )}
         {secretPanel === 'confirm' && (
           <div className="chat-terminal-secret-pop" role="alertdialog" aria-label={t('remote.terminal.sendSecret')}>
             <p>{t('remote.terminal.secretNoPrompt')}</p>
