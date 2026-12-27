@@ -1,0 +1,53 @@
+# Checks the public model price lists every Monday. When something changed it pushes the
+# new prices/models.json to a branch and opens an issue with what changed and a link that
+# creates the pull request. A person creates it, so the required checks run and nothing
+# reaches main, or the apps that read the list from there, without a review.
+# It runs only this repository's own script, with no npm install.
+name: Prices
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: prices
+
+env:
+  BRANCH: chore/model-prices
+  TITLE: 'chore(prices): update the model price list'
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node scripts/update-prices.mjs "$RUNNER_TEMP/summary.md"
+      - name: Ask for a review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          issue=$(gh issue list --state open --author 'app/github-actions' --json number,title -q '[.[] | select(.title == "Model prices to review")][0].number // empty')
+          if git diff --quiet -- prices/models.json; then
+            if [ -n "$issue" ]; then gh issue close "$issue"; fi
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -s -m "$TITLE" -- prices/models.json
+          # Already waiting for a review with these same prices: say nothing more.
+          if git fetch -q origin "$BRANCH" && git show FETCH_HEAD:prices/models.json | grep -v '"updated"' | cmp -s - <(grep -v '"updated"' prices/models.json); then exit 0; fi
+          git push --force origin "$BRANCH"
+          title=$(jq -rn --arg t "$TITLE" '$t|@uri')
+          printf '\n[Create the pull request](%s/%s/compare/main...%s?quick_pull=1&title=%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$BRANCH" "$title" >> "$RUNNER_TEMP/summary.md"
+          if [ -n "$issue" ]; then gh issue edit "$issue" --body-file "$RUNNER_TEMP/summary.md"
+          else gh issue create --title 'Model prices to review' --body-file "$RUNNER_TEMP/summary.md" --assignee "$GITHUB_REPOSITORY_OWNER"; fi

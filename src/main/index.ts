@@ -10,6 +10,7 @@ import {
 } from './auth'
 import { loadConfig, getConfig, reresolveUiPrefs, noteCliUpdateFailures } from './config'
 import { buildModelsCatalog } from './models-catalog'
+import { startPriceList } from './price-list'
 import { runCliUpdates } from './cli-updates'
 import { cliFailureNotice, failureSignature } from './cli-updates-pure'
 import {
@@ -406,6 +407,7 @@ app.whenReady().then(async () => {
   // live discovery) and publishes it to config.ts, so pricing for a model we
   // only learn about at runtime is in place before the first turn is costed. The page's
   // own first read joins this pass rather than starting a second one.
+  startPriceList()
   buildModelsCatalog().catch(() => {})
   // A click that started the app (rather than focusing a running one) arrives here,
   // on this launch's own argv. sendToMainWindow tolerates a renderer that is still

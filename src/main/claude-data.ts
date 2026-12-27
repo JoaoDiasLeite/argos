@@ -3,6 +3,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { app } from 'electron'
 import { costFromUsage, splitCacheWrite } from './providers/cost'
+import { priceListDate } from './list-prices-pure'
 import { iterJsonl, iterJsonlEntries, sniffCwd } from './jsonl'
 import {
   boilerplateKeys,
@@ -1610,6 +1611,8 @@ const USAGE_CACHE_TTL = 12 * HOUR
 //     2× input, not the flat 1.25× every write was charged at.
 // v4: each model at its own price, for its cache too, and none for a model with no known one.
 const USAGE_CACHE_VERSION = 4
+/** What is stored holds costs, so a new price list makes it stale too. */
+const pricedVersion = (v: number): string => `${v}:${priceListDate()}`
 
 // One transcript sweep at a time: a request that arrives mid-sweep (the view re-opened,
 // a second click on refresh) joins it, forced or not, rather than re-reading everything.
@@ -1623,8 +1626,8 @@ const usageSweep = new InFlight<UsageReport>()
 export async function getUsage(force = false): Promise<UsageReport> {
   let report: UsageReport | null = null
   if (!force) {
-    const cached = storeGet<{ report: UsageReport; at: number; v?: number } | null>('usageCache', null)
-    if (cached && isUsageCacheFresh(cached, Date.now(), USAGE_CACHE_TTL, USAGE_CACHE_VERSION)) report = cached.report
+    const cached = storeGet<{ report: UsageReport; at: number; v?: string } | null>('usageCache', null)
+    if (cached && isUsageCacheFresh(cached, Date.now(), USAGE_CACHE_TTL, pricedVersion(USAGE_CACHE_VERSION))) report = cached.report
   }
   if (!report) report = await usageSweep.run(computeUsage)
   const { windows, at } = await usageWindows(force)
@@ -1633,6 +1636,8 @@ export async function getUsage(force = false): Promise<UsageReport> {
 
 async function computeUsage(): Promise<UsageReport> {
   const now = Date.now()
+  // Read before the sweep: a list that arrives during it makes this report an old one.
+  const v = pricedVersion(USAGE_CACHE_VERSION)
   const agg = new Map<string, UsageEntry>()
   const seen = new Set<string>()
   for (const src of await getSources()) {
@@ -1645,7 +1650,7 @@ async function computeUsage(): Promise<UsageReport> {
   // The stored windows are never shown (getUsage sums fresh ones); the field stays so the
   // stored shape, and its version, do not change.
   const report: UsageReport = { entries: [...agg.values()], windows: emptyWindows(), generatedAt: now, windowsAt: now }
-  storeSet('usageCache', { report, at: now, v: USAGE_CACHE_VERSION })
+  storeSet('usageCache', { report, at: now, v })
   return report
 }
 
@@ -1661,7 +1666,8 @@ const WINDOWS_STATE_VERSION = 2
 const READ_CHUNK = 1024 * 1024
 
 let windowFiles = new Map<string, FileWindowState>()
-let windowStateLoaded = false
+/** The version `windowFiles` was worked out under; '' before the stored one is read. */
+let windowVersion = ''
 let windowsCheckedAt = 0
 const windowsCheck = new InFlight<void>()
 
@@ -1670,12 +1676,14 @@ function windowStatePath(): string {
 }
 
 function loadWindowState(): void {
-  if (windowStateLoaded) return
-  windowStateLoaded = true
+  const version = pricedVersion(WINDOWS_STATE_VERSION)
+  if (windowVersion === version) return
+  windowVersion = version
   try {
-    windowFiles = parseWindowStates(readJsonFile(windowStatePath()), WINDOWS_STATE_VERSION)
+    windowFiles = parseWindowStates(readJsonFile(windowStatePath()), version)
   } catch {
     // Missing or unreadable: every recent transcript is simply read once.
+    windowFiles = new Map()
   }
 }
 
@@ -1684,7 +1692,7 @@ function saveWindowState(): void {
   const tmp = `${p}.${process.pid}.tmp`
   try {
     // Compact, unlike writeJsonFileAtomic: a week of events is the bulk of this file.
-    fs.writeFileSync(tmp, JSON.stringify({ v: WINDOWS_STATE_VERSION, files: Object.fromEntries(windowFiles) }), 'utf-8')
+    fs.writeFileSync(tmp, JSON.stringify({ v: windowVersion, files: Object.fromEntries(windowFiles) }), 'utf-8')
     fs.renameSync(tmp, p)
   } catch {
     try {
