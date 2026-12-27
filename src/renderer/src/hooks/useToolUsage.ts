@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ProviderId, ToolUsageReport } from '../types'
+import type { ToolUsageReport } from '../types'
+
+/** The tools with a history of their own. Claude's comes from the usage report. */
+export type OtherTool = 'codex' | 'gemini'
 
 /**
- * The history of the tool on screen. Claude's comes from the usage report, so nothing is
- * read for it; the others are read when first shown, and what was read stays while it renews.
+ * The histories of the tools on screen, each read when first shown; what was read stays
+ * while it renews.
  */
-export function useToolUsage(tool: ProviderId): {
-  report: ToolUsageReport | null
-  /** The last read threw, and there is no report to show. */
-  failed: boolean
+export function useToolUsage(tools: OtherTool[]): {
+  reports: Partial<Record<OtherTool, ToolUsageReport>>
+  /** The last read of this one threw, and there is no report to show. */
+  failed: (tool: OtherTool) => boolean
   refresh: () => Promise<void>
 } {
-  const [reports, setReports] = useState<Partial<Record<ProviderId, ToolUsageReport>>>({})
-  const [failed, setFailed] = useState<ProviderId | null>(null)
+  const [reports, setReports] = useState<Partial<Record<OtherTool, ToolUsageReport>>>({})
+  const [threw, setThrew] = useState<Partial<Record<OtherTool, boolean>>>({})
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -21,22 +24,25 @@ export function useToolUsage(tool: ProviderId): {
     }
   }, [])
 
+  // The array is new at every render; what it holds is what matters.
+  const key = tools.join()
   const load = useCallback(
     async (force: boolean): Promise<void> => {
-      if (tool === 'claude') return
-      try {
-        const report = await window.electronAPI.toolUsage(tool, force)
-        if (!alive.current) return
-        setReports((prev) => ({ ...prev, [tool]: report }))
-        setFailed((prev) => (prev === tool ? null : prev))
-      } catch {
-        if (alive.current) setFailed(tool)
+      const read = async (tool: OtherTool): Promise<void> => {
+        try {
+          const report = await window.electronAPI.toolUsage(tool, force)
+          if (!alive.current) return
+          setReports((prev) => ({ ...prev, [tool]: report }))
+          setThrew((prev) => ({ ...prev, [tool]: false }))
+        } catch {
+          if (alive.current) setThrew((prev) => ({ ...prev, [tool]: true }))
+        }
       }
+      await Promise.all((key ? key.split(',') : []).map((tool) => read(tool as OtherTool)))
     },
-    [tool]
+    [key]
   )
   useEffect(() => void load(false), [load])
 
-  const report = reports[tool] ?? null
-  return { report, failed: failed === tool && !report, refresh: useCallback(() => load(true), [load]) }
+  return { reports, failed: (tool) => threw[tool] === true && !reports[tool], refresh: useCallback(() => load(true), [load]) }
 }

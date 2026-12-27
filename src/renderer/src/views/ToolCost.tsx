@@ -8,7 +8,8 @@ import { sumToolUsage } from '../lib/tool-usage-pure'
 import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
 import { dateLocale } from '../lib/usage-format'
 import { daysOf, rangeOf, type RangeKey } from '../lib/usage-range'
-import type { ToolUsageEntry, ToolUsageReport } from '../types'
+import { allTools, byTool, type AllTools, type ToolEntry } from '../lib/all-tools-pure'
+import type { ProviderId, ToolUsageEntry, ToolUsageReport, UsageEntry } from '../types'
 import UsageChart, { dayMonth, longDay } from './UsageChart'
 
 type Report<P> = Extract<ToolUsageReport, { provider: P }>
@@ -22,8 +23,19 @@ function Stat({ value, caption }: { value: string; caption: string }) {
   )
 }
 
-/** What the conversations kept here would cost, laid out like Claude's. `note` says what is missing. */
-function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string | null; range: RangeKey }) {
+/** What the conversations kept here would cost, laid out like Claude's. `notes` say what is missing. */
+function CostHistory<E extends ToolUsageEntry>({
+  all,
+  notes,
+  range,
+  above
+}: {
+  all: E[]
+  notes: string[]
+  range: RangeKey
+  /** Goes over the tables, and follows the selected bar as they do. */
+  above?: (shown: E[]) => ReactNode
+}) {
   const t = useT()
   const { locale } = useLanguage()
   const money = useMoney()
@@ -40,7 +52,8 @@ function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string
   }, [all, days])
   const bucket = chart.buckets.find((b) => b.key === selected) ?? null
   // The tables follow the selected bar; the numbers row stays on the whole range.
-  const tables = bucket ? sumToolUsage(entries.filter((e) => e.day >= bucket.from && e.day <= bucket.to)) : total
+  const shown = bucket ? entries.filter((e) => e.day >= bucket.from && e.day <= bucket.to) : entries
+  const tables = bucket ? sumToolUsage(shown) : total
 
   const usd = (n: number | null): string => (n === null ? t('usage.cost.noPrice') : money.format(n))
   const input = total.inTok + total.cacheTok
@@ -77,7 +90,9 @@ function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string
           : t(chart.weekly ? 'usage.chart.clickWeek' : 'usage.chart.clickDay')}
       </p>
       {total.unpricedTokens > 0 && <p className="help">{t('usage.cost.unpriced', { tokens: formatCompact(total.unpricedTokens, locale) })}</p>}
-      {note && <p className="help">{note}</p>}
+      {notes.map((n) => <p key={n} className="help">{n}</p>)}
+
+      {above?.(shown)}
 
       {tables.byModel.length === 0 ? (
         <p className="help us-tables-empty">{t('usage.tables.empty')}</p>
@@ -198,7 +213,7 @@ export default function ToolCost({
     return (
       <>
         {here ? (
-          <CostHistory all={report.entries} note={lost} range={range} />
+          <CostHistory all={report.entries} notes={lost ? [lost] : []} range={range} />
         ) : (
           <p className="help">{lost ?? t('usage.cost.noneCodex')}</p>
         )}
@@ -208,5 +223,76 @@ export default function ToolCost({
   }
   if (report.state === 'failed') return say(<p className="help">{t('usage.cost.failed', name)}</p>)
   if (report.entries.length === 0 && report.unread === 0) return say(<p className="help">{t('usage.cost.none', name)}</p>)
-  return <CostHistory all={report.entries} note={report.unread > 0 ? plural(t, 'usage.cost.unread', report.unread) : null} range={range} />
+  return <CostHistory all={report.entries} notes={report.unread > 0 ? [plural(t, 'usage.cost.unread', report.unread)] : []} range={range} />
+}
+
+function ToolTable({ shown, tools, onPick }: { shown: ToolEntry[]; tools: ProviderId[]; onPick: (tool: ProviderId) => void }) {
+  const t = useT()
+  const { locale } = useLanguage()
+  const money = useMoney()
+  return (
+    <table className="us-table us-tools">
+      <thead>
+        <tr><th>{t('usage.cost.tool')}</th><th className="r">{t('usage.tables.tokens')}</th><th className="r">{t('usage.tables.cost')}</th></tr>
+      </thead>
+      <tbody>
+        {byTool(shown, tools).map((r) => (
+          <tr key={r.tool}>
+            <td><button className="us-tool-link" onClick={() => onPick(r.tool)}>{TOOL_NAME[r.tool]}</button></td>
+            <td className="r">{formatCompact(r.tokens, locale)}</td>
+            <td className="r">{r.costUsd === null ? t('usage.cost.noPrice') : money.format(r.costUsd)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** Every tool's history as one, once all were read: a total that grows by itself would mislead. */
+export function AllCost({
+  tools,
+  loading,
+  claude,
+  codex,
+  gemini,
+  range,
+  onPick
+}: {
+  tools: ProviderId[]
+  loading: boolean
+  /** Null when it could not be read; the same for the other two. */
+  claude: UsageEntry[] | null
+  codex: ToolUsageReport | null
+  gemini: ToolUsageReport | null
+  range: RangeKey
+  onPick: (tool: ProviderId) => void
+}) {
+  const t = useT()
+  const key = tools.join()
+  const all: AllTools = useMemo(() => allTools(tools, { claude, codex, gemini }), [key, claude, codex, gemini])
+  if (loading)
+    return (
+      <div className="us-state">
+        <div className="view-spinner" />
+        <p className="help">{t('usage.cost.loading')}</p>
+      </div>
+    )
+  const notes = [
+    ...all.missing.map((p) => t('usage.cost.missing', { tool: TOOL_NAME[p] })),
+    ...all.unread.map((u) => `${TOOL_NAME[u.tool]}: ${plural(t, 'usage.cost.unread', u.n)}`)
+  ]
+  if (all.read.length === 0)
+    return (
+      <div className="us-state">
+        {notes.map((n) => <p key={n} className="help">{n}</p>)}
+      </div>
+    )
+  return (
+    <CostHistory
+      all={all.entries}
+      notes={notes}
+      range={range}
+      above={(shown) => <ToolTable shown={shown} tools={all.read} onPick={onPick} />}
+    />
+  )
 }
