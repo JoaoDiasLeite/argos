@@ -18,7 +18,8 @@ export const CHANGELOG_PT: ChangelogTranslations = {
     Chats: {
       title: 'Chats',
       items: [
-        'Arrasta um chat para fora da janela principal para o abrir numa janela própria. Enquanto essa janela está em segundo plano, indica quantas respostas chegaram.',
+        'Arrasta um chat para fora da janela principal, a partir da lista ou pelo cabeçalho, para o abrir numa janela própria.',
+        'A janela própria de um chat tem uma só barra, com o estado, o menu e um botão para voltar à janela principal. Quando chega uma resposta, ou o CLI fica à tua espera, enquanto estás noutro lado, um aviso diz-to.',
         'Com vários painéis abertos, um chat largado fica na margem onde o largaste, e os outros painéis mantêm a ordem. Com três abertos, largar num dos lados passa a formar uma grelha 2×2 em vez de substituir um chat.',
       ],
     },

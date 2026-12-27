@@ -36,7 +36,8 @@ const CHANGELOG: Entry[] = [
       {
         title: 'Chats',
         items: [
-          'Drag a chat out of the main window to open it in its own window. While that window is in the background, it says how many answers arrived.',
+          'Drag a chat out of the main window, from the list or by its header, to open it in its own window.',
+          'A chat\'s own window has a single bar, with its state, its menu and a button back to the main window. When an answer arrives, or the CLI starts waiting for you, while you are elsewhere, a notice says so.',
           'With several panes open, a dropped chat lands on the edge you dropped it on, and the other panes keep their order. With three open, a drop on a side now makes a 2×2 instead of replacing a chat.',
         ],
       },
