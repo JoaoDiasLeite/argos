@@ -5,6 +5,37 @@ import type { ChatPopoutSpec } from '../types'
 import { useT } from '../i18n'
 import { chatDisplayName } from '../lib/chat-name'
 
+/** The chat's run state, seeded from main and then kept by the terminal's own events. */
+function useTerminalStatus(terminalId: string | undefined): { busy: boolean; waiting: boolean } {
+  const [status, setStatus] = useState({ busy: false, waiting: false })
+  useEffect(() => {
+    if (!terminalId) return
+    const api = window.electronAPI
+    let live = true
+    void Promise.all([api.terminalBusyList(), api.terminalWaitingList()])
+      .then(([busy, waiting]) => {
+        if (live) setStatus({ busy: busy.includes(terminalId), waiting: waiting.includes(terminalId) })
+      })
+      .catch(() => undefined)
+    const offs = [
+      api.onTerminalBusy((e) => {
+        if (e.id === terminalId) setStatus((s) => ({ ...s, busy: e.busy }))
+      }),
+      api.onTerminalNotify((e) => {
+        if (e.id === terminalId) setStatus((s) => ({ ...s, waiting: e.waiting }))
+      }),
+      api.onTerminalExit((e) => {
+        if (e.id === terminalId) setStatus({ busy: false, waiting: false })
+      })
+    ]
+    return () => {
+      live = false
+      offs.forEach((off) => off())
+    }
+  }, [terminalId])
+  return status
+}
+
 /**
  * A chat popped out of the main window (src/main/chat-popout.ts): its terminal alone,
  * attached to the pty the pane had. Main keeps the pty and its scrollback, so mounting
@@ -41,21 +72,30 @@ export default function Popout() {
     }
   }, [sessionId])
 
+  const { busy, waiting } = useTerminalStatus(spec?.terminalId)
+
   if (spec === undefined) return null
   if (spec === null) {
     return (
       <div className="popout">
+        <div className="popout-bar" />
         <p className="popout-missing">{t('app.popout.missing')}</p>
       </div>
     )
   }
   return (
-    <div className="popout">
+    <div className={`popout${window.electronAPI.platform === 'darwin' ? ' mac' : ''}`}>
       <div className="popout-term">
         <ChatTerminal
           terminalId={spec.terminalId}
           // The raw stored name: an unnamed chat carries the untranslated sentinel.
           title={chatDisplayName(spec.name, t)}
+          headLead={
+            <span
+              className={`popout-dot${waiting ? ' waiting' : busy ? ' busy' : ''}`}
+              title={waiting ? t('app.popout.waiting') : busy ? t('app.popout.busy') : undefined}
+            />
+          }
           cwd={spec.cwd}
           accountId={spec.accountId}
           provider={spec.provider}

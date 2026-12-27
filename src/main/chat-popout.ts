@@ -4,6 +4,8 @@ import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import { hardenWebContents } from './window-security'
 import { readJsonFile, writeJsonFileAtomic } from './json-file'
+import { barOverlay, droppedBounds, POPOUT_BAR_HEIGHT, sizeToRemember } from './chat-popout-pure'
+import { trafficLightPosition } from './main-window-pure'
 
 // A chat popped out of the main window into a window of its own, so it can sit on another
 // monitor. The window shows only the chat's terminal, attached to the same pty the pane had:
@@ -91,13 +93,16 @@ function restoredBounds(sessionId: string): Rectangle | undefined {
 
 /**
  * Opens the chat in its own window, or brings its existing window forward. `onClosed`
- * runs when the user closes it, so the main window can take the pane back.
+ * runs when the user closes it, so the main window can take the pane back. `atCursor`: the
+ * chat was dragged out and dropped here, so the window opens under the cursor, at the size
+ * it had last time.
  */
 export function openChatPopout(
   spec: ChatPopoutSpec,
-  backgroundColor: string,
+  theme: string | undefined,
   onClosed: (sessionId: string) => void,
-  status: PopoutStatus = { busy: false, waiting: false }
+  status: PopoutStatus = { busy: false, waiting: false },
+  atCursor = false
 ): void {
   const open = windows.get(spec.sessionId)
   if (open && !open.win.isDestroyed()) {
@@ -105,14 +110,25 @@ export function openChatPopout(
     open.win.focus()
     return
   }
-  const bounds = restoredBounds(spec.sessionId)
+  let bounds: Partial<Rectangle> & { width: number; height: number } =
+    restoredBounds(spec.sessionId) ?? { width: 960, height: 680 }
+  if (atCursor) {
+    const cursor = screen.getCursorScreenPoint()
+    bounds = droppedBounds(cursor, bounds, screen.getDisplayNearestPoint(cursor).workArea)
+  }
   const win = new BrowserWindow({
-    ...(bounds ?? { width: 960, height: 680 }),
+    ...bounds,
     minWidth: 420,
     minHeight: 300,
     title: popoutTitle(spec, status),
     autoHideMenuBar: true,
-    backgroundColor,
+    // No native title bar: the chat's header is the bar (Popout.css), with the system's own
+    // window buttons drawn over its right end, or the traffic lights inset on macOS. The
+    // frame underneath stays native, so edge resizing and snapping keep working.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: trafficLightPosition(POPOUT_BAR_HEIGHT) }
+      : { titleBarStyle: 'hidden' as const, titleBarOverlay: barOverlay(theme, 1) }),
+    backgroundColor: theme === 'light' ? '#f7f5f1' : '#141312',
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -120,13 +136,16 @@ export function openChatPopout(
       contextIsolation: true
     }
   })
+  const opened = win.getBounds()
   windows.set(spec.sessionId, { win, spec, status: { ...status } })
   hardenWebContents(win)
   win.once('ready-to-show', () => win.show())
   // The page title would otherwise replace the chat's name with the HTML one.
   win.on('page-title-updated', (e) => e.preventDefault())
   win.on('close', () => {
-    if (!win.isMinimized() && !win.isMaximized()) saveBounds(spec.sessionId, win.getBounds())
+    if (win.isMinimized() || win.isMaximized()) return
+    const now = win.getBounds()
+    saveBounds(spec.sessionId, { ...now, ...sizeToRemember(bounds, opened, now) })
   })
   win.on('closed', () => {
     // A reopened pop-out of the same chat is a new entry; only drop this window's own.
@@ -204,6 +223,14 @@ export function refreshPopoutTitle(terminalId: string, patch: Partial<PopoutStat
     if (o.spec.terminalId !== terminalId || o.win.isDestroyed()) continue
     o.status = { ...o.status, ...patch }
     o.win.setTitle(popoutTitle(o.spec, o.status))
+  }
+}
+
+/** A pop-out took on a theme or a page zoom: its window buttons follow. No-op for any other sender. */
+export function refreshPopoutBar(sender: unknown, theme: string | undefined, zoom: number): void {
+  if (process.platform === 'darwin') return
+  for (const { win } of windows.values()) {
+    if (!win.isDestroyed() && win.webContents === sender) win.setTitleBarOverlay(barOverlay(theme, zoom))
   }
 }
 

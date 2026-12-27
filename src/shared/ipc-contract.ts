@@ -2239,7 +2239,10 @@ export interface ElectronAPI {
   toastOpenMain: () => void
 
   // A chat popped out into its own window
-  popoutOpen: (spec: ChatPopoutSpec) => Promise<boolean>
+  /** `atCursor`: the chat was dragged out, so its window opens where it was dropped. */
+  popoutOpen: (spec: ChatPopoutSpec, atCursor?: boolean) => Promise<boolean>
+  /** Whether the cursor is outside the main window, asked when a chat's drag ends. */
+  popoutCursorOutside: () => Promise<boolean>
   popoutSpec: (sessionId: string) => Promise<ChatPopoutSpec | null>
   popoutFocus: (sessionId: string) => Promise<boolean>
   /** Closes a deleted chat's pop-out; false when it had none. */

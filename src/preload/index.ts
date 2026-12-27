@@ -190,7 +190,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toastOpenMain: () => ipcRenderer.send('toast:open-main'),
 
   // A chat popped out into its own window (src/main/chat-popout.ts)
-  popoutOpen: (spec: unknown) => ipcRenderer.invoke('popout:open', spec),
+  popoutOpen: (spec: unknown, atCursor?: boolean) => ipcRenderer.invoke('popout:open', spec, atCursor),
+  popoutCursorOutside: () => ipcRenderer.invoke('popout:cursor-outside'),
   popoutSpec: (sessionId: string) => ipcRenderer.invoke('popout:spec', sessionId),
   popoutFocus: (sessionId: string) => ipcRenderer.invoke('popout:focus', sessionId),
   popoutClose: (sessionId: string) => ipcRenderer.invoke('popout:close', sessionId),

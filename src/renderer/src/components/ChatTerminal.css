@@ -93,6 +93,48 @@
   isolation: isolate;
 }
 
+/* What came while a chat's own window had no focus (useAwayNews). */
+.chat-terminal-news {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-terminal-news:hover { filter: brightness(1.08); }
+.chat-terminal-news.waiting { color: #17140f; background: var(--warn); }
+
+/* The line where the user left off, drawn by xterm over that row; the row stays readable. */
+.chat-terminal-new-line {
+  box-sizing: border-box;
+  border-top: 1px solid var(--accent);
+  pointer-events: none;
+}
+.chat-terminal-new-line::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 0;
+  right: 12px;
+  padding: 0 7px;
+  border-radius: 0 0 4px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
 /* Loader overlay shown until the CLI has actually painted (see ChatTerminal.tsx's
    reveal-on-content logic). MUST be fully opaque so the CLI drawing underneath doesn't
    show through it. The color is the terminal's own fixed dark background (TERMINAL_BG in

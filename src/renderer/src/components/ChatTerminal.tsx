@@ -1,11 +1,13 @@
-import { useContext, useEffect, useRef, useState, type HTMLAttributes } from 'react'
+import { useContext, useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { ProviderId, type HostSecretFlags, type RemoteShellSecretHintEvent } from '../types'
+import { plural } from '../../../shared/i18n'
 import { useT } from '../i18n'
 import { useLabs } from '../hooks/useLabs'
+import { useAwayNews } from '../hooks/useAwayNews'
 import { useScreenReaderMode } from '../hooks/useScreenReader'
 import { TERMINAL_THEME } from './terminal-theme'
 import TerminalContextMenu, { terminalMenuItems } from './TerminalContextMenu'
@@ -68,6 +70,8 @@ interface Props {
   bare?: boolean
   /** Spread on the header: a split pane makes it the handle that drags the pane. */
   headProps?: HTMLAttributes<HTMLDivElement>
+  /** Shown before the name in the header (a pop-out's status dot). */
+  headLead?: ReactNode
   /** Given only in a split: the header's × then closes the pane (the CLI keeps running),
    *  and closing the terminal itself moves into the ⋯ menu. */
   onClosePane?: () => void
@@ -218,7 +222,7 @@ function loadFontSize(): number {
   return saved >= MIN_FONT_SIZE && saved <= MAX_FONT_SIZE ? saved : 13
 }
 
-export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, remoteHostId, provider, resumeSessionId, pinSessionId, autoLaunchCli = true, active, closable = true, onClose, onClosePane, title, place, bare, headProps, onPopOut, onPopIn, onActive, initialPrompt, onInitialPromptSent, accelerated, ops, onCwdChange }: Props) {
+export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, remoteHostId, provider, resumeSessionId, pinSessionId, autoLaunchCli = true, active, closable = true, onClose, onClosePane, title, place, bare, headProps, headLead, onPopOut, onPopIn, onActive, initialPrompt, onInitialPromptSent, accelerated, ops, onCwdChange }: Props) {
   const t = useT()
   const labs = useLabs()
   // Read from the one-shot setup effect, which cannot close over a prop.
@@ -244,6 +248,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
   useEffect(() => {
     if (termRef.current) termRef.current.options.screenReaderMode = screenReader
   }, [screenReader])
+  // Only a chat's own window: the main one already marks unread chats in its list.
+  const { news, seen, jump } = useAwayNews(terminalId, termRef, !!onPopIn, t('chat.news.line'))
   const fitRef = useRef<FitAddon | null>(null)
   const idRef = useRef(terminalId)
   // Keep the latest resume id available to the auto-launch timer below.
@@ -338,6 +344,8 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       fontFamily: 'Menlo, Consolas, "Cascadia Code", "DejaVu Sans Mono", monospace',
       fontSize: loadFontSize(),
       scrollback: 5000,
+      // registerDecoration (the "New" line, useAwayNews) is still behind this flag.
+      allowProposedApi: true,
       theme: TERMINAL_THEME
     })
     const fit = new FitAddon()
@@ -1219,17 +1227,6 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
           onClick: onPopOut
         }]
       : []),
-    ...(onPopIn
-      ? [{
-          label: t('chat.terminal.popIn'),
-          icon: (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M20 10h-6V4M14 10l9-9M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6" />
-            </svg>
-          ),
-          onClick: onPopIn
-        }]
-      : []),
     // In a split the header's × closes the pane, which leaves the CLI running; ending the
     // terminal is the more destructive act, so it moves in here rather than vanishing.
     ...(onClosePane && closable && onClose
@@ -1267,6 +1264,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
           cwd={cwd}
           cwdLabel={place}
           dragProps={headProps}
+          lead={headLead}
           actions={
             <>
               {canSendSecret && (
@@ -1295,6 +1293,18 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
                 ariaLabel={t('chat.terminal.menu')}
                 items={menuItems}
               />
+              {onPopIn && (
+                <button
+                  className="chat-head-btn"
+                  onClick={onPopIn}
+                  title={t('chat.terminal.popIn')}
+                  aria-label={t('chat.terminal.popIn')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 10h-6V4M14 10l7-7M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+                  </svg>
+                </button>
+              )}
               {closeButton}
             </>
           }
@@ -1302,6 +1312,27 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
       )}
       <div className="chat-terminal-host-wrap">
         <div ref={hostRef} className="chat-terminal-host" />
+        {(news.answers > 0 || news.waiting) && !starting && !exited && (
+          <button
+            type="button"
+            className={`chat-terminal-news${news.waiting ? ' waiting' : ''}`}
+            onClick={() => {
+              jump?.()
+              seen()
+              termRef.current?.focus()
+            }}
+            title={jump ? t('chat.news.jump') : t('chat.news.dismiss')}
+          >
+            {jump && (
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            )}
+            <span role="status">
+              {news.waiting ? t('chat.news.waiting') : plural(t, 'chat.news.answers', news.answers)}
+            </span>
+          </button>
+        )}
         {secretPanel === 'confirm' && (
           <div className="chat-terminal-secret-pop" role="alertdialog" aria-label={t('remote.terminal.sendSecret')}>
             <p>{t('remote.terminal.secretNoPrompt')}</p>

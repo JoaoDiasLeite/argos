@@ -18,6 +18,8 @@ const app: Record<keyof typeof en, string> = {
   'overlay.newTerminal': 'novo terminal',
   'overlay.dismiss': 'dispensar',
   'popout.missing': 'Este chat já não está numa janela própria.',
+  'popout.busy': 'A trabalhar',
+  'popout.waiting': 'À tua espera',
   'paneSplitter.resize': 'Redimensionar painéis',
   'loading': 'A carregar…',
   'views.mcp': 'MCP',

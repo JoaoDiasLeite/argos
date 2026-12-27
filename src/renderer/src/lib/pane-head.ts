@@ -1,15 +1,14 @@
 import type { HTMLAttributes } from 'react'
 
 /**
- * What a split-view pane adds to its chat's header. Only PaneGrid hands one out, and only
- * with more than one pane on screen: a lone pane has nothing to drag anywhere and nothing
- * to close back to, so its header is just the name.
+ * What PaneGrid adds to its chats' headers. Every header is a drag handle, a lone pane's too:
+ * it can be dragged out of the window. Only a split has a pane to close.
  */
 export interface PaneHead {
   /** The chat's display name, as the drag ghost and the close button's label read it. */
   name: string
   /** Makes the header the pane's drag handle (draggable, onDragStart/End, title). */
   dragProps: HTMLAttributes<HTMLDivElement>
-  /** Drops the pane from the layout. The chat and its CLI keep running. */
-  onClosePane: () => void
+  /** Drops the pane from the layout. The chat and its CLI keep running. Only in a split. */
+  onClosePane?: () => void
 }
