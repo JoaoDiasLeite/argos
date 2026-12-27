@@ -129,10 +129,9 @@ export default function App() {
     sizes: paneSizes,
     openInFocused: openInFocusedPane,
     // Every "new pane" the user makes comes from a drop, which brings its own position and
-    // layout (`insertPane`); `openInNewPane` is only how a popped-out chat comes back.
+    // layout (`arrangePanes`); `openInNewPane` is only how a popped-out chat comes back.
     openInNewPane,
-    insertPane: insertPaneAt,
-    movePane,
+    arrangePanes: arrangePanesHere,
     swapPanes,
     closePane,
     setFocus,
@@ -153,10 +152,10 @@ export default function App() {
     adoptSessionId
   } = useChatSessions(tRef, focused)
 
-  const { poppedOut, poppedOutRef, openInFocused, insertPane, popOutChat, markDeleted, forgetPopout } = usePopouts({
+  const { poppedOut, poppedOutRef, openInFocused, arrangePanes, popOutChat, markDeleted, forgetPopout } = usePopouts({
     sessionsRef,
     openInFocusedPane,
-    insertPaneAt,
+    arrange: arrangePanesHere,
     openInNewPane,
     closePane
   })
@@ -722,22 +721,16 @@ export default function App() {
       openInFocused(sessionId)
       return
     }
-    // Inserting at a position, with the layout the gesture chose. This used to be a
-    // close-the-tail-and-reopen-it dance, because the lib could only append at the end;
-    // `insertPane` does it in one transition, and the property that dance was protecting is
-    // now PaneGrid's: it keys panes by sessionId and places them by explicit grid lines, so a
-    // pane that moves position is reconciled into its new slot rather than unmounted and
-    // remounted (a remount would restart its xterm for nothing).
-    if (plan.type === 'move') {
-      movePane(plan.sessionId, plan.index, plan.layout)
-      return
-    }
     if (plan.type === 'swap') {
       swapPanes(plan.sessionId, plan.withSessionId)
       return
     }
-    insertPane(sessionId, plan.index, plan.layout)
-  }, [panes, setFocus, openInFocused, movePane, swapPanes, insertPane])
+    // Opened or moved beside a pane, in the arrangement the gesture chose. PaneGrid keys
+    // panes by sessionId and places them by explicit grid lines, so a pane that changes
+    // position is reconciled into its new slot rather than unmounted and remounted (a
+    // remount would restart its xterm for nothing).
+    arrangePanes(plan.sessionId, plan.order, plan.layout)
+  }, [panes, setFocus, openInFocused, swapPanes, arrangePanes])
 
   // The welcome pane also accepts the drop, and has children (title, buttons) that
   // fire dragleave on every pass over them — hence the counter, same as in Chat and PaneGrid.
