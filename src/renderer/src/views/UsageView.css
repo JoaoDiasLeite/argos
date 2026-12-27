@@ -86,6 +86,9 @@
    a project's path is not squeezed into a column a few letters wide. */
 .us-tables { display: flex; flex-wrap: wrap; gap: 18px 28px; margin-top: 10px; align-items: flex-start; }
 .us-tables-empty { margin-top: 10px; }
+.us-tools { width: 100%; max-width: 560px; margin-top: 10px; }
+.us-tool-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.us-tool-link:hover { text-decoration: underline; }
 .us-table { flex: 1 1 300px; min-width: 0; border-collapse: collapse; font-size: 12.5px; }
 /* A model id is one word: it never breaks at its hyphens. */
 .us-table td.us-mono { white-space: nowrap; }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UsageReport, UsageEntry, SourceInfo, UsageLimits, AccountPlanUsage, AssistantUsageResult, ProviderId } from '../types'
 import { useAssistant } from '../hooks/useLabs'
 import { useToolLimits } from '../hooks/useToolLimits'
-import { useToolUsage } from '../hooks/useToolUsage'
+import { useToolUsage, type OtherTool } from '../hooks/useToolUsage'
 import { TOOL_NAME, useVisibleCliProviders } from '../lib/cli-providers'
 import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
 import { RANGES, daysOf, rangeOf, type RangeKey } from '../lib/usage-range'
@@ -10,7 +10,7 @@ import { dearest, plus } from '../lib/tool-usage-pure'
 import { shortModel } from '../lib/model-id'
 import { dateLocale, relTime } from '../lib/usage-format'
 import LimitCards from './LimitCards'
-import ToolCost from './ToolCost'
+import ToolCost, { AllCost } from './ToolCost'
 import UsageChart, { dayMonth, longDay } from './UsageChart'
 import './views.css'
 import './UsageView.css'
@@ -119,16 +119,21 @@ export default function UsageView() {
   const [editingLimits, setEditingLimits] = useState(false)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
   const visible = useVisibleCliProviders()
-  const [picked, setPicked] = useState<ProviderId>('claude')
+  const [picked, setPicked] = useState<ProviderId | 'all'>('all')
+  const others = (['codex', 'gemini'] as const).filter((p) => visible.some((v) => v.id === p))
   // One switched off in Settings has no tab; the page falls back to Claude, always here.
-  const tool = visible.some((p) => p.id === picked) ? picked : 'claude'
-  const toolUsage = useToolUsage(tool)
+  // With Claude alone there is nothing to add up.
+  const tool = picked === 'all' ? (others.length > 0 ? 'all' : 'claude') : visible.some((p) => p.id === picked) ? picked : 'claude'
+  const onScreen: OtherTool[] = tool === 'all' ? others : tool === 'claude' ? [] : [tool]
+  const toolUsage = useToolUsage(onScreen)
+  const [claudeFailed, setClaudeFailed] = useState(false)
   const { tools, claudeReport: planReport, refresh: refreshLimits } = useToolLimits()
   // 'all' or an accountKey: scopes the cost history. The cards have their own switch.
   const [accountFilter, setAccountFilter] = useState<string>('all')
 
   const apply = (rep: UsageReport, srcs: SourceInfo[], lim: UsageLimits) => {
     setReport(rep)
+    setClaudeFailed(false)
     // These are Claude's transcripts; Codex and Antigravity have their own tabs and reads.
     const own = srcs.filter((s) => s.provider !== 'codex')
     setSources(own)
@@ -140,7 +145,7 @@ export default function UsageView() {
   const refresh = async () => {
     setRefreshing(true)
     // Read side by side: the slowest CLI holds back the button, not the new cost.
-    const others = Promise.all([refreshLimits(), toolUsage.refresh()])
+    const rest = Promise.all([refreshLimits(), toolUsage.refresh()])
     try {
       const [rep, srcs, cfg] = await Promise.all([
         window.electronAPI.ccUsage(true),
@@ -148,7 +153,7 @@ export default function UsageView() {
         window.electronAPI.getConfig()
       ])
       apply(rep, srcs, cfg.limits)
-      await others
+      await rest
     } finally {
       setRefreshing(false)
     }
@@ -168,7 +173,11 @@ export default function UsageView() {
       apply(rep, srcs, cfg.limits)
       setLoading(false)
     }
-    init()
+    init().catch(() => {
+      if (cancelled) return
+      setClaudeFailed(true)
+      setLoading(false)
+    })
     return () => {
       cancelled = true
     }
@@ -304,15 +313,13 @@ export default function UsageView() {
           <h2>{t('usage.cost.title')}</h2>
           <p className="us-sub">{sub}{inEuros && <> · {inEuros}</>}</p>
         </div>
-        {visible.some((p) => p.id !== 'claude') && (
+        {others.length > 0 && (
           <div className="seg-control" role="group" aria-label={t('usage.cost.tool')}>
-            {(['claude', 'codex', 'gemini'] as const)
-              .filter((p) => p === 'claude' || visible.some((v) => v.id === p))
-              .map((p) => (
-                <button key={p} className={tool === p ? 'on' : ''} aria-pressed={tool === p} onClick={() => setPicked(p)}>
-                  {TOOL_NAME[p]}
-                </button>
-              ))}
+            {(['all', 'claude', ...others] as const).map((p) => (
+              <button key={p} className={tool === p ? 'on' : ''} aria-pressed={tool === p} onClick={() => setPicked(p)}>
+                {p === 'all' ? t('usage.cost.allTools') : TOOL_NAME[p]}
+              </button>
+            ))}
           </div>
         )}
         <div className="seg-control">
@@ -349,11 +356,29 @@ export default function UsageView() {
     </section>
   )
 
+  if (tool === 'all')
+    return page(
+      <>
+        {section(
+          <AllCost
+            tools={['claude', ...others]}
+            loading={loading || others.some((p) => !toolUsage.reports[p] && !toolUsage.failed(p))}
+            claude={report?.entries ?? null}
+            codex={toolUsage.reports.codex ?? null}
+            gemini={toolUsage.reports.gemini ?? null}
+            range={range}
+            onPick={setPicked}
+          />,
+          t('usage.cost.subAll')
+        )}
+        {argos}
+      </>
+    )
   if (tool !== 'claude')
     return page(
       <>
         {section(
-          <ToolCost key={tool} tool={tool} report={toolUsage.report} failed={toolUsage.failed} range={range} />,
+          <ToolCost key={tool} tool={tool} report={toolUsage.reports[tool] ?? null} failed={toolUsage.failed(tool)} range={range} />,
           t(tool === 'codex' ? 'usage.cost.subCodex' : 'usage.cost.subGemini')
         )}
         {argos}
@@ -373,7 +398,7 @@ export default function UsageView() {
       section(
         <div className="us-state">
           <span className="us-muted"><ChartIcon /></span>
-          <p className="help">{t('usage.empty')}</p>
+          <p className="help">{claudeFailed ? t('usage.cost.failed', { tool: TOOL_NAME.claude }) : t('usage.empty')}</p>
         </div>
       )
     )
