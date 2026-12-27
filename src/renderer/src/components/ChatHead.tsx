@@ -19,6 +19,7 @@ export default function ChatHead({
   cwd,
   cwdLabel,
   dragProps,
+  lead,
   actions
 }: {
   title: string
@@ -26,10 +27,13 @@ export default function ChatHead({
   /** The chip's words in place of the cwd's last segment; the cwd stays its tooltip. */
   cwdLabel?: string
   dragProps?: HTMLAttributes<HTMLDivElement>
+  /** Before the name. */
+  lead?: ReactNode
   actions?: ReactNode
 }) {
   return (
     <div className="chat-head" {...dragProps}>
+      {lead}
       <span className="chat-head-name" title={title}>
         {shortTitle(title)}
       </span>

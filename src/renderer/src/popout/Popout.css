@@ -1,4 +1,4 @@
-/* A chat popped out into its own window: the terminal and nothing else, edge to edge. */
+/* A chat popped out into its own window: its header and its terminal, edge to edge. */
 html,
 body,
 #root {
@@ -23,4 +23,38 @@ body {
   margin: auto;
   color: var(--text-2);
   font-size: 13px;
+}
+
+/* The chat's header is the window's title bar (chat-popout.ts hides the native one): it drags
+   the window, and leaves its right end to the system's buttons, whose width the browser
+   reports. Height mirrored in chat-popout-pure.ts (POPOUT_BAR_HEIGHT). */
+.popout div.chat-head,
+.popout-bar {
+  box-sizing: border-box;
+  height: 40px;
+  flex-shrink: 0;
+  padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 8px);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+/* macOS insets its traffic lights on the left instead. */
+.popout.mac div.chat-head {
+  padding-left: 78px;
+}
+.popout div.chat-head-actions {
+  -webkit-app-region: no-drag;
+}
+
+.popout-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.popout-dot.busy {
+  background: var(--success);
+}
+.popout-dot.waiting {
+  background: var(--warn);
 }

@@ -72,10 +72,10 @@ export function usePopouts({
       openInNewPane(sessionId)
     })
   }, [openInNewPane])
-  const popOutChat = useCallback((spec: ChatPopoutSpec) => {
+  const popOutChat = useCallback((spec: ChatPopoutSpec, atCursor = false) => {
     setPoppedOut((prev) => new Set(prev).add(spec.sessionId))
     closePane(spec.sessionId)
-    void window.electronAPI.popoutOpen(spec).then((ok) => {
+    void window.electronAPI.popoutOpen(spec, atCursor).then((ok) => {
       if (ok) return
       // Main refused it: nothing went out, so the pane comes straight back.
       setPoppedOut((prev) => {

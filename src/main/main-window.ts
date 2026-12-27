@@ -6,7 +6,7 @@
  * What the close and focus handlers need from the quit guard and the approvals toast comes
  * in through registerMainWindowIpc.
  */
-import { app, BrowserWindow, ipcMain, Menu, MenuItemConstructorOptions, nativeImage, Notification } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, MenuItemConstructorOptions, nativeImage, Notification, screen } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import { isDevInstance } from './dev-instance'
@@ -20,6 +20,7 @@ import {
   chatPopoutForTerminal,
   chatPopoutInView,
   chatPopoutSpec,
+  refreshPopoutBar,
   chatPopoutWindows,
   closeChatPopout,
   focusChatPopout,
@@ -29,6 +30,7 @@ import {
   type ChatPopoutSpec
 } from './chat-popout'
 import { successBadge, errorBadge, approvalBadge } from './badges'
+import { isOutside } from './chat-popout-pure'
 import { crashReload, mainWindowCloseAction, popoutTerminalTarget, shouldStartHidden, trafficLightPosition } from './main-window-pure'
 import { isToastContents } from './toast'
 import { serverWindowHost } from './server-window'
@@ -434,15 +436,23 @@ export function registerMainWindowIpc(d: MainWindowDeps): void {
       [s.cwd, s.accountId, s.wslDistro, s.remoteHostId, s.resumeSessionId, s.pinSessionId].every(optStr)
     )
   }
-  ipcMain.handle('popout:open', (_, spec: unknown) => {
+  ipcMain.handle('popout:open', (_, spec: unknown, atCursor: unknown) => {
     if (!isPopoutSpec(spec)) return false
-    const backgroundColor = getConfig().ui.theme === 'light' ? '#f7f5f1' : '#141312'
     // Seeded with the chat's current run state, so the title is right before the next change.
-    openChatPopout(spec, backgroundColor, (sessionId) => sendToMainWindow('popout:closed', sessionId), {
+    const status = {
       busy: busyTerminals().includes(spec.terminalId),
       waiting: waitingTerminals().includes(spec.terminalId)
-    })
+    }
+    const onClosed = (sessionId: string) => sendToMainWindow('popout:closed', sessionId)
+    openChatPopout(spec, getConfig().ui.theme, onClosed, status, atCursor === true)
     return true
+  })
+  // A chat's drag ended with nobody taking it: was it let go outside the main window? Asked
+  // here because the page's own coordinates change with its zoom and the display's scale.
+  // Wayland does not tell an app where the cursor is, so there the answer is always no.
+  ipcMain.handle('popout:cursor-outside', () => {
+    if (!mainWindow || (process.platform === 'linux' && process.env['XDG_SESSION_TYPE'] === 'wayland')) return false
+    return isOutside(screen.getCursorScreenPoint(), mainWindow.getBounds())
   })
   ipcMain.handle('popout:update', (_, sessionId: unknown, patch: unknown) => {
     if (typeof sessionId !== 'string' || !patch || typeof patch !== 'object') return false
@@ -489,6 +499,7 @@ export function registerMainWindowIpc(d: MainWindowDeps): void {
     const f = Math.max(0.6, Math.min(1.4, factor || 1))
     // The window that asked: the main one, or a popped-out chat following the same setting.
     e.sender.setZoomFactor(f)
+    refreshPopoutBar(e.sender, getConfig().ui.theme, f)
     return f
   })
 }

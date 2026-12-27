@@ -228,10 +228,11 @@ function PaneGrid({
     })
   }
 
-  // Every pane has a header (ChatHead, drawn by Chat), split or not. What only a split adds
-  // to it is the drag handle and the pane close, plus the focus ring: none of those means
-  // anything until there are two panes and "which one am I looking at" becomes a question.
-  const showHeads = panes.length > 1
+  // Every pane has a header (ChatHead, drawn by Chat), split or not, and it is a drag handle:
+  // dragged out of the window, the chat opens in one of its own (see useDragOut). What only a
+  // split adds is the pane close and the focus ring: neither means anything until there are
+  // two panes and "which one am I looking at" becomes a question.
+  const isSplit = panes.length > 1
 
   // ── Dropping a chat from the sidebar ───────────────────────────────────────
   // A new pane may only be born into a layout this component can draw, so the ceiling is the
@@ -299,41 +300,39 @@ function PaneGrid({
        components away (ChatPane → Chat → ChatTerminal) and neither component in between has
        any opinion about how a terminal paints. */
     <TerminalAccelContext.Provider value={true}>
-      <div className={`pane-grid ${showHeads ? 'split' : ''}`} style={style} ref={gridRef}>
+      <div className={`pane-grid ${isSplit ? 'split' : ''}`} style={style} ref={gridRef}>
         {panes.slice(0, visible).map((pane, i) => {
           const isFocused = pane.sessionId === focused
           const found = api.sessions.find((s) => s.id === pane.sessionId)
           const name = found ? chatDisplayName(found.name, t) : t('chat.pane.defaultName')
-          const head: PaneHead | undefined = showHeads
-            ? {
-                name,
-                dragProps: {
-                  /* The header is the handle that moves the pane: drop it on another pane's
-                     edge to put it there, or on its centre to swap the two. It carries the
-                     same session type as a sidebar drag plus PANE_DRAG_TYPE, so the grid's
-                     zones and drop path serve both, and planDrop tells them apart. */
-                  draggable: true,
-                  onDragStart: (e) => {
-                    e.dataTransfer.setData(SESSION_DRAG_TYPE, pane.sessionId)
-                    e.dataTransfer.setData(PANE_DRAG_TYPE, '1')
-                    e.dataTransfer.effectAllowed = 'move'
-                    setChatDragImage(e, name, t)
-                    setMovingPane(pane.sessionId)
-                    onPaneDrag(pane.sessionId)
-                  },
-                  onDragEnd: () => {
-                    setMovingPane(null)
-                    onPaneDrag(null)
-                    resetDrag()
-                  },
-                  title: t('chat.pane.drag')
-                },
-                /* Removes the pane, nothing else: the CLI keeps running and the chat keeps
-                   existing. Ending a terminal is the ⋯ menu's "Close terminal", which is a
-                   different and deliberately more destructive thing. */
-                onClosePane: () => onClose(pane.sessionId)
-              }
-            : undefined
+          const head: PaneHead = {
+            name,
+            dragProps: {
+              /* The header is the handle that moves the pane: drop it on another pane's
+                 edge to put it there, or on its centre to swap the two. It carries the
+                 same session type as a sidebar drag plus PANE_DRAG_TYPE, so the grid's
+                 zones and drop path serve both, and planDrop tells them apart. */
+              draggable: true,
+              onDragStart: (e) => {
+                e.dataTransfer.setData(SESSION_DRAG_TYPE, pane.sessionId)
+                e.dataTransfer.setData(PANE_DRAG_TYPE, '1')
+                e.dataTransfer.effectAllowed = 'move'
+                setChatDragImage(e, name, t)
+                setMovingPane(pane.sessionId)
+                onPaneDrag(pane.sessionId)
+              },
+              onDragEnd: () => {
+                setMovingPane(null)
+                onPaneDrag(null)
+                resetDrag()
+              },
+              title: isSplit ? t('chat.pane.drag') : t('chat.pane.dragOut')
+            },
+            /* Removes the pane, nothing else: the CLI keeps running and the chat keeps
+               existing. Ending a terminal is the ⋯ menu's "Close terminal", which is a
+               different and deliberately more destructive thing. */
+            onClosePane: isSplit ? () => onClose(pane.sessionId) : undefined
+          }
           return (
             /* Keyed by sessionId, and placed by explicit grid lines rather than by document
                order, so a pane inserted in the middle is reconciled into its new slot instead

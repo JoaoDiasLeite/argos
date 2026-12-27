@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type HTMLAttributes } from 'react'
+import { useContext, useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -68,6 +68,8 @@ interface Props {
   bare?: boolean
   /** Spread on the header: a split pane makes it the handle that drags the pane. */
   headProps?: HTMLAttributes<HTMLDivElement>
+  /** Shown before the name in the header (a pop-out's status dot). */
+  headLead?: ReactNode
   /** Given only in a split: the header's × then closes the pane (the CLI keeps running),
    *  and closing the terminal itself moves into the ⋯ menu. */
   onClosePane?: () => void
@@ -218,7 +220,7 @@ function loadFontSize(): number {
   return saved >= MIN_FONT_SIZE && saved <= MAX_FONT_SIZE ? saved : 13
 }
 
-export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, remoteHostId, provider, resumeSessionId, pinSessionId, autoLaunchCli = true, active, closable = true, onClose, onClosePane, title, place, bare, headProps, onPopOut, onPopIn, onActive, initialPrompt, onInitialPromptSent, accelerated, ops, onCwdChange }: Props) {
+export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, remoteHostId, provider, resumeSessionId, pinSessionId, autoLaunchCli = true, active, closable = true, onClose, onClosePane, title, place, bare, headProps, headLead, onPopOut, onPopIn, onActive, initialPrompt, onInitialPromptSent, accelerated, ops, onCwdChange }: Props) {
   const t = useT()
   const labs = useLabs()
   // Read from the one-shot setup effect, which cannot close over a prop.
@@ -1219,17 +1221,6 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
           onClick: onPopOut
         }]
       : []),
-    ...(onPopIn
-      ? [{
-          label: t('chat.terminal.popIn'),
-          icon: (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M20 10h-6V4M14 10l9-9M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6" />
-            </svg>
-          ),
-          onClick: onPopIn
-        }]
-      : []),
     // In a split the header's × closes the pane, which leaves the CLI running; ending the
     // terminal is the more destructive act, so it moves in here rather than vanishing.
     ...(onClosePane && closable && onClose
@@ -1267,6 +1258,7 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
           cwd={cwd}
           cwdLabel={place}
           dragProps={headProps}
+          lead={headLead}
           actions={
             <>
               {canSendSecret && (
@@ -1295,6 +1287,18 @@ export default function ChatTerminal({ terminalId, cwd, accountId, wslDistro, re
                 ariaLabel={t('chat.terminal.menu')}
                 items={menuItems}
               />
+              {onPopIn && (
+                <button
+                  className="chat-head-btn"
+                  onClick={onPopIn}
+                  title={t('chat.terminal.popIn')}
+                  aria-label={t('chat.terminal.popIn')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 10h-6V4M14 10l7-7M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+                  </svg>
+                </button>
+              )}
               {closeButton}
             </>
           }

@@ -16,8 +16,7 @@ export default function ChatPane({
 }: {
   sessionId: string
   api: SessionPaneApi
-  /** Forwarded to `Chat` as-is: the drag handle and pane close a split adds to the chat's
-   *  header. Absent in a single pane, whose header shows just the name. */
+  /** Forwarded to `Chat` as-is: the header's drag handle, and the pane close a split adds. */
   head?: PaneHead
 }) {
   const props = useSessionPane(sessionId, api)

@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react'
 import { ChatPopoutSpec, ModelInfo, ProviderId, Session } from '../types'
-import { chatTerminalId } from '../lib/terminal-id'
-import { provOf, sessionProvider } from '../lib/account-scope'
+import { popoutSpec } from '../lib/chat-launch'
+import { provOf, sessionProvider, terminalAccount } from '../lib/account-scope'
 import type { Props as ChatProps } from '../components/Chat'
 
 /**
@@ -78,16 +78,8 @@ export function useSessionPane(sessionId: string, api: SessionPaneApi): ChatProp
   // therefore which account store the id below has to come from.
   // No session yet: the CLI a new chat starts on, the default model's provider.
   const terminalProvider: ProviderId = session ? sessionProvider(session) : provOf(models, defaultModel)
-  // Each provider keeps its own accounts, so the fallback has to be that provider's
-  // default; a chat bound to a Codex account must not fall back to a Claude one.
-  // Deliberately not acctOf() from account-scope: that one ends in a literal 'default'
-  // account, and the terminal has to be able to be told "no account named at all".
-  const terminalAccountId =
-    terminalProvider === 'codex'
-      ? (session?.codexAccountId ?? codexDefaultAccountId)
-      : terminalProvider === 'gemini'
-        ? (session?.geminiAccountId ?? geminiDefaultAccountId)
-        : (session?.accountId ?? defaultAccountId)
+  const accounts = { defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId }
+  const terminalAccountId = terminalAccount(session, terminalProvider, accounts)
 
   // Each bind closes over THIS pane's id. That is the whole point of the hook: with two
   // panes open, an action must reach the chat it was clicked in, never "the active one".
@@ -108,23 +100,7 @@ export function useSessionPane(sessionId: string, api: SessionPaneApi): ChatProp
     [clearTerminalPrompt, sessionId]
   )
 
-  // The window gets exactly what this pane's ChatTerminal is given, so if the pty has died
-  // meanwhile it starts the same CLI, under the same account, in the same place.
-  const onPopOut = session
-    ? () =>
-        popOutChat({
-          sessionId,
-          name: session.name,
-          terminalId: chatTerminalId(sessionId),
-          provider: terminalProvider,
-          cwd: session.projectPath,
-          accountId: terminalAccountId,
-          wslDistro: session.wslDistro,
-          remoteHostId: session.remoteHostId,
-          resumeSessionId: terminalProvider === 'gemini' ? session.agyConversationId : session.claudeSessionId,
-          pinSessionId: session.terminalSessionId
-        })
-    : undefined
+  const onPopOut = session ? () => popOutChat(popoutSpec(session, accounts)) : undefined
 
   return {
     session,

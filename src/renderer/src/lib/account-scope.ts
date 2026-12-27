@@ -172,3 +172,19 @@ export function nextChatAfterClose(
   const scope = scopeOf(closed, defaults)
   return remaining.find((s) => hasHistory(s) && scopeOf(s, defaults) === scope)
 }
+
+/**
+ * The account a chat's terminal is launched under. Each provider keeps its own accounts, so
+ * the fallback has to be that provider's default; a chat bound to a Codex account must not
+ * fall back to a Claude one. Deliberately not acctOf(): that one ends in a literal 'default'
+ * account, and the terminal has to be able to be told "no account named at all".
+ */
+export function terminalAccount(
+  session: Session | undefined,
+  provider: ProviderId,
+  defaults: AccountDefaults
+): string | undefined {
+  if (provider === 'codex') return session?.codexAccountId ?? defaults.codexDefaultAccountId
+  if (provider === 'gemini') return session?.geminiAccountId ?? defaults.geminiDefaultAccountId
+  return session?.accountId ?? defaults.defaultAccountId
+}

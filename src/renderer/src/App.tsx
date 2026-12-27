@@ -41,6 +41,7 @@ import { useOpsQueues } from './hooks/useOpsQueues'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { useWindowChrome } from './hooks/useWindowChrome'
 import { usePopouts } from './hooks/usePopouts'
+import { useDragOut } from './hooks/useDragOut'
 import { useChatSessions } from './hooks/useChatSessions'
 import { useAccounts } from './hooks/useAccounts'
 import { LAST_VIEW_KEY, useAppConfig } from './hooks/useAppConfig'
@@ -697,6 +698,14 @@ export default function App() {
   // the drop: during the drag `dataTransfer` only lets you read the *types*, never the id, so
   // whoever knows the session is whoever started dragging it.
   const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null)
+
+  useDragOut({
+    draggingSessionId,
+    sessions,
+    accounts: { defaultAccountId, codexDefaultAccountId, geminiDefaultAccountId },
+    patchSession,
+    popOutChat
+  })
 
   // Applies the plan PaneGrid has already worked out (see lib/pane-drop.ts). Entirely composed
   // from the functions in lib/panes.ts — no model decision gets made here.

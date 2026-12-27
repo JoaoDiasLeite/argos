@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { Session, ProviderId } from '../types'
 import { ChatConfigFields } from './ChatConfigBar'
 import { chatTerminalId } from '../lib/terminal-id'
+import { needsSetup } from '../lib/chat-launch'
 import { sessionProvider } from '../lib/account-scope'
 import { CLI_PROVIDERS } from '../lib/cli-providers'
 import { useT } from '../i18n'
@@ -84,12 +85,7 @@ export default function Chat({
   if (session && (setup?.id !== session.id || setup.nonce !== newChatNonce)) {
     // Adjusting state during the render (rather than in an effect) is deliberate: an effect
     // runs after the commit that already mounted ChatTerminal and spawned its pty.
-    // A chat from before 2.0 (an SDK chat, its transcript exported at startup) always stops
-    // here until its first terminal: it has a folder, but opening it must not spawn a CLI.
-    const archivedOnly = !!session.archivedTranscript && !session.hasTerminalActivity
-    const knowsWhereItRuns =
-      !!session.projectPath || !!session.remoteHostId || !!session.wslDistro || !!session.hasTerminalActivity
-    setSetup({ id: session.id, nonce: newChatNonce, pending: archivedOnly || !knowsWhereItRuns })
+    setSetup({ id: session.id, nonce: newChatNonce, pending: needsSetup(session) })
   }
   const needsTerminalSetup = !!session && setup?.id === session.id && setup.pending
   const termOpen = !!session && !needsTerminalSetup
@@ -200,7 +196,7 @@ export default function Chat({
           title={displayName}
           dragProps={head?.dragProps}
           actions={
-            head ? (
+            head?.onClosePane ? (
               <button
                 className="chat-head-btn"
                 onClick={head.onClosePane}

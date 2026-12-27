@@ -17,6 +17,8 @@ export default {
   'overlay.newTerminal': 'new terminal',
   'overlay.dismiss': 'dismiss',
   'popout.missing': 'This chat is no longer popped out.',
+  'popout.busy': 'Working',
+  'popout.waiting': 'Waiting for you',
   'paneSplitter.resize': 'Resize panes',
   'loading': 'Loading…',
   'views.mcp': 'MCP',
