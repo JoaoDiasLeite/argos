@@ -346,7 +346,7 @@ export interface SessionPeek {
   first: string
   last: string
   lastRole: 'user' | 'assistant'
-  costUsd: number
+  costUsd: number | null
 }
 
 export async function readSessionPeek(
@@ -401,7 +401,7 @@ export async function peekFile(full: string): Promise<SessionPeek> {
   let first = ''
   let last = ''
   let lastRole: 'user' | 'assistant' = 'assistant'
-  let costUsd = 0
+  let costUsd: number | null = 0
   const seen = new Set<string>()
 
   try {
@@ -412,7 +412,9 @@ export async function peekFile(full: string): Promise<SessionPeek> {
         const key = obj.message?.id ?? obj.requestId ?? obj.uuid
         if (!key || !seen.has(key)) {
           if (key) seen.add(key)
-          costUsd += costFromUsage(obj.message.model ?? 'unknown', obj.message.usage)
+          // One message with no known price, and the total is not known either.
+          const cost = costFromUsage(obj.message.model ?? 'unknown', obj.message.usage)
+          costUsd = costUsd === null || cost === null ? null : costUsd + cost
         }
       }
       if (obj.type !== 'user' && obj.type !== 'assistant') continue
@@ -1484,7 +1486,8 @@ export interface UsageEntry {
   inputTokens: number
   outputTokens: number
   cacheTokens: number
-  costUsd: number
+  /** Null when the model has no known price. */
+  costUsd: number | null
 }
 
 export interface UsageWindows {
@@ -1509,7 +1512,7 @@ interface AssistantUsage {
   inTok: number
   outTok: number
   cacheTok: number
-  costUsd: number
+  costUsd: number | null
 }
 
 /** The usage one transcript line carries, or null when it carries none. */
@@ -1577,7 +1580,8 @@ async function collectUsage(
             e.inputTokens += a.inTok
             e.outputTokens += a.outTok
             e.cacheTokens += a.cacheTok
-            e.costUsd += a.costUsd
+            // Same model, so both have a price or neither has; a line with no tokens costs 0.
+            e.costUsd = e.costUsd === null || a.costUsd === null ? null : e.costUsd + a.costUsd
           } else {
             agg.set(key, {
               day,
@@ -1604,7 +1608,8 @@ const USAGE_CACHE_TTL = 12 * HOUR
 // v2: dedupe re-logged assistant messages (was inflating cost/tokens ~2.3×).
 // v3: price cache writes by their TTL — Claude Code writes 1h entries, which cost
 //     2× input, not the flat 1.25× every write was charged at.
-const USAGE_CACHE_VERSION = 3
+// v4: each model at its own price, for its cache too, and none for a model with no known one.
+const USAGE_CACHE_VERSION = 4
 
 // One transcript sweep at a time: a request that arrives mid-sweep (the view re-opened,
 // a second click on refresh) joins it, forced or not, rather than re-reading everything.
@@ -1651,7 +1656,8 @@ async function computeUsage(): Promise<UsageReport> {
 // themselves are redone on every request. 30 s keeps "last hour" within 1% of the truth
 // while a view that is re-opened, or polls, does not walk every project each time.
 const WINDOWS_CHECK_MS = 30_000
-const WINDOWS_STATE_VERSION = 1
+// v2: the prices of usageCache's v4.
+const WINDOWS_STATE_VERSION = 2
 const READ_CHUNK = 1024 * 1024
 
 let windowFiles = new Map<string, FileWindowState>()
@@ -1815,7 +1821,7 @@ async function readUsageEvents(
         return // partial write or corrupt line
       }
       const a = assistantUsage(obj)
-      if (a && a.ts) events.push({ ts: a.ts, costUsd: a.costUsd, tokens: a.inTok + a.outTok, key: a.key })
+      if (a && a.ts) events.push({ ts: a.ts, costUsd: a.costUsd ?? 0, tokens: a.inTok + a.outTok, key: a.key })
     }
     let pos = from
     let rest = Buffer.alloc(0)

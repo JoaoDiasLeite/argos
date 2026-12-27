@@ -235,7 +235,7 @@ export default function AssistantView({ focusId, lastId, waiting, working, runni
               <div key={i} className={`assistant-turn ${turn.role}`}>
                 <span className="assistant-turn-who">{who(turn.role === 'user' ? you : argos, turn.at)}</span>
                 <p>{turn.text}</p>
-                {turn.role === 'assistant' && turn.cost && (
+                {turn.role === 'assistant' && turn.cost && turn.cost.costUsd > 0 && (
                   <span className="assistant-turn-note">
                     {t('app.assistant.cost', { model: shortModel(turn.cost.model), cost: formatUsd(turn.cost.costUsd, locale, 3) })}
                   </span>

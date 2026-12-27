@@ -2,7 +2,7 @@ import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { costFromTokens } from './cost'
+import { costOfRun } from './cost'
 import { forSpawn, resolveGemini } from './cli-resolve'
 import { ZERO_USAGE } from './types'
 import { stopOnAbort } from './stop-on-abort'
@@ -213,7 +213,7 @@ async function* runGeminiProcess(req: EngineRequest, prompt: string): AsyncGener
               sessionId,
               isError: obj.status !== 'success',
               errorText: obj.status !== 'success' ? (obj.error?.message ?? obj.status) : undefined,
-              costUsd: costFromTokens(req.model, usage),
+              costUsd: costOfRun(req.model, usage),
               usage
             }
             break

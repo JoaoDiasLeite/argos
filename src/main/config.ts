@@ -4,6 +4,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { loadJsonFileGuarded, readJsonFile, writeJsonFileAtomic } from './json-file'
 import { isPlainObject } from './json-load-pure'
+import { listedModel } from './list-prices-pure'
 import { UiPrefs, UiPrefsPatch, applyUiPatch, cleanStoredUi, cleanUiPatch, migrateUiPrefs, resolveUiPrefs } from './ui-prefs-pure'
 import { cleanLimitsPatch, isModelId, loadLimits } from './config-values-pure'
 import { isCompanionCharacter, type CompanionPrefs } from './companion-types'
@@ -35,39 +36,42 @@ export interface ModelInfo {
   provider: ProviderId
   /** True when this entry came from live catalog discovery, not our bundled/user data. */
   discovered?: boolean
+  /** True when it is from the user's models.json, whose price wins over the list's. */
+  own?: boolean
 }
 
-// priceFor() matches by prefix and takes the first hit, so a point release
-// ('claude-opus-5-5') must come before the id it extends ('claude-opus-5').
+/** A bundled model, at the price of prices/models.json. */
+function bundled(id: string, label: string, context: string, provider: ProviderId): ModelInfo {
+  const p = listedModel(id)
+  return { id, label, inputPrice: p?.input ?? 0, outputPrice: p?.output ?? 0, context, provider }
+}
+
 export const MODELS: ModelInfo[] = [
-  { id: 'claude-opus-5-5', label: 'Opus 5.5', inputPrice: 4, outputPrice: 20, context: '1M', provider: 'claude' },
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', inputPrice: 2, outputPrice: 10, context: '1M', provider: 'claude' },
-  { id: 'claude-haiku-4-5', label: 'Haiku 4.5', inputPrice: 1, outputPrice: 5, context: '200K', provider: 'claude' },
-  { id: 'claude-fable-5-1', label: 'Fable 5.1', inputPrice: 10, outputPrice: 50, context: '1M', provider: 'claude' },
+  bundled('claude-opus-5-5', 'Opus 5.5', '1M', 'claude'),
+  bundled('claude-sonnet-5-5', 'Sonnet 5.5', '1M', 'claude'),
+  bundled('claude-haiku-4-5', 'Haiku 4.5', '200K', 'claude'),
+  bundled('claude-fable-5-1', 'Fable 5.1', '1M', 'claude'),
   // Previous generation, still served — kept so existing chats and settings resolve.
-  { id: 'claude-opus-5', label: 'Opus 5', inputPrice: 5, outputPrice: 25, context: '1M', provider: 'claude' },
-  { id: 'claude-sonnet-5', label: 'Sonnet 5', inputPrice: 2, outputPrice: 10, context: '1M', provider: 'claude' },
-  { id: 'claude-fable-5', label: 'Fable 5', inputPrice: 10, outputPrice: 50, context: '1M', provider: 'claude' },
+  bundled('claude-opus-5', 'Opus 5', '1M', 'claude'),
+  bundled('claude-sonnet-5', 'Sonnet 5', '1M', 'claude'),
+  bundled('claude-fable-5', 'Fable 5', '1M', 'claude'),
   // Codex ids + context size confirmed locally via `codex debug models` (the
-  // installed CLI's own catalog). Pricing is not in that catalog: it is from OpenAI's
-  // pricing page (2026-12-27).
-  { id: 'gpt-6-astra', label: 'GPT-6 Astra', inputPrice: 10, outputPrice: 50, context: '272K', provider: 'codex' },
-  { id: 'gpt-6-sol', label: 'GPT-6 Sol', inputPrice: 2, outputPrice: 10, context: '272K', provider: 'codex' },
-  { id: 'gpt-6-luna', label: 'GPT-6 Luna', inputPrice: 0.1, outputPrice: 0.5, context: '272K', provider: 'codex' },
-  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', inputPrice: 5, outputPrice: 30, context: '272K', provider: 'codex' },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', inputPrice: 2, outputPrice: 12, context: '272K', provider: 'codex' },
-  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', inputPrice: 0.2, outputPrice: 1.2, context: '272K', provider: 'codex' },
-  // Gemini ids/pricing from ai.google.dev's own model + pricing docs (not
-  // locally confirmed — Gemini CLI has no offline catalog command like codex's,
-  // and this machine isn't logged into Gemini yet to verify against a live call).
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', inputPrice: 2, outputPrice: 12, context: '1M', provider: 'gemini' },
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash', inputPrice: 0.5, outputPrice: 3, context: '1M', provider: 'gemini' }
+  // installed CLI's own catalog).
+  bundled('gpt-6-astra', 'GPT-6 Astra', '272K', 'codex'),
+  bundled('gpt-6-sol', 'GPT-6 Sol', '272K', 'codex'),
+  bundled('gpt-6-luna', 'GPT-6 Luna', '272K', 'codex'),
+  bundled('gpt-5.6-sol', 'GPT-5.6 Sol', '272K', 'codex'),
+  bundled('gpt-5.6-terra', 'GPT-5.6 Terra', '272K', 'codex'),
+  bundled('gpt-5.6-luna', 'GPT-5.6 Luna', '272K', 'codex'),
+  // Gemini ids from ai.google.dev's own model docs (Gemini CLI has no offline catalog
+  // command like codex's).
+  bundled('gemini-3.1-pro-preview', 'Gemini 3.1 Pro', '1M', 'gemini'),
+  bundled('gemini-3-flash-preview', 'Gemini 3 Flash', '1M', 'gemini')
 ]
 
 // Effective catalog. Starts as the bundled defaults and is replaced at launch by
 // the merged catalog from models-catalog.ts (bundled + the user's models.json +
-// live discovery), so pricing for a model we only learned about at runtime is
-// used for cost math instead of silently falling back to MODELS[0].
+// live discovery), so a price the user wrote there is used for cost math.
 let catalog: ModelInfo[] = MODELS
 
 export function setCatalog(models: ModelInfo[]): void {
@@ -79,13 +83,11 @@ export function getCatalog(): ModelInfo[] {
   return catalog
 }
 
-export function priceFor(modelId: string): ModelInfo {
-  return catalog.find((m) => modelId.startsWith(m.id)) ?? MODELS[0]
-}
-
+/** The CLI a model belongs to: matched by prefix, so a dated id or a point release that no
+ *  catalogue lists still finds its own. Never use it for a price (list-prices-pure.ts). */
 export function providerFor(modelId: string | undefined): ProviderId {
   if (!modelId) return 'claude'
-  return priceFor(modelId).provider
+  return (catalog.find((m) => modelId.startsWith(m.id)) ?? MODELS[0]).provider
 }
 
 export interface UsageLimits {

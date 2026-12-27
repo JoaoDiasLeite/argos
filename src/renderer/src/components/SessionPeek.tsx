@@ -27,7 +27,7 @@ interface Props {
   onChanged: () => void
 }
 
-function fmtCost(usd: number, locale: string | undefined): string {
+function fmtCost(usd: number | null, locale: string | undefined): string {
   if (!usd) return ''
   return usd < 0.01 ? '<' + formatUsd(0.01, locale) : formatUsd(usd, locale)
 }

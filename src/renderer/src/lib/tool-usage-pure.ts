@@ -1,7 +1,10 @@
 import type { ToolUsageEntry } from '../types'
 
 /** Adds a cost that may be unknown: unknown with nothing known stays unknown, never 0. */
-const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b)
+export const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b)
+
+/** Dearest first, those with no known price last. */
+export const dearest = (a: { costUsd: number | null }, b: { costUsd: number | null }): number => (b.costUsd ?? -1) - (a.costUsd ?? -1)
 
 export interface ToolUsageSum {
   /** Null when there was use and none of it has a price. */
@@ -39,7 +42,6 @@ export function sumToolUsage(entries: ToolUsageEntry[]): ToolUsageSum {
     p.tokens += e.inputTokens + e.outputTokens
     projects.set(e.project, p)
   }
-  const dearest = (a: { costUsd: number | null }, b: { costUsd: number | null }): number => (b.costUsd ?? -1) - (a.costUsd ?? -1)
   return {
     cost,
     inTok,
