@@ -5,18 +5,18 @@ import type { LayoutId } from '../lib/panes'
 /**
  * Chats popped out into windows of their own, and the guards that keep every way of
  * opening a chat from giving one of them a pane here. Takes usePanes' own openers (the
- * unguarded ones) and returns the guarded `openInFocused` and `insertPane`.
+ * unguarded ones) and returns the guarded `openInFocused` and `arrangePanes`.
  */
 export function usePopouts({
   sessionsRef,
   openInFocusedPane,
-  insertPaneAt,
+  arrange,
   openInNewPane,
   closePane
 }: {
   sessionsRef: MutableRefObject<Session[]>
   openInFocusedPane: (sessionId: string) => void
-  insertPaneAt: (sessionId: string, index: number, layout: LayoutId) => void
+  arrange: (sessionId: string, order: string[], layout: LayoutId) => void
   openInNewPane: (sessionId: string) => void
   closePane: (sessionId: string) => void
 }) {
@@ -41,15 +41,15 @@ export function usePopouts({
     },
     [openInFocusedPane]
   )
-  const insertPane = useCallback(
-    (sessionId: string, index: number, nextLayout: LayoutId) => {
+  const arrangePanes = useCallback(
+    (sessionId: string, order: string[], nextLayout: LayoutId) => {
       if (poppedOutRef.current.has(sessionId)) {
         void window.electronAPI.popoutFocus(sessionId)
         return
       }
-      insertPaneAt(sessionId, index, nextLayout)
+      arrange(sessionId, order, nextLayout)
     },
-    [insertPaneAt]
+    [arrange]
   )
   useEffect(() => {
     // A reloaded main window learns again which chats are out.
@@ -106,5 +106,5 @@ export function usePopouts({
     }
   }, [])
 
-  return { poppedOut, poppedOutRef, openInFocused, insertPane, popOutChat, markDeleted, forgetPopout }
+  return { poppedOut, poppedOutRef, openInFocused, arrangePanes, popOutChat, markDeleted, forgetPopout }
 }

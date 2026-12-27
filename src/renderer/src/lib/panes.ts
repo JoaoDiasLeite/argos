@@ -35,7 +35,7 @@ export interface PaneState {
 // (grid-2x2 and main-side tie at 4/3... actually main-side is left out
 // because it isn't an automatic step, it's an explicit user choice).
 //
-// `main-side` pane order (the UI depends on this and so does `insertPane`):
+// `main-side` pane order (see `paneCell`; `planDrop` in `lib/pane-drop.ts` builds its orders on it):
 // index 0 is the BIG pane — it owns a full-height column of its own — and indices
 // 1 and 2 stack inside the side column, top to bottom. Index 0 was chosen because
 // it is the one every other operation already privileges: `normalize` truncates
@@ -122,85 +122,59 @@ export function openInNewPane(state: PaneState, sessionId: string): PaneState {
 
   // No room in the current layout: try climbing a step instead of sacrificing an
   // existing pane — that's what the user expects from "open in a new pane".
-  const step = AUTO_GROW.indexOf(state.layout)
-  const nextLayout = step !== -1 && step + 1 < AUTO_GROW.length ? AUTO_GROW[step + 1] : null
-  if (nextLayout) {
-    return dropStaleSizes(before, {
-      ...state,
-      layout: nextLayout,
-      panes: [...state.panes, { sessionId }],
-      focused: sessionId
-    })
-  }
+  const next = grown(state, { sessionId })
+  if (next) return dropStaleSizes(before, { ...state, ...next, focused: sessionId })
 
-  // Already at the max (or in a layout with no next step, like main-side): there's
-  // nowhere to grow, so fall back to the same behavior as openInFocused.
+  // Already at the max: there's nowhere to grow, so fall back to the same behavior as
+  // openInFocused.
   return openInFocused(state, sessionId)
 }
 
 /**
- * Opens `sessionId` in a brand-new pane at `index`, under the layout the caller
- * asks for.
- *
- * This is the drag-and-drop sibling of `openInNewPane`. The difference is who
- * decides the shape: `openInNewPane` appends at the end and climbs the AUTO_GROW
- * ladder on its own, because "open in a new pane" says nothing about where or how.
- * A drop does say it — which edge of which pane was aimed at — so the gesture
- * brings its own position and its own target layout (see `planDrop` in
- * `lib/pane-drop.ts`), and this function only applies them. That is the only way
- * `rows-2`, `main-side` and `grid-2x2` are reachable: they are deliberately off the ladder.
- *
- * Invariants of the module are kept: a session never lives in two panes (an
- * already-open one is merely focused), and `sizes` is discarded on the axes the
- * new shape invalidates.
+ * The next layout up with `pane` added, or null at the top. The stacked layouts are off the
+ * AUTO_GROW ladder but still have somewhere to go: the new pane takes a free place and the
+ * ones on screen stay in the column they are in.
  */
-export function insertPane(
-  state: PaneState,
-  sessionId: string,
-  index: number,
-  layout: LayoutId
-): PaneState {
-  const existingIndex = state.panes.findIndex((p) => p.sessionId === sessionId)
-  if (existingIndex !== -1) {
-    // Same non-duplication rule as openInFocused/openInNewPane: focus is enough.
-    return { ...state, focused: sessionId }
-  }
-
-  const before = shape(state)
-
-  if (state.panes.length >= capacity(layout)) {
-    // The caller asked for a layout that cannot hold one more pane. `planDrop`
-    // already turns that case into a 'replace', so this is a guard and not a path
-    // the gesture takes: replace in place rather than silently dropping the
-    // request or growing past a capacity the grid cannot draw. The pane count does
-    // not change, so the layout is left alone too — and `sizes` survives.
-    // panes.length is at least 1 here: every layout has a capacity of 1 or more.
-    const at = Math.min(Math.max(index, 0), state.panes.length - 1)
-    const panes = state.panes.map((p, i) => (i === at ? { ...p, sessionId } : p))
-    return { ...state, panes, focused: sessionId }
-  }
-
-  const at = Math.min(Math.max(index, 0), state.panes.length)
-  const panes = [...state.panes.slice(0, at), { sessionId }, ...state.panes.slice(at)]
-  return dropStaleSizes(before, { ...state, layout, panes, focused: sessionId })
+function grown(state: PaneState, pane: Pane): { layout: LayoutId; panes: Pane[] } | null {
+  const [a, b, c] = state.panes
+  if (state.layout === 'rows-2') return { layout: 'side-main', panes: [a, b, pane] }
+  if (state.layout === 'main-side') return { layout: 'grid-2x2', panes: [a, b, pane, c] }
+  if (state.layout === 'side-main') return { layout: 'grid-2x2', panes: [a, c, b, pane] }
+  const step = AUTO_GROW.indexOf(state.layout)
+  if (step === -1 || step + 1 >= AUTO_GROW.length) return null
+  return { layout: AUTO_GROW[step + 1], panes: [...state.panes, pane] }
 }
 
 /**
- * Moves an open pane to `index` under `layout`, as if it were taken out and dropped back
- * in: `index` counts positions among the *other* panes (the pane is removed first), which
- * is how `planDrop` describes a move. The pane count does not change, but the shape can
- * (two columns becoming a stack), so `sizes` goes through `dropStaleSizes` like any other
- * transition. The moved pane takes focus. A session that is not open is left alone.
+ * Puts the panes in `order` under `layout`, with `sessionId` focused. `sessionId` is the chat
+ * that was dropped: a new pane, or one already open that moves.
+ *
+ * This is the drag-and-drop sibling of `openInNewPane`. The difference is who decides the
+ * shape: a drop says which edge of which pane was aimed at, so it brings the whole
+ * arrangement (see `planDrop` in `lib/pane-drop.ts`) and this function only applies it. The
+ * order is the full list because a single index cannot say it: splitting one pane of three
+ * into a 2x2 also decides which place each of the other two takes.
+ *
+ * An order that no longer matches what is open (a pane closed since it was planned), or a
+ * layout too small for it, leaves the state alone.
  */
-export function movePane(state: PaneState, sessionId: string, index: number, layout: LayoutId): PaneState {
-  const from = state.panes.findIndex((p) => p.sessionId === sessionId)
-  if (from === -1 || state.panes.length > capacity(layout)) return state
-  const before = shape(state)
-  const moved = state.panes[from]
-  const rest = state.panes.filter((_, i) => i !== from)
-  const at = Math.min(Math.max(index, 0), rest.length)
-  const panes = [...rest.slice(0, at), moved, ...rest.slice(at)]
-  return dropStaleSizes(before, { ...state, layout, panes, focused: sessionId })
+export function arrangePanes(
+  state: PaneState,
+  sessionId: string,
+  order: string[],
+  layout: LayoutId
+): PaneState {
+  const open = new Map(state.panes.map((p) => [p.sessionId, p]))
+  const expected = open.has(sessionId) ? open.size : open.size + 1
+  const wanted = new Set(order)
+  const matches =
+    order.length === expected &&
+    wanted.size === order.length &&
+    wanted.has(sessionId) &&
+    state.panes.every((p) => wanted.has(p.sessionId))
+  if (!matches || order.length > capacity(layout)) return state
+  const panes = order.map((id) => open.get(id) ?? { sessionId: id })
+  return dropStaleSizes(shape(state), { ...state, layout, panes, focused: sessionId })
 }
 
 /** Swaps two open panes' places; layout and sizes stay, the first one takes focus. */
@@ -213,6 +187,34 @@ export function swapPanes(state: PaneState, a: string, b: string): PaneState {
   return { ...state, panes, focused: a }
 }
 
+/**
+ * The panes and layout left when pane `index` goes. The ones that stay keep the side they
+ * were on: only the pane next to the hole grows into it.
+ */
+function without(state: PaneState, index: number): { layout: LayoutId; panes: Pane[] } {
+  const panes = state.panes.filter((_, i) => i !== index)
+  const count = state.panes.length
+  if (count === 3) {
+    // Closing the big pane of a main-side/side-main leaves the two that were stacked beside
+    // it, and closing a top pane of a three-pane grid leaves one above the other. Keeping
+    // the layout would draw the pair as two columns, turning it sideways under the user.
+    const leavesStack =
+      state.layout === 'main-side' ? index === 0
+      : state.layout === 'side-main' ? index === 2
+      : state.layout === 'grid-2x2' ? index !== 2
+      : false
+    if (leavesStack) return { layout: 'rows-2', panes }
+  }
+  if (count === 4) {
+    // Row-major, so dropping a top pane out of the list would shift the others across to the
+    // other column. The pane below it takes the whole column instead.
+    const [a, b, c, d] = state.panes
+    if (index === 0) return { layout: 'main-side', panes: [c, b, d] }
+    if (index === 1) return { layout: 'side-main', panes: [a, c, d] }
+  }
+  return { layout: state.layout, panes }
+}
+
 export function closePane(state: PaneState, sessionId: string): PaneState {
   const index = state.panes.findIndex((p) => p.sessionId === sessionId)
   if (index === -1) {
@@ -220,12 +222,7 @@ export function closePane(state: PaneState, sessionId: string): PaneState {
   }
 
   const before = shape(state)
-  const panes = state.panes.filter((_, i) => i !== index)
-  // Closing the big pane of a three-pane main-side/side-main leaves the two panes that were
-  // stacked beside it. Keeping the layout would draw them as two columns — the pair would
-  // turn sideways under the user — so they stay what they were on screen: a stack.
-  const bigPane = state.layout === 'main-side' ? 0 : state.layout === 'side-main' ? 2 : -1
-  const layout: LayoutId = state.panes.length === 3 && index === bigPane ? 'rows-2' : state.layout
+  const { layout, panes } = without(state, index)
 
   if (panes.length === 0) {
     // Back to single: no panes left to justify a bigger layout.
@@ -296,11 +293,10 @@ function shape(state: PaneState): { layout: LayoutId; paneCount: number } {
  *
  * Column layouts are one column per pane and a single row, `rows-2` is their transpose
  * (one column, one row per pane); the grid family folds the panes into two columns and
- * grows downwards. This exists only to answer
- * "did this transition change the number of tracks on this axis?" — nothing is
- * drawn from it.
+ * grows downwards. It decides whether a transition invalidates stored fractions, and it is
+ * what `PaneGrid` builds its template from.
  */
-function tracks(layout: LayoutId, paneCount: number): Record<Axis, number> {
+export function tracks(layout: LayoutId, paneCount: number): Record<Axis, number> {
   if (paneCount <= 0) return { cols: 0, rows: 0 }
   if (layout === 'rows-2') return { cols: 1, rows: paneCount }
   if (layout === 'grid-2x2') {
@@ -312,6 +308,31 @@ function tracks(layout: LayoutId, paneCount: number): Record<Axis, number> {
     return { cols: Math.min(paneCount, 2), rows: Math.max(1, paneCount - 1) }
   }
   return { cols: paneCount, rows: 1 }
+}
+
+/** A pane's place on the grid, in 0-based tracks. */
+export interface PaneCell {
+  col: number
+  row: number
+  colSpan: number
+  rowSpan: number
+}
+
+/** Where pane `index` sits with `paneCount` panes on screen. */
+export function paneCell(layout: LayoutId, paneCount: number, index: number): PaneCell {
+  const at = (col: number, row: number, colSpan = 1, rowSpan = 1): PaneCell => ({ col, row, colSpan, rowSpan })
+  if (layout === 'rows-2') return at(0, index)
+  if (layout === 'grid-2x2') {
+    // Three panes in a 2×2 would leave a hole beside the last one. Letting it span the
+    // whole bottom row keeps the grid full without inventing a layout: it collapses back
+    // into its quadrant the moment a fourth pane arrives.
+    if (paneCount === 3 && index === 2) return at(0, 1, 2)
+    return at(index % 2, Math.floor(index / 2))
+  }
+  // Below three panes neither of these has a stack yet: they are plain columns.
+  if (paneCount >= 3 && layout === 'main-side') return index === 0 ? at(0, 0, 1, 2) : at(1, index - 1)
+  if (paneCount >= 3 && layout === 'side-main') return index === 2 ? at(1, 0, 1, 2) : at(0, index)
+  return at(index, 0)
 }
 
 /**

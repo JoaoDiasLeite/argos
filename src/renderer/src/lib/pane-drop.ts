@@ -5,7 +5,7 @@
 // has to be testable without mounting a grid or simulating a drag.
 // The handlers keep only what only they can do — read the mouse and the rect.
 
-import type { LayoutId } from './panes'
+import { paneCell, tracks, type LayoutId } from './panes'
 import type { TFunction } from '../../../shared/i18n'
 
 /**
@@ -44,19 +44,13 @@ export type DropPlan =
   /** "Open here": swaps the session of pane `index`. */
   | { type: 'replace'; index: number }
   /**
-   * "Open in split view": new pane at position `index`, in `layout`.
-   *
-   * The layout travels with the plan because the gesture is what chooses it — a
-   * side zone means columns and a vertical one means stacking, and neither
-   * can be inferred afterwards from the pane count alone (three panes are either
-   * `cols-3` or `main-side`). `insertPane` in `lib/panes.ts` applies both.
+   * "Open in split view": a new pane for `sessionId`. `order` is every pane afterwards, in
+   * the order `layout` draws them. The layout and the order travel with the plan because the
+   * gesture is what chooses them; `arrangePanes` in `lib/panes.ts` applies both.
    */
-  | { type: 'insert'; index: number; layout: LayoutId }
-  /**
-   * A pane dragged by its header to another pane's edge: taken out and put back at
-   * `index` among the other panes, in `layout` (`movePane` in `lib/panes.ts`).
-   */
-  | { type: 'move'; sessionId: string; index: number; layout: LayoutId }
+  | { type: 'insert'; sessionId: string; order: string[]; layout: LayoutId }
+  /** A pane dragged by its header to another pane's edge. Same shape: it lands beside it. */
+  | { type: 'move'; sessionId: string; order: string[]; layout: LayoutId }
   /** A pane dragged by its header onto another pane's centre: the two trade places. */
   | { type: 'swap'; sessionId: string; withSessionId: string }
 
@@ -68,16 +62,6 @@ const SIDE_FRACTION = 1 / 3
  * the central band, never across the full width (see `dropKindAt`).
  */
 const STACK_FRACTION = 1 / 3
-
-/** Column layouts by resulting pane count: 1 -> single, 2 -> cols-2, 3 -> cols-3. */
-const COLUMN_LAYOUTS: LayoutId[] = ['single', 'cols-2', 'cols-3']
-
-/**
- * The widest column layout there is. A fourth pane has no column shape to go into,
- * so a side drop onto three panes has nowhere to insert and falls back to a
- * replacement — the grid is reached through the vertical zones, on purpose.
- */
-const MAX_COLUMN_PANES = COLUMN_LAYOUTS.length
 
 /**
  * Which zone of the pane the cursor falls into.
@@ -132,90 +116,145 @@ export function dropKindAt(
   return 'center'
 }
 
-/**
- * The area the highlight has to cover, as fractions of the pane (0..1), on both
- * axes now that a drop can halve the pane horizontally.
- *
- * It's not the hit zone, it's the destination: the left third opens a new pane
- * that will end up with half the space, so the highlight takes the left half — and
- * a top drop takes the top half, even though it was aimed at a third of the middle
- * band. Showing just the zone would misrepresent the size of what's about to
- * appear. The halves are an honest approximation rather than a promise: in
- * `main-side` the new pane may end up with a quarter or with a full column,
- * depending on where it lands, and drawing that exactly would mean teaching this
- * function the whole geometry of every layout.
- */
-export function highlightRect(kind: DropKind): {
+/** A rectangle as fractions (0..1) of the whole pane grid. */
+export interface GridRect {
   left: number
   width: number
   top: number
   height: number
-} {
-  if (kind === 'left') return { left: 0, width: 0.5, top: 0, height: 1 }
-  if (kind === 'right') return { left: 0.5, width: 0.5, top: 0, height: 1 }
-  if (kind === 'top') return { left: 0, width: 1, top: 0, height: 0.5 }
-  if (kind === 'bottom') return { left: 0, width: 1, top: 0.5, height: 0.5 }
-  return { left: 0, width: 1, top: 0, height: 1 }
+}
+
+/** The fractions of an axis when they fit its number of tracks, equal ones otherwise. */
+function fractions(sizes: number[] | undefined, count: number): number[] {
+  return sizes?.length === count ? sizes : Array.from({ length: count }, () => 1 / count)
+}
+
+/** Where pane `index` is drawn. The dividers' few pixels are ignored. */
+export function paneRect(
+  layout: LayoutId,
+  paneCount: number,
+  index: number,
+  sizes?: { cols?: number[]; rows?: number[] }
+): GridRect {
+  const count = tracks(layout, paneCount)
+  const cell = paneCell(layout, paneCount, index)
+  const sum = (values: number[], from: number, to: number) => values.slice(from, to).reduce((a, b) => a + b, 0)
+  const cols = fractions(sizes?.cols, count.cols)
+  const rows = fractions(sizes?.rows, count.rows)
+  return {
+    left: sum(cols, 0, cell.col),
+    width: sum(cols, cell.col, cell.col + cell.colSpan),
+    top: sum(rows, 0, cell.row),
+    height: sum(rows, cell.row, cell.row + cell.rowSpan)
+  }
 }
 
 /**
- * `paneCount` is how many panes are open before the drop. A vertical zone only means the
- * grid once the result has three or more panes; below that it makes a two-pane stack
- * (`rows-2`), which is a split like any other and is named as one.
+ * The area the highlight covers: where the dragged chat will be after the drop, read off the
+ * plan itself. Not the zone that was hit, and not half of the pane under the cursor: with
+ * three or four panes the result is a rearrangement, and only the plan knows its place.
+ *
+ * `sizes` are the fractions on screen. An insert starts from equal panes; a move keeps them
+ * when the shape does not change (`dropStaleSizes` in `lib/panes.ts`).
  */
-export function dropLabel(kind: DropKind, t: TFunction, paneCount: number, moving = false): string {
+export function dropPreview(
+  plan: DropPlan,
+  current: { paneIds: string[]; layout: LayoutId; sizes?: { cols?: number[]; rows?: number[] } }
+): GridRect | null {
+  const { paneIds, layout, sizes } = current
+  const at = (index: number) => paneRect(layout, paneIds.length, index, sizes)
+  if (plan.type === 'none') return null
+  if (plan.type === 'focus') return at(paneIds.indexOf(plan.sessionId))
+  if (plan.type === 'replace') return at(plan.index)
+  if (plan.type === 'swap') return at(paneIds.indexOf(plan.withSessionId))
+  const index = plan.order.indexOf(plan.sessionId)
+  return paneRect(plan.layout, plan.order.length, index, plan.type === 'move' ? sizes : undefined)
+}
+
+/** Says what the drop will do. '' for a plan that does nothing. */
+export function dropLabel(plan: DropPlan, t: TFunction): string {
+  if (plan.type === 'none') return ''
+  if (plan.type === 'focus') return t('chat.pane.alreadyOpen')
+  if (plan.type === 'replace') return t('chat.drop.openHere')
+  if (plan.type === 'swap') return t('chat.drop.swap')
+  // The grid gets a label of its own: it is the layout that spends height, so it is worth
+  // naming before the drop instead of after it. Two stacked panes are a split like any other.
+  const grid = plan.layout === 'grid-2x2' || plan.layout === 'main-side' || plan.layout === 'side-main'
+  if (plan.type === 'move') return grid ? t('chat.drop.moveIntoGrid') : t('chat.drop.moveHere')
+  return grid ? t('chat.drop.openInGrid') : t('chat.drop.openInSplit')
+}
+
+/**
+ * The arrangement that puts `sessionId` on the `kind` side of `target`.
+ *
+ * The rule every case keeps: the dropped chat ends up directly beside the pane that was aimed
+ * at, on the side that was aimed at, and the other panes give way around that pair. Up to
+ * three panes the pair fits without moving anyone else. In the 2x2 it takes one column (top
+ * or bottom) or one row (left or right), as near as possible to where the target was, and the
+ * remaining two fill the other one in the order they were on screen.
+ *
+ * `paneIds`/`layout` are what is on screen now, so the target's place is read from there and
+ * not from its position in the list: the two differ in every layout but the columns.
+ */
+function beside(
+  paneIds: string[],
+  layout: LayoutId,
+  sessionId: string,
+  target: string,
+  kind: Exclude<DropKind, 'center'>
+): { order: string[]; layout: LayoutId } {
+  const cellOf = (id: string) => paneCell(layout, paneIds.length, paneIds.indexOf(id))
+  const others = paneIds.filter((id) => id !== sessionId && id !== target)
   const vertical = kind === 'top' || kind === 'bottom'
-  // A move keeps the count; an open adds a pane.
-  const grid = vertical && (moving ? paneCount : paneCount + 1) >= 3
-  if (moving) {
-    if (kind === 'center') return t('chat.drop.swap')
-    return grid ? t('chat.drop.moveIntoGrid') : t('chat.drop.moveHere')
-  }
-  if (kind === 'center') return t('chat.drop.openHere')
-  // The grid gets a label of its own: it is the layout that spends height, so it is
-  // worth naming before the drop instead of after it.
-  if (grid) return t('chat.drop.openInGrid')
-  return t('chat.drop.openInSplit')
-}
+  const pair = kind === 'top' || kind === 'left' ? [sessionId, target] : [target, sessionId]
+  const cell = cellOf(target)
 
-/**
- * Which layout an insert produces, from the zone it came from and the number of
- * panes that will be on screen afterwards.
- *
- * Vertical zones mean stacking, whose shape is decided by how many panes are left
- * over: two is `rows-2` (a lone pane split in half), three is `main-side`/`side-main`
- * (one big pane plus two stacked beside it), four is `grid-2x2`.
- *
- * Sides mean columns, with one exception: beside a full `rows-2` stack the third pane
- * becomes the big full-height one, so the stack survives as the side column instead of
- * being flattened into three columns. Left puts it first (`main-side`), right last
- * (`side-main`) — `planDrop` places the index to match.
- */
-function insertLayout(kind: DropKind, nextCount: number, targetIndex: number, current: LayoutId): LayoutId {
-  if (kind === 'top' || kind === 'bottom') {
-    if (nextCount <= 1) return 'single'
-    if (nextCount === 2) return 'rows-2'
-    if (nextCount >= 4) return 'grid-2x2'
-    // The stack goes on the side of the pane that was split: the left pane of two
-    // becomes the left stack (side-main), the right one the right stack (main-side).
-    return targetIndex === 0 ? 'side-main' : 'main-side'
+  if (others.length === 0) return { order: pair, layout: vertical ? 'rows-2' : 'cols-2' }
+
+  if (others.length === 1) {
+    const [other] = others
+    const o = cellOf(other)
+    // The two that stay are one above the other when their columns overlap.
+    const stacked = cell.col < o.col + o.colSpan && o.col < cell.col + cell.colSpan
+    if (vertical) {
+      // side-main stacks the pair on the left, main-side on the right.
+      const pairOnLeft = cell.colSpan > 1 ? o.col > 0 : stacked ? cell.col === 0 : cell.col < o.col
+      return pairOnLeft
+        ? { order: [...pair, other], layout: 'side-main' }
+        : { order: [other, ...pair], layout: 'main-side' }
+    }
+    if (stacked) {
+      // Beside a stack the third pane is the big full-height one, so the stack survives as
+      // the side column instead of being flattened into three columns.
+      const stack = cell.row < o.row ? [target, other] : [other, target]
+      return kind === 'left'
+        ? { order: [sessionId, ...stack], layout: 'main-side' }
+        : { order: [...stack, sessionId], layout: 'side-main' }
+    }
+    return { order: cell.col < o.col ? [...pair, other] : [other, ...pair], layout: 'cols-3' }
   }
-  if (current === 'rows-2' && nextCount === 3 && (kind === 'left' || kind === 'right')) {
-    return kind === 'left' ? 'main-side' : 'side-main'
+
+  const [p, q] = pair
+  const [o1, o2] = others
+  if (vertical) {
+    const onLeft = cell.col === 0 && cell.colSpan === 1
+    return { order: onLeft ? [p, o1, q, o2] : [o1, p, o2, q], layout: 'grid-2x2' }
   }
-  return COLUMN_LAYOUTS[Math.min(nextCount, MAX_COLUMN_PANES) - 1]
+  // A pane that spans the full height has no row of its own: the first one goes up, any
+  // other down, which is where the row-major order already has them.
+  const fullHeight = cell.rowSpan > 1 || tracks(layout, paneIds.length).rows === 1
+  const onTop = fullHeight ? paneIds[0] === target : cell.row === 0
+  return { order: onTop ? [p, q, o1, o2] : [o1, o2, p, q], layout: 'grid-2x2' }
 }
 
 /**
  * The whole rule: given what's open, where it was dropped and in which zone, what to do.
  *
- * `maxPanes` is the capacity of the widest layout `PaneGrid` knows how to draw,
- * not the current layout's — `openInNewPane` is the one that steps up a level on its
- * own. A drop with no room falls back to 'replace' instead of getting lost: the UI
- * no longer offers it (see `dropKindAt`), but the rule can't depend on the UI getting it right.
- * A side drop onto three panes falls back the same way even when `maxPanes` is 4,
- * because a fourth column is not a layout that exists. A vertical drop onto a full
- * `rows-2` stack falls back too: a third stacked pane is not a layout either.
+ * `maxPanes` is the capacity of the widest layout `PaneGrid` knows how to draw, not the
+ * current layout's. A drop with no room falls back to 'replace' instead of getting lost: the
+ * UI no longer offers it (see `dropKindAt`), but the rule can't depend on the UI getting it
+ * right. A vertical drop onto a full `rows-2` stack falls back too: a third stacked pane is
+ * not a layout.
  */
 export function planDrop(args: {
   /** The panes' sessions, in on-screen order. */
@@ -226,17 +265,24 @@ export function planDrop(args: {
   sessionId: string
   kind: DropKind
   maxPanes: number
-  /** The layout on screen now: beside a stack, a side drop adds a big pane, not a column. */
+  /** The layout on screen now: where each pane is depends on it, not on its index alone. */
   layout: LayoutId
   /** The drag started on the pane's own header (`PANE_DRAG_TYPE`): a move, not an open. */
   fromPane?: boolean
 }): DropPlan {
   const { paneIds, targetIndex, sessionId, kind, maxPanes, layout, fromPane } = args
-  if (fromPane) return planMove(paneIds, targetIndex, sessionId, kind, maxPanes, layout)
+  const target = paneIds[targetIndex]
+  if (fromPane) {
+    // Dropping a pane on itself does nothing, on another's centre the two swap, and on an
+    // edge it lands beside that pane. The pane count never changes, so every edge has room.
+    if (!paneIds.includes(sessionId) || target === undefined || target === sessionId) return { type: 'none' }
+    if (kind === 'center') return { type: 'swap', sessionId, withSessionId: target }
+    return { type: 'move', sessionId, ...beside(paneIds, layout, sessionId, target, kind) }
+  }
 
   if (paneIds.length === 0) {
     // Empty state (welcome pane): nothing to replace, and no zone to speak of.
-    return { type: 'insert', index: 0, layout: 'single' }
+    return { type: 'insert', sessionId, order: [sessionId], layout: 'single' }
   }
 
   const openIndex = paneIds.indexOf(sessionId)
@@ -246,54 +292,9 @@ export function planDrop(args: {
     return openIndex === targetIndex ? { type: 'none' } : { type: 'focus', sessionId }
   }
 
-  const vertical = kind === 'top' || kind === 'bottom'
-  const ceiling = vertical ? maxPanes : Math.min(maxPanes, MAX_COLUMN_PANES)
-  if (kind === 'center' || paneIds.length >= ceiling) {
+  const fullStack = layout === 'rows-2' && paneIds.length >= 2 && (kind === 'top' || kind === 'bottom')
+  if (kind === 'center' || paneIds.length >= maxPanes || fullStack) {
     return { type: 'replace', index: targetIndex }
   }
-
-  if (layout === 'rows-2' && paneIds.length >= 2) {
-    if (vertical) return { type: 'replace', index: targetIndex }
-    // The new pane is the big one beside the whole stack, so where it goes depends only on
-    // the side, not on which of the two stacked panes was aimed at: first for main-side,
-    // last for side-main (the pane order `lib/panes.ts` documents for both).
-    const index = kind === 'left' ? 0 : paneIds.length
-    return { type: 'insert', index, layout: insertLayout(kind, paneIds.length + 1, targetIndex, layout) }
-  }
-
-  // 'top' and 'left' both mean "before this pane", 'bottom' and 'right' "after it".
-  // In the grid layouts that reads as the pane order being row-major, which is the
-  // convention `lib/panes.ts` documents for `grid-2x2` and `main-side`.
-  const index = kind === 'left' || kind === 'top' ? targetIndex : targetIndex + 1
-  return { type: 'insert', index, layout: insertLayout(kind, paneIds.length + 1, targetIndex, layout) }
-}
-
-/**
- * A pane dragged by its header. Dropping it on itself does nothing; on another pane's
- * centre the two swap; on an edge it is taken out and put back beside that pane, so the
- * pane count never changes and the layout is the one an insert would give that many
- * panes. A side drop with four panes open has no column shape to land in (there is no
- * fourth column), so it swaps instead, as a full grid's insert falls back to a replace.
- * Two panes moved onto each other's top or bottom make (or keep) a `rows-2` stack.
- */
-function planMove(
-  paneIds: string[],
-  targetIndex: number,
-  sessionId: string,
-  kind: DropKind,
-  maxPanes: number,
-  layout: LayoutId
-): DropPlan {
-  const from = paneIds.indexOf(sessionId)
-  const target = paneIds[targetIndex]
-  if (from === -1 || target === undefined || from === targetIndex) return { type: 'none' }
-  const swap: DropPlan = { type: 'swap', sessionId, withSessionId: target }
-  const vertical = kind === 'top' || kind === 'bottom'
-  const ceiling = vertical ? maxPanes : Math.min(maxPanes, MAX_COLUMN_PANES)
-  if (kind === 'center' || paneIds.length > ceiling) return swap
-  // Positions among the other panes: the moved one is out of the list while it travels.
-  const rest = paneIds.filter((id) => id !== sessionId)
-  const t = rest.indexOf(target)
-  const index = kind === 'left' || kind === 'top' ? t : t + 1
-  return { type: 'move', sessionId, index, layout: insertLayout(kind, paneIds.length, t, layout) }
+  return { type: 'insert', sessionId, ...beside(paneIds, layout, sessionId, target, kind) }
 }

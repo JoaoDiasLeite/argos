@@ -11,6 +11,8 @@
   display: grid;
   gap: 0;
   background: var(--bg-0);
+  /* The drop zone is placed against the whole grid. */
+  position: relative;
 }
 
 /* The draggable divider between two panes. A real grid item (a 5px track), not an overlay —
@@ -76,16 +78,12 @@
 /* The pane header itself is ChatHead (ChatHead.css), split or not. */
 
 /* ── Drop zones ────────────────────────────────────────────────────────────────
-   The preview of where a chat dragged out of the sidebar will land. An overlay inside
-   `.pane`, positioned inline from `highlightRect` (see lib/pane-drop.ts) — it covers the
-   half the new pane will take, not the third the cursor is in, so the size on screen is
-   the size the user is about to get.
+   The preview of where a dragged chat will land. One overlay over the grid, positioned
+   inline from `dropPreview` (see lib/pane-drop.ts): it covers the place the chat will have
+   after the drop, not the zone the cursor is in.
 
-   `pointer-events: none` is not cosmetic: the overlay lies on top of the pane that feeds
-   it `dragover` events, and hit-testing it would cut that feed and make it flicker.
-
-   `top`/`height` come in inline alongside `left`/`width` now that a drop can also halve the
-   pane horizontally — hence no `top`/`bottom` defaults here to fight them. */
+   `pointer-events: none` is not cosmetic: the overlay lies on top of the panes that feed it
+   `dragover` events, and hit-testing it would cut that feed and make it flicker. */
 /* Strong enough to read over a terminal: the zone sits on near-black scrollback as often
    as on the app's own surfaces, where an 8% tint and a hairline all but vanished. It
    glides between halves rather than jumping, so the change of target is seen. */

@@ -9,8 +9,7 @@ import {
   emptyState,
   normalize,
   openInFocused as openInFocusedImpl,
-  insertPane as insertPaneImpl,
-  movePane as movePaneImpl,
+  arrangePanes as arrangePanesImpl,
   swapPanes as swapPanesImpl,
   openInNewPane as openInNewPaneImpl,
   restoreOver,
@@ -37,15 +36,10 @@ export function usePanes() {
     setState((prev) => openInNewPaneImpl(prev, sessionId))
   }, [])
 
-  // The drag-and-drop sibling of `openInNewPane`: the gesture already decided the position
-  // and the target layout, so this hook only forwards them (see `insertPane` in lib/panes.ts).
-  const insertPane = useCallback((sessionId: string, index: number, layout: LayoutId) => {
-    setState((prev) => insertPaneImpl(prev, sessionId, index, layout))
-  }, [])
-
-  // A pane dragged by its header: moved beside another, or swapped with it (lib/panes.ts).
-  const movePane = useCallback((sessionId: string, index: number, layout: LayoutId) => {
-    setState((prev) => movePaneImpl(prev, sessionId, index, layout))
+  // A chat dropped beside a pane, new or moved: the gesture already decided the whole
+  // arrangement, so this hook only forwards it (see `arrangePanes` in lib/panes.ts).
+  const arrangePanes = useCallback((sessionId: string, order: string[], layout: LayoutId) => {
+    setState((prev) => arrangePanesImpl(prev, sessionId, order, layout))
   }, [])
 
   const swapPanes = useCallback((a: string, b: string) => {
@@ -125,8 +119,7 @@ export function usePanes() {
     sizes: state.sizes,
     openInFocused,
     openInNewPane,
-    insertPane,
-    movePane,
+    arrangePanes,
     swapPanes,
     closePane,
     setFocus,

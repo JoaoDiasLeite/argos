@@ -3,11 +3,11 @@ import ChatPane from './ChatPane'
 import { useT } from '../i18n'
 import PaneSplitter from './PaneSplitter'
 import { TerminalAccelContext } from './terminal-accel'
-import { capacity, type LayoutId, type Pane, type PaneState } from '../lib/panes'
+import { capacity, paneCell, tracks, type LayoutId, type Pane, type PaneState } from '../lib/panes'
 import {
   dropKindAt,
   dropLabel,
-  highlightRect,
+  dropPreview,
   planDrop,
   PANE_DRAG_TYPE,
   SESSION_DRAG_TYPE,
@@ -39,32 +39,6 @@ const SPLITTER_PX = 5
 type Axis = 'cols' | 'rows'
 
 /**
- * How many tracks each axis has *on screen*, per layout.
- *
- * Deliberately a function of how many panes are really visible and not of
- * `capacity(layout)`: closing a pane keeps the layout (see `closePane`), so a single pane
- * under `cols-2` is a normal state, and a template built from the capacity would hand half
- * the window to nothing.
- *
- * This mirrors the private `tracks()` in `lib/panes.ts` — it has to, because that is what
- * decides whether a stored axis survives a layout change. Drifting from it would mean the
- * lib keeps fractions this component then draws against a different number of tracks.
- */
-function trackCounts(layout: LayoutId, visible: number): Record<Axis, number> {
-  if (visible <= 0) return { cols: 0, rows: 0 }
-  if (layout === 'rows-2') return { cols: 1, rows: visible }
-  if (layout === 'grid-2x2') {
-    // Row-major, so the third pane is the one that opens the second row.
-    return { cols: Math.min(visible, 2), rows: Math.ceil(visible / 2) }
-  }
-  if (layout === 'main-side' || layout === 'side-main') {
-    // One pane owns a full-height column; the others stack in the other one.
-    return { cols: Math.min(visible, 2), rows: Math.max(1, visible - 1) }
-  }
-  return { cols: visible, rows: 1 }
-}
-
-/**
  * The CSS grid line where pane track `t` (1-based) starts.
  *
  * Dividers are real grid items on tracks of their own — a 5px track between every pair of
@@ -75,41 +49,14 @@ function line(t: number): number {
   return 2 * t - 1
 }
 
-/** Where pane `i` sits, in explicit grid lines. */
+/** Where pane `i` sits (`paneCell`), in explicit grid lines. A span also covers the dividers
+ *  between the tracks it takes. */
 function panePlacement(layout: LayoutId, visible: number, i: number): CSSProperties {
-  if (layout === 'rows-2') return { gridColumn: `${line(1)} / span 1`, gridRow: `${line(i + 1)} / span 1` }
-  if (layout === 'grid-2x2') {
-    const col = (i % 2) + 1
-    const row = Math.floor(i / 2) + 1
-    // Three panes in a 2×2 would leave a hole beside the last one. Letting it span the
-    // whole bottom row keeps the grid full without inventing a layout: it collapses back
-    // into its quadrant the moment a fourth pane arrives.
-    const spansRow = visible === 3 && i === 2
-    return {
-      gridColumn: spansRow ? `${line(1)} / -1` : `${line(col)} / span 1`,
-      gridRow: `${line(row)} / span 1`
-    }
+  const { col, row, colSpan, rowSpan } = paneCell(layout, visible, i)
+  return {
+    gridColumn: `${line(col + 1)} / span ${2 * colSpan - 1}`,
+    gridRow: `${line(row + 1)} / span ${2 * rowSpan - 1}`
   }
-  if (layout === 'main-side') {
-    // Index 0 is the big pane — see the pane-order note in `lib/panes.ts`. It only claims
-    // the full height once something is actually stacked beside it; with two panes the
-    // layout is just two columns, and a `1 / -1` span there would be a lie about the shape.
-    if (i === 0) {
-      return {
-        gridColumn: `${line(1)} / span 1`,
-        gridRow: visible >= 3 ? `${line(1)} / -1` : `${line(1)} / span 1`
-      }
-    }
-    return { gridColumn: `${line(2)} / span 1`, gridRow: `${line(i)} / span 1` }
-  }
-  if (layout === 'side-main') {
-    // The mirror: 0 and 1 stack on the left, 2 is the big pane on the right. Below three
-    // panes there is no stack, so it is plain columns, like main-side.
-    if (visible < 3) return { gridColumn: `${line(i + 1)} / span 1`, gridRow: `${line(1)} / span 1` }
-    if (i === 2) return { gridColumn: `${line(2)} / span 1`, gridRow: `${line(1)} / -1` }
-    return { gridColumn: `${line(1)} / span 1`, gridRow: `${line(i + 1)} / span 1` }
-  }
-  return { gridColumn: `${line(i + 1)} / span 1`, gridRow: `${line(1)} / span 1` }
 }
 
 /** A divider: which axis it redistributes, which boundary of it, and where it is drawn. */
@@ -121,7 +68,7 @@ interface SplitterSpec {
 }
 
 function splitterSpecs(layout: LayoutId, visible: number): SplitterSpec[] {
-  const { cols, rows } = trackCounts(layout, visible)
+  const { cols, rows } = tracks(layout, visible)
   const specs: SplitterSpec[] = []
 
   if (layout === 'rows-2' || layout === 'grid-2x2' || layout === 'main-side' || layout === 'side-main') {
@@ -222,7 +169,7 @@ function PaneGrid({
 
   const gridRef = useRef<HTMLDivElement>(null)
 
-  const counts = useMemo(() => trackCounts(layout, Math.max(visible, 1)), [layout, visible])
+  const counts = useMemo(() => tracks(layout, Math.max(visible, 1)), [layout, visible])
   const splitters = useMemo(
     () => splitterSpecs(layout, Math.max(visible, 1)),
     [layout, visible]
@@ -287,11 +234,8 @@ function PaneGrid({
   const showHeads = panes.length > 1
 
   // ── Dropping a chat from the sidebar ───────────────────────────────────────
-  // A new pane may only be born into a layout this component can draw. That used to cap the
-  // ceiling at three (the widest column layout) because the grid family was still drawn as
-  // columns; now that it is drawn properly, the ceiling is the widest layout there is.
-  // `planDrop` still refuses a *side* drop onto three panes on its own — a fourth column is
-  // not a layout that exists — so this only opens the fourth pane to the vertical zones.
+  // A new pane may only be born into a layout this component can draw, so the ceiling is the
+  // widest one there is.
   const maxPanes = capacity('grid-2x2')
   const paneIds = panes.slice(0, visible).map((p) => p.sessionId)
   // Which pane's header started the drag. Kept apart from draggingSessionId (which the
@@ -317,10 +261,6 @@ function PaneGrid({
     setOver(null)
   }
 
-  // A chat already on screen cannot be opened twice (see `planDrop`), so instead of lying with
-  // a zone preview we point at the pane where it already lives.
-  const alreadyOpenIndex = draggingSessionId && !moving ? paneIds.indexOf(draggingSessionId) : -1
-
   // `clientY` — and with it the whole vertical axis of `dropKindAt` — is withheld on a full
   // two-pane stack when opening a chat: a third stacked pane is not a shape this grid draws,
   // and `planDrop` would turn the drop into a replacement, so the zone would promise a split
@@ -328,6 +268,25 @@ function PaneGrid({
   const canStack = moving || layout !== 'rows-2' || paneIds.length < 2
   const kindAt = (e: DragEvent, el: HTMLElement): DropKind =>
     dropKindAt(e.clientX, el.getBoundingClientRect(), canSplit, canStack ? e.clientY : undefined)
+
+  // The preview and the drop read the same plan, so what lights up is what happens. An open
+  // chat dragged from the sidebar cannot be opened twice: its plan points at the pane where it
+  // already lives, whichever pane is under the cursor.
+  const planAt = (targetIndex: number, kind: DropKind, sessionId: string, fromPane: boolean): DropPlan =>
+    planDrop({ paneIds, targetIndex, sessionId, kind, maxPanes, layout, fromPane })
+
+  // Gated on an actual drag in flight: a `dragend` outside the grid (cancelled drag, dropped
+  // on the sidebar) never reaches the pane's own handlers, so `over` can outlive the drag that
+  // set it.
+  const alreadyOpen = !!draggingSessionId && !moving && paneIds.includes(draggingSessionId)
+  const plan: DropPlan | null = !draggingSessionId
+    ? null
+    : alreadyOpen
+      ? { type: 'focus', sessionId: draggingSessionId }
+      : over && over.index < paneIds.length
+        ? planAt(over.index, over.kind, draggingSessionId, moving)
+        : null
+  const zone = plan && dropPreview(plan, { paneIds, layout, sizes: { cols: display.cols, rows: display.rows } })
 
   return (
     /* The workspace panes, and only they, render their terminals on the GPU. They are the
@@ -345,21 +304,6 @@ function PaneGrid({
           const isFocused = pane.sessionId === focused
           const found = api.sessions.find((s) => s.id === pane.sessionId)
           const name = found ? chatDisplayName(found.name, t) : t('chat.pane.defaultName')
-          // Gated on an actual drag in flight: a `dragend` outside the grid (cancelled drag,
-          // dropped on the sidebar) never reaches the pane's own handlers, so `over` can outlive
-          // the drag that set it.
-          const zone = !draggingSessionId
-            ? null
-            : alreadyOpenIndex !== -1
-              ? alreadyOpenIndex === i
-                ? { kind: 'center' as DropKind, label: t('chat.pane.alreadyOpen') }
-                : null
-              : moving && pane.sessionId === draggingSessionId
-                ? null
-                : over?.index === i
-                  ? { kind: over.kind, label: dropLabel(over.kind, t, paneIds.length, moving) }
-                  : null
-          const box = zone ? highlightRect(zone.kind) : null
           const head: PaneHead | undefined = showHeads
             ? {
                 name,
@@ -442,36 +386,10 @@ function PaneGrid({
                 if (!sessionId) return
                 const fromPane = Array.from(e.dataTransfer.types).includes(PANE_DRAG_TYPE)
                 setMovingPane(null)
-                onDropSession(
-                  planDrop({ paneIds, targetIndex: i, sessionId, kind, maxPanes, layout, fromPane }),
-                  sessionId
-                )
+                onDropSession(planAt(i, kind, sessionId, fromPane), sessionId)
               }}
             >
               <ChatPane sessionId={pane.sessionId} api={api} head={head} />
-              {zone && box && (
-                /* `pointer-events: none` is load-bearing: the overlay sits over the pane it is
-                   describing, and a hit-testable overlay would steal the very `dragover` that
-                   keeps it alive — the highlight would flicker itself out of existence. */
-                /* Both axes now: a vertical drop halves the pane horizontally, so a
-                   full-height highlight would describe the wrong thing. The halves are the
-                   honest approximation `highlightRect` documents — in `main-side` the new
-                   pane may end up with a quarter or with a whole column, and drawing that
-                   exactly would mean overlaying the *grid* with the destination geometry
-                   rather than overlaying the pane that was aimed at. */
-                <div
-                  className="pane-drop-zone"
-                  style={{
-                    left: `${box.left * 100}%`,
-                    width: `${box.width * 100}%`,
-                    top: `${box.top * 100}%`,
-                    height: `${box.height * 100}%`
-                  }}
-                  aria-hidden="true"
-                >
-                  <span className="pane-drop-label">{zone.label}</span>
-                </div>
-              )}
             </div>
           )
         })}
@@ -489,6 +407,24 @@ function PaneGrid({
             onCommit={(values) => commitAxis(spec.axis, values)}
           />
         ))}
+        {/* Over the whole grid, not over the pane under the cursor: the chat may land where
+            another pane is now. `pointer-events: none` is load-bearing — a hit-testable
+            overlay would steal the very `dragover` that keeps it alive, and the highlight
+            would flicker itself out of existence. */}
+        {plan && zone && (
+          <div
+            className="pane-drop-zone"
+            style={{
+              left: `${zone.left * 100}%`,
+              width: `${zone.width * 100}%`,
+              top: `${zone.top * 100}%`,
+              height: `${zone.height * 100}%`
+            }}
+            aria-hidden="true"
+          >
+            <span className="pane-drop-label">{dropLabel(plan, t)}</span>
+          </div>
+        )}
       </div>
     </TerminalAccelContext.Provider>
   )

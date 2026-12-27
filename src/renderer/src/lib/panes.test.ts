@@ -4,8 +4,8 @@ import {
   emptyState,
   openInFocused,
   openInNewPane,
-  insertPane,
-  movePane,
+  arrangePanes,
+  paneCell,
   swapPanes,
   closePane,
   setFocus,
@@ -116,106 +116,86 @@ describe('openInNewPane', () => {
   })
 })
 
-describe('insertPane', () => {
-  const two: PaneState = {
-    v: 1,
-    layout: 'cols-2',
-    panes: [{ sessionId: 'a' }, { sessionId: 'b' }],
-    focused: 'a'
-  }
+const state = (layout: PaneState['layout'], ids: string, focused = ids[0]): PaneState => ({
+  v: 1,
+  layout,
+  panes: [...ids].map((sessionId) => ({ sessionId })),
+  focused
+})
+const ids = (s: PaneState) => s.panes.map((p) => p.sessionId).join('')
 
-  it('inserts at the given index and takes the layout it is told to', () => {
+describe('openInNewPane on the stacked layouts', () => {
+  it('grows instead of replacing a chat, leaving every pane in its column', () => {
+    const stack = openInNewPane(state('rows-2', 'ab'), 'x')
+    expect([stack.layout, ids(stack)]).toEqual(['side-main', 'abx'])
+    const right = openInNewPane(state('main-side', 'abc'), 'x')
+    expect([right.layout, ids(right)]).toEqual(['grid-2x2', 'abxc'])
+    const left = openInNewPane(state('side-main', 'abc'), 'x')
+    expect([left.layout, ids(left)]).toEqual(['grid-2x2', 'acbx'])
+  })
+})
+
+describe('arrangePanes', () => {
+  const two = state('cols-2', 'ab')
+  const three = state('cols-3', 'abc')
+
+  it('opens a new pane in the order and layout it is told to, and focuses it', () => {
     const frozen = structuredClone(two)
-    const result = insertPane(two, 'c', 1, 'main-side')
-    expect(result.panes.map((p) => p.sessionId)).toEqual(['a', 'c', 'b'])
-    expect(result.layout).toBe('main-side')
-    expect(result.focused).toBe('c')
+    const next = arrangePanes(two, 'c', ['a', 'c', 'b'], 'main-side')
+    expect([next.layout, ids(next), next.focused]).toEqual(['main-side', 'acb', 'c'])
     expect(two).toEqual(frozen)
   })
 
-  it('inserts at the very start and at the very end', () => {
-    expect(insertPane(two, 'c', 0, 'cols-3').panes.map((p) => p.sessionId)).toEqual([
-      'c',
-      'a',
-      'b'
-    ])
-    expect(insertPane(two, 'c', 2, 'cols-3').panes.map((p) => p.sessionId)).toEqual([
-      'a',
-      'b',
-      'c'
-    ])
-  })
-
   it('creates the first pane from an empty state', () => {
-    const result = insertPane(emptyState(), 'a', 0, 'single')
-    expect(result.panes).toEqual([{ sessionId: 'a' }])
-    expect(result.layout).toBe('single')
-    expect(result.focused).toBe('a')
+    const next = arrangePanes(emptyState(), 'a', ['a'], 'single')
+    expect([next.layout, ids(next), next.focused]).toEqual(['single', 'a', 'a'])
   })
 
-  it('reaches grid-2x2, which the auto-grow ladder alone never chooses deliberately', () => {
-    const three: PaneState = {
-      v: 1,
-      layout: 'cols-3',
-      panes: [{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }],
-      focused: 'a'
-    }
-    const result = insertPane(three, 'd', 3, 'grid-2x2')
-    expect(result.layout).toBe('grid-2x2')
-    expect(result.panes.map((p) => p.sessionId)).toEqual(['a', 'b', 'c', 'd'])
+  it('moves an open pane, which can change the shape', () => {
+    const next = arrangePanes(three, 'c', ['a', 'c', 'b'], 'side-main')
+    expect([next.layout, ids(next), next.focused]).toEqual(['side-main', 'acb', 'c'])
   })
 
-  it('moves focus instead of duplicating a session already open', () => {
-    const result = insertPane(two, 'b', 0, 'cols-3')
-    expect(result.panes).toEqual(two.panes)
-    expect(result.layout).toBe('cols-2')
-    expect(result.focused).toBe('b')
+  it('leaves the state alone when the order does not match what is open', () => {
+    // A pane missing, one that closed meanwhile, a duplicate, and a layout too small.
+    expect(arrangePanes(three, 'c', ['c', 'a'], 'cols-3')).toBe(three)
+    expect(arrangePanes(two, 'x', ['a', 'b', 'c', 'x'], 'grid-2x2')).toBe(two)
+    expect(arrangePanes(three, 'c', ['c', 'a', 'a'], 'cols-3')).toBe(three)
+    expect(arrangePanes(three, 'c', ['c', 'a', 'b'], 'cols-2')).toBe(three)
   })
 
-  it('replaces in place when the target layout has no room left', () => {
-    const three: PaneState = {
-      v: 1,
-      layout: 'main-side',
-      panes: [{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }],
-      focused: 'a'
-    }
-    const result = insertPane(three, 'd', 1, 'main-side')
-    expect(result.panes.map((p) => p.sessionId)).toEqual(['a', 'd', 'c'])
-    expect(result.layout).toBe('main-side')
-    expect(result.focused).toBe('d')
+  it('drops the sizes when it adds a pane', () => {
+    const sized = setSizes(two, { cols: [0.3, 0.7], rows: [0.4, 0.6] })
+    expect(arrangePanes(sized, 'c', ['a', 'c', 'b'], 'main-side').sizes).toBeUndefined()
   })
 
-  it('clamps an out-of-range index instead of leaving a hole', () => {
-    expect(insertPane(two, 'c', 99, 'cols-3').panes.map((p) => p.sessionId)).toEqual([
-      'a',
-      'b',
-      'c'
-    ])
-    expect(insertPane(two, 'c', -5, 'cols-3').panes.map((p) => p.sessionId)).toEqual([
-      'c',
-      'a',
-      'b'
-    ])
+  it('on a move, drops sizes on an axis whose track count changed and keeps them otherwise', () => {
+    const sized = { ...three, sizes: { cols: [0.5, 0.25, 0.25] } }
+    expect(arrangePanes(sized, 'c', ['c', 'a', 'b'], 'cols-3').sizes).toEqual({ cols: [0.5, 0.25, 0.25] })
+    expect(arrangePanes(sized, 'c', ['a', 'c', 'b'], 'side-main').sizes).toBeUndefined()
+    const stack = { ...state('rows-2', 'ab'), sizes: { rows: [0.3, 0.7] } }
+    expect(arrangePanes(stack, 'a', ['b', 'a'], 'rows-2').sizes).toEqual({ rows: [0.3, 0.7] })
+    expect(arrangePanes(stack, 'a', ['b', 'a'], 'cols-2').sizes).toBeUndefined()
+  })
+})
+
+describe('closing a pane of a grid', () => {
+  // Which column (0 left, 1 right) each chat is in.
+  const columns = (s: PaneState) =>
+    Object.fromEntries(s.panes.map((p, i) => [p.sessionId, paneCell(s.layout, s.panes.length, i).col]))
+
+  it('never sends a pane to the other column: the one below grows into the hole', () => {
+    const grid = state('grid-2x2', 'abcd')
+    expect(columns(closePane(grid, 'a'))).toEqual({ b: 1, c: 0, d: 1 })
+    expect(columns(closePane(grid, 'b'))).toEqual({ a: 0, c: 0, d: 1 })
+    expect(columns(closePane(grid, 'd'))).toEqual({ a: 0, b: 1, c: 0 })
   })
 
-  it('drops the sizes of both axes when it adds a pane', () => {
-    const withSizes = setSizes(two, { cols: [0.3, 0.7], rows: [0.4, 0.6] })
-    const result = insertPane(withSizes, 'c', 1, 'main-side')
-    expect(result.sizes).toBeUndefined()
-  })
-
-  it('keeps sizes when it only replaces in place', () => {
-    const withSizes = setSizes(
-      {
-        v: 1,
-        layout: 'main-side',
-        panes: [{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }],
-        focused: 'a'
-      },
-      { cols: [0.6, 0.4, 0.4] }
-    )
-    const result = insertPane(withSizes, 'd', 1, 'main-side')
-    expect(result.sizes?.cols).toEqual([0.6 / 1.4, 0.4 / 1.4, 0.4 / 1.4])
+  it('leaves a stack when the wide bottom pane loses one of the two above it', () => {
+    const three = state('grid-2x2', 'abc')
+    expect(closePane(three, 'a').layout).toBe('rows-2')
+    expect(closePane(three, 'b').layout).toBe('rows-2')
+    expect(closePane(three, 'c').layout).toBe('grid-2x2')
   })
 })
 
@@ -673,55 +653,12 @@ describe('sizes discarded on pane-count changes', () => {
   })
 })
 
-describe('movePane / swapPanes', () => {
-  const three = { v: 1 as const, layout: 'cols-3' as const, panes: [{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], focused: 'a' }
+describe('swapPanes', () => {
+  const three = state('cols-3', 'abc')
 
-  it('takes the pane out and puts it back at the index among the others', () => {
-    const next = movePane(three, 'c', 0, 'cols-3')
-    expect(next.panes.map((p) => p.sessionId)).toEqual(['c', 'a', 'b'])
-    expect(next.focused).toBe('c')
-  })
-
-  it('can change the shape: c under a makes a left stack', () => {
-    const next = movePane(three, 'c', 1, 'side-main')
-    expect(next.layout).toBe('side-main')
-    expect(next.panes.map((p) => p.sessionId)).toEqual(['a', 'c', 'b'])
-  })
-
-  it('drops sizes on an axis whose track count changed, keeps them otherwise', () => {
-    const sized = { ...three, sizes: { cols: [0.5, 0.25, 0.25] } }
-    expect(movePane(sized, 'c', 0, 'cols-3').sizes).toEqual({ cols: [0.5, 0.25, 0.25] })
-    expect(movePane(sized, 'c', 1, 'side-main').sizes).toBeUndefined()
-  })
-
-  it('stacks a lone pane into rows-2 and restores the stack’s row sizes', () => {
-    const one: PaneState = { v: 1, layout: 'single', panes: [{ sessionId: 'a' }], focused: 'a' }
-    const next = insertPane(one, 'x', 0, 'rows-2')
-    expect(next.layout).toBe('rows-2')
-    expect(next.panes.map((p) => p.sessionId)).toEqual(['x', 'a'])
-    const restored = normalize({ ...next, sizes: { rows: [1, 3], cols: [1, 1] } }, ['a', 'x'])
+  it('restores a rows-2 stack’s row sizes', () => {
+    const restored = normalize({ ...state('rows-2', 'xa'), sizes: { rows: [1, 3], cols: [1, 1] } }, ['a', 'x'])
     expect(restored.sizes).toEqual({ rows: [0.25, 0.75] })
-  })
-
-  it('reorders within a rows-2 stack and keeps its row sizes', () => {
-    const stack: PaneState = {
-      v: 1,
-      layout: 'rows-2',
-      panes: [{ sessionId: 'a' }, { sessionId: 'b' }],
-      focused: 'a',
-      sizes: { rows: [0.3, 0.7] }
-    }
-    const next = movePane(stack, 'a', 1, 'rows-2')
-    expect(next.panes.map((p) => p.sessionId)).toEqual(['b', 'a'])
-    expect(next.layout).toBe('rows-2')
-    expect(next.sizes).toEqual({ rows: [0.3, 0.7] })
-    // Into columns, the row axis no longer exists.
-    expect(movePane(stack, 'a', 1, 'cols-2').sizes).toBeUndefined()
-  })
-
-  it('ignores a pane that is not open or a layout too small for the panes', () => {
-    expect(movePane(three, 'z', 0, 'cols-3')).toBe(three)
-    expect(movePane(three, 'a', 0, 'cols-2')).toBe(three)
   })
 
   it('swaps two panes and keeps layout and sizes', () => {
