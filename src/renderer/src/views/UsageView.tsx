@@ -5,7 +5,7 @@ import { useToolLimits } from '../hooks/useToolLimits'
 import { useToolUsage } from '../hooks/useToolUsage'
 import { TOOL_NAME, useVisibleCliProviders } from '../lib/cli-providers'
 import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
-import { RANGES, daysOf, rangeOf, usdAxis, type RangeKey } from '../lib/usage-range'
+import { RANGES, daysOf, rangeOf, type RangeKey } from '../lib/usage-range'
 import { dearest, plus } from '../lib/tool-usage-pure'
 import { shortModel } from '../lib/model-id'
 import { dateLocale, relTime } from '../lib/usage-format'
@@ -14,9 +14,9 @@ import ToolCost from './ToolCost'
 import UsageChart, { dayMonth, longDay } from './UsageChart'
 import './views.css'
 import './UsageView.css'
-import { useLanguage, useT } from '../i18n'
+import { useLanguage, useMoney, useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
-import { formatCompact, formatUsd } from '../lib/number-format-pure'
+import { formatCompact } from '../lib/number-format-pure'
 
 
 
@@ -107,6 +107,7 @@ function aggregate(entries: UsageEntry[], srcMeta: Map<string, SourceInfo>): Agg
 export default function UsageView() {
   const t = useT()
   const { locale } = useLanguage()
+  const money = useMoney()
   const loc = dateLocale(locale)
   const [report, setReport] = useState<UsageReport | null>(null)
   const [sources, setSources] = useState<SourceInfo[]>([])
@@ -295,12 +296,13 @@ export default function UsageView() {
   )
 
   // The tools' tabs, and the range they share, stay when one of them has nothing to show.
+  const inEuros = money.rate && money.shown === 'eur' ? t('usage.cost.inEuros', { date: dayMonth(loc, money.rate.date) }) : null
   const section = (body: ReactNode, sub: ReactNode = t('usage.cost.sub')) => (
     <section className="us-cost">
       <div className="us-cost-head">
         <div className="us-cost-title">
           <h2>{t('usage.cost.title')}</h2>
-          <p className="us-sub">{sub}</p>
+          <p className="us-sub">{sub}{inEuros && <> · {inEuros}</>}</p>
         </div>
         {visible.some((p) => p.id !== 'claude') && (
           <div className="seg-control" role="group" aria-label={t('usage.cost.tool')}>
@@ -338,7 +340,7 @@ export default function UsageView() {
             <div className="us-limit-head">
               <span className="us-limit-label">{d.day}</span>
               <span className="us-budget-figs">
-                <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: formatUsd(d.costUsd, locale, 3) })}</span>
+                <span className="us-muted">{plural(t, 'usage.argos.row', d.questions, { cost: money.format(d.costUsd, 3) })}</span>
               </span>
             </div>
           </div>
@@ -377,7 +379,7 @@ export default function UsageView() {
     )
 
   const tot = view.total
-  const usd = (n: number | null): string => (n === null ? t('usage.cost.noPrice') : formatUsd(n, locale))
+  const usd = (n: number | null): string => (n === null ? t('usage.cost.noPrice') : money.format(n))
   const cacheShare = tot.inTok + tot.cacheTok > 0 ? Math.round((tot.cacheTok / (tot.inTok + tot.cacheTok)) * 100) : 0
 
   const win = report.windows
@@ -426,7 +428,7 @@ export default function UsageView() {
           <div className="us-cost-main">
             <div className="us-stats">
               <div className="us-stat">
-                <span className="us-num">{tot.cost === null ? '—' : formatUsd(tot.cost, locale)}</span>
+                <span className="us-num">{tot.cost === null ? '—' : money.format(tot.cost)}</span>
                 <span className="us-cap">{t(tot.cost === null ? 'usage.cost.unknown' : rangeOf(range).caption)}</span>
               </div>
               <div className="us-stat">
@@ -450,8 +452,8 @@ export default function UsageView() {
               weekly={chart.weekly}
               selected={selBucket?.key ?? null}
               onSelect={(k) => setSelectedDay((cur) => (cur === k ? null : k))}
-              format={(n) => formatUsd(n, locale)}
-              axis={(n) => usdAxis(n, locale)}
+              format={(n) => money.format(n)}
+              axis={(n) => money.axis(n)}
               aria={t('usage.chart.aria')}
             />
             <p className="help">
@@ -506,8 +508,8 @@ export default function UsageView() {
                   <div className="us-limit-head">
                     <span className="us-limit-label">{label}</span>
                     <span className="us-budget-figs">
-                      <span className="us-mono">{formatUsd(cost, locale)}</span>
-                      <span className="us-muted">{cap > 0 ? t('usage.budgets.of', { cap }) : t('usage.budgets.none')}</span>
+                      <span className="us-mono">{money.format(cost)}</span>
+                      <span className="us-muted">{cap > 0 ? t('usage.budgets.of', { cap: money.format(cap, money.shown === 'usd' && Number.isInteger(cap) ? 0 : 2) }) : t('usage.budgets.none')}</span>
                     </span>
                   </div>
                   {cap > 0 && <Bar pct={pct} level={budgetLevel(pct)} />}

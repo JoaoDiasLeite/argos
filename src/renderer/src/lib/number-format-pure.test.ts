@@ -1,25 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { formatBytes, formatCompact, formatFixed, formatUsd, formatUsdWhole } from './number-format-pure'
+import { formatBytes, formatCompact, formatFixed, moneyIn } from './number-format-pure'
 
 // Intl separates a number from its currency sign with a no-break space; compare on plain spaces.
 const plain = (s: string): string => s.replace(/[\u00a0\u202f]/g, ' ')
-
-describe('formatUsd', () => {
-  it('uses a point and a leading sign in English, including when no locale is given', () => {
-    expect(formatUsd(0.42, undefined)).toBe('$0.42')
-    expect(formatUsd(1234.5, 'en-US')).toBe('$1,234.50')
-  })
-
-  it('uses a comma and a trailing sign in pt-PT', () => {
-    expect(plain(formatUsd(0.42, 'pt-PT'))).toBe('0,42 US$')
-    expect(plain(formatUsd(3.14159, 'pt-PT', 3))).toBe('3,142 US$')
-  })
-
-  it('rounds to the asked number of places', () => {
-    expect(formatUsd(2.005, undefined, 0)).toBe('$2')
-    expect(formatUsdWhole(9.6, undefined)).toBe('$10')
-  })
-})
 
 describe('formatFixed', () => {
   it('keeps the trailing zeros and follows the language', () => {
@@ -52,5 +35,33 @@ describe('formatBytes', () => {
 
   it('uses the language decimal mark', () => {
     expect(formatBytes(1536, 'pt-PT')).toBe('1,5 KB')
+  })
+})
+
+describe('moneyIn', () => {
+  const rate = { usdPerEur: 1.25, date: '2026-12-24' }
+
+  it('shows dollars as they are, and euros at the rate', () => {
+    expect(moneyIn('usd', rate, undefined).format(1234.5)).toBe('$1,234.50')
+    expect(plain(moneyIn('usd', rate, 'pt-PT').format(3.14159, 3))).toBe('3,142 US$')
+    expect(moneyIn('eur', rate, undefined).format(10)).toBe('€8.00')
+    expect(plain(moneyIn('eur', rate, 'pt-PT').format(10, 3))).toBe('8,000 €')
+  })
+
+  it('stays in dollars, and says so, while there is no rate', () => {
+    const m = moneyIn('eur', null, undefined)
+    expect(m.format(10)).toBe('$10.00')
+    expect(m.shown).toBe('usd')
+  })
+
+  it('writes an axis label whole from ten up, counted in the currency shown', () => {
+    expect(moneyIn('usd', null, undefined).axis(10.4)).toBe('$10')
+    expect(moneyIn('eur', rate, undefined).axis(10.4)).toBe('€8.32')
+    expect(moneyIn('eur', rate, undefined).axis(0)).toBe('€0')
+  })
+
+  it('writes a price with only the decimals it has', () => {
+    expect(moneyIn('usd', null, undefined).price(10)).toBe('$10')
+    expect(moneyIn('usd', null, undefined).price(0.125)).toBe('$0.125')
   })
 })

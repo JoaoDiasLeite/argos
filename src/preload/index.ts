@@ -217,6 +217,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Config / models
+  eurRate: () => ipcRenderer.invoke('eur-rate:get'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   getModels: () => ipcRenderer.invoke('config:models'),
   setDefaultModel: (modelId: string) => ipcRenderer.invoke('config:set-default-model', modelId),

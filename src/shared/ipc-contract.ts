@@ -5,6 +5,7 @@
  * re-exports this file), so the two can no longer disagree on a member. Types only, apart
  * from HOOK_EVENTS.
  */
+import type { Currency, EurRate } from './currency'
 import type { Language } from './i18n'
 import type { ServerSpecsResult } from './server-specs'
 import type { ServerActivityResult } from './server-activity'
@@ -223,6 +224,8 @@ export interface UiPrefs {
   codeFontSize?: number
   /** UI language. Absent means English. */
   language?: Language
+  /** What costs are shown in. Absent means dollars. */
+  currency?: Currency
   /** Nav rail entries switched off in Settings → General. Absent means all show. */
   hiddenNavItems?: NavItemId[]
   /** The rail's order, every entry named. Absent means the default order. */
@@ -2257,6 +2260,8 @@ export interface ElectronAPI {
   onPopoutSpecChanged: (cb: (spec: ChatPopoutSpec) => void) => () => void
 
   // Config / models
+  /** Null when it was never read, as offline. */
+  eurRate: () => Promise<EurRate | null>
   getConfig: () => Promise<AppConfig>
   getModels: () => Promise<ModelInfo[]>
   setDefaultModel: (modelId: string) => Promise<{ defaultModel: string }>

@@ -23,6 +23,7 @@ import {
   AgentProvider
 } from './provider-accounts'
 import { getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
+import { getEurRate } from './eur-rate'
 import { getCodexAccountsUsage, getCodexLimits, getCodexHistory } from './codex-usage'
 import { getAgyCost } from './agy-cost'
 import { getAgyAccountsUsage, getAgyLimits } from './agy-usage'
@@ -158,6 +159,7 @@ export function registerAppIpc(deps: AppIpcDeps): void {
     provider === 'codex' ? getCodexLimits(!!force) : getAgyLimits(!!force)
   )
   // What those two used over time.
+  ipcMain.handle('eur-rate:get', () => getEurRate())
   ipcMain.handle('tool-usage:get', (_, provider: AgentProvider, force?: boolean) =>
     provider === 'codex' ? getCodexHistory(!!force) : getAgyCost()
   )

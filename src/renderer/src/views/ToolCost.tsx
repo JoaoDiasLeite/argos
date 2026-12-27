@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useLanguage, useT } from '../i18n'
+import { useLanguage, useMoney, useT } from '../i18n'
 import { plural } from '../../../shared/i18n'
 import { TOOL_NAME } from '../lib/cli-providers'
 import { shortModel } from '../lib/model-id'
-import { formatCompact, formatUsd } from '../lib/number-format-pure'
+import { formatCompact } from '../lib/number-format-pure'
 import { sumToolUsage } from '../lib/tool-usage-pure'
 import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
 import { dateLocale } from '../lib/usage-format'
-import { daysOf, rangeOf, usdAxis, type RangeKey } from '../lib/usage-range'
+import { daysOf, rangeOf, type RangeKey } from '../lib/usage-range'
 import type { ToolUsageEntry, ToolUsageReport } from '../types'
 import UsageChart, { dayMonth, longDay } from './UsageChart'
 
@@ -26,6 +26,7 @@ function Stat({ value, caption }: { value: string; caption: string }) {
 function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string | null; range: RangeKey }) {
   const t = useT()
   const { locale } = useLanguage()
+  const money = useMoney()
   const loc = dateLocale(locale)
   const [selected, setSelected] = useState<string | null>(null)
   useEffect(() => setSelected(null), [range])
@@ -41,13 +42,13 @@ function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string
   // The tables follow the selected bar; the numbers row stays on the whole range.
   const tables = bucket ? sumToolUsage(entries.filter((e) => e.day >= bucket.from && e.day <= bucket.to)) : total
 
-  const usd = (n: number | null): string => (n === null ? t('usage.cost.noPrice') : formatUsd(n, locale))
+  const usd = (n: number | null): string => (n === null ? t('usage.cost.noPrice') : money.format(n))
   const input = total.inTok + total.cacheTok
   return (
     <>
       <div className="us-stats">
         <Stat
-          value={total.cost === null ? '—' : formatUsd(total.cost, locale)}
+          value={total.cost === null ? '—' : money.format(total.cost)}
           caption={t(total.cost === null ? 'usage.cost.unknown' : rangeOf(range).caption)}
         />
         <Stat value={formatCompact(total.inTok, locale)} caption={t('usage.stats.input')} />
@@ -64,8 +65,8 @@ function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string
         weekly={chart.weekly}
         selected={bucket?.key ?? null}
         onSelect={(k) => setSelected((cur) => (cur === k ? null : k))}
-        format={(n) => formatUsd(n, locale)}
-        axis={(n) => usdAxis(n, locale)}
+        format={(n) => money.format(n)}
+        axis={(n) => money.axis(n)}
         aria={t('usage.chart.aria')}
       />
       <p className="help">
