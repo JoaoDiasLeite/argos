@@ -5,6 +5,24 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.21.0': {
+    Usage: {
+      title: 'Utilização',
+      items: [
+        'O custo estimado do Claude passa a estar certo: cada modelo é cobrado ao seu próprio preço de tabela, cache incluída, e um modelo sem preço conhecido aparece como tal. O que os subagentes gastam também passa a contar, no histórico e nos orçamentos, por isso os totais antigos mudam.',
+        'O Codex mostra os projetos, os modelos e um custo estimado.',
+        'Os custos podem aparecer em euros, à taxa mais recente do Banco Central Europeu: Definições, Geral, Moeda. Os orçamentos continuam a ser definidos em dólares.',
+        'Os preços dos modelos e os novos modelos do Claude chegam uma vez por dia, sem esperar por uma versão nova do Argos.',
+      ],
+    },
+    Chats: {
+      title: 'Chats',
+      items: [
+        'Arrasta um chat para fora da janela principal para o abrir numa janela própria. Enquanto essa janela está em segundo plano, indica quantas respostas chegaram.',
+        'Com vários painéis abertos, um chat largado fica na margem onde o largaste, e os outros painéis mantêm a ordem. Com três abertos, largar num dos lados passa a formar uma grelha 2×2 em vez de substituir um chat.',
+      ],
+    },
+  },
   '3.20.0': {
     Usage: {
       title: 'Utilização',
