@@ -3,6 +3,7 @@ import { forSpawn, resolveCodex } from './providers/cli-resolve'
 import { getDefaultProviderAccountId, getProviderAccounts, type ProviderAccount } from './provider-accounts'
 import { isProviderEnabled } from './config'
 import { codexBadge, codexReadingFrom, codexTokensFrom, keepLastGood, sumCodexTokens, type CodexTokens } from './codex-usage-pure'
+import { getCodexSessionsUsage } from './codex-cost'
 import { InFlight } from './usage-pure'
 import type { CodexAccountUsage, ToolLimits, ToolUsageReport } from '../shared/ipc-contract'
 
@@ -177,26 +178,28 @@ export async function getCodexAccountsUsage(force = false): Promise<Record<strin
   return data
 }
 
-let tokens: { at: number; report: ToolUsageReport } | null = null
-const tokensRead = new InFlight<ToolUsageReport>()
+type CodexTotals = ReturnType<typeof sumCodexTokens>
+let totals: { at: number; value: CodexTotals } | null = null
+const totalsRead = new InFlight<CodexTotals>()
 
-/**
- * Tokens per day over every account, which is all `codex` keeps: no split between input,
- * cache and output and no model, so there is no cost to work out. Asked one account at a
- * time, like the limits, and cached for as long.
- */
-export async function getCodexTokens(force = false): Promise<ToolUsageReport> {
-  if (!isProviderEnabled('codex')) return { provider: 'codex', state: 'failed', days: [], lifetimeTokens: null, unread: 0, readAt: Date.now() }
-  if (!force && tokens) {
-    const whole = tokens.report.state === 'ok' && tokens.report.unread === 0
-    if (Date.now() - tokens.at < (whole ? CACHE_TTL_MS : NEGATIVE_TTL_MS)) return tokens.report
+/** Tokens per day of every account, asked one at a time like the limits, and cached for as long. */
+async function getCodexTotals(force: boolean): Promise<CodexTotals> {
+  if (!force && totals) {
+    const whole = totals.value.state === 'ok' && totals.value.unread === 0
+    if (Date.now() - totals.at < (whole ? CACHE_TTL_MS : NEGATIVE_TTL_MS)) return totals.value
   }
-  return tokensRead.run(async () => {
+  return totalsRead.run(async () => {
     const accounts: CodexTokens[] = []
     for (const a of [...getProviderAccounts('codex')]) accounts.push(await askCodex(a.configDir, 'account/usage/read', codexTokensFrom))
-    const at = Date.now()
-    const report: ToolUsageReport = { provider: 'codex', ...sumCodexTokens(accounts), readAt: at }
-    tokens = { at, report }
-    return report
+    const value = sumCodexTokens(accounts)
+    totals = { at: Date.now(), value }
+    return value
   })
+}
+
+/** The accounts' totals beside what the sessions on this machine say, one unable to hide the other. */
+export async function getCodexHistory(force = false): Promise<ToolUsageReport> {
+  const off: CodexTotals = { state: 'failed', days: [], lifetimeTokens: null, unread: 0 }
+  const [account, sessions] = await Promise.all([isProviderEnabled('codex') ? getCodexTotals(force) : off, getCodexSessionsUsage()])
+  return { provider: 'codex', ...account, entries: sessions.entries, unreadSessions: sessions.unread, readAt: Date.now() }
 }

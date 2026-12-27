@@ -8,7 +8,7 @@ import { sumToolUsage } from '../lib/tool-usage-pure'
 import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
 import { dateLocale } from '../lib/usage-format'
 import { daysOf, rangeOf, usdAxis, type RangeKey } from '../lib/usage-range'
-import type { ToolUsageReport } from '../types'
+import type { ToolUsageEntry, ToolUsageReport } from '../types'
 import UsageChart, { dayMonth, longDay } from './UsageChart'
 
 type Report<P> = Extract<ToolUsageReport, { provider: P }>
@@ -22,8 +22,8 @@ function Stat({ value, caption }: { value: string; caption: string }) {
   )
 }
 
-/** What Antigravity's conversations here would cost, laid out like Claude's. */
-function AntigravityCost({ report, range }: { report: Report<'gemini'>; range: RangeKey }) {
+/** What the conversations kept here would cost, laid out like Claude's. `note` says what is missing. */
+function CostHistory({ all, note, range }: { all: ToolUsageEntry[]; note: string | null; range: RangeKey }) {
   const t = useT()
   const { locale } = useLanguage()
   const loc = dateLocale(locale)
@@ -32,11 +32,11 @@ function AntigravityCost({ report, range }: { report: Report<'gemini'>; range: R
 
   const days = daysOf(range)
   const { entries, total, chart } = useMemo(() => {
-    const entries = report.entries.filter((e) => inRange(e.day, days))
+    const entries = all.filter((e) => inRange(e.day, days))
     const byDay = new Map<string, number>()
     for (const e of entries) byDay.set(e.day, (byDay.get(e.day) ?? 0) + (e.costUsd ?? 0))
     return { entries, total: sumToolUsage(entries), chart: bucketsFor(byDay, days) }
-  }, [report, days])
+  }, [all, days])
   const bucket = chart.buckets.find((b) => b.key === selected) ?? null
   // The tables follow the selected bar; the numbers row stays on the whole range.
   const tables = bucket ? sumToolUsage(entries.filter((e) => e.day >= bucket.from && e.day <= bucket.to)) : total
@@ -76,7 +76,7 @@ function AntigravityCost({ report, range }: { report: Report<'gemini'>; range: R
           : t(chart.weekly ? 'usage.chart.clickWeek' : 'usage.chart.clickDay')}
       </p>
       {total.unpricedTokens > 0 && <p className="help">{t('usage.cost.unpriced', { tokens: formatCompact(total.unpricedTokens, locale) })}</p>}
-      {report.unread > 0 && <p className="help">{plural(t, 'usage.cost.unread', report.unread)}</p>}
+      {note && <p className="help">{note}</p>}
 
       {tables.byModel.length === 0 ? (
         <p className="help us-tables-empty">{t('usage.tables.empty')}</p>
@@ -117,8 +117,8 @@ function AntigravityCost({ report, range }: { report: Report<'gemini'>; range: R
   )
 }
 
-/** Codex's tokens per day: all it gives, so no cost is worked out from them. */
-function CodexTokens({ report, range }: { report: Report<'codex'>; range: RangeKey }) {
+/** The whole account's tokens per day: Codex gives no split and no model for them, so no cost. */
+function AccountTokens({ report, range }: { report: Report<'codex'>; range: RangeKey }) {
   const t = useT()
   const { locale } = useLanguage()
   const [selected, setSelected] = useState<string | null>(null)
@@ -135,7 +135,9 @@ function CodexTokens({ report, range }: { report: Report<'codex'>; range: RangeK
   const lifetime = days === null ? report.lifetimeTokens : null
   const tokens = (n: number): string => formatCompact(n, locale)
   return (
-    <>
+    <div className="us-account">
+      <h3>{t('usage.cost.account')}</h3>
+      <p className="us-sub">{t('usage.cost.accountSub')}</p>
       <div className="us-stats">
         <Stat value={tokens(lifetime ?? sum)} caption={t(rangeOf(range).tokens)} />
       </div>
@@ -152,7 +154,7 @@ function CodexTokens({ report, range }: { report: Report<'codex'>; range: RangeK
       />
       {lifetime !== null && lifetime > sum && <p className="help">{t('usage.cost.older', { tokens: tokens(sum) })}</p>}
       {report.unread > 0 && <p className="help">{plural(t, 'usage.cost.unreadAccounts', report.unread)}</p>}
-    </>
+    </div>
   )
 }
 
@@ -178,10 +180,32 @@ export default function ToolCost({
         <p className="help">{t('usage.cost.loading')}</p>
       </>
     )
-  if (!report || report.state === 'failed') return say(<p className="help">{t('usage.cost.failed', name)}</p>)
-  if (report.state === 'not-installed') return say(<p className="help">{t('usage.limits.state.notInstalled', name)}</p>)
-  if (report.state === 'signed-out') return say(<p className="help">{t('usage.limits.state.signedOut', name)}</p>)
-  if (report.provider === 'codex') return <CodexTokens report={report} range={range} />
+  if (!report) return say(<p className="help">{t('usage.cost.failed', name)}</p>)
+  if (report.provider === 'codex') {
+    const here = report.entries.length > 0
+    const lost = report.unreadSessions > 0 ? plural(t, 'usage.cost.unread', report.unreadSessions) : null
+    const account =
+      report.state === 'ok' ? (
+        <AccountTokens report={report} range={range} />
+      ) : (
+        <p className="help us-account">
+          {report.state === 'not-installed'
+            ? t('usage.limits.state.notInstalled', name)
+            : t(report.state === 'signed-out' ? 'usage.cost.accountSignedOut' : 'usage.cost.accountFailed')}
+        </p>
+      )
+    return (
+      <>
+        {here ? (
+          <CostHistory all={report.entries} note={lost} range={range} />
+        ) : (
+          <p className="help">{lost ?? t('usage.cost.noneCodex')}</p>
+        )}
+        {account}
+      </>
+    )
+  }
+  if (report.state === 'failed') return say(<p className="help">{t('usage.cost.failed', name)}</p>)
   if (report.entries.length === 0 && report.unread === 0) return say(<p className="help">{t('usage.cost.none', name)}</p>)
-  return <AntigravityCost report={report} range={range} />
+  return <CostHistory all={report.entries} note={report.unread > 0 ? plural(t, 'usage.cost.unread', report.unread) : null} range={range} />
 }

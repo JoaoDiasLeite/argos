@@ -967,9 +967,9 @@ export interface ToolUsageEntry {
 }
 
 /**
- * The history of the tools other than Claude. Antigravity keeps the counts of every
- * response, so it has a cost; Codex gives only a total per day, with no split and no model,
- * so it has none.
+ * The history of the tools other than Claude: what the conversations kept on this machine
+ * used. Codex also gives a total per day for the whole account, use on other machines
+ * included, with no split and no model.
  */
 export type ToolUsageReport =
   | {
@@ -982,6 +982,11 @@ export type ToolUsageReport =
     }
   | {
       provider: 'codex'
+      /** From the sessions on this machine, WSL included. */
+      entries: ToolUsageEntry[]
+      /** Sessions that could not be read. */
+      unreadSessions: number
+      /** Of the account's totals: `days`, `lifetimeTokens` and `unread`. */
       state: 'ok' | 'not-installed' | 'signed-out' | 'failed'
       days: { day: string; tokens: number }[]
       /** Includes use older than the first of `days`; null when Codex did not say. */

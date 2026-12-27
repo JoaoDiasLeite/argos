@@ -292,7 +292,7 @@ export default function UsageView() {
     <section className="us-cost">
       <div className="us-cost-head">
         <div className="us-cost-title">
-          <h2>{tool === 'codex' ? t('usage.cost.titleTokens') : t('usage.cost.title')}</h2>
+          <h2>{t('usage.cost.title')}</h2>
           <p className="us-sub">{sub}</p>
         </div>
         {visible.some((p) => p.id !== 'claude') && (

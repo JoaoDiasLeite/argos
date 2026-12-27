@@ -1540,8 +1540,7 @@ async function collectUsage(
   agg: Map<string, UsageEntry>,
   seen: Set<string>
 ): Promise<void> {
-  // Codex keeps only a total of tokens, with no split and no model: nothing to price.
-  // That total has its own read (codex-usage.ts).
+  // This report is Claude's; Codex's sessions have their own (codex-cost.ts).
   if (src.provider === 'codex') return
   if (!fs.existsSync(src.projectsDir)) return
   const pathMap = realPathMap(src.claudeJsonPath)
