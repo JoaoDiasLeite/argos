@@ -128,13 +128,13 @@ export default function ModelPicker({ models, value, onChange, compact, disabled
                   )}
                 </div>
                 <div className="model-picker-item-meta">
-                  {m.discovered
-                    ? m.context !== '?'
-                      ? t('accounts.model.discoveredMetaCtx', { context: m.context })
-                      : t('accounts.model.discoveredMeta')
-                    : m.inputPrice === 0 && m.outputPrice === 0
+                  {m.inputPrice > 0
+                    ? t('accounts.model.price', { context: m.context, input: m.inputPrice, output: m.outputPrice })
+                    : !m.discovered
                       ? t('accounts.model.comingSoon')
-                      : t('accounts.model.price', { context: m.context, input: m.inputPrice, output: m.outputPrice })}
+                      : m.context !== '?'
+                        ? t('accounts.model.discoveredMetaCtx', { context: m.context })
+                        : t('accounts.model.discoveredMeta')}
                 </div>
               </button>
             ))}

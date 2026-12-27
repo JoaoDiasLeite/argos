@@ -28,13 +28,26 @@ describe('formatContext', () => {
 })
 
 describe('mergeCatalog', () => {
+  /** With no model offered by the price list, whose own cases are below. */
+  const merge = (...sources: [ModelInfo[], ModelInfo[], Parameters<typeof mergeCatalog>[2]]) => mergeCatalog(...sources, [])
+
+  it('adds a model released since the build that the price list offers', () => {
+    const merged = mergeCatalog(bundled, [], [], [['claude-opus-9', { provider: 'claude', name: 'Claude Opus 9', context: 1_000_000, input: 4, output: 20 }]])
+    expect(merged.at(-1)).toEqual({ id: 'claude-opus-9', label: 'Opus 9', inputPrice: 4, outputPrice: 20, context: '1M', provider: 'claude' })
+    expect(merged).toHaveLength(3)
+  })
+
+  it('gives a discovered model its listed price', () => {
+    expect(merge(bundled, [], [{ id: 'gpt-6.2-sol', provider: 'codex' }]).at(-1)).toMatchObject({ inputPrice: 2, outputPrice: 10, discovered: true })
+  })
+
   it('returns the bundled catalog when there is nothing to merge', () => {
-    expect(mergeCatalog(bundled, [], [])).toEqual(bundled)
+    expect(merge(bundled, [], [])).toEqual(bundled)
   })
 
   it('lets a user override replace a bundled entry by id', () => {
     const override: ModelInfo = { ...bundled[0], label: 'My Opus', inputPrice: 4 }
-    const merged = mergeCatalog(bundled, [override], [])
+    const merged = merge(bundled, [override], [])
     expect(merged).toHaveLength(2)
     expect(merged[0]).toMatchObject({ id: 'claude-opus-5', label: 'My Opus', inputPrice: 4 })
   })
@@ -48,14 +61,14 @@ describe('mergeCatalog', () => {
       context: '2M',
       provider: 'claude'
     }
-    const merged = mergeCatalog(bundled, [extra], [])
+    const merged = merge(bundled, [extra], [])
     expect(merged).toHaveLength(3)
     expect(merged.find((m) => m.id === 'claude-future-9')).toMatchObject({ inputPrice: 7 })
     expect(merged.find((m) => m.id === 'claude-future-9')?.discovered).toBeUndefined()
   })
 
   it('adds a discovered model with no pricing, flagged for the picker', () => {
-    const merged = mergeCatalog(bundled, [], [
+    const merged = merge(bundled, [], [
       { id: 'claude-opus-6', provider: 'claude', label: 'Claude Opus 6', maxInputTokens: 1_000_000 }
     ])
     expect(merged.find((m) => m.id === 'claude-opus-6')).toEqual({
@@ -70,7 +83,7 @@ describe('mergeCatalog', () => {
   })
 
   it('never lets discovery overwrite curated pricing for a known id', () => {
-    const merged = mergeCatalog(bundled, [], [
+    const merged = merge(bundled, [], [
       { id: 'claude-opus-5', provider: 'claude', label: 'Claude Opus 5', maxInputTokens: 1_000_000 }
     ])
     expect(merged).toHaveLength(2)
@@ -78,12 +91,12 @@ describe('mergeCatalog', () => {
   })
 
   it('falls back to the id as label and ? as context when the source is sparse', () => {
-    const merged = mergeCatalog([], [], [{ id: 'gpt-9', provider: 'codex', label: '  ' }])
+    const merged = merge([], [], [{ id: 'gpt-9', provider: 'codex', label: '  ' }])
     expect(merged[0]).toMatchObject({ id: 'gpt-9', label: 'gpt-9', context: '?', provider: 'codex' })
   })
 
   it('ignores entries with no id and keeps the first sighting of a duplicate', () => {
-    const merged = mergeCatalog([], [], [
+    const merged = merge([], [], [
       { id: '', provider: 'claude' },
       { id: 'dup', provider: 'claude', label: 'First' },
       { id: 'dup', provider: 'claude', label: 'Second' }

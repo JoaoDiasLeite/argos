@@ -6,7 +6,7 @@
 export interface StoredUsage<T> {
   report: T
   at: number
-  v?: number
+  v?: number | string
 }
 
 /** A stored report is reusable when it was built by the current computation and is within the TTL. */
@@ -14,7 +14,7 @@ export function isUsageCacheFresh(
   cached: StoredUsage<unknown> | null | undefined,
   now: number,
   ttlMs: number,
-  version: number
+  version: number | string
 ): boolean {
   return !!cached && cached.v === version && now - cached.at < ttlMs
 }

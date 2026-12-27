@@ -1,8 +1,9 @@
 import { ModelInfo, ProviderId } from './config'
+import { listedModel, offeredModels } from './list-prices-pure'
 
 /** One entry as a live source (an API or a CLI) reports it. Pricing is never
  *  part of this: no provider exposes prices programmatically, so a discovered
- *  model carries ids/labels/context only and is flagged for the UI. */
+ *  model has the price of prices/models.json, or none, and is flagged for the UI. */
 export interface DiscoveredModel {
   id: string
   provider: ProviderId
@@ -28,20 +29,30 @@ export function formatContext(maxInputTokens?: number): string {
 }
 
 /**
- * Merge the three catalog sources, in precedence order:
+ * Merge the catalog sources, in precedence order, each at the price of prices/models.json:
  *   1. `bundled`   — curated defaults (ids, labels, pricing, context).
  *   2. `overrides` — the user's models.json; wins by id, adds unknown ids.
  *   3. `discovered`— live from an API/CLI; only ever *adds* ids nobody else
- *      knows about, flagged `discovered` with zero pricing, so a curated entry
- *      never loses its price to a source that has none.
+ *      knows about, flagged `discovered`.
+ * After the bundled ones come the models the price list offers: released since this build.
  */
 export function mergeCatalog(
   bundled: ModelInfo[],
   overrides: ModelInfo[],
-  discovered: DiscoveredModel[]
+  discovered: DiscoveredModel[],
+  offered = offeredModels()
 ): ModelInfo[] {
   const byId = new Map<string, ModelInfo>()
-  for (const m of bundled) byId.set(m.id, { ...m })
+  const priced = (id: string): { inputPrice: number; outputPrice: number } | null => {
+    const p = listedModel(id)
+    return p && { inputPrice: p.input, outputPrice: p.output }
+  }
+  for (const m of bundled) byId.set(m.id, { ...m, ...priced(m.id) })
+  for (const [id, m] of offered) {
+    if (byId.has(id)) continue
+    const label = m.name.replace(/^Claude /, '')
+    byId.set(id, { id, label, inputPrice: m.input, outputPrice: m.output, context: formatContext(m.context), provider: m.provider as ProviderId })
+  }
   for (const m of overrides) byId.set(m.id, { ...m, own: true })
 
   for (const d of discovered) {
@@ -49,8 +60,7 @@ export function mergeCatalog(
     byId.set(d.id, {
       id: d.id,
       label: d.label && d.label.trim() ? d.label : d.id,
-      inputPrice: 0,
-      outputPrice: 0,
+      ...(priced(d.id) ?? { inputPrice: 0, outputPrice: 0 }),
       context: formatContext(d.maxInputTokens),
       provider: d.provider,
       discovered: true

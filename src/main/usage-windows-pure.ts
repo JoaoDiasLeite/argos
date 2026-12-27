@@ -164,7 +164,7 @@ function isEvent(v: unknown): v is UsageEvent {
  * have to read a week of transcripts again. Anything malformed is dropped: the file it
  * belonged to is simply read again.
  */
-export function parseWindowStates(raw: unknown, version: number): Map<string, FileWindowState> {
+export function parseWindowStates(raw: unknown, version: number | string): Map<string, FileWindowState> {
   const out = new Map<string, FileWindowState>()
   if (!raw || typeof raw !== 'object') return out
   const r = raw as { v?: unknown; files?: unknown }
