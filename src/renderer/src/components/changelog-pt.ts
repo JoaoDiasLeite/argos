@@ -5,6 +5,15 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.21.1': {
+    Usage: {
+      title: 'Utilização',
+      items: [
+        'A Utilização tem um separador Todos, que soma o Claude, o Codex e o Antigravity: o custo, o gráfico, os modelos e os projetos, e quanto custou cada ferramenta. O ecrã abre nele quando há mais do que uma ferramenta ligada.',
+        'A Utilização deixa de ficar a carregar para sempre quando não é possível ler o histórico do Claude: passa a dizê-lo.',
+      ],
+    },
+  },
   '3.21.0': {
     Usage: {
       title: 'Utilização',

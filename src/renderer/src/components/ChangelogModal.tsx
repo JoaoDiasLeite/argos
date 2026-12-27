@@ -20,6 +20,20 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.21.1',
+    date: '2026-12-27',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Usage',
+        items: [
+          'Usage has an All tools tab, which adds up Claude, Codex and Antigravity: the cost, the chart, the models and the projects, and what each tool cost. The page opens on it when more than one tool is on.',
+          'Usage no longer loads forever when the history of Claude cannot be read: it says so.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.21.0',
     date: '2026-12-27',
     tag: 'latest',
