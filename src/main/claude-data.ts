@@ -4,6 +4,7 @@ import * as os from 'os'
 import { app } from 'electron'
 import { costFromUsage, splitCacheWrite } from './providers/cost'
 import { priceListDate } from './list-prices-pure'
+import { transcriptsIn } from './usage-transcripts'
 import { iterJsonl, iterJsonlEntries, sniffCwd } from './jsonl'
 import {
   boilerplateKeys,
@@ -1559,15 +1560,9 @@ async function collectUsage(
     const realPath = await resolveRealPath(src, entry.name, pathMap)
     const projectName = realPath.split(/[\\/]/).filter(Boolean).pop() ?? entry.name
     const dir = path.join(src.projectsDir, entry.name)
-    let files: string[]
-    try {
-      files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))
-    } catch {
-      continue
-    }
-    for (const file of files) {
+    for (const file of await transcriptsIn(dir)) {
       try {
-        for await (const obj of iterJsonl(path.join(dir, file), { match: mayCarryUsage })) {
+        for await (const obj of iterJsonl(file, { match: mayCarryUsage })) {
           const a = assistantUsage(obj)
           if (!a) continue
           if (a.key) {
@@ -1610,7 +1605,8 @@ const USAGE_CACHE_TTL = 12 * HOUR
 // v3: price cache writes by their TTL — Claude Code writes 1h entries, which cost
 //     2× input, not the flat 1.25× every write was charged at.
 // v4: each model at its own price, for its cache too, and none for a model with no known one.
-const USAGE_CACHE_VERSION = 4
+// v5: what subagents ran, and archived conversations, count too.
+const USAGE_CACHE_VERSION = 5
 /** What is stored holds costs, so a new price list makes it stale too. */
 const pricedVersion = (v: number): string => `${v}:${priceListDate()}`
 
@@ -1722,15 +1718,7 @@ async function usageTranscripts(): Promise<string[]> {
     } catch {
       continue
     }
-    for (const d of dirs) {
-      if (!d.isDirectory()) continue
-      const dir = path.join(src.projectsDir, d.name)
-      try {
-        for (const f of await fs.promises.readdir(dir)) if (f.endsWith('.jsonl')) out.push(path.join(dir, f))
-      } catch {
-        // unreadable project folder
-      }
-    }
+    for (const d of dirs) if (d.isDirectory()) out.push(...(await transcriptsIn(path.join(src.projectsDir, d.name))))
   }
   return out
 }
