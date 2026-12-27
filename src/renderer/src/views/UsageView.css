@@ -138,6 +138,8 @@
 .us-budgets { flex: 1 1 320px; min-width: 0; padding-top: 12px; }
 .us-budgets h3 { font-size: 13px; font-weight: 650; color: var(--text-0); }
 .us-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.us-account { margin-top: 26px; }
+.us-account h3 { font-size: 13px; font-weight: 650; color: var(--text-0); }
 .us-accounts { flex-wrap: wrap; }
 
 /* ── Limits ── */

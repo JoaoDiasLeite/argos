@@ -49,14 +49,14 @@ export const MODELS: ModelInfo[] = [
   { id: 'claude-sonnet-5', label: 'Sonnet 5', inputPrice: 2, outputPrice: 10, context: '1M', provider: 'claude' },
   { id: 'claude-fable-5', label: 'Fable 5', inputPrice: 10, outputPrice: 50, context: '1M', provider: 'claude' },
   // Codex ids + context size confirmed locally via `codex debug models` (the
-  // installed CLI's own catalog). Pricing is not in that catalog — sourced from
-  // third-party trackers; worth a spot-check against platform.openai.com/pricing.
+  // installed CLI's own catalog). Pricing is not in that catalog: it is from OpenAI's
+  // pricing page (2026-12-27).
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', inputPrice: 10, outputPrice: 50, context: '272K', provider: 'codex' },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol', inputPrice: 2, outputPrice: 10, context: '272K', provider: 'codex' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', inputPrice: 0.1, outputPrice: 0.5, context: '272K', provider: 'codex' },
   { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', inputPrice: 5, outputPrice: 30, context: '272K', provider: 'codex' },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', inputPrice: 2.5, outputPrice: 15, context: '272K', provider: 'codex' },
-  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', inputPrice: 1, outputPrice: 6, context: '272K', provider: 'codex' },
+  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', inputPrice: 2, outputPrice: 12, context: '272K', provider: 'codex' },
+  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', inputPrice: 0.2, outputPrice: 1.2, context: '272K', provider: 'codex' },
   // Gemini ids/pricing from ai.google.dev's own model + pricing docs (not
   // locally confirmed — Gemini CLI has no offline catalog command like codex's,
   // and this machine isn't logged into Gemini yet to verify against a live call).

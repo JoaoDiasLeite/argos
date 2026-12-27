@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agyConversation, agyPrice, priceTokens, projectOfUri, type AgyRows } from './agy-cost-pure'
+import { agyConversation, projectOfUri, type AgyRows } from './agy-cost-pure'
 
 // ── A tiny protobuf writer, enough to build the records as agy stores them ──
 const varint = (n: number): number[] => {
@@ -78,33 +78,6 @@ describe('agyConversation', () => {
 
   it('reads a conversation with no response yet as empty', () => {
     expect(agyConversation(rows({}))?.responses).toEqual([])
-  })
-})
-
-describe('agyPrice', () => {
-  it('prices a model whatever its effort', () => {
-    expect(agyPrice('gemini-4-carbon', [])).toEqual({ input: 4, output: 20, cacheRead: 0.2 })
-    expect(agyPrice('gemini-4-hydrogen-tiered-high', [])).toEqual({ input: 1.5, output: 7.5, cacheRead: 0.075 })
-  })
-
-  it('has no price for a model it does not know, close as the name may be', () => {
-    expect(agyPrice('gemini-4-argon-trial', [])).toBeNull()
-    expect(agyPrice('gemini-4-carbon-lite', [])).toBeNull()
-  })
-
-  it("takes the catalogue's price first, but not one that was only discovered", () => {
-    const cat = [
-      { id: 'claude-opus-5-5', inputPrice: 4, outputPrice: 20 },
-      { id: 'gemini-4-argon', inputPrice: 0, outputPrice: 0, discovered: true }
-    ]
-    expect(agyPrice('claude-opus-5-5-low', cat)).toEqual({ input: 4, output: 20, cacheRead: 0.4 })
-    expect(agyPrice('gemini-4-argon', cat)).toBeNull()
-  })
-
-  it('works out the cost, and leaves an unknown one unknown', () => {
-    const r = { day: 'd', inputTokens: 1e6, outputTokens: 1e6, cacheTokens: 1e6 }
-    expect(priceTokens({ ...r, model: 'gemini-4-neon' }, [])).toBeCloseTo(18.15)
-    expect(priceTokens({ ...r, model: 'gemini-4-argon-trial' }, [])).toBeNull()
   })
 })
 

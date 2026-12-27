@@ -1,5 +1,3 @@
-import { CACHE_READ } from './providers/cost-pure'
-
 /**
  * What Antigravity used, read from its conversations. Pure: the databases are opened in
  * agy-cost.ts.
@@ -162,47 +160,4 @@ export function agyConversation(rows: AgyRows): AgyConversation | null {
   } catch {
     return null
   }
-}
-
-// ── Prices ──
-
-/** USD per 1M tokens. */
-export interface AgyPrice {
-  input: number
-  output: number
-  cacheRead: number
-}
-
-// Google's paid tier, from its own pricing page (2026-12-26). Kept out of the model
-// catalogue, which feeds the pickers: these are names agy runs, not ones a chat can ask for.
-const GEMINI: Record<string, AgyPrice> = {
-  'gemini-4-carbon': { input: 4, output: 20, cacheRead: 0.2 },
-  'gemini-4-neon': { input: 3, output: 15, cacheRead: 0.15 },
-  'gemini-4-hydrogen': { input: 1.5, output: 7.5, cacheRead: 0.075 }
-}
-
-interface CatalogPrice {
-  id: string
-  inputPrice: number
-  outputPrice: number
-  discovered?: boolean
-}
-
-/**
- * The price of the exact model, whatever its effort, or null. Never the nearest name: a
- * "lite" or a trial of a known model has a price of its own. The catalogue comes first, so
- * a price the user wrote in models.json wins.
- */
-export function agyPrice(model: string, catalog: CatalogPrice[]): AgyPrice | null {
-  const base = model.replace(/(-tiered)?-(minimal|low|medium|high)$/, '')
-  const known = catalog.find((m) => (m.id === model || m.id === base) && !m.discovered && m.inputPrice > 0)
-  if (known) return { input: known.inputPrice, output: known.outputPrice, cacheRead: known.inputPrice * CACHE_READ }
-  return Object.hasOwn(GEMINI, base) ? GEMINI[base] : null
-}
-
-/** What a response would cost at list price, or null when its model has no known price. */
-export function priceTokens(r: AgyResponse, catalog: CatalogPrice[]): number | null {
-  const p = agyPrice(r.model, catalog)
-  if (!p) return null
-  return (r.inputTokens * p.input + r.outputTokens * p.output + r.cacheTokens * p.cacheRead) / 1e6
 }
