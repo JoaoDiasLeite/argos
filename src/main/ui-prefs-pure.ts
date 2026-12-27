@@ -8,6 +8,7 @@
 // with `ui-prefs-pure.test.ts` next to them, and config.ts is left holding only the
 // file I/O.
 
+import { isCurrency, type Currency } from '../shared/currency'
 import { isLanguage, type Language } from '../shared/i18n'
 import { isScreenReaderMode, type ScreenReaderMode } from '../shared/screen-reader'
 import {
@@ -32,6 +33,11 @@ function cleanNavPrefs(ui: UiPrefs): void {
     else ui.navOrder = order
   }
   if ('startView' in ui && (!isStartView(ui.startView) || ui.startView === 'home')) delete ui.startView
+}
+
+/** Dollars are the default and stay absent; a value no build wrote is dropped. */
+function cleanCurrencyPref(ui: UiPrefs): void {
+  if ('currency' in ui && ui.currency !== 'eur') delete ui.currency
 }
 
 /** Automatic is the default and stays absent; a value no build wrote is dropped. */
@@ -100,6 +106,8 @@ export interface UiPrefs {
   codeFontSize?: number
   /** UI language. Absent means English, which is what every older config says. */
   language?: Language
+  /** What costs are shown in. Absent means dollars, which is what they are kept in. */
+  currency?: Currency
   /** Nav rail entries the user switched off (Settings → General). Absent or empty means
    *  every entry shows. The views stay reachable from the command palette and deep links. */
   hiddenNavItems?: NavItemId[]
@@ -205,6 +213,7 @@ const PATCH_FIELDS: Record<keyof UiPrefs, (v: unknown) => boolean> = {
   uiFontSize: clearOr(isFiniteNumber),
   codeFontSize: clearOr(isFiniteNumber),
   language: clearOr(isLanguage),
+  currency: clearOr(isCurrency),
   hiddenNavItems: clearOr(Array.isArray),
   navOrder: clearOr(Array.isArray),
   startView: clearOr(isStartView),
@@ -309,6 +318,7 @@ export function migrateUiPrefs(ui: UiPrefs): UiPrefs {
   if ('language' in next && !isLanguage(next.language)) delete next.language
   cleanNavPrefs(next)
   cleanScreenReaderPref(next)
+  cleanCurrencyPref(next)
   if (!next.light) next.light = { palette: ui.palette }
   if (!next.dark) next.dark = { palette: ui.palette }
   return next
@@ -418,6 +428,7 @@ export function applyUiPatch(current: UiPrefs, rawPatch: UiPrefsPatch, systemPre
   // The scalar spread already copied these; each list is sent whole, so a patch replaces
   // rather than merges. Cleaning here is what keeps unknown ids out of the stored config.
   cleanNavPrefs(next)
+  cleanCurrencyPref(next)
   cleanScreenReaderPref(next)
 
   return resolveUiPrefs(next, systemPrefersDark)

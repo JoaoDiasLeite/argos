@@ -423,3 +423,17 @@ describe('cleanStoredUi', () => {
     expect(cleanStoredUi(null)).toEqual({})
   })
 })
+
+describe('currency', () => {
+  it('keeps euros, and leaves dollars, the default, absent', () => {
+    const eur = applyUiPatch(LEGACY, { currency: 'eur' }, false)
+    expect(eur.currency).toBe('eur')
+    expect('currency' in applyUiPatch(eur, { currency: 'usd' }, false)).toBe(false)
+    expect('currency' in migrateUiPrefs({ ...LEGACY, currency: 'gbp' } as unknown as UiPrefs)).toBe(false)
+  })
+
+  it('ignores a currency it does not know', () => {
+    const eur = applyUiPatch(LEGACY, { currency: 'eur' }, false)
+    expect(applyUiPatch(eur, { currency: 'gbp' } as unknown as UiPrefsPatch, false).currency).toBe('eur')
+  })
+})

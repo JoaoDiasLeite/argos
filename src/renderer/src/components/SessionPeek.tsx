@@ -3,8 +3,8 @@ import { CCProject, CCSessionMeta, LifecycleResult, SessionPeek as Peek } from '
 import { TagChips, TagEditor } from './SessionTags'
 import { shortModel } from '../lib/model-id'
 import { plural, type TFunction } from '../../../shared/i18n'
-import { useLanguage, useT } from '../i18n'
-import { formatUsd } from '../lib/number-format-pure'
+import { useLanguage, useMoney, useT } from '../i18n'
+import type { Money } from '../lib/number-format-pure'
 import './SessionPeek.css'
 import Select from './Select'
 
@@ -27,9 +27,9 @@ interface Props {
   onChanged: () => void
 }
 
-function fmtCost(usd: number | null, locale: string | undefined): string {
+function fmtCost(usd: number | null, money: Money): string {
   if (!usd) return ''
-  return usd < 0.01 ? '<' + formatUsd(0.01, locale) : formatUsd(usd, locale)
+  return usd < 0.01 ? '<' + money.format(0.01) : money.format(usd)
 }
 
 /** "today 18:02", "yesterday 09:15", or the date and time. */
@@ -75,6 +75,7 @@ export default function SessionPeek({
 }: Props) {
   const t = useT()
   const { locale } = useLanguage()
+  const money = useMoney()
   const [peek, setPeek] = useState<Peek | null>(null)
   const [loading, setLoading] = useState(true)
   const [editingTags, setEditingTags] = useState(false)
@@ -235,7 +236,7 @@ export default function SessionPeek({
   const meta = [
     shortModel(session.model),
     plural(t, 'sessions.peek.msgs', session.messageCount),
-    peek ? fmtCost(peek.costUsd, locale) : '',
+    peek ? fmtCost(peek.costUsd, money) : '',
     fmtWhen(session.updatedAt, t, locale)
   ].filter(Boolean)
 

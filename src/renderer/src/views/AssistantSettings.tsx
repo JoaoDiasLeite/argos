@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useLanguage, useT } from '../i18n'
-import { formatFixed } from '../lib/number-format-pure'
+import { useLanguage, useMoney, useT } from '../i18n'
 import Hint from '../components/Hint'
 import Toggle from '../components/Toggle'
 import { useAssistantPrefs } from '../hooks/useLabs'
@@ -246,7 +245,7 @@ function VoiceOutRows({ engine, onEngine }: { engine: AssistantPrefs['voiceEngin
 
 export default function AssistantSettings() {
   const t = useT()
-  const { locale } = useLanguage()
+  const money = useMoney()
   const prefs = useAssistantPrefs()
   const [facts, setFacts] = useState<AssistantFact[]>([])
   const [usage, setUsage] = useState<AssistantUsageResult | null>(null)
@@ -349,7 +348,7 @@ export default function AssistantSettings() {
             <span className="srow-label">
               {t('settings.assistant.spend.label')}
               <span className="srow-value">
-                {t('settings.assistant.spend.value', { spent: formatFixed(usage.today.costUsd, locale, 2), n: today?.questions ?? 0 })}
+                {t('settings.assistant.spend.value', { spent: money.format(usage.today.costUsd), n: today?.questions ?? 0 })}
               </span>
             </span>
           </div>

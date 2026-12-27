@@ -60,6 +60,7 @@ import { byPlatform } from '../../../shared/platform-text'
 import { AUTO_COMPANION_SHORTCUT, AUTO_LAUNCHER_SHORTCUT } from '../lib/accelerator'
 import { useEnabledProviders } from '../lib/cli-providers'
 import { PROVIDER_IDS, isLastEnabledProvider } from '../../../shared/providers'
+import { CURRENCIES, isCurrency } from '../../../shared/currency'
 import { LANGUAGES, isLanguage, plural, type MessageKey } from '../../../shared/i18n'
 import {
   lastSettingsSection,
@@ -903,7 +904,7 @@ export default function SettingsView({
             <>
               <h1 className="settings-title">{t('settings.section.general')}</h1>
 
-              {/* The three choices about who runs what, and in which language, first. */}
+              {/* The choices about language, currency and who runs what, first. */}
               {ui && (
                 <div className="srow">
                   <div className="srow-text">
@@ -920,6 +921,28 @@ export default function SettingsView({
                       {LANGUAGES.map((l) => (
                         <option key={l.id} value={l.id} lang={l.id}>
                           {l.label}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
+              )}
+              {ui && (
+                <div className="srow">
+                  <div className="srow-text">
+                    <span className="srow-label">{t('settings.general.currency.label')}<Hint text={t('settings.general.currency.hint')} /></span>
+                  </div>
+                  {end(
+                    <Select
+                      value={ui.currency ?? 'usd'}
+                      onChange={(e) => {
+                        if (isCurrency(e.target.value)) onSetUi({ currency: e.target.value })
+                      }}
+                      aria-label={t('settings.general.currency.label')}
+                    >
+                      {CURRENCIES.map((c) => (
+                        <option key={c} value={c}>
+                          {t(`settings.general.currency.${c}`)}
                         </option>
                       ))}
                     </Select>

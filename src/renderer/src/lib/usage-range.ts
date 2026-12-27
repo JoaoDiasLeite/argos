@@ -1,5 +1,4 @@
 import type { MessageKey } from '../../../shared/i18n'
-import { formatUsd, formatUsdWhole } from './number-format-pure'
 
 /** The ranges of the Usage history; `caption` names a cost over one, `tokens` a count. */
 export type RangeKey = '2d' | 'week' | 'month' | 'year' | 'all'
@@ -14,7 +13,3 @@ export const RANGES: { key: RangeKey; label: MessageKey; days: number | null; ca
 export const rangeOf = (key: RangeKey): (typeof RANGES)[number] => RANGES.find((r) => r.key === key)!
 /** Null for all time. */
 export const daysOf = (key: RangeKey): number | null => rangeOf(key).days
-
-/** "$9" / "$0.42" for the chart's y labels. */
-export const usdAxis = (n: number, locale: string | undefined): string =>
-  n >= 10 || n === 0 ? formatUsdWhole(n, locale) : formatUsd(n, locale)

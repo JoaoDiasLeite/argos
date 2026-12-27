@@ -1,3 +1,5 @@
+import type { Currency, EurRate } from '../../../shared/currency'
+
 // Numbers, money and sizes in the language the app is showing.
 //
 // `locale` is what `useLanguage()` returns: 'pt-PT', or undefined for English. English does
@@ -22,14 +24,31 @@ export function formatFixed(n: number, locale: string | undefined, digits: numbe
   return nf(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n)
 }
 
-/** US dollars: "$0.42", "0,42 US$". */
-export function formatUsd(n: number, locale: string | undefined, digits = 2): string {
-  return nf(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n)
+export interface Money {
+  /** An amount in dollars, in the currency shown. */
+  format: (usd: number, digits?: number) => string
+  /** For a chart's y labels: whole from ten up. */
+  axis: (usd: number) => string
+  /** A list price, with only the decimals it has. */
+  price: (usd: number) => string
+  /** What `format` writes: dollars while euros are wanted and there is no rate. */
+  shown: Currency
+  rate: EurRate | null
 }
 
-/** A rounded whole dollar amount for a chart axis: "$9", "9 US$". */
-export function formatUsdWhole(n: number, locale: string | undefined): string {
-  return formatUsd(n, locale, 0)
+/** Money in the currency the user chose. Every amount in the app is in dollars. */
+export function moneyIn(wanted: Currency, rate: EurRate | null, locale: string | undefined): Money {
+  const shown: Currency = wanted === 'eur' && rate ? 'eur' : 'usd'
+  const convert = (usd: number): number => (shown === 'eur' && rate ? usd / rate.usdPerEur : usd)
+  const write = (usd: number, min: number, max: number): string =>
+    nf(locale, { style: 'currency', currency: shown === 'eur' ? 'EUR' : 'USD', minimumFractionDigits: min, maximumFractionDigits: max }).format(convert(usd))
+  return {
+    format: (usd, digits = 2) => write(usd, digits, digits),
+    axis: (usd) => (convert(usd) >= 10 || usd === 0 ? write(usd, 0, 0) : write(usd, 2, 2)),
+    price: (usd) => write(usd, 0, 3),
+    shown,
+    rate
+  }
 }
 
 /** Token counts: "2.1 M", "412 k", "8.4 k", "310". */

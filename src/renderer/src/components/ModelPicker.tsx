@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { ModelInfo } from '../types'
 import './ModelPicker.css'
-import { useT } from '../i18n'
+import { useMoney, useT } from '../i18n'
 
 interface Props {
   /** Drawn as a 4 px select (the value, a chevron at the right) instead of the chat-bar pill. */
@@ -26,6 +26,7 @@ interface MenuPos {
 
 export default function ModelPicker({ models, value, onChange, compact, disabled, variant }: Props) {
   const t = useT()
+  const money = useMoney()
   const [open, setOpen] = useState(false)
   const [menuPos, setMenuPos] = useState<MenuPos | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -129,7 +130,7 @@ export default function ModelPicker({ models, value, onChange, compact, disabled
                 </div>
                 <div className="model-picker-item-meta">
                   {m.inputPrice > 0
-                    ? t('accounts.model.price', { context: m.context, input: m.inputPrice, output: m.outputPrice })
+                    ? t('accounts.model.price', { context: m.context, input: money.price(m.inputPrice), output: money.price(m.outputPrice) })
                     : !m.discovered
                       ? t('accounts.model.comingSoon')
                       : m.context !== '?'
