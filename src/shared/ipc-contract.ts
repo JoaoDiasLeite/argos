@@ -762,7 +762,8 @@ export interface SessionPeek {
   first: string
   last: string
   lastRole: 'user' | 'assistant'
-  costUsd: number
+  /** Null when part of it ran on a model with no known price. */
+  costUsd: number | null
 }
 
 /** Label name → colour, plus the palette new labels are drawn from. */
@@ -858,7 +859,8 @@ export interface UsageEntry {
   inputTokens: number
   outputTokens: number
   cacheTokens: number
-  costUsd: number
+  /** Null when the model has no known price. */
+  costUsd: number | null
 }
 
 export interface UsageWindows {

@@ -42,7 +42,7 @@ export function mergeCatalog(
 ): ModelInfo[] {
   const byId = new Map<string, ModelInfo>()
   for (const m of bundled) byId.set(m.id, { ...m })
-  for (const m of overrides) byId.set(m.id, { ...m })
+  for (const m of overrides) byId.set(m.id, { ...m, own: true })
 
   for (const d of discovered) {
     if (!d?.id || byId.has(d.id)) continue

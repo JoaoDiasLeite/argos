@@ -8,7 +8,8 @@
 export const CACHE_WRITE_5M = 1.25
 export const CACHE_WRITE_1H = 2
 
-/** Cache-read entries cost 0.1× the base input price, whatever their TTL. */
+/** What reading the cache usually costs, over the base input price. Newer models charge
+ *  less: their own rate is in prices/models.json. */
 export const CACHE_READ = 0.1
 
 /** The `usage` block on an assistant message, as far as cost is concerned. */
@@ -16,6 +17,8 @@ export interface RawUsage {
   input_tokens?: number
   output_tokens?: number
   cache_read_input_tokens?: number
+  /** 'fast' when the message ran in fast mode. */
+  speed?: string | null
   /** Legacy flat count: 5m-TTL only. Superseded by `cache_creation`. */
   cache_creation_input_tokens?: number
   cache_creation?: {

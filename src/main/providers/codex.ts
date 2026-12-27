@@ -2,7 +2,7 @@ import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { costFromTokens } from './cost'
+import { costOfRun } from './cost'
 import { forSpawn, resolveCodex } from './cli-resolve'
 import { ZERO_USAGE } from './types'
 import { stopOnAbort } from './stop-on-abort'
@@ -257,7 +257,8 @@ async function* runCodexProcess(
               type: 'result',
               sessionId,
               isError: false,
-              costUsd: costFromTokens(req.model, usage),
+              // Codex counts what it read from the cache as input too.
+              costUsd: costOfRun(req.model, { ...usage, inputTokens: Math.max(0, usage.inputTokens - usage.cacheReadTokens) }),
               usage
             }
             break

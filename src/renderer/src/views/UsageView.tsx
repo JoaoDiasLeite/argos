@@ -6,6 +6,7 @@ import { useToolUsage } from '../hooks/useToolUsage'
 import { TOOL_NAME, useVisibleCliProviders } from '../lib/cli-providers'
 import { bucketsFor, inRange } from '../lib/usage-buckets-pure'
 import { RANGES, daysOf, rangeOf, usdAxis, type RangeKey } from '../lib/usage-range'
+import { dearest, plus } from '../lib/tool-usage-pure'
 import { shortModel } from '../lib/model-id'
 import { dateLocale, relTime } from '../lib/usage-format'
 import LimitCards from './LimitCards'
@@ -53,33 +54,38 @@ function ChartIcon() {
 // ── View ────────────────────────────────────────────────────────────────────
 
 type Agg = {
-  cost: number
+  /** Null when there was use and none of it has a price. */
+  cost: number | null
+  /** Tokens of models with no known price, which `cost` leaves out. */
+  unpricedTokens: number
   inTok: number
   outTok: number
   cacheTok: number
-  byModel: { model: string; costUsd: number; inputTokens: number; outputTokens: number }[]
-  byProject: { project: string; costUsd: number; tokens: number; distros: string[] }[]
+  byModel: { model: string; costUsd: number | null; inputTokens: number; outputTokens: number }[]
+  byProject: { project: string; costUsd: number | null; tokens: number; distros: string[] }[]
 }
 
 function aggregate(entries: UsageEntry[], srcMeta: Map<string, SourceInfo>): Agg {
-  let cost = 0
+  let cost: number | null = entries.length > 0 ? null : 0
+  let unpricedTokens = 0
   let inTok = 0
   let outTok = 0
   let cacheTok = 0
-  const byModel = new Map<string, { costUsd: number; inputTokens: number; outputTokens: number }>()
-  const byProject = new Map<string, { costUsd: number; tokens: number; distros: Set<string> }>()
+  const byModel = new Map<string, { costUsd: number | null; inputTokens: number; outputTokens: number }>()
+  const byProject = new Map<string, { costUsd: number | null; tokens: number; distros: Set<string> }>()
   for (const e of entries) {
-    cost += e.costUsd
+    cost = plus(cost, e.costUsd)
+    if (e.costUsd === null) unpricedTokens += e.inputTokens + e.outputTokens + e.cacheTokens
     inTok += e.inputTokens
     outTok += e.outputTokens
     cacheTok += e.cacheTokens
-    const m = byModel.get(e.model) ?? { costUsd: 0, inputTokens: 0, outputTokens: 0 }
-    m.costUsd += e.costUsd
+    const m = byModel.get(e.model) ?? { costUsd: null, inputTokens: 0, outputTokens: 0 }
+    m.costUsd = plus(m.costUsd, e.costUsd)
     m.inputTokens += e.inputTokens
     m.outputTokens += e.outputTokens
     byModel.set(e.model, m)
-    const p = byProject.get(e.project) ?? { costUsd: 0, tokens: 0, distros: new Set<string>() }
-    p.costUsd += e.costUsd
+    const p = byProject.get(e.project) ?? { costUsd: null, tokens: 0, distros: new Set<string>() }
+    p.costUsd = plus(p.costUsd, e.costUsd)
     p.tokens += e.inputTokens + e.outputTokens
     const src = srcMeta.get(e.source)
     if (src?.kind === 'wsl') p.distros.add(src.distro ?? src.label)
@@ -87,13 +93,14 @@ function aggregate(entries: UsageEntry[], srcMeta: Map<string, SourceInfo>): Agg
   }
   return {
     cost,
+    unpricedTokens,
     inTok,
     outTok,
     cacheTok,
-    byModel: [...byModel.entries()].map(([model, v]) => ({ model, ...v })).sort((a, b) => b.costUsd - a.costUsd),
+    byModel: [...byModel.entries()].map(([model, v]) => ({ model, ...v })).sort(dearest),
     byProject: [...byProject.entries()]
       .map(([project, v]) => ({ project, costUsd: v.costUsd, tokens: v.tokens, distros: [...v.distros] }))
-      .sort((a, b) => b.costUsd - a.costUsd)
+      .sort(dearest)
   }
 }
 
@@ -245,7 +252,7 @@ export default function UsageView() {
     const days = daysOf(range)
     const entries = report.entries.filter((e) => effectiveSources.has(e.source) && e.day !== 'unknown' && inRange(e.day, days))
     const byDay = new Map<string, number>()
-    for (const e of entries) byDay.set(e.day, (byDay.get(e.day) ?? 0) + e.costUsd)
+    for (const e of entries) byDay.set(e.day, (byDay.get(e.day) ?? 0) + (e.costUsd ?? 0))
     return { entries, byDay, total: aggregate(entries, srcMeta) }
   }, [report, range, activeSources, srcMeta, accountFilter, accounts])
 
@@ -370,6 +377,7 @@ export default function UsageView() {
     )
 
   const tot = view.total
+  const usd = (n: number | null): string => (n === null ? t('usage.cost.noPrice') : formatUsd(n, locale))
   const cacheShare = tot.inTok + tot.cacheTok > 0 ? Math.round((tot.cacheTok / (tot.inTok + tot.cacheTok)) * 100) : 0
 
   const win = report.windows
@@ -418,8 +426,8 @@ export default function UsageView() {
           <div className="us-cost-main">
             <div className="us-stats">
               <div className="us-stat">
-                <span className="us-num">{formatUsd(tot.cost, locale)}</span>
-                <span className="us-cap">{t(rangeOf(range).caption)}</span>
+                <span className="us-num">{tot.cost === null ? '—' : formatUsd(tot.cost, locale)}</span>
+                <span className="us-cap">{t(tot.cost === null ? 'usage.cost.unknown' : rangeOf(range).caption)}</span>
               </div>
               <div className="us-stat">
                 <span className="us-num">{formatCompact(tot.inTok, locale)}</span>
@@ -455,6 +463,7 @@ export default function UsageView() {
                   ? t('usage.chart.clickWeek')
                   : t('usage.chart.clickDay')}
             </p>
+            {tot.unpricedTokens > 0 && <p className="help">{t('usage.cost.unpriced', { tokens: formatCompact(tot.unpricedTokens, locale) })}</p>}
           </div>
 
           <div className="us-budgets">
@@ -522,7 +531,7 @@ export default function UsageView() {
                     <td className="us-mono" title={m.model}>{shortModel(m.model)}</td>
                     <td className="r">{formatCompact(m.inputTokens, locale)}</td>
                     <td className="r">{formatCompact(m.outputTokens, locale)}</td>
-                    <td className="r">{formatUsd(m.costUsd, locale)}</td>
+                    <td className="r">{usd(m.costUsd)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -543,7 +552,7 @@ export default function UsageView() {
                       </span>
                     </td>
                     <td className="r">{formatCompact(p.tokens, locale)}</td>
-                    <td className="r">{formatUsd(p.costUsd, locale)}</td>
+                    <td className="r">{usd(p.costUsd)}</td>
                   </tr>
                 ))}
               </tbody>
