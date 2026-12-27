@@ -20,6 +20,30 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.21.0',
+    date: '2026-12-27',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Usage',
+        items: [
+          'The estimated cost of Claude is right: each model is charged at its own list price, cache included, and a model with no known price says so. What subagents ran now counts too, in the history and in the budgets, so past totals change.',
+          'Codex shows its projects, its models and an estimated cost.',
+          'Costs can be shown in euros, at the European Central Bank\'s latest rate: Settings, General, Currency. Budgets are still set in dollars.',
+          'Model prices and new Claude models arrive once a day, without waiting for a new version of Argos.',
+        ],
+      },
+      {
+        title: 'Chats',
+        items: [
+          'Drag a chat out of the main window, from the list or by its header, to open it in its own window.',
+          'A chat\'s own window has a single bar, with its state, its menu and a button back to the main window. When an answer arrives, or the CLI starts waiting for you, while you are elsewhere, a notice says so.',
+          'With several panes open, a dropped chat lands on the edge you dropped it on, and the other panes keep their order. With three open, a drop on a side now makes a 2×2 instead of replacing a chat.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.20.0',
     date: '2026-12-26',
     tag: 'latest',
