@@ -21,9 +21,11 @@
 
 **What counts.** An artifact a session created or updated, not one it only read, listed or mentioned. One row per artifact, with its latest title and date.
 
-**Non-goals.** In-app preview (Argos windows never load remote content), delete or share, a global page, Codex sessions, artifacts made by subagents. Archived sessions' artifacts appear under the existing Archived scope.
+**Non-goals.** In-app preview (Argos windows never load remote content), delete or share, a page of its own in the side bar, Codex sessions, artifacts made by subagents. Archived sessions' artifacts appear under the existing Archived scope.
 
 **Known limit.** The list is what the transcripts say: an artifact renamed or deleted on claude.ai stays as it was.
+
+**Added later: every project at once.** Two entries above the project list, Sessions and Artifacts, read all the listed projects as one (`lib/every-project.ts`), under the same account and archived filters. A place of their own was still not worth it: the rows, the search and the detail column are the ones of a project. The folders are read four at a time and the list fills in meanwhile. The search there matches titles and project names; the one at the top of the page is the one that reads the conversations.
 
 ### Approaches
 - **A, a switch in the project (chosen):** browsable across sessions, reuses the page's search and detail column.

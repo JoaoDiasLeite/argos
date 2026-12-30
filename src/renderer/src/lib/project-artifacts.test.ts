@@ -95,3 +95,12 @@ describe('filterArtifacts', () => {
     expect(ids('  ')).toEqual(['x', 'y'])
   })
 })
+
+describe('filterArtifacts across projects', () => {
+  it('also matches the name of the project', () => {
+    const list = projectArtifacts([s('one', [art({ id: 'a', url: 'u/a' })]), s('two', [art({ id: 'b', url: 'u/b' })])])
+    const projectOf = (x: CCSessionMeta): string => (x.sessionId === 'two' ? 'Finanças' : 'argos')
+    expect(filterArtifacts(list, 'financas', projectOf).map((a) => a.id)).toEqual(['b'])
+    expect(filterArtifacts(list, 'financas')).toEqual([])
+  })
+})
