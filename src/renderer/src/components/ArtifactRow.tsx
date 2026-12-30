@@ -6,6 +6,8 @@ import Confirmed from './Confirmed'
 
 interface Props {
   artifact: ProjectArtifact
+  /** The project it came from, where the list spans several. */
+  project?: string
   /** How long ago it was updated, worded by the view like the session rows' own. */
   age: string
   selected: boolean
@@ -13,7 +15,7 @@ interface Props {
 }
 
 /** One artifact in the Projects list: what it is, where it came from, and its link. */
-export default function ArtifactRow({ artifact, age, selected, onSelect }: Props) {
+export default function ArtifactRow({ artifact, project, age, selected, onSelect }: Props) {
   const t = useT()
   const [copied, confirm] = useConfirmed()
   // Both actions read the same on every row; the title is what tells them apart.
@@ -47,6 +49,11 @@ export default function ArtifactRow({ artifact, age, selected, onSelect }: Props
           {title}
         </span>
         <span className="pv-art-session" title={artifact.session.title}>
+          {project && (
+            <>
+              <span className="pv-art-project">{project}</span>{' · '}
+            </>
+          )}
           {artifact.session.title}
         </span>
       </button>

@@ -40,13 +40,19 @@ export function projectArtifacts(sessions: CCSessionMeta[]): ProjectArtifact[] {
   return rows.map((r) => r.entry)
 }
 
-function fold(text: string): string {
+/** For matching: without accents or case. */
+export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }
 
-/** Case- and accent-insensitive match on the artifact's title or its session's title. */
-export function filterArtifacts(list: ProjectArtifact[], query: string): ProjectArtifact[] {
+/** Case- and accent-insensitive match on the artifact's title or its session's title, and
+ *  on the project's name where the list spans several. */
+export function filterArtifacts(
+  list: ProjectArtifact[],
+  query: string,
+  projectOf: (s: CCSessionMeta) => string = () => ''
+): ProjectArtifact[] {
   const q = fold(query.trim())
   if (!q) return list
-  return list.filter((a) => fold(a.title).includes(q) || fold(a.session.title).includes(q))
+  return list.filter((a) => [a.title, a.session.title, projectOf(a.session)].some((text) => fold(text).includes(q)))
 }

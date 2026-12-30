@@ -25,6 +25,7 @@ import {
 import { projectDisplayName } from '../lib/project-name'
 import { shortModel } from '../lib/model-id'
 import { filterArtifacts, projectArtifacts, ProjectArtifact } from '../lib/project-artifacts'
+import { addressOf, EVERY_PROJECT, filterSessions, readFolders, sameSession } from '../lib/every-project'
 import { groupByAge, groupItemsByAge, sortSessions, SORT_LABEL_KEYS, SortMode } from '../lib/session-groups'
 import { plural, type MessageKey, type TFunction } from '../../../shared/i18n'
 import { useLanguage, useT } from '../i18n'
@@ -170,6 +171,19 @@ const RefreshIcon = () => (
 const StarIcon = ({ filled }: { filled: boolean }) => (
   <Icon size={13} filled={filled}>
     <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+  </Icon>
+)
+const SessionsIcon = () => (
+  <Icon>
+    <path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5Z" />
+  </Icon>
+)
+const ArtifactsIcon = () => (
+  <Icon>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
   </Icon>
 )
 const FolderIcon = () => (
@@ -494,7 +508,14 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
     [sessions, loadingSessions]
   )
   // No artifacts, no pane: losing the last one falls back to the sessions.
-  const pane = paneChoice === 'artifacts' && artifacts.length > 0 ? 'artifacts' : 'sessions'
+  // Every project at once is the exception: its two panes are entries of their own, which
+  // stay where they are when one is empty.
+  const inEvery = selected?.key === EVERY_PROJECT
+  const pane = paneChoice === 'artifacts' && (inEvery || artifacts.length > 0) ? 'artifacts' : 'sessions'
+  // Every project is being read, and `sessions` holds what was found so far.
+  const [readingMore, setReadingMore] = useState(false)
+  // Known only once every project was read; the entry shows no number until then.
+  const [everyArtifactCount, setEveryArtifactCount] = useState<number | null>(null)
   /**
    * Which listing request is the current one.
    *
@@ -741,6 +762,37 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
   )
   const nameOf = (g: ProjectGroup): string => displayNames.get(g.key) ?? primaryMember(g).name
 
+  const hasArchivedProjects = projectGroups.some((g) => g.archived)
+  // `hasArchivedProjects &&` is what stops the column stranding itself: unarchive the
+  // last archived project while looking at them and the toggle disappears, leaving a
+  // scope nothing can ever match.
+  const archivedScope = hasArchivedProjects && showArchivedProjects
+  // The projects on the list, under its account and archived filters, as if they were one.
+  // The text filter and "Show N more" only decide which rows are drawn, so they don't count.
+  const everyProject = useMemo<ProjectGroup>(() => {
+    const listed = projectGroups.filter((g) => g.archived === archivedScope)
+    return {
+      key: EVERY_PROJECT,
+      members: listed.flatMap((g) => g.members),
+      sessionCount: listed.reduce((n, g) => n + g.sessionCount, 0),
+      archivedCount: listed.reduce((n, g) => n + g.archivedCount, 0),
+      lastActive: 0,
+      archived: archivedScope,
+      distros: []
+    }
+  }, [projectGroups, archivedScope])
+  const everyMembersKey = everyProject.members.map(addressOf).join('|')
+  const projectNames = useMemo(
+    () =>
+      new Map(
+        projectGroups.flatMap((g) =>
+          g.members.map((m) => [addressOf(m), displayNames.get(g.key) ?? m.name] as const)
+        )
+      ),
+    [projectGroups, displayNames]
+  )
+  const projectOf = (s: CCSessionMeta): string => projectNames.get(addressOf(s)) ?? ''
+
   const load = async () => {
     setLoading(true)
     let list: Awaited<ReturnType<typeof window.electronAPI.ccListProjects>>
@@ -780,7 +832,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
   // nobody can see is worse than clearing it — the sessions pane falls back to its
   // "select a project" empty state.
   useEffect(() => {
-    if (!selected) return
+    if (!selected || inEvery) return
     const stillListed = projectGroups.find((g) => g.key === selected.key)
     if (!stillListed || stillListed.archived !== showArchivedProjects) {
       setSelected(null)
@@ -804,6 +856,12 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
     const match = projectGroups.find((g) => g.key === selected.key)
     if (match) selectProject(match)
   }, [accountFilter])
+
+  // Every project follows what the list holds: another account, a project filed away.
+  useEffect(() => {
+    setEveryArtifactCount(null)
+    if (inEvery) selectProject(everyProject)
+  }, [everyMembersKey])
 
   // Debounced full-text search across all sources.
   useEffect(() => {
@@ -859,11 +917,49 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
       g.members.map((m) => window.electronAPI.ccListSessions(m.sourceId, m.encodedDir, archived))
     ).then((lists) => lists.flat().sort((a, b) => b.updatedAt - a.updatedAt))
 
+  /** Every project's sessions. `onProgress` gets what was found so far, at most a few times
+   *  a second: each call redraws the list. */
+  const listEverySession = (
+    g: ProjectGroup,
+    seq: number,
+    onProgress: (sessions: CCSessionMeta[]) => void = () => {}
+  ): Promise<CCSessionMeta[]> => {
+    let last = 0
+    return readFolders(
+      g.members,
+      (m) => window.electronAPI.ccListSessions(m.sourceId, m.encodedDir, showArchived),
+      (found) => {
+        if (Date.now() - last < 250) return
+        last = Date.now()
+        onProgress(found)
+      },
+      () => seq === listingSeq.current
+    )
+  }
+
+  const everyListed = (s: CCSessionMeta[]): void => {
+    setSessions(s)
+    setReadingMore(false)
+    if (!showArchived) setEveryArtifactCount(projectArtifacts(s).length)
+  }
+
   const selectProject = async (g: ProjectGroup) => {
     const seq = ++listingSeq.current
     setSelected(g)
     setLoadingSessions(true)
     setPeeked(null)
+    if (g.key === EVERY_PROJECT) {
+      setReadingMore(true)
+      const all = await listEverySession(g, seq, (found) => {
+        setSessions(found)
+        setLoadingSessions(false)
+      })
+      if (seq !== listingSeq.current) return
+      everyListed(all)
+      setLoadingSessions(false)
+      reloadLabels()
+      return
+    }
     let s: CCSessionMeta[]
     try {
       s = await listGroupSessions(g, showArchived)
@@ -878,19 +974,32 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
     reloadLabels()
   }
 
+  const selectEvery = (which: 'sessions' | 'artifacts'): void => {
+    setPaneChoice(which)
+    setArtifactId(null)
+    setPeeked(null)
+    // The two entries are two looks at one reading.
+    if (!inEvery) selectProject(everyProject)
+  }
+
   const refreshSessions = async () => {
     if (!selected) return
     const seq = ++listingSeq.current
-    const s = await listGroupSessions(selected, showArchived)
+    const s = inEvery ? await listEverySession(selected, seq) : await listGroupSessions(selected, showArchived)
     if (seq !== listingSeq.current) return
-    setSessions(s)
+    if (inEvery) everyListed(s)
+    else setSessions(s)
+    // This may have taken over from a first reading, which then never ends its spinner.
+    setLoadingSessions(false)
     reloadLabels()
   }
 
   // Switching between active and archived re-reads: they are two directories, not a
   // flag to filter on.
   useEffect(() => {
-    refreshSessions()
+    // Reading every project can take a while: the other scope's list must not stay up.
+    if (selected && inEvery) selectProject(selected)
+    else refreshSessions()
     setPeeked(null)
   }, [showArchived])
 
@@ -969,9 +1078,9 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
     }
   }, [focus])
 
-  // Another project opens on its sessions.
+  // Another project opens on its sessions; `selectEvery` chose its own pane.
   useEffect(() => {
-    setPaneChoice('sessions')
+    if (!inEvery) setPaneChoice('sessions')
     setArtifactId(null)
   }, [selected?.key])
 
@@ -984,8 +1093,9 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
 
   useEffect(() => {
     const q = projectQuery.trim()
-    // The artifacts pane filters what is already here, so it asks for nothing.
-    if (!selected || pane !== 'sessions' || q.length < 2) {
+    // The artifacts pane filters what is already here, so it asks for nothing. Neither does
+    // every project: the search at the top of the page is the one that reads them all.
+    if (!selected || inEvery || pane !== 'sessions' || q.length < 2) {
       setProjectHits(new Map())
       setProjectSearching(false)
       return
@@ -1052,12 +1162,12 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
     (a, b) => a.localeCompare(b)
   )
 
-  const searchingHere = pane === 'sessions' && projectQuery.trim().length >= 2
+  const searchingHere = pane === 'sessions' && projectQuery.trim().length >= (inEvery ? 1 : 2)
   const visibleSessions = sortSessions(
-    sessions.filter(
+    (inEvery ? filterSessions(sessions, projectQuery, projectOf) : sessions).filter(
       (s) =>
         tagsSatisfy(s.tags, filterTags, filterMode) &&
-        (!searchingHere || projectHits.has(s.sessionId))
+        (inEvery || !searchingHere || projectHits.has(s.sessionId))
     ),
     sort
   )
@@ -1069,11 +1179,11 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
   // already implies).
   const showSessionAccounts = new Set(visibleSessions.map(sessionIdentity)).size > 1
 
-  const visibleArtifacts = pane === 'artifacts' ? filterArtifacts(artifacts, projectQuery) : []
+  const visibleArtifacts = pane === 'artifacts' ? filterArtifacts(artifacts, projectQuery, inEvery ? projectOf : undefined) : []
   // Several rows can share a session, and the column can close under the row: the look
   // needs both the artifact picked and its session on screen.
   const isPicked = (a: ProjectArtifact): boolean =>
-    a.id === artifactId && a.session.sessionId === peeked?.sessionId
+    a.id === artifactId && sameSession(a.session, peeked)
   const pickArtifact = (a: ProjectArtifact): void => {
     setArtifactId(a.id)
     setPeeked(a.session)
@@ -1099,11 +1209,6 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
       g.members.some((m) => m.realPath.toLowerCase().includes(q))
     )
   }
-  const hasArchivedProjects = projectGroups.some((g) => g.archived)
-  // `hasArchivedProjects &&` is what stops the column stranding itself: unarchive the
-  // last archived project while looking at them and the toggle disappears, leaving a
-  // scope nothing can ever match.
-  const archivedScope = hasArchivedProjects && showArchivedProjects
   const shown = projectGroups.filter((g) => matchesFilter(g) && g.archived === archivedScope)
   const pinned = shown.filter(isGroupFavorite)
   const rest = shown.filter((g) => !isGroupFavorite(g))
@@ -1156,7 +1261,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
       if (next) pickArtifact(next)
       return
     }
-    const i = peeked ? visibleSessions.findIndex((s) => s.sessionId === peeked.sessionId) : -1
+    const i = peeked ? visibleSessions.findIndex((s) => sameSession(s, peeked)) : -1
     const next = visibleSessions[clamp(i, visibleSessions.length)]
     if (next) setPeeked(next)
   }
@@ -1330,6 +1435,27 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                   </button>
                 </div>
               )}
+              <div className="pv-every" role="group" aria-label={t('projects.every.label')}>
+                {(['sessions', 'artifacts'] as const).map((which) => {
+                  const on = inEvery && pane === which
+                  const count = which === 'sessions' ? everyProject.sessionCount : everyArtifactCount
+                  return (
+                    <button
+                      key={which}
+                      type="button"
+                      className={`pv-every-row ${on ? 'sel' : ''}`}
+                      aria-current={on}
+                      onClick={() => selectEvery(which)}
+                    >
+                      {which === 'sessions' ? <SessionsIcon /> : <ArtifactsIcon />}
+                      <span className="pv-proj-name">
+                        {t(which === 'sessions' ? 'projects.artifacts.sessionsTab' : 'projects.artifacts.tab')}
+                      </span>
+                      {count !== null && <span className="pv-every-count">{count}</span>}
+                    </button>
+                  )
+                })}
+              </div>
               {projectSections.map((section) => (
                 <div key={section.id} className="pv-section">
                   {/* Only labelled when there is something to tell apart. */}
@@ -1455,7 +1581,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
             ) : (
               <>
                 <div className="pv-sess-head">
-                  {artifacts.length > 0 ? (
+                  {artifacts.length > 0 && !inEvery ? (
                     <div className="seg-control pv-pane" role="group" aria-label={t('projects.artifacts.which')}>
                       <button
                         type="button"
@@ -1476,8 +1602,12 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                     </div>
                   ) : (
                     <span className="pv-count">
-                      {loadingSessions
+                      {inEvery && readingMore
+                        ? t('projects.sessions.loading')
+                        : loadingSessions
                         ? t('projects.sessions.title')
+                        : pane === 'artifacts'
+                          ? plural(t, 'projects.artifacts.count', artifacts.length)
                         : filterTags.length > 0 || searchingHere
                           ? t('projects.sessions.filteredCount', { shown: visibleSessions.length, total: sessions.length })
                           : plural(t, 'projects.sessions.count', sessions.length)}
@@ -1510,12 +1640,16 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                       placeholder={
                         pane === 'artifacts'
                           ? t('projects.artifacts.search')
-                          : t('projects.sessions.searchIn', { name: nameOf(selected) })
+                          : inEvery
+                            ? t('projects.every.search')
+                            : t('projects.sessions.searchIn', { name: nameOf(selected) })
                       }
                       aria-label={
                         pane === 'artifacts'
                           ? t('projects.artifacts.search')
-                          : t('projects.sessions.searchIn', { name: nameOf(selected) })
+                          : inEvery
+                            ? t('projects.every.search')
+                            : t('projects.sessions.searchIn', { name: nameOf(selected) })
                       }
                       value={projectQuery}
                       onChange={(e) => setProjectQuery(e.target.value)}
@@ -1569,7 +1703,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                     )}
                   </div>
                 )}
-                <div className="pv-sess-body">
+                <div className={`pv-sess-body ${inEvery ? 'pv-body-every' : ''}`}>
                   {loadingSessions ? (
                     <div className="view-loading">
                       <div className="view-spinner" />
@@ -1577,7 +1711,13 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                     </div>
                   ) : pane === 'artifacts' ? (
                     visibleArtifacts.length === 0 ? (
-                      <p className="pv-nothing">{t('projects.artifacts.noMatch', { query: projectQuery.trim() })}</p>
+                      !readingMore && (
+                        <p className="pv-nothing">
+                          {projectQuery.trim()
+                            ? t('projects.artifacts.noMatch', { query: projectQuery.trim() })
+                            : t('projects.every.noArtifacts')}
+                        </p>
+                      )
                     ) : (
                       groupItemsByAge(visibleArtifacts, t).map((group) => (
                         <div key={group.label} className="pv-group pv-arts">
@@ -1588,6 +1728,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                             <ArtifactRow
                               key={a.id}
                               artifact={a}
+                              project={inEvery ? projectOf(a.session) : undefined}
                               age={timeAgo(a.updatedAt, t, locale)}
                               selected={isPicked(a)}
                               onSelect={() => pickArtifact(a)}
@@ -1598,12 +1739,16 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                     )
                   ) : sessions.length === 0 ? (
                     <p className="pv-nothing">
-                      {showArchived ? t('projects.sessions.noneArchived') : t('projects.sessions.none')}
+                      {inEvery
+                        ? t(showArchived ? 'projects.every.noneArchived' : 'projects.every.none')
+                        : t(showArchived ? 'projects.sessions.noneArchived' : 'projects.sessions.none')}
                     </p>
                   ) : visibleSessions.length === 0 ? (
                     <p className="pv-nothing">
                       {searchingHere
-                        ? projectSearching
+                        ? inEvery
+                          ? t('projects.every.noMatch', { query: projectQuery.trim() })
+                          : projectSearching
                           ? t('projects.search.searching')
                           : t('projects.sessions.noMatch', { query: projectQuery.trim() })
                         : t(filterMode === 'all' ? 'projects.sessions.noTagsAll' : 'projects.sessions.noTagsAny')}
@@ -1622,9 +1767,9 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                           const model = shortModel(s.model)
                           return (
                             <div
-                              key={s.sessionId}
+                              key={`${addressOf(s)}/${s.sessionId}`}
                               data-session-row
-                              className={`pv-sess ${peeked?.sessionId === s.sessionId ? 'sel' : ''}`}
+                              className={`pv-sess ${sameSession(s, peeked) ? 'sel' : ''}`}
                               /* A click selects and shows; resuming is the column's button,
                                  Enter, or a double click. A decision taken with the same
                                  gesture as the action is not a decision. */
@@ -1632,7 +1777,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                               onDoubleClick={() => resumeOrPeek(s)}
                               role="button"
                               tabIndex={0}
-                              aria-current={peeked?.sessionId === s.sessionId}
+                              aria-current={sameSession(s, peeked)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') resumeOrPeek(s)
                               }}
@@ -1643,6 +1788,11 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                                   <span className="pv-sess-title" title={s.title}>
                                     {s.title}
                                   </span>
+                                  {inEvery && projectOf(s) && (
+                                    <span className="chip pv-from" title={projectOf(s)}>
+                                      {projectOf(s)}
+                                    </span>
+                                  )}
                                   {/* Only when the visible list mixes accounts. */}
                                   {showSessionAccounts && (
                                     <span className="chip pv-acct" title={sessionAccountLabel(s)}>
@@ -1653,6 +1803,12 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                                 </div>
                                 {hit && <Snippet snippet={hit} />}
                               </div>
+                              {s.artifacts.length > 0 && (
+                                <span className="pv-made">
+                                  <ArtifactsIcon />
+                                  {plural(t, 'projects.artifacts.count', s.artifacts.length)}
+                                </span>
+                              )}
                               {model && <span className="chip pv-model">{model}</span>}
                               <span className="pv-sess-msgs">{plural(t, 'projects.sessions.msgs', s.messageCount)}</span>
                               <span className="pv-sess-time">{timeAgo(s.updatedAt, t, locale)}</span>
@@ -1682,7 +1838,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                 refreshSessions()
               }}
               onTagsSaved={(tags) => {
-                setSessions((cur) => cur.map((x) => (x.sessionId === peekShown.sessionId ? { ...x, tags } : x)))
+                setSessions((cur) => cur.map((x) => (sameSession(x, peekShown) ? { ...x, tags } : x)))
                 setPeeked({ ...peekShown, tags })
                 reloadLabels()
               }}
