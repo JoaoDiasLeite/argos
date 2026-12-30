@@ -98,7 +98,7 @@ export default function ContainerSessionView({ host, container, name, mode = 'sh
           {host?.production && <span className="prod-pill" title={t('remote.prod.title')}>{t('remote.prod.pill')}</span>}
           <span className="remote-session-target">
             {host
-              ? t(isLogs ? 'remote.containers.tabTargetLogs' : 'remote.containers.tabTarget', {
+              ? t(isLogs ? 'remote.containers.tabTargetLogs' : container.runtime === 'pct' ? 'remote.containers.tabTargetLxc' : 'remote.containers.tabTarget', {
                   runtime: `${container.sudo ? 'sudo ' : ''}${container.runtime}`,
                   host: host.name
                 })

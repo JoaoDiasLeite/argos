@@ -1411,11 +1411,14 @@ export interface RemoteContainerRow {
   service?: string
   /** Published ports, `host→container`. */
   ports?: string[]
+  /** One of a Proxmox node's own containers (LXC): the id is its VMID. */
+  lxc?: true
 }
 
-/** Which container a container tab enters; the id is re-validated in main. */
+/** Which container a container tab enters; the id is re-validated in main. `pct`
+ *  is a Proxmox node's own container, which has a shell but no logs. */
 export interface RemoteContainerTarget {
-  runtime: 'docker' | 'podman'
+  runtime: 'docker' | 'podman' | 'pct'
   sudo: boolean
   id: string
 }
@@ -1437,6 +1440,10 @@ export interface RemoteContainerList {
   /** Null when the host has neither docker nor podman. */
   runtime?: 'docker' | 'podman' | null
   sudo?: boolean
+  /** The host is a Proxmox node and listed its own containers (LXC) too. */
+  lxc?: { sudo: boolean }
+  /** One of the runtimes refused while another one was listed. */
+  warning?: string
   /** This computer only: the runtime is installed but its engine is not running. */
   notRunning?: boolean
   containers?: RemoteContainerRow[]

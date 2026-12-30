@@ -10,6 +10,7 @@ import {
   containerShellCommand,
   type ContainerRuntime
 } from './remote-containers-pure'
+import { lxcShellCommand } from './proxmox-lxc-pure'
 import { resolveWindowsExe } from './terminal'
 import { t } from './i18n'
 import { askAgainAboutHostKeys, getHost } from './ssh'
@@ -166,7 +167,7 @@ export function remoteShellCreate(
   rows: number,
   onData: (id: string, data: string) => void,
   onExit: (id: string, code: number) => void,
-  container?: { runtime: ContainerRuntime; sudo: boolean; id: string },
+  container?: { runtime: ContainerRuntime | 'pct'; sudo: boolean; id: string },
   logs?: unknown,
   cli?: unknown
 ): Promise<{ ok: boolean; error?: string }> {
@@ -187,7 +188,8 @@ export function remoteShellCreate(
   }
   // A container tab runs `<runtime> exec -it <id> …` on its own pty instead of the login
   // shell, so `exit` ends the tab's channel; a logs tab runs `<runtime> logs …` the same way.
-  // Built here from the validated id (and the fixed-list logs options) only. Logs options
+  // Built here from the validated id (and the fixed-list logs options) only.
+  // A Proxmox node's own container runs `pct enter <vmid>`, and has no logs. Logs options
   // without a container, or that do not validate, never fall back to a shell.
   let command: string | null = null
   if (container !== undefined || logs !== undefined) {
@@ -195,6 +197,10 @@ export function remoteShellCreate(
     const c = container !== null && typeof container === 'object' ? container : null
     command = !c
       ? null
+      : c.runtime === 'pct'
+        ? logs === undefined
+          ? lxcShellCommand(c.sudo === true, c.id)
+          : null
       : logs !== undefined
         ? containerLogsCommand(c.runtime, c.sudo === true, c.id, logs)
         : containerShellCommand(c.runtime, c.sudo === true, c.id)

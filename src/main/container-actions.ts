@@ -17,9 +17,11 @@ import {
   parseContainerStats,
   statsFor,
   type ComposeFlavour,
-  type ContainerAction
+  type ContainerAction,
+  type ContainerRuntime
 } from './remote-containers-pure'
 import { knownListing, type ContainerSourceKey, type KnownListing } from './container-listings'
+import { LXC_ACTION_TIMEOUT_MS, lxcActionCommand } from './proxmox-lxc-pure'
 import { runExecStatus } from './remote-containers'
 import { t } from './i18n'
 
@@ -91,6 +93,15 @@ export async function containerAction(source: unknown, id: unknown, action: unkn
     if (!sourceOk(source)) return { ok: false, error: t('main.ssh.hostNotFound') }
     const known = knownListing(source)
     if (!known) return { ok: false, error: t('main.containers.notListed') }
+    // A Proxmox node's own container: its VMID is in a list of its own, and pct runs it.
+    // Only ever on a host; this computer lists none.
+    if (source !== null && known.lxc?.ids.includes(id as string)) {
+      const lxcCommand = isContainerAction(action) ? lxcActionCommand(known.lxc.sudo, id, action) : null
+      if (!lxcCommand || !isContainerAction(action)) return { ok: false, error: t('main.containers.actionInvalid') }
+      const lxcTimeout = LXC_ACTION_TIMEOUT_MS[action]
+      return outcome(await runExecStatus(source, lxcCommand, lxcTimeout), 'pct', action, lxcTimeout)
+    }
+    if (!known.runtime) return { ok: false, error: t('main.containers.notListed') }
     const args = containerActionArgs(known.runtime, id, action)
     const command = containerActionCommand(known.runtime, known.sudo, id, action)
     if (!args || !command || !isContainerAction(action)) return { ok: false, error: t('main.containers.actionInvalid') }
@@ -104,7 +115,7 @@ export async function containerAction(source: unknown, id: unknown, action: unkn
 }
 
 /** Whether this compose program answers here, by exit code only. */
-async function composeAvailable(source: ContainerSourceKey, known: KnownListing, flavour: ComposeFlavour): Promise<boolean> {
+async function composeAvailable(source: ContainerSourceKey, known: KnownListing & { runtime: ContainerRuntime }, flavour: ComposeFlavour): Promise<boolean> {
   const argv = composeProbeArgv(known.runtime, flavour)
   const command = composeProbeCommand(known.runtime, known.sudo, flavour)
   if (!argv || !command) return false
@@ -115,8 +126,9 @@ async function composeAvailable(source: ContainerSourceKey, known: KnownListing,
 export async function composeAction(source: unknown, project: unknown, action: unknown): Promise<ContainerActionResult> {
   try {
     if (!sourceOk(source)) return { ok: false, error: t('main.ssh.hostNotFound') }
-    const known = knownListing(source)
-    if (!known) return { ok: false, error: t('main.containers.notListed') }
+    const listing = knownListing(source)
+    if (!listing?.runtime) return { ok: false, error: t('main.containers.notListed') }
+    const known = { ...listing, runtime: listing.runtime }
     if (!isComposeProject(project) || !isContainerAction(action)) return { ok: false, error: t('main.containers.projectInvalid') }
     if (!known.projects.has(project)) return { ok: false, error: t('main.containers.notListed') }
 
@@ -154,7 +166,7 @@ export async function containerStats(source: unknown): Promise<ContainerStatsRes
   try {
     if (!sourceOk(source)) return { ok: false }
     const known = knownListing(source)
-    if (!known || known.running === 0) return { ok: false }
+    if (!known?.runtime || known.running === 0) return { ok: false }
     const args = containerStatsArgs(known.runtime)
     const command = containerStatsCommand(known.runtime, known.sudo)
     if (!args || !command) return { ok: false }

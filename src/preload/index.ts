@@ -829,7 +829,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     hostId: string | null,
     cols: number,
     rows: number,
-    container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
+    container?: { runtime: 'docker' | 'podman' | 'pct'; sudo: boolean; id: string },
     logs?: { follow: boolean; tail: '200' | '500' | '2000' | 'all'; timestamps: boolean },
     cli?: 'claude' | 'codex' | 'agy'
   ) => ipcRenderer.invoke('remote-shell:create', id, hostId, cols, rows, container, logs, cli),
