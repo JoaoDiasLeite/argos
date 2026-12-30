@@ -28,7 +28,7 @@ vi.mock('./chat-popout', () => ({ refreshPopoutTitle: () => undefined }))
 vi.mock('./labs', () => ({ isLabsOn: () => false }))
 vi.mock('./terminal', () => ({
   busyTerminals: () => [],
-  waitingTerminals: () => [],
+  waitingReasons: () => [],
   createTerminal: async (id: string, opts: (typeof created)[number]['opts']) => {
     created.push({ id, opts })
     return { ok: true, shell: 'pwsh' }

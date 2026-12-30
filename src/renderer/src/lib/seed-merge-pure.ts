@@ -23,6 +23,15 @@ export function seedIdSet(current: ReadonlySet<string>, seed: readonly string[],
   return next
 }
 
+/** The same for a map (what each waiting terminal waits for): `touched` ids keep what they have. */
+export function seedMap<V>(current: ReadonlyMap<string, V>, seed: ReadonlyMap<string, V>, touched: ReadonlySet<string>): Map<string, V> {
+  const next = new Map<string, V>()
+  for (const [id, v] of seed) if (!touched.has(id)) next.set(id, v)
+  for (const [id, v] of current) if (touched.has(id)) next.set(id, v)
+  if (next.size === current.size && [...next].every(([id, v]) => current.get(id) === v)) return current as Map<string, V>
+  return next
+}
+
 /**
  * A queue of requests after its seed arrives. A request the operator (or main) resolved
  * since the subscription must not come back from a snapshot taken before it was resolved;

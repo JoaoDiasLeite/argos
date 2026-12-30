@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { ApprovalRequest, LiveSession, Session } from '../types'
 import { chatTerminalId, sessionIdFromTerminalId } from '../lib/terminal-id'
-import { seedIdSet } from '../lib/seed-merge-pure'
+import { seedIdSet, seedMap } from '../lib/seed-merge-pure'
+import { attentionReasons as reasonsFrom } from '../lib/attention-pure'
+import type { WaitReason } from '../../../shared/wait-reason'
 import { sameLiveSessions } from '../lib/live-sessions-pure'
 import { agyLinkDirty, codexLinkDirty } from '../lib/thread-link-dirty'
 
@@ -10,6 +12,12 @@ import { agyLinkDirty, codexLinkDirty } from '../lib/thread-link-dirty'
  * above the registry poll: adoption is a repair, not a heartbeat.
  */
 const ADOPT_RETRY_MS = 60_000
+
+/**
+ * How long after a terminal starts or stops working the registry is read again, ahead of its
+ * poll. Claude Code writes what it waits for there a moment (about 0.2 s) after it stops.
+ */
+const REGISTRY_SETTLE_MS = 400
 
 /**
  * Which chats are working and which wait on the user: the live-sessions registry poll,
@@ -29,28 +37,16 @@ export function useTerminalActivity({
   adoptSessionId: (id: string, ccId: string) => void
 }) {
   /**
-   * Terminal ids whose CLI is waiting on the user rather than working.
+   * What each terminal whose CLI is waiting on the user waits for.
    *
    * Read from the notification the CLI writes into its own pty (see
    * terminal-osc-pure.ts), which is the only thing a chat driven from the terminal can
    * say about itself: a Codex approval prompt is drawn inside that terminal and never
    * reaches Argos's own approval queue, so a chat parked on one used to be
-   * indistinguishable from one that had simply finished. attentionIds reads it;
+   * indistinguishable from one that had simply finished. attentionReasons reads it;
    * it is filled beside the busy signal, below.
    */
-  const [waitingTerminalIds, setWaitingTerminalIds] = useState<Set<string>>(new Set())
-  // Sessions with a pending approval — drives the amber sidebar dot. Two sources, because
-  // an approval can be raised in either place: Argos's own queue, for a run it is driving,
-  // and the CLI's notification, for a chat driven from the terminal where the prompt is
-  // drawn inside the terminal and never reaches that queue.
-  const attentionIds = useMemo(() => {
-    const out = new Set(approvalQueue.map((r) => r.appSessionId))
-    for (const tid of waitingTerminalIds) {
-      const sid = sessionIdFromTerminalId(tid)
-      if (sid) out.add(sid)
-    }
-    return out
-  }, [approvalQueue, waitingTerminalIds])
+  const [waitingTerminals, setWaitingTerminals] = useState<Map<string, WaitReason>>(new Map())
 
   /**
    * Claude Code session ids the live registry currently reports as busy.
@@ -67,6 +63,13 @@ export function useTerminalActivity({
   // The last list stored, for the comparison below (the poll closes over the first render).
   const liveSessionsRef = useRef(liveSessions)
   liveSessionsRef.current = liveSessions
+
+  // The chats that need the user and why: the amber dot, Home's "Needs you" and the bar.
+  const attentionReasons = useMemo(
+    () => reasonsFrom({ approvals: approvalQueue, terminals: waitingTerminals, live: liveSessions, chats: sessions }),
+    [approvalQueue, waitingTerminals, liveSessions, sessions]
+  )
+  const attentionIds = useMemo(() => new Set(attentionReasons.keys()), [attentionReasons])
   useEffect(() => {
     let alive = true
     const poll = async () => {
@@ -98,9 +101,18 @@ export function useTerminalActivity({
       if (!document.hidden) void poll()
     }
     document.addEventListener('visibilitychange', onVisible)
+    // What a Claude chat waits for is only in the registry on Windows, so a terminal that
+    // goes quiet (it may have asked) or starts again (it was answered) is worth a read now.
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const offBusy = window.electronAPI.onTerminalBusy(() => {
+      clearTimeout(settle)
+      settle = setTimeout(poll, REGISTRY_SETTLE_MS)
+    })
     return () => {
       alive = false
       clearInterval(timer)
+      clearTimeout(settle)
+      offBusy()
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
@@ -123,18 +135,18 @@ export function useTerminalActivity({
     // Subscribe first, then seed. Seeded like the busy set, and for the same reason: the
     // notification that raised the mark was emitted once, so a window that opens after it
     // would never hear about a chat already parked on an approval.
-    const off = window.electronAPI.onTerminalNotify(({ id, waiting }) => {
+    const off = window.electronAPI.onTerminalNotify(({ id, reason }) => {
       touched.add(id)
-      setWaitingTerminalIds((prev) => {
-        if (prev.has(id) === waiting) return prev
-        const next = new Set(prev)
-        if (waiting) next.add(id)
+      setWaitingTerminals((prev) => {
+        if ((prev.get(id) ?? null) === reason) return prev
+        const next = new Map(prev)
+        if (reason) next.set(id, reason)
         else next.delete(id)
         return next
       })
     })
-    window.electronAPI.terminalWaitingList().then((ids) => {
-      if (alive && ids.length) setWaitingTerminalIds((prev) => seedIdSet(prev, ids, touched))
+    window.electronAPI.terminalWaitingList().then((list) => {
+      if (alive && list.length) setWaitingTerminals((prev) => seedMap(prev, new Map(list.map((w) => [w.id, w.reason])), touched))
     }).catch(() => {
       // No seed just means the mark waits for the next notification.
     })
@@ -263,5 +275,5 @@ export function useTerminalActivity({
     return out
   }, [liveBusyIds, busyTerminalIds, sessions])
 
-  return { liveSessions, busyTerminalIds, displayRunningIds, attentionIds }
+  return { liveSessions, busyTerminalIds, displayRunningIds, attentionIds, attentionReasons }
 }

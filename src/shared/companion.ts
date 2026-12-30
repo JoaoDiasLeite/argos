@@ -4,6 +4,8 @@
  * from types.ts, and the pure modules test against them.
  */
 
+import type { WaitReason } from './wait-reason'
+
 export interface CompanionTodo {
   id: string
   title: string
@@ -187,6 +189,8 @@ export interface CompanionTerminalAlert {
   /** One per conversation: a newer word about the same chat replaces the older one. */
   key: string
   kind: 'finished' | 'waiting'
+  /** What it waits for, when its CLI said. */
+  reason?: WaitReason
   /** The chat's name, or "[project] conversation" from the hook. */
   title: string
   /** What the CLI said, when it said something; '' otherwise. */

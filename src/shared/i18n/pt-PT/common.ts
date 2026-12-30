@@ -15,7 +15,12 @@ const common: Record<keyof typeof en, string> = {
   no: 'Não',
   loading: 'A carregar',
   none: 'Nenhum',
-  unknown: 'Desconhecido'
+  unknown: 'Desconhecido',
+  'wait.permission': 'Pede a tua permissão',
+  'wait.question': 'Tem uma pergunta para ti',
+  'wait.signin': 'Precisa que inicies sessão',
+  'wait.error': 'Parou com um erro',
+  'wait.input': 'À tua espera'
 }
 
 export default common

@@ -14,7 +14,7 @@ function useTerminalStatus(terminalId: string | undefined): { busy: boolean; wai
     let live = true
     void Promise.all([api.terminalBusyList(), api.terminalWaitingList()])
       .then(([busy, waiting]) => {
-        if (live) setStatus({ busy: busy.includes(terminalId), waiting: waiting.includes(terminalId) })
+        if (live) setStatus({ busy: busy.includes(terminalId), waiting: waiting.some((w) => w.id === terminalId) })
       })
       .catch(() => undefined)
     const offs = [
@@ -22,7 +22,7 @@ function useTerminalStatus(terminalId: string | undefined): { busy: boolean; wai
         if (e.id === terminalId) setStatus((s) => ({ ...s, busy: e.busy }))
       }),
       api.onTerminalNotify((e) => {
-        if (e.id === terminalId) setStatus((s) => ({ ...s, waiting: e.waiting }))
+        if (e.id === terminalId) setStatus((s) => ({ ...s, waiting: e.reason !== null }))
       }),
       api.onTerminalExit((e) => {
         if (e.id === terminalId) setStatus({ busy: false, waiting: false })

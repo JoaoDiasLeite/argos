@@ -389,7 +389,7 @@ export default function App() {
 
 
 
-  const { liveSessions, busyTerminalIds, displayRunningIds, attentionIds } = useTerminalActivity({
+  const { liveSessions, busyTerminalIds, displayRunningIds, attentionIds, attentionReasons } = useTerminalActivity({
     approvalQueue,
     sessions,
     sessionsRef,
@@ -404,6 +404,7 @@ export default function App() {
     seenKey,
     displayRunningIds,
     attentionIds,
+    attentionReasons,
     accounts,
     codexAccounts,
     geminiAccounts,
@@ -437,6 +438,7 @@ export default function App() {
     opsRunsToday,
     displayRunningIds,
     attentionIds,
+    attentionReasons,
     liveSessions,
     defaultProvider,
     accounts,
@@ -459,8 +461,8 @@ export default function App() {
       const iv = opsOpen.find((o) => opsTerminalIdFor(o) === req.appSessionId)
       if (iv) setOpsWorkspace(iv)
       setView(iv || opsWorkspace ? 'ops-workspace' : 'ops')
-    } else if (req) {
-      setActiveId(req.appSessionId)
+    } else if (req || attentionReasons.has(id)) {
+      setActiveId(req?.appSessionId ?? id)
       setView('chat')
     }
   }
@@ -813,7 +815,7 @@ export default function App() {
           onSettings={openSettings}
           serverSessionCount={serverSessions.length}
           chatRunningCount={displayRunningIds.size}
-          attentionCount={approvalQueue.length}
+          attentionCount={homeAttention.length}
           opsRunningCount={opsSummary.count}
           opsNeedsYou={opsSummary.needsYou}
           assistantOn={assistantOn}
@@ -853,7 +855,7 @@ export default function App() {
               sessions={sessions}
               activeId={activeId}
               runningIds={displayRunningIds}
-              attentionIds={attentionIds}
+              attentionReasons={attentionReasons}
               tab={sidebarTab}
               onTabChange={setSidebarTab}
               onSelectSession={setActiveId}

@@ -1,3 +1,4 @@
+import { WAIT_REASON_KEY, type WaitReason } from '../../../shared/wait-reason'
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { ApprovalRequest, GitFile, LiveSession, ProviderId, Session } from '../types'
 import type { View } from '../components/NavRail'
@@ -51,6 +52,7 @@ export function useHomeData({
   opsRunsToday,
   displayRunningIds,
   attentionIds,
+  attentionReasons,
   liveSessions,
   defaultProvider,
   accounts,
@@ -74,6 +76,7 @@ export function useHomeData({
   opsRunsToday: Queues['opsRunsToday']
   displayRunningIds: Set<string>
   attentionIds: Set<string>
+  attentionReasons: ReadonlyMap<string, WaitReason>
   liveSessions: LiveSession[]
   defaultProvider: ProviderId
   accounts: Accounts['accounts']
@@ -218,8 +221,24 @@ export function useHomeData({
         actionLabel: t('common.open')
       }
     })
-    return approvals
-  }, [approvalQueue, sessions, resolveHomeProjectName, t])
+    // A chat with a request in the queue is already there, with the command itself.
+    const queued = new Set(approvalQueue.map((r) => r.appSessionId))
+    const chats: HomeAttention[] = sessions.flatMap((s) => {
+      const reason = queued.has(s.id) ? undefined : attentionReasons.get(s.id)
+      if (!reason) return []
+      return [
+        {
+          id: s.id,
+          kind: 'chat',
+          title: chatDisplayName(s.name, t),
+          detail: t(WAIT_REASON_KEY[reason]),
+          context: s.projectPath ? resolveHomeProjectName(s.projectPath, s.wslDistro) : undefined,
+          actionLabel: t('common.open')
+        }
+      ]
+    })
+    return [...approvals, ...chats]
+  }, [approvalQueue, attentionReasons, sessions, resolveHomeProjectName, t])
 
   const homeRunning = useMemo<HomeRunning[]>(() => {
     const chats: HomeRunning[] = sessions
@@ -229,7 +248,8 @@ export function useHomeData({
         id: s.id,
         name: chatDisplayName(s.name, t),
         detail: CLI_PROVIDERS.find((p) => p.id === sessionProvider(s))?.label,
-        attention: attentionIds.has(s.id)
+        attention: attentionIds.has(s.id),
+        waiting: attentionIds.has(s.id)
       }))
     // A chat already covers its own Claude Code session, so the matching CLI row (same
     // correspondence displayRunningIds uses above) would just be the same run twice.

@@ -216,3 +216,22 @@ describe('procStartFromStat', () => {
     expect(procStartFromStat('106381 (claude) S 1 2 3')).toBeNull()
   })
 })
+
+describe('what a session waits on the user for', () => {
+  const waiting = (waitingFor: unknown, status = 'waiting') => parseRegistryEntry({ ...REAL, status, waitingFor })?.waiting
+
+  it('tells a permission from a question', () => {
+    expect(waiting('permission prompt')).toBe('permission')
+    expect(waiting('input needed')).toBe('question')
+  })
+
+  it('leaves out a dialog the user opened, and what it does not know', () => {
+    expect(waiting('dialog open')).toBeUndefined()
+    expect(waiting('constructor')).toBeUndefined()
+    expect(waiting(undefined)).toBeUndefined()
+  })
+
+  it('does not read a leftover reason once the session is working', () => {
+    expect(waiting('permission prompt', 'busy')).toBeUndefined()
+  })
+})

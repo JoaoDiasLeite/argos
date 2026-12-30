@@ -52,6 +52,12 @@ export function isApprovalNotification(payload: string): boolean {
   return payload.trimStart().startsWith(APPROVAL_PREFIX)
 }
 
+/** One complete OSC sequence: its number and what follows the first `;`. */
+export interface OscEvent {
+  code: string
+  payload: string
+}
+
 export class OscScanner {
   private readonly carry = new Map<string, string>()
 
@@ -60,8 +66,13 @@ export class OscScanner {
    * usually none, occasionally one, and an array only because nothing rules out two.
    */
   feed(id: string, chunk: string): string[] {
+    return this.read(id, chunk, [OSC_NOTIFY_CODE]).map((e) => e.payload)
+  }
+
+  /** The same, for the sequences of any of `codes`, in the order they came. */
+  read(id: string, chunk: string, codes: readonly string[]): OscEvent[] {
     let buf = (this.carry.get(id) ?? '') + chunk
-    const out: string[] = []
+    const out: OscEvent[] = []
 
     for (;;) {
       const open = buf.indexOf(OSC_OPEN)
@@ -95,8 +106,8 @@ export class OscScanner {
 
       const body = buf.slice(bodyAt, end)
       const semi = body.indexOf(';')
-      if (semi !== -1 && body.slice(0, semi) === OSC_NOTIFY_CODE) {
-        out.push(body.slice(semi + 1))
+      if (semi !== -1 && codes.includes(body.slice(0, semi))) {
+        out.push({ code: body.slice(0, semi), payload: body.slice(semi + 1) })
       }
       // Drop what has been consumed, so a long stream is not re-walked from the front on
       // every pass through this loop.

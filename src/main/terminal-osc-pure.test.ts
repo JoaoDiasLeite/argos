@@ -50,6 +50,15 @@ describe('OscScanner', () => {
     expect(s.feed('t1', notify('one') + 'between' + notify('two'))).toEqual(['one', 'two'])
   })
 
+  it('reads several codes at once, in order, and says which each was', () => {
+    const s = new OscScanner()
+    const status = ESC + ']7501;state=done:app=codex' + ST
+    expect(s.read('t1', notify('all done') + status, ['9', '7501'])).toEqual([
+      { code: '9', payload: 'all done' },
+      { code: '7501', payload: 'state=done:app=codex' }
+    ])
+  })
+
   it('ignores OSC codes that are not notifications', () => {
     const s = new OscScanner()
     // Title (0) and hyperlink (8) run past constantly — the real capture had 434 of them
