@@ -13,7 +13,7 @@ import { getConfig, isProviderEnabled } from './config'
 import { getWslClaudeRoots, getWslCodexHomes } from './wsl'
 import { PROVIDER_IDS } from '../shared/providers'
 import { liveTerminalEnvs } from './terminal'
-import { clisFor, cliBusy, updateEnv, type CliUpdateResult, type Runner, type UpdatableCli } from './cli-updates-pure'
+import { clisFor, cliBusy, cliVersions, updateEnv, type CliUpdateResult, type Runner, type UpdatableCli } from './cli-updates-pure'
 
 export interface CliUpdatesState {
   /** Whether updates run on their own when Argos opens. */
@@ -92,6 +92,11 @@ const busyIn =
   (env: string) =>
   (cli: UpdatableCli): boolean =>
     cliBusy(liveTerminalEnvs(), env, cli)
+
+/** The versions on this machine of the CLIs that are switched on. Installs nothing. */
+export function localCliVersions(): ReturnType<typeof cliVersions> {
+  return cliVersions(localRunner, clisFor(PROVIDER_IDS.filter(isProviderEnabled)))
+}
 
 /** The run in flight, when there is one, and otherwise things as they stand. Starts nothing. */
 export function awaitCliUpdates(): Promise<CliUpdatesState> {

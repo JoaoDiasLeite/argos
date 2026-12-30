@@ -227,6 +227,11 @@ async function readVersion(run: Runner, bin: string): Promise<string | undefined
   return r.ok ? parseVersion(r.output) : undefined
 }
 
+/** The version of each of `clis` in one environment; none for one that is not there. */
+export function cliVersions(run: Runner, clis: UpdatableCli[]): Promise<{ cli: UpdatableCli; version?: string }[]> {
+  return Promise.all(clis.map(async (cli) => ({ cli, version: await readVersion(run, CLI_UPDATE_SPECS[cli].bin) })))
+}
+
 /** The CLI's own background updater holds the lock: it is being taken care of. */
 const inProgress = (output: string): boolean => /already in progress/i.test(output)
 

@@ -23,6 +23,7 @@ import {
   AgentProvider
 } from './provider-accounts'
 import { getUpdaterState, checkNow, installQuits, quitAndInstall } from './updater'
+import { openProblemIssue, problemDetails } from './problem-report'
 import { getEurRate } from './eur-rate'
 import { getCodexAccountsUsage, getCodexLimits, getCodexHistory } from './codex-usage'
 import { getAgyCost } from './agy-cost'
@@ -46,6 +47,11 @@ export function registerAppIpc(deps: AppIpcDeps): void {
     if (installQuits()) await deps.guardedQuit(() => quitAndInstall())
     else quitAndInstall()
   })
+
+  // ─── Report a problem ───────────────────────────────────────────────────────
+
+  ipcMain.handle('report:details', () => problemDetails())
+  ipcMain.handle('report:open', (_, what: unknown, details: unknown) => openProblemIssue(what, details))
 
   // ─── Dev instance ───────────────────────────────────────────────────────────
 

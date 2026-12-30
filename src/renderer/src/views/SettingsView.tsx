@@ -39,6 +39,7 @@ import PermissionsModal from '../components/PermissionsModal'
 import HooksModal from '../components/HooksModal'
 import NotifyHookModal from '../components/NotifyHookModal'
 import ChangelogModal from '../components/ChangelogModal'
+import ReportProblemSheet from '../components/ReportProblemSheet'
 import ExportProfileModal from '../components/ExportProfileModal'
 import ImportProfileModal from '../components/ImportProfileModal'
 import type { ImportPreview } from '../../../shared/profile-transfer'
@@ -526,6 +527,7 @@ export default function SettingsView({
   const [showHooks, setShowHooks] = useState(false)
   const [showNotifyHook, setShowNotifyHook] = useState(false)
   const [showChangelog, setShowChangelog] = useState(false)
+  const [showReport, setShowReport] = useState(false)
 
   // ── Chats from before 2.0 ──
   // How many SDK chats the startup migration exported as Markdown. Fetched here, like
@@ -887,6 +889,12 @@ export default function SettingsView({
 
         {/* What used to be the About section: one line, and the way into developer mode. */}
         <div className="settings-nav-foot">
+          <button type="button" className="settings-nav-item" onClick={() => setShowReport(true)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 21V4M5 4h13l-3 4.5L18 13H5" />
+            </svg>
+            {t('settings.report.title')}
+          </button>
           <SettingsVersionBar onShowChangelog={() => setShowChangelog(true)} />
         </div>
       </nav>
@@ -1575,6 +1583,7 @@ export default function SettingsView({
       {showPerms && <PermissionsModal onClose={closeSheet(() => setShowPerms(false))} />}
       {showHooks && <HooksModal onClose={closeSheet(() => setShowHooks(false))} />}
       {showChangelog && <ChangelogModal onClose={closeSheet(() => setShowChangelog(false))} />}
+      {showReport && <ReportProblemSheet onClose={() => setShowReport(false)} />}
       {showExport && <ExportProfileModal onClose={() => setShowExport(false)} />}
       {importPreview && <ImportProfileModal preview={importPreview} onClose={() => setImportPreview(null)} />}
       {showNotifyHook && <NotifyHookModal onClose={closeSheet(() => setShowNotifyHook(false))} />}

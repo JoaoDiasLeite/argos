@@ -39,6 +39,8 @@ const main: Record<keyof typeof en, string> = {
   'notify.trayHint.body':
     'A aplicação continua em execução na área de notificação. Utiliza o ícone para a reabrir ou para sair.',
 
+  'report.empty': 'Escreve primeiro o que aconteceu.',
+  'report.copyFailed': 'O texto é demasiado longo para o link e não foi possível copiá-lo. Copia-o à mão.',
   'startupFailed.title': 'O Argos não conseguiu arrancar',
   'startupFailed.body': 'Algo correu mal enquanto o Argos arrancava. O que aconteceu está em {path}.',
 

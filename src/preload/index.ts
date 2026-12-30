@@ -52,6 +52,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updaterCheck: () => ipcRenderer.invoke('updater:check'),
   updaterInstall: () => ipcRenderer.invoke('updater:install'),
 
+  // Report a problem (Settings)
+  reportDetails: () => ipcRenderer.invoke('report:details'),
+  reportOpen: (what: string, details: string) => ipcRenderer.invoke('report:open', what, details),
+
   // Dev instance (npm run dev)
   devIsDev: () => ipcRenderer.invoke('dev:is-dev'),
   devSyncFromProd: () => ipcRenderer.invoke('dev:sync-from-prod'),
