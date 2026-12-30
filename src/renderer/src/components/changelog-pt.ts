@@ -5,6 +5,22 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.22.0': {
+    Projects: {
+      title: 'Projetos',
+      items: [
+        'Projetos tem duas entradas acima da lista de projetos: Sessões, com as sessões de todos os projetos, e Artifacts, com todos os artifacts que elas criaram. Cada linha indica o projeto de origem.',
+        'Mudar entre Ativas e Arquivadas enquanto um projeto carrega deixa de o deixar a carregar para sempre.',
+      ],
+    },
+    Servers: {
+      title: 'Servidores',
+      items: [
+        'O painel Containers de um nó Proxmox lista os containers do próprio nó (LXC), com shell, iniciar, parar e reiniciar. Um utilizador que não seja root precisa de sudo sem palavra-passe para o pct.',
+        'O botão de atualizar dos painéis do servidor mostra um indicador a rodar enquanto lê.',
+      ],
+    },
+  },
   '3.21.1': {
     Usage: {
       title: 'Utilização',

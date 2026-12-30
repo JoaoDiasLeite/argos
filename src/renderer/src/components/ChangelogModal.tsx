@@ -20,6 +20,27 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.22.0',
+    date: '2026-12-30',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Projects',
+        items: [
+          'Projects has two entries above the project list: Sessions, with the sessions of every project, and Artifacts, with every artifact they made. Each row says which project it came from.',
+          'Switching between Active and Archived while a project is loading no longer leaves it loading forever.',
+        ],
+      },
+      {
+        title: 'Servers',
+        items: [
+          'The Containers pane of a Proxmox node lists its own containers (LXC), with a shell, start, stop and restart. A user who is not root needs sudo without a password for pct.',
+          'The refresh button of the server panes shows a spinner while it reads.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.21.1',
     date: '2026-12-27',
     tag: 'latest',
