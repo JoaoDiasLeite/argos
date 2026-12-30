@@ -16,10 +16,8 @@
 }
 
 .containers-note { padding: 6px 8px; font-size: 12px; color: var(--text-2); }
-/* A refresh in progress: the icon turns, and the last answer fades (after a moment, so a
-   quick one does not flicker) so an old error is not read as the new one. */
-.fb-icon-btn.ctr-refreshing:disabled { opacity: 1; }
-.fb-icon-btn.ctr-refreshing svg { animation: spin 0.8s linear infinite; transform-origin: center; }
+/* A refresh in progress (its icon turns, SftpBrowser.css): the last answer fades, after a
+   moment so a quick one does not flicker, and an old error is not read as the new one. */
 .containers-panel > * { transition: opacity 0.15s; }
 .containers-panel.refreshing > * { opacity: 0.5; transition-delay: 0.15s; }
 .containers-error { margin: 6px 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -301,11 +301,11 @@ export default function ServerActivity({ hostId, ready, wide = false, switcher, 
         {switcher}
         <span className="ctr-summary">{readAt !== null && activity ? t('remote.sheet.readAt', { time: clock(readAt) }) : ''}</span>
         <span className="containers-bar-spacer" />
-        <button type="button" className="fb-icon-btn" onClick={load} disabled={!canLoad} title={t('remote.sheet.readNow')} aria-label={t('remote.sheet.readNow')}>
+        <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} aria-busy={loading} onClick={load} disabled={!canLoad} title={t('remote.sheet.readNow')} aria-label={t('remote.sheet.readNow')}>
           <FbIcon.refresh />
         </button>
       </div>
-      <div className={`containers-panel server-sheet server-activity${wide ? ' wide' : ''}`}>
+      <div className={`containers-panel server-sheet server-activity${wide ? ' wide' : ''}${loading && shown ? ' refreshing' : ''}`}>
         {!ready && !shown && <p className="containers-note">{t('remote.containers.notConnected')}</p>}
         {(ready || fixture) && loading && !shown && <p className="containers-note">{t('remote.activity.loading')}</p>}
         {shown && !shown.ok && (
