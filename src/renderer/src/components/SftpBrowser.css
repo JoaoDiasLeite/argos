@@ -47,6 +47,8 @@
 .fb-icon-btn:hover:not(:disabled) { background: var(--bg-2); color: var(--text-0); border-color: var(--border-light); }
 .fb-icon-btn:disabled { opacity: 0.4; cursor: default; }
 .fb-icon-btn svg { flex-shrink: 0; }
+/* The refresh button of every server pane, while it reads. */
+.fb-icon-btn.refreshing:disabled { opacity: 1; }
 .fb-icon-btn.drop-target { background: var(--bg-3); color: var(--text-0); }
 
 .fb-path {

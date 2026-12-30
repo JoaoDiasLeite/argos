@@ -171,4 +171,21 @@ describe('resyncUserDataDir', () => {
     expect(fs.existsSync(path.join(newDir, 'scheduler'))).toBe(true)
     expect(fs.readFileSync(path.join(newDir, 'Preferences'), 'utf8')).toBe('chromium')
   })
+
+  // Chromium holds these open while the app runs: on Windows, removing one fails and
+  // stops the resync with dev's own files already gone.
+  it('never touches the databases and caches Chromium holds open', () => {
+    const held = ['declarative_performance_observer.db', 'declarative_performance_observer.db-journal', 'SharedStorage', 'DIPS']
+    fs.mkdirSync(newDir, { recursive: true })
+    fs.writeFileSync(path.join(oldDir, 'config.json'), '{"v":2}')
+    for (const f of held) {
+      fs.writeFileSync(path.join(oldDir, f), 'prod')
+      fs.writeFileSync(path.join(newDir, f), 'dev')
+    }
+
+    expect(resyncUserDataDir(oldDir, newDir).migrated).toBe(true)
+
+    expect(fs.readFileSync(path.join(newDir, 'config.json'), 'utf8')).toBe('{"v":2}')
+    for (const f of held) expect(fs.readFileSync(path.join(newDir, f), 'utf8'), f).toBe('dev')
+  })
 })

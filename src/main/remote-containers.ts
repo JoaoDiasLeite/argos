@@ -5,12 +5,13 @@ import {
   type ContainerRuntime,
   type RemoteContainer
 } from './remote-containers-pure'
+import { PCT, mergeListings, parseLxcListing } from './proxmox-lxc-pure'
 import { t } from './i18n'
 import { rememberListing } from './container-listings'
 
 /**
- * The Remote Session's Containers pane: lists a host's docker (or podman) containers over
- * an exec channel on the SAME ssh2 connection the file browser and terminal already use
+ * The Remote Session's Containers pane: lists a host's docker (or podman) containers, and
+ * a Proxmox node's own (LXC), over an exec channel on the SAME ssh2 connection the file browser and terminal already use
  * (sftp.ts getRemoteClient). Read-only: entering a container is a tab of its own, whose
  * channel remote-shell.ts opens on an `exec -it` built from the validated id. Never throws
  * across the IPC boundary.
@@ -23,6 +24,10 @@ export interface ContainerListResult {
   runtime?: ContainerRuntime | null
   /** The listing only worked through `sudo -n`, so the shell command uses sudo too. */
   sudo?: boolean
+  /** A Proxmox node answered for its own containers; `sudo` as above, for `pct`. */
+  lxc?: { sudo: boolean }
+  /** One of the runtimes refused while another one was listed. */
+  warning?: string
   containers?: RemoteContainer[]
 }
 
@@ -114,25 +119,28 @@ export async function remoteContainers(hostId: string): Promise<ContainerListRes
       return { ok: false, error: res.error }
     }
     const listing = parseContainerListing(res.stdout)
-    rememberListing(hostId, listing.kind === 'list' ? listing : null)
-    switch (listing.kind) {
-      case 'none':
-        return { ok: true, runtime: null, containers: [] }
-      case 'failed':
-        return {
-          ok: false,
-          runtime: listing.runtime,
-          error: t('main.containers.failed', { runtime: listing.runtime, detail: listing.detail || '—' })
-        }
-      case 'garbled':
-        return { ok: false, error: t('main.containers.garbled') }
-      case 'list':
-        return {
-          ok: true,
-          runtime: listing.runtime,
-          sudo: listing.sudo,
-          containers: listing.containers
-        }
+    if (listing.kind === 'garbled') {
+      rememberListing(hostId, null)
+      return { ok: false, error: t('main.containers.garbled') }
+    }
+    const merged = mergeListings(listing, parseLxcListing(res.stdout))
+    const refused = merged.failures
+      .map((f) =>
+        f.runtime === 'pct'
+          ? [t('main.containers.pctFailed', { path: PCT }), f.detail].filter(Boolean).join('\n')
+          : t('main.containers.failed', { runtime: f.runtime, detail: f.detail || '—' })
+      )
+      .join('\n')
+    const listed = merged.runtime !== null || merged.lxc !== null
+    rememberListing(hostId, listed ? merged : null)
+    if (!listed && refused) return { ok: false, error: refused }
+    return {
+      ok: true,
+      runtime: merged.runtime,
+      sudo: merged.sudo,
+      ...(merged.lxc ? { lxc: merged.lxc } : {}),
+      ...(refused ? { warning: refused } : {}),
+      containers: merged.containers
     }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }

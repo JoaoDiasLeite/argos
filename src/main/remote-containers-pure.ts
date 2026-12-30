@@ -18,9 +18,13 @@
  * other labels are free text and may hold the separator. A runtime that refuses the longer
  * format (`.Label` is not known everywhere) is asked again with the four-field one, and its
  * containers are listed ungrouped. Status stays the last field in both.
+ *
+ * On a Proxmox node the same script then lists the node's own containers, under a marker of
+ * their own (proxmox-lxc-pure.ts).
  */
 
 import { stripAnsi } from './secret-prompt-pure'
+import { LXC_MARK, LXC_SCRIPT } from './proxmox-lxc-pure'
 
 export type ContainerRuntime = 'docker' | 'podman'
 
@@ -38,6 +42,8 @@ export interface RemoteContainer {
   /** Published ports as `host→container` (`8080→80`, `/udp` kept), without duplicates for
    *  the IPv4 and IPv6 bindings of one port. Absent when the runtime gave no port column. */
   ports?: string[]
+  /** One of a Proxmox node's own containers: the id is its VMID, and `pct` runs it. */
+  lxc?: true
 }
 
 export type ContainerListing =
@@ -72,13 +78,17 @@ export function listContainersCommand(): string {
     'echo',
     `F=${shQuote(CONTAINER_FORMAT)}`,
     `F0=${shQuote(CONTAINER_FORMAT_BASIC)}`,
+    'runtimes() {',
     'for rt in docker podman; do',
     '  command -v "$rt" >/dev/null 2>&1 || continue',
-    `  if out=$("$rt" ps -a --format "$F" 2>&1) || out=$("$rt" ps -a --format "$F0" 2>&1); then printf '%s %s\\n' ${MARK} "$rt"; printf '%s\\n' "$out"; exit 0; fi`,
-    `  if out2=$(sudo -n "$rt" ps -a --format "$F" 2>/dev/null) || out2=$(sudo -n "$rt" ps -a --format "$F0" 2>/dev/null); then printf '%s sudo %s\\n' ${MARK} "$rt"; printf '%s\\n' "$out2"; exit 0; fi`,
-    `  printf '%s failed %s\\n' ${MARK} "$rt"; printf '%s\\n' "$out" | head -n 3; exit 0`,
+    `  if out=$("$rt" ps -a --format "$F" 2>&1) || out=$("$rt" ps -a --format "$F0" 2>&1); then printf '%s %s\\n' ${MARK} "$rt"; printf '%s\\n' "$out"; return 0; fi`,
+    `  if out2=$(sudo -n "$rt" ps -a --format "$F" 2>/dev/null) || out2=$(sudo -n "$rt" ps -a --format "$F0" 2>/dev/null); then printf '%s sudo %s\\n' ${MARK} "$rt"; printf '%s\\n' "$out2"; return 0; fi`,
+    `  printf '%s failed %s\\n' ${MARK} "$rt"; printf '%s\\n' "$out" | head -n 3; return 0`,
     'done',
-    `printf '%s none\\n' ${MARK}`
+    `printf '%s none\\n' ${MARK}`,
+    '}',
+    'runtimes',
+    ...LXC_SCRIPT
   ].join('\n')
   return `sh -c ${shQuote(script)}`
 }
@@ -90,7 +100,9 @@ export function parseContainerListing(stdout: string): ContainerListing {
   const at = lines.findIndex((l) => l.startsWith(`${MARK} `))
   if (at === -1) return { kind: 'garbled' }
   const head = lines[at].slice(MARK.length + 1).trim().split(/\s+/)
-  const rest = lines.slice(at + 1)
+  // The Proxmox part, when there is one, comes after and is read on its own.
+  const end = lines.findIndex((l, i) => i > at && l.startsWith(`${LXC_MARK} `))
+  const rest = lines.slice(at + 1, end === -1 ? undefined : end)
 
   if (head[0] === 'none') return { kind: 'none' }
   if (head[0] === 'failed') {

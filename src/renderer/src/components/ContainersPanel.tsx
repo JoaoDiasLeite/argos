@@ -288,9 +288,14 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
   const grouped = useMemo(() => groupContainers(containers, { runningOnly, query }), [containers, runningOnly, query])
   const nothingShown = grouped.groups.length === 0 && grouped.loose.length === 0
   const runtime = result?.runtime ?? null
+  // A Proxmox node's own containers, listed beside docker's: they belong to no project.
+  const lxc = result?.ok ? (result.lxc ?? null) : null
+  const listed = runtime !== null || lxc !== null
+  const looseOwn = grouped.loose.filter((c) => !c.lxc)
+  const looseLxc = grouped.loose.filter((c) => c.lxc)
 
   useEffect(() => {
-    if (result) onState?.({ runtime: runtime !== null, count: containers.length })
+    if (result) onState?.({ runtime: listed, count: containers.length })
   }, [result])
 
   const where = serverName ? t('remote.containers.whereHost', { server: serverName }) : t('remote.containers.whereLocal')
@@ -380,6 +385,9 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
     const line = fig ? statsLine(fig.cpu, fig.mem) : null
     const tone = fig ? statsTone(fig.cpu, fig.memPerc) : ''
     const rowBusy = busy[key] !== undefined || (c.project !== undefined && busy[`p:${c.project}`] !== undefined)
+    const target: RemoteContainerTarget | null = c.lxc
+      ? { runtime: 'pct', sudo: lxc?.sudo === true, id: c.id }
+      : runtime && { runtime, sudo: result?.sudo === true, id: c.id }
     const lifecycle = (action: ContainerAction, icon: ReactNode) => (
       <button
         type="button"
@@ -401,7 +409,7 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
             <span className="ctr-name" title={c.name}>{title}</span>
             {inGroup && c.service && c.name !== c.service && <span className="ctr-sub" title={c.name}>{c.name}</span>}
           </div>
-          <div className="ctr-image mono" title={`${c.image} · ${c.id}`}>{c.image}</div>
+          <div className="ctr-image mono" title={c.lxc ? c.image : `${c.image} · ${c.id}`}>{c.image}</div>
           <div className="ctr-line ctr-facts">
             <span className={`ctr-status${st.tone && !st.tag ? ` ${st.tone}` : ''}`}>{st.text}</span>
             {st.tag && <span className={`ctr-tag ${st.tone}`}>{st.tag}</span>}
@@ -415,7 +423,7 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
             </div>
           )}
         </div>
-        {runtime ? (
+        {target ? (
           <div className="ctr-actions" role="group" aria-label={t('remote.containers.actions', { name: c.name || c.id })}>
             {/* Start, or restart and stop, before the shell and the logs so the logs button
                 keeps its place at the end of every row. */}
@@ -436,22 +444,22 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
                 disabled={!ready}
                 title={ready ? t('remote.containers.openShell') : t('remote.containers.notConnected')}
                 aria-label={t('remote.containers.openShell')}
-                onClick={() => onOpen({ runtime, sudo: result?.sudo === true, id: c.id }, c.name || c.id, 'shell')}
+                onClick={() => onOpen(target, c.name || c.id, 'shell')}
               >
                 <ShellIcon />
               </button>
             )}
             {/* A stopped container's logs matter most (why it stopped), so this one shows
                 on every row, last so it lines up down the list; the shell only where
-                there is something to enter. */}
-            {onOpen && (
+                there is something to enter. pct has no logs to show. */}
+            {onOpen && !c.lxc && (
               <button
                 type="button"
                 className="ctr-action"
                 disabled={!ready}
                 title={ready ? t('remote.containers.viewLogs') : t('remote.containers.notConnected')}
                 aria-label={t('remote.containers.viewLogs')}
-                onClick={() => onOpen({ runtime, sudo: result?.sudo === true, id: c.id }, c.name || c.id, 'logs')}
+                onClick={() => onOpen(target, c.name || c.id, 'logs')}
               >
                 <LogsIcon />
               </button>
@@ -483,9 +491,13 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
       {t('remote.containers.runningOnly')}
     </button>
   )
-  const summary = runtime && containers.length > 0 && (
+  const runtimes = [
+    runtime && (result?.sudo ? `sudo ${runtime}` : runtime),
+    lxc && (lxc.sudo ? 'sudo pct' : 'pct')
+  ].filter(Boolean)
+  const summary = listed && containers.length > 0 && (
     <span className="ctr-summary">
-      {result?.sudo ? `sudo ${runtime}` : runtime} · {t('remote.containers.running', { n: runningCount })}
+      {runtimes.join(' + ')} · {t('remote.containers.running', { n: runningCount })}
       {stoppedCount > 0 && ` · ${t('remote.containers.stoppedCount', { n: stoppedCount })}`}
     </span>
   )
@@ -502,13 +514,18 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
           {result.error}
         </div>
       )}
-      {result?.ok && runtime === null && (
+      {result?.ok && result.warning && (
+        <div className="block err containers-error" role="alert">
+          {result.warning}
+        </div>
+      )}
+      {result?.ok && !listed && (
         <p className="containers-note">{t(isPane ? 'remote.containers.noRuntime' : 'remote.containers.noRuntimeLocal')}</p>
       )}
-      {result?.ok && runtime && containers.length === 0 && (
+      {result?.ok && listed && containers.length === 0 && (
         <p className="containers-note">{t(isPane ? 'remote.containers.none' : 'remote.containers.noneLocal')}</p>
       )}
-      {result?.ok && result.sudo && containers.length > 0 && <p className="containers-note">{t('remote.containers.viaSudo')}</p>}
+      {result?.ok && (result.sudo || lxc?.sudo) && containers.length > 0 && <p className="containers-note">{t('remote.containers.viaSudo')}</p>}
       {containers.length > 0 && nothingShown && (
         <p className="containers-note">{query?.trim() ? t('remote.containers.noMatch') : t('remote.containers.allStopped')}</p>
       )}
@@ -573,10 +590,16 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
           </div>
         )
       })}
-      {grouped.loose.length > 0 && (
+      {looseOwn.length > 0 && (
         <>
           {grouped.groups.length > 0 && <div className="eyebrow containers-eyebrow">{t('remote.containers.loose')}</div>}
-          <div className="ctr-loose">{grouped.loose.map((c) => row(c, false))}</div>
+          <div className="ctr-loose">{looseOwn.map((c) => row(c, false))}</div>
+        </>
+      )}
+      {looseLxc.length > 0 && (
+        <>
+          {runtime !== null && <div className="eyebrow containers-eyebrow">{t('remote.containers.lxc')}</div>}
+          <div className="ctr-loose">{looseLxc.map((c) => row(c, false))}</div>
         </>
       )}
     </>
@@ -589,11 +612,11 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
           {summary}
           <span className="containers-bar-spacer" />
           {runningToggle}
-          <button type="button" className="fb-icon-btn" onClick={load} disabled={!ready || loading} title={t('remote.containers.refresh')} aria-label={t('remote.containers.refresh')}>
-            <FbIcon.refresh />
+          <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} onClick={load} disabled={!ready || loading} aria-busy={loading} title={t('remote.containers.refresh')} aria-label={t('remote.containers.refresh')}>
+            <FbIcon.refresh busy={loading} />
           </button>
         </div>
-        <div className="containers-panel">
+        <div className={`containers-panel${loading && result ? ' refreshing' : ''}`}>
           {body}
         </div>
       </>

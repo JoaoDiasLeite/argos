@@ -69,7 +69,15 @@ function FbSvg({ children, size = 14 }: { children: ReactNode; size?: number }) 
 
 export const FbIcon = {
   up: () => <FbSvg><path d="M12 19V5M5 12l7-7 7 7" /></FbSvg>,
-  refresh: () => <FbSvg><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5" /></FbSvg>,
+  /** While it reads, the arrow gives way to the turning arc the other spinners use. */
+  refresh: ({ busy = false }: { busy?: boolean }) =>
+    busy ? (
+      <svg className="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+      </svg>
+    ) : (
+      <FbSvg><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5" /></FbSvg>
+    ),
   newFolder: () => <FbSvg><path d="M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5" /></FbSvg>,
   newFile: () => <FbSvg><path d="M6 3h8l4 4v14H6zM12 11v6M9 14h6" /></FbSvg>,
   upload: () => <FbSvg><path d="M4 16v4h16v-4M12 4v12M7 9l5-5 5 5" /></FbSvg>,
@@ -312,8 +320,8 @@ export default function SftpBrowser({ hostId, cwd, pathSlot, onNavigate, onOpenF
           <FbIcon.up />
         </button>
         {pathSlot ?? <span className="fb-path" title={cwd}>{cwd}</span>}
-        <button type="button" className="fb-icon-btn" onClick={load} title={t('remote.sftp.refresh')} aria-label={t('remote.sftp.refresh')} disabled={loading}>
-          <FbIcon.refresh />
+        <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} aria-busy={loading} onClick={load} title={t('remote.sftp.refresh')} aria-label={t('remote.sftp.refresh')} disabled={loading}>
+          <FbIcon.refresh busy={loading} />
         </button>
         <span className="fb-toolbar-rule" aria-hidden="true" />
         <button

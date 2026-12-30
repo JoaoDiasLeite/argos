@@ -16,6 +16,10 @@
 }
 
 .containers-note { padding: 6px 8px; font-size: 12px; color: var(--text-2); }
+/* A refresh in progress (its button shows a spinner, FbIcon.refresh): the last answer fades, after a
+   moment so a quick one does not flicker, and an old error is not read as the new one. */
+.containers-panel > * { transition: opacity 0.15s; }
+.containers-panel.refreshing > * { opacity: 0.5; transition-delay: 0.15s; }
 .containers-error { margin: 6px 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .containers-eyebrow { padding: 14px 8px 4px; }
 

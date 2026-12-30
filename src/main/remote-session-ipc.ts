@@ -144,7 +144,7 @@ export function registerRemoteSessionIpc(): void {
       hostId: string | null,
       cols: number,
       rows: number,
-      container?: { runtime: 'docker' | 'podman'; sudo: boolean; id: string },
+      container?: { runtime: 'docker' | 'podman' | 'pct'; sudo: boolean; id: string },
       logs?: unknown,
       cli?: unknown
     ) => {

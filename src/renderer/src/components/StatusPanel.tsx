@@ -222,11 +222,11 @@ export default function StatusPanel({ hostId, ready, fixture }: Props) {
       <div className="remote-session-pane-bar">
         <span className="ctr-summary">{t('remote.status.barTitle')}</span>
         <span className="containers-bar-spacer" />
-        <button type="button" className="fb-icon-btn" onClick={load} disabled={!canLoad} title={t('remote.status.refresh')} aria-label={t('remote.status.refresh')}>
-          <FbIcon.refresh />
+        <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} aria-busy={loading} onClick={load} disabled={!canLoad} title={t('remote.status.refresh')} aria-label={t('remote.status.refresh')}>
+          <FbIcon.refresh busy={loading} />
         </button>
       </div>
-      <div className="containers-panel status-panel">
+      <div className={`containers-panel status-panel${loading && shown ? ' refreshing' : ''}`}>
         {!ready && !shown && <p className="containers-note">{t('remote.containers.notConnected')}</p>}
         {(ready || fixture) && loading && !shown && <p className="containers-note">{t('remote.status.loading')}</p>}
         {shown && !shown.ok && (
