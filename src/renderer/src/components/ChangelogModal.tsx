@@ -20,6 +20,25 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.23.0',
+    date: '2026-12-30',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Chats',
+        items: [
+          'A chat that needs you says why: it asks for your permission, has a question, needs you to sign in or stopped on an error. Home lists it under Needs you, and the chat list, the bar of pending chats and the companion say the same.',
+        ],
+      },
+      {
+        title: 'Settings',
+        items: [
+          'Report a problem, at the foot of the Settings menu, opens a filled-in issue on GitHub with the versions and the last errors. What looks private is taken out, and you see and can change all of it before anything is sent.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.22.1',
     date: '2026-12-30',
     tag: 'latest',

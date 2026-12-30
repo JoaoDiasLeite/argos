@@ -5,6 +5,20 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.23.0': {
+    Chats: {
+      title: 'Chats',
+      items: [
+        'Um chat que precisa de ti diz porquê: pede a tua permissão, tem uma pergunta, precisa que inicies sessão ou parou com um erro. O Início mostra-o em Precisa de ti, e a lista de chats, a barra de pendentes e o companheiro dizem o mesmo.',
+      ],
+    },
+    Settings: {
+      title: 'Definições',
+      items: [
+        'Comunicar um problema, no fundo do menu das Definições, abre uma issue já preenchida no GitHub com as versões e os últimos erros. O que parece privado é retirado, e vês e podes alterar tudo antes de enviar.',
+      ],
+    },
+  },
   '3.22.1': {
     Security: {
       title: 'Segurança',
