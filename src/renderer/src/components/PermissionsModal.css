@@ -66,4 +66,6 @@
 .perms-add-row { display: flex; gap: 8px; padding-left: 18px; margin-top: 4px; }
 .perms-add-row .text-input { flex: 1; height: 30px; }
 
+.perms-confirm { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
 .perms-saved { margin-right: auto; }

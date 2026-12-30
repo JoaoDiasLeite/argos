@@ -25,6 +25,8 @@ import {
   unarchiveSession
 } from './session-lifecycle'
 import { deleteProject, moveProjectFolder } from './project-lifecycle'
+import { getProjectRules, setProjectRule } from './project-rules'
+import type { ProjectRule } from '../shared/project-rules'
 import { listLiveSessions } from './live-sessions'
 import { adoptTerminalSessions } from './session-adoption'
 import {
@@ -204,6 +206,12 @@ export function registerCcIpc(deps: CcIpcDeps): void {
 
   ipcMain.handle('cc:project-move', (_, sourceId: string, encodedDir: string, toPath: string) =>
     moveProjectFolder(sourceId, encodedDir, toPath, deps.busyProjectPaths())
+  )
+
+  // Claude Code's permission rules in the project's own `.claude` folder.
+  ipcMain.handle('cc:project-rules', (_, sourceId: string, encodedDir: string) => getProjectRules(sourceId, encodedDir))
+  ipcMain.handle('cc:project-rule-set', (_, sourceId: string, encodedDir: string, rule: ProjectRule, on: boolean) =>
+    setProjectRule(sourceId, encodedDir, rule, on === true)
   )
 
   // ─── Live sessions ────────────────────────────────────────────────────────────

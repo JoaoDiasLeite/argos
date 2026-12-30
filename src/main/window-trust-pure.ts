@@ -101,6 +101,7 @@ export const GUARDED_CHANNELS: ReadonlyMap<string, readonly WindowKind[]> = new 
   // What the agent CLIs run and log in with.
   ['config:set-hooks', MAIN],
   ['config:set-permissions', MAIN],
+  ['cc:project-rule-set', MAIN],
   ['mcp:upsert', MAIN],
   ['mcp:remove', MAIN],
   ['notify-hook:install', MAIN],

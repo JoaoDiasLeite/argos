@@ -11,6 +11,7 @@ import {
 } from '../types'
 import { TagChips, useLabelColors } from '../components/SessionTags'
 import { MoreIcon } from '../components/Menu'
+import ProjectPermissionsSheet from '../components/ProjectPermissionsSheet'
 import LabelManager from '../components/LabelManager'
 import SessionPeek from '../components/SessionPeek'
 import ProjectActions from '../components/ProjectActions'
@@ -441,6 +442,8 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
   const [filterTags, setFilterTags] = useState<string[]>([])
   const [filterMode, setFilterMode] = useState<'all' | 'any'>('any')
   const [showLabels, setShowLabels] = useState(false)
+  /** The project whose Claude Code rules are open. */
+  const [rulesFor, setRulesFor] = useState<CCProject | null>(null)
   // Remembered across visits: re-picking the ordering every time you open Projects is
   // the kind of small tax that makes a view feel unfinished.
   const [sort, setSort] = useState<SortMode>(
@@ -1470,6 +1473,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                     // what the screen says is there.
                     const actionMembers = g.members
                     const primary = primaryOfMembers(actionMembers)
+                    const claudeMembers = actionMembers.filter((m) => !m.provider || m.provider === 'claude')
                     const accountEmails = Array.from(
                       new Set(g.members.map((m) => m.account?.email).filter((e): e is string => !!e))
                     )
@@ -1552,6 +1556,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
                             project={primary}
                             siblings={actionMembers.map((m) => ({ sourceId: m.sourceId, encodedDir: m.encodedDir }))}
                             anchor={projectMenu}
+                            onPermissions={claudeMembers.length ? () => setRulesFor(primaryOfMembers(claudeMembers)) : undefined}
                             onClose={() => setProjectMenu(null)}
                             onChanged={load}
                             onMoved={setPendingSelect}
@@ -1848,6 +1853,7 @@ export default function ProjectsView({ onResume, target, focus }: Props) {
         </div>
       )}
 
+      {rulesFor && <ProjectPermissionsSheet project={rulesFor} onClose={() => setRulesFor(null)} />}
       {showLabels && (
         <LabelManager
           onClose={() => setShowLabels(false)}

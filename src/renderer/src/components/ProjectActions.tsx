@@ -36,6 +36,8 @@ interface Props {
    * that now addresses nothing.
    */
   onMoved: (next: { sourceId: string; encodedDir: string }) => void
+  /** Opens Claude Code's rules for this project; absent when it has no Claude sessions. */
+  onPermissions?: () => void
   onClose: () => void
 }
 
@@ -111,7 +113,7 @@ function deleteFailureMessage(t: TFunction, res: Extract<ProjectOpResult, { ok: 
  * Only one of the move and delete prompts is ever open — opening either closes the
  * other, the same "one open thing at a time" rule the tag popover follows.
  */
-export default function ProjectActions({ project, siblings, anchor, onChanged, onMoved, onClose }: Props) {
+export default function ProjectActions({ project, siblings, anchor, onChanged, onMoved, onPermissions, onClose }: Props) {
   const t = useT()
   const [panel, setPanel] = useState<'delete' | 'move' | null>(null)
   const [moveDraft, setMoveDraft] = useState('')
@@ -318,7 +320,7 @@ export default function ProjectActions({ project, siblings, anchor, onChanged, o
   // bottom of a tall window would otherwise open the panel half outside it. The move
   // panel is considerably taller than the delete confirmation, so it needs more
   // headroom reserved above the bottom edge.
-  const panelHeight = panel === 'move' ? 400 : panel === 'delete' ? 260 : 220
+  const panelHeight = panel === 'move' ? 400 : panel === 'delete' ? 290 : 250
   const left = Math.max(8, Math.min(anchor.left, window.innerWidth - MENU_WIDTH - 8))
   const top = Math.min(anchor.top, Math.max(8, window.innerHeight - panelHeight))
 
@@ -331,6 +333,20 @@ export default function ProjectActions({ project, siblings, anchor, onChanged, o
 
       <div className="proj-actions-sep" />
 
+      {onPermissions && (
+        <button
+          type="button"
+          className="proj-actions-item"
+          role="menuitem"
+          disabled={busy}
+          onClick={() => {
+            onClose()
+            onPermissions()
+          }}
+        >
+          {t('projects.actions.permissions')}
+        </button>
+      )}
       <button
         type="button"
         className="proj-actions-item"

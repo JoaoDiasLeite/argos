@@ -510,6 +510,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('cc:project-delete', sourceId, encodedDir),
   ccProjectMove: (sourceId: string, encodedDir: string, toPath: string) =>
     ipcRenderer.invoke('cc:project-move', sourceId, encodedDir, toPath),
+  projectRules: (sourceId: string, encodedDir: string) => ipcRenderer.invoke('cc:project-rules', sourceId, encodedDir),
+  setProjectRule: (sourceId: string, encodedDir: string, rule: unknown, on: boolean) =>
+    ipcRenderer.invoke('cc:project-rule-set', sourceId, encodedDir, rule, on),
 
   // Live sessions: `claude` processes running outside Argos, read from Claude Code's
   // own registry. Read-only — nothing here signals anything.
