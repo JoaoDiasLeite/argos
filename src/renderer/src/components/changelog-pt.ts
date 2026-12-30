@@ -5,6 +5,14 @@
 import type { ChangelogTranslations } from '../lib/changelog-pure'
 
 export const CHANGELOG_PT: ChangelogTranslations = {
+  '3.22.1': {
+    Security: {
+      title: 'Segurança',
+      items: [
+        'A biblioteca que lê a informação das atualizações (js-yaml) passa para a 4.3.3, que corrige uma falha que permitia a um ficheiro malicioso esgotar a memória e fechar a app.',
+      ],
+    },
+  },
   '3.22.0': {
     Projects: {
       title: 'Projetos',

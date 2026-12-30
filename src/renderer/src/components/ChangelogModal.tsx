@@ -20,6 +20,19 @@ interface Entry {
 
 const CHANGELOG: Entry[] = [
   {
+    version: '3.22.1',
+    date: '2026-12-30',
+    tag: 'new',
+    sections: [
+      {
+        title: 'Security',
+        items: [
+          'The library that reads the update information (js-yaml) is updated to 4.3.3, which fixes a flaw that let a malicious file use up the memory and close the app.',
+        ],
+      },
+    ],
+  },
+  {
     version: '3.22.0',
     date: '2026-12-30',
     tag: 'latest',
