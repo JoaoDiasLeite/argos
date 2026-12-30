@@ -23,12 +23,13 @@ export type LxcListing =
   | { kind: 'none' }
   | { kind: 'failed'; detail: string }
 
-/** The lines of the listing script that ask for the node's containers. */
+/** The lines of the listing script that ask for the node's containers. Without root, pct
+ *  prints several `ipcc_send_rec` lines before the one that says so: those are left out. */
 export const LXC_SCRIPT: readonly string[] = [
   `if [ -x ${PCT} ]; then`,
   `  if out=$(${PCT} list 2>&1); then printf '%s ok\\n' ${LXC_MARK}; printf '%s\\n' "$out"`,
   `  elif out2=$(sudo -n ${PCT} list 2>/dev/null); then printf '%s sudo\\n' ${LXC_MARK}; printf '%s\\n' "$out2"`,
-  `  else printf '%s failed\\n' ${LXC_MARK}; printf '%s\\n' "$out" | head -n 3; fi`,
+  `  else printf '%s failed\\n' ${LXC_MARK}; printf '%s\\n' "$out" | grep -v '^ipcc_send_rec' | head -n 3; fi`,
   'fi'
 ]
 

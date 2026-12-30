@@ -202,6 +202,7 @@ const main: Record<keyof typeof en, string> = {
 
   'containers.timedOut': 'O servidor não respondeu em 20 s',
   'containers.failed': 'O {runtime} está instalado mas não deu para listar os containers (nem com sudo sem palavra-passe): {detail}',
+  'containers.pctFailed': 'Este nó Proxmox não listou os containers. O pct precisa de root: entra como root, ou deixa este utilizador correr {path} com sudo sem palavra-passe.',
   'containers.invalid': 'Não é um container que a app consiga abrir',
   'containers.garbled': 'O servidor não respondeu à listagem de containers como esperado',
   'containers.localFailed': 'O {runtime} não conseguiu listar os containers deste computador: {detail}',

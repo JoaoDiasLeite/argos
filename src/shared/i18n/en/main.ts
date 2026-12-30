@@ -204,6 +204,7 @@ export default {
 
   'containers.timedOut': 'No answer from the server within 20 s',
   'containers.failed': '{runtime} is installed but could not list containers (no sudo without a password either): {detail}',
+  'containers.pctFailed': 'This Proxmox node did not list its containers. pct needs root: log in as root, or let this user run {path} with sudo without a password.',
   'containers.invalid': 'Not a container this app can open',
   'containers.garbled': 'The server did not answer the container listing as expected',
   'containers.localFailed': '{runtime} could not list the containers on this computer: {detail}',

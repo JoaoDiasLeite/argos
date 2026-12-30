@@ -5,7 +5,7 @@ import {
   type ContainerRuntime,
   type RemoteContainer
 } from './remote-containers-pure'
-import { mergeListings, parseLxcListing } from './proxmox-lxc-pure'
+import { PCT, mergeListings, parseLxcListing } from './proxmox-lxc-pure'
 import { t } from './i18n'
 import { rememberListing } from './container-listings'
 
@@ -125,7 +125,11 @@ export async function remoteContainers(hostId: string): Promise<ContainerListRes
     }
     const merged = mergeListings(listing, parseLxcListing(res.stdout))
     const refused = merged.failures
-      .map((f) => t('main.containers.failed', { runtime: f.runtime, detail: f.detail || '—' }))
+      .map((f) =>
+        f.runtime === 'pct'
+          ? [t('main.containers.pctFailed', { path: PCT }), f.detail].filter(Boolean).join('\n')
+          : t('main.containers.failed', { runtime: f.runtime, detail: f.detail || '—' })
+      )
       .join('\n')
     const listed = merged.runtime !== null || merged.lxc !== null
     rememberListing(hostId, listed ? merged : null)
