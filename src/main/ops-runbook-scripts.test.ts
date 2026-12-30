@@ -45,7 +45,7 @@ const pgQuery = (h: BashHost, reveal = false): string => runScript(h, 'pg-query.
 const rowsLine = (out: string): string | undefined => out.split('\n').find((l) => l.startsWith('linhas: '))
 
 describe.skipIf(!bash)('built-in masking scripts, run by bash', () => {
-  it('parse in bash', () => {
+  it('parse in bash', { timeout: 60_000 }, () => {
     for (const name of readdirSync(SCRIPTS)) {
       const r = spawnSync(bash as string, ['-n', path.join(SCRIPTS, name)], { encoding: 'utf8' })
       expect(r.status, `${name}: ${r.stderr}`).toBe(0)

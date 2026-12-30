@@ -510,7 +510,8 @@ describe("maskOutputText: what a server sends back", () => {
     expect(maskedOutputNote(3)).toMatch(/never write \*\*\* back/);
   });
 
-  it("masks a large output in reasonable time", () => {
+  // The limit is the 10 s below; the runner's own must be longer, or it cuts in first.
+  it("masks a large output in reasonable time", { timeout: 30_000 }, () => {
     const line = `${"2026-10-19T17:13:02 INFO request id=4242 path=/api/v1/items took 12ms ".repeat(25)}\n`;
     const big = line.repeat(Math.ceil((1024 * 1024) / line.length));
     const t0 = Date.now();
