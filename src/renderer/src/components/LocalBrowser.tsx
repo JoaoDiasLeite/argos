@@ -177,7 +177,7 @@ export default function LocalBrowser({ dir, pathSlot, onNavigate, onOpenFile, on
         </button>
         {pathSlot ?? <span className="fb-path" title={dir}>{dir}</span>}
         <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} aria-busy={loading} onClick={load} title={t('remote.sftp.refresh')} aria-label={t('remote.sftp.refresh')} disabled={loading}>
-          <FbIcon.refresh />
+          <FbIcon.refresh busy={loading} />
         </button>
         <span className="fb-toolbar-rule" aria-hidden="true" />
         <button

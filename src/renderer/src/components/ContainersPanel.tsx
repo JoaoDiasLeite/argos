@@ -613,7 +613,7 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
           <span className="containers-bar-spacer" />
           {runningToggle}
           <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} onClick={load} disabled={!ready || loading} aria-busy={loading} title={t('remote.containers.refresh')} aria-label={t('remote.containers.refresh')}>
-            <FbIcon.refresh />
+            <FbIcon.refresh busy={loading} />
           </button>
         </div>
         <div className={`containers-panel${loading && result ? ' refreshing' : ''}`}>

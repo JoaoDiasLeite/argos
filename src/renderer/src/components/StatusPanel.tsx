@@ -223,7 +223,7 @@ export default function StatusPanel({ hostId, ready, fixture }: Props) {
         <span className="ctr-summary">{t('remote.status.barTitle')}</span>
         <span className="containers-bar-spacer" />
         <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} aria-busy={loading} onClick={load} disabled={!canLoad} title={t('remote.status.refresh')} aria-label={t('remote.status.refresh')}>
-          <FbIcon.refresh />
+          <FbIcon.refresh busy={loading} />
         </button>
       </div>
       <div className={`containers-panel status-panel${loading && shown ? ' refreshing' : ''}`}>

@@ -302,7 +302,7 @@ export default function ServerActivity({ hostId, ready, wide = false, switcher, 
         <span className="ctr-summary">{readAt !== null && activity ? t('remote.sheet.readAt', { time: clock(readAt) }) : ''}</span>
         <span className="containers-bar-spacer" />
         <button type="button" className={`fb-icon-btn${loading ? ' refreshing' : ''}`} aria-busy={loading} onClick={load} disabled={!canLoad} title={t('remote.sheet.readNow')} aria-label={t('remote.sheet.readNow')}>
-          <FbIcon.refresh />
+          <FbIcon.refresh busy={loading} />
         </button>
       </div>
       <div className={`containers-panel server-sheet server-activity${wide ? ' wide' : ''}${loading && shown ? ' refreshing' : ''}`}>
