@@ -1,3 +1,4 @@
+import { WAIT_REASON_KEY, type WaitReason } from '../../../shared/wait-reason'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { Session, AuthStatus, CCAccountStatus, ProviderAccountStatus, ProviderId, ModelInfo } from '../types'
@@ -46,8 +47,8 @@ interface Props {
   activeId: string
   /** Session ids with an agent run currently in flight — pulsing accent dot. */
   runningIds: Set<string>
-  /** Session ids with a pending approval waiting — amber dot. */
-  attentionIds: Set<string>
+  /** The chats that need the user, and why — amber dot. */
+  attentionReasons: ReadonlyMap<string, WaitReason>
   tab: 'files' | 'sessions'
   onTabChange: (tab: 'files' | 'sessions') => void
   onSelectSession: (id: string) => void
@@ -133,7 +134,7 @@ export default function Sidebar({
   sessions,
   activeId,
   runningIds,
-  attentionIds,
+  attentionReasons,
   tab,
   onTabChange,
   onSelectSession,
@@ -642,7 +643,7 @@ export default function Sidebar({
   // first, in place of the row. An idle chat is deleted straight away, as before. Either way
   // focus ends up on the neighbouring row, not on a row that no longer exists.
   const requestDelete = (s: Session) => {
-    if (deleteNeedsConfirm(runningIds.has(s.id), attentionIds.has(s.id))) {
+    if (deleteNeedsConfirm(runningIds.has(s.id), attentionReasons.has(s.id))) {
       setConfirmingId(s.id)
       return
     }
@@ -694,13 +695,14 @@ export default function Sidebar({
     if (renamingId === s.id) return renderRenameRow(s)
     if (confirmingId === s.id) return renderConfirmRow(s)
     // Status dot: approval waiting > running. At most one.
-    const status = attentionIds.has(s.id)
+    const reason = attentionReasons.get(s.id)
+    const status = reason
       ? 'attention'
       : runningIds.has(s.id)
         ? 'running'
         : null
     const statusTitle =
-      status === 'attention' ? t('sidebar.session.waitingApproval')
+      reason ? t(WAIT_REASON_KEY[reason])
         : status === 'running' ? t('sidebar.session.running') : undefined
     // The same state in words, for anyone who cannot see the dot's colour. Read after the
     // name: "Deploy fix, Running, Unread".

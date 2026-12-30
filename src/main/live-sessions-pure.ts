@@ -12,6 +12,25 @@
  * directory this app already reads, and holds one `<pid>.json` per live session.
  */
 
+import type { WaitReason } from '../shared/wait-reason'
+
+/**
+ * What the registry's `waitingFor` means for the user (the values Claude Code 2.1.358
+ * writes). A dialog they opened themselves, like a settings menu, also counts as waiting
+ * there (`dialog open`) and is left out, as is anything this does not know.
+ */
+const WAITING_FOR: Readonly<Record<string, WaitReason>> = {
+  'permission prompt': 'permission',
+  'sandbox request': 'permission',
+  'worker request': 'permission',
+  'input needed': 'question'
+}
+
+function waitingOf(status: unknown, waitingFor: unknown): WaitReason | undefined {
+  if (status !== 'waiting' || typeof waitingFor !== 'string') return undefined
+  return Object.hasOwn(WAITING_FOR, waitingFor) ? WAITING_FOR[waitingFor] : undefined
+}
+
 /** One registry file's contents, validated into something safe to act on. */
 export interface RegistryEntry {
   pid: number
@@ -19,6 +38,8 @@ export interface RegistryEntry {
   cwd: string
   name: string
   status: 'busy' | 'idle' | 'unknown'
+  /** What it waits on the user for; absent while it does not, or for a dialog they opened. */
+  waiting?: WaitReason
   kind: string
   version?: string
   startedAt: number
@@ -99,6 +120,7 @@ export function parseRegistryEntry(raw: unknown): RegistryEntry | null {
     cwd: optionalString(r.cwd),
     name: optionalString(r.name),
     status,
+    waiting: waitingOf(rawStatus, r.waitingFor),
     kind: optionalString(r.kind),
     version: typeof r.version === 'string' && r.version.length > 0 ? r.version : undefined,
     startedAt: finiteNumber(r.startedAt),

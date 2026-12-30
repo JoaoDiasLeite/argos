@@ -75,7 +75,7 @@ export function useAwayNews(
         if (e.id === terminalId && !e.busy) dispatch({ type: 'idle' })
       }),
       api.onTerminalNotify((e) => {
-        if (e.id === terminalId) dispatch({ type: 'waiting', waiting: e.waiting })
+        if (e.id === terminalId) dispatch({ type: 'waiting', waiting: e.reason !== null })
       })
     ]
     return () => {

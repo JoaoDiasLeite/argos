@@ -13,7 +13,8 @@ import './HomeView.css'
 
 export interface HomeAttention {
   id: string
-  kind: 'approval'
+  /** A request in Argos's queue (its id is the request's), or a chat whose CLI waits (the chat's). */
+  kind: 'approval' | 'chat'
   title: string
   detail: string
   mono?: boolean

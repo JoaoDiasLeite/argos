@@ -1,3 +1,4 @@
+import { WAIT_REASON_KEY } from '../../../shared/wait-reason'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type {
   CompanionBubbleAnchor,
@@ -807,7 +808,9 @@ function TerminalView({ alert }: { alert: CompanionTerminalAlert }) {
         <span className={`bq-chip${alert.kind === 'waiting' ? ' bq-warn' : ''}`}>
           {alert.ops
             ? t(alert.kind === 'waiting' ? 'companion.ops.waiting' : 'companion.ops.finished')
-            : t(alert.kind === 'waiting' ? 'companion.terminal.waiting' : 'companion.terminal.finished')}
+            : alert.kind === 'waiting' && alert.reason && alert.reason !== 'input'
+              ? t(WAIT_REASON_KEY[alert.reason])
+              : t(alert.kind === 'waiting' ? 'companion.terminal.waiting' : 'companion.terminal.finished')}
         </span>
       </div>
       <div className="bq-title bq-clamp">{alert.title}</div>

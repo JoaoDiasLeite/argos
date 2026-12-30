@@ -3,6 +3,7 @@ import type { CCAccountStatus, ProviderAccountStatus, ProviderId, Session } from
 import type { PendingRun } from '../components/PendingRuns'
 import type { useT } from '../i18n'
 import { acctOf, originOf, sessionProvider, type AccountDefaults } from '../lib/account-scope'
+import type { WaitReason } from '../../../shared/wait-reason'
 import { chatDisplayName } from '../lib/chat-name'
 import { selectPending, withoutIds } from '../lib/pending-bar-pure'
 
@@ -20,6 +21,7 @@ export function usePendingRuns({
   seenKey,
   displayRunningIds,
   attentionIds,
+  attentionReasons,
   accounts,
   codexAccounts,
   geminiAccounts,
@@ -37,6 +39,7 @@ export function usePendingRuns({
   seenKey: string
   displayRunningIds: Set<string>
   attentionIds: Set<string>
+  attentionReasons: ReadonlyMap<string, WaitReason>
   accounts: CCAccountStatus[]
   codexAccounts: ProviderAccountStatus[]
   geminiAccounts: ProviderAccountStatus[]
@@ -97,6 +100,7 @@ export function usePendingRuns({
       // selectPending ranks attention above both working and done.
       const attention = kind === 'attention'
       const done = kind === 'done'
+      const reason = attention ? attentionReasons.get(id) : undefined
       // A chat inside a WSL distro, or on a box over SSH, runs against the CLI login that
       // lives THERE, and labelling it with the account it happens to carry states something
       // false. It is always named by where it runs: "it is working" and "it is working
@@ -104,7 +108,7 @@ export function usePendingRuns({
       // and look in the right place.
       const origin = originOf(s)
       if (origin) {
-        return { id: s.id, name: chatDisplayName(s.name, t), attention, done, account: origin.label }
+        return { id: s.id, name: chatDisplayName(s.name, t), attention, reason, done, account: origin.label }
       }
       const acctId = acctOf(s, defaults)
       const provider = sessionProvider(s)
@@ -115,6 +119,7 @@ export function usePendingRuns({
         id: s.id,
         name: chatDisplayName(s.name, t),
         attention,
+        reason,
         done,
         account: `${provider}:${acctId}` === scopeKey ? undefined : name
       }
@@ -125,6 +130,7 @@ export function usePendingRuns({
     dismissedRunIds,
     finishedRunIds,
     attentionIds,
+    attentionReasons,
     seenIds,
     t,
     accounts,

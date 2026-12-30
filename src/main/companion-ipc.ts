@@ -276,11 +276,11 @@ function openChat(sessionId: string): void {
  * An embedded chat finished its turn, or its CLI asked for you (OSC 9). Said only while
  * the main window is away: looking at Argos, you see the chat's own dot.
  */
-export function companionTerminalIdle(terminalId: string, kind: CompanionTerminalAlert['kind']): void {
+export function companionTerminalIdle(terminalId: string, kind: CompanionTerminalAlert['kind'], reason?: CompanionTerminalAlert['reason']): void {
   const sessionId = chatSessionId(terminalId)
   // A chat in view, in the main window or its own pop-out, shows its own dot.
   if (!sessionId || chatInView(terminalId)) return
-  tellCompanionTerminal({ key: terminalKey(terminalId), kind, title: deps.chatName(sessionId), detail: '', ops: deps.isOpsTerminal(terminalId) }, () =>
+  tellCompanionTerminal({ key: terminalKey(terminalId), kind, reason, title: deps.chatName(sessionId), detail: '', ops: deps.isOpsTerminal(terminalId) }, () =>
     openChat(sessionId)
   )
 }

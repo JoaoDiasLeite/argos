@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seedIdSet, seedQueue, seedValue } from './seed-merge-pure'
+import { seedIdSet, seedMap, seedQueue, seedValue } from './seed-merge-pure'
 
 describe('seedIdSet', () => {
   it('takes the seed when no event has spoken yet', () => {
@@ -46,5 +46,18 @@ describe('seedValue', () => {
   })
   it('takes the seed when nothing was pushed', () => {
     expect(seedValue(null as string | null, 'seed', false)).toBe('seed')
+  })
+})
+
+describe('seedMap', () => {
+  it('fills in what no event has spoken for, and keeps what one said', () => {
+    const current = new Map([['a', 'question']])
+    const seed = new Map([['a', 'permission'], ['b', 'error'], ['c', 'input']])
+    expect(seedMap(current, seed, new Set(['a', 'c']))).toEqual(new Map([['b', 'error'], ['a', 'question']]))
+  })
+
+  it('returns the same map when nothing changes', () => {
+    const current = new Map([['a', 'question']])
+    expect(seedMap(current, new Map(current), new Set())).toBe(current)
   })
 })

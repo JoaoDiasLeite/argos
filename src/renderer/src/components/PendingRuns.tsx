@@ -4,6 +4,7 @@ import { SESSION_DRAG_TYPE } from '../lib/pane-drop'
 import { setChatDragImage } from '../lib/drag-ghost'
 import { fitChips } from '../lib/pending-bar-pure'
 import { useT } from '../i18n'
+import { WAIT_REASON_KEY, type WaitReason } from '../../../shared/wait-reason'
 import { plural } from '../../../shared/i18n'
 
 export interface PendingRun {
@@ -12,6 +13,8 @@ export interface PendingRun {
   name: string
   /** True when the run is parked on a tool approval rather than just thinking. */
   attention?: boolean
+  /** What it waits for, with `attention`. */
+  reason?: WaitReason
   /** The run finished during this run of the app and its result hasn't been read yet. */
   done?: boolean
   /** Account the run is billed to, set only when it disambiguates — see App.tsx's
@@ -129,7 +132,7 @@ export default function PendingRuns({ runs, onOpen, onHide, onMarkRead, onDrag }
     setOpen((cur) => (cur?.kind === kind ? null : { kind, rect: el.getBoundingClientRect() }))
 
   const stateText = (r: PendingRun) =>
-    r.done ? t('ops.pending.done') : r.attention ? t('ops.pending.attention') : t('ops.pending.working')
+    r.done ? t('ops.pending.done') : r.attention ? t(r.reason && r.reason !== 'input' ? WAIT_REASON_KEY[r.reason] : 'ops.pending.attention') : t('ops.pending.working')
   const tip = (r: PendingRun) =>
     [r.name, r.account ? t('ops.pending.onAccount', { account: r.account }) : null, stateText(r)]
       .filter(Boolean)

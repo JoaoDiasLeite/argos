@@ -5,6 +5,7 @@
  * re-exports this file), so the two can no longer disagree on a member. Types only, apart
  * from HOOK_EVENTS.
  */
+import type { WaitReason } from './wait-reason'
 import type { Currency, EurRate } from './currency'
 import type { Language } from './i18n'
 import type { ServerSpecsResult } from './server-specs'
@@ -608,6 +609,8 @@ export interface LiveSession {
   name: string
   /** Absent in the registry for a session that has not reported one yet. */
   status: 'busy' | 'idle' | 'unknown'
+  /** What it waits on the user for; absent while it does not, or for a dialog they opened. */
+  waiting?: WaitReason
   kind: string
   version?: string
   startedAt: number
@@ -2037,12 +2040,18 @@ export interface TerminalDataEvent {
 /**
  * The CLI in a pty raised a notification — see terminal-osc-pure.ts.
  *
- * `waiting` is true when it is asking for something (a command to approve) and false
- * when it is reporting a finished turn.
+ * `reason` is what it asks the user for (a command to approve, say) and null when it no
+ * longer needs them, a finished turn included.
  */
 export interface TerminalNotifyEvent {
   id: string
-  waiting: boolean
+  reason: WaitReason | null
+}
+
+/** A pty whose CLI is waiting on the user now, and for what. */
+export interface TerminalWaiting {
+  id: string
+  reason: WaitReason
 }
 
 /** A pty started or stopped producing output — see busyTerminals() in main/terminal.ts. */
@@ -3006,7 +3015,7 @@ export interface ElectronAPI {
   /** The ids of the ptys currently producing output. */
   terminalBusyList: () => Promise<string[]>
   /** The ids of the ptys whose CLI is waiting on the user. */
-  terminalWaitingList: () => Promise<string[]>
+  terminalWaitingList: () => Promise<TerminalWaiting[]>
   terminalStartCli: (
     id: string,
     provider: ProviderId,

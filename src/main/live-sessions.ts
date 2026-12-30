@@ -1,3 +1,4 @@
+import type { WaitReason } from '../shared/wait-reason'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -35,6 +36,7 @@ export interface LiveSession {
   cwd: string
   name: string
   status: 'busy' | 'idle' | 'unknown'
+  waiting?: WaitReason
   kind: string
   version?: string
   startedAt: number
@@ -251,6 +253,7 @@ export async function listLiveSessions(): Promise<LiveSession[]> {
         cwd: entry.cwd,
         name: entry.name,
         status: entry.status,
+        waiting: entry.waiting,
         kind: entry.kind,
         version: entry.version,
         startedAt: entry.startedAt,

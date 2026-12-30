@@ -9,7 +9,7 @@ import { app, ipcMain } from 'electron'
 import * as path from 'path'
 import {
   busyTerminals,
-  waitingTerminals,
+  waitingReasons,
   createTerminal,
   writeTerminal,
   resizeTerminal,
@@ -23,6 +23,7 @@ import {
 import { refreshPopoutTitle } from './chat-popout'
 import { noteTerminalBusy } from './run-indicators-pure'
 import { terminalKey } from './companion-terminal-pure'
+import type { WaitReason } from '../shared/wait-reason'
 import type { CompanionTerminalAlert } from './companion-types'
 import { readJsonFile } from './json-file'
 import { isLabsOn } from './labs'
@@ -40,7 +41,7 @@ export interface TerminalIpcDeps {
   /** The chat got busy again: what the pet said about its last turn is stale. */
   forgetTerminalAlert: (key: string) => void
   /** A chat finished its turn or asked for you: the pet may say so. */
-  companionTerminalIdle: (terminalId: string, kind: CompanionTerminalAlert['kind']) => void
+  companionTerminalIdle: (terminalId: string, kind: CompanionTerminalAlert['kind'], reason?: WaitReason) => void
   /** The folder of the chats' session files (sessions-ipc.ts), for a chat's project folder. */
   sessionsDir: () => string
 }
@@ -193,12 +194,13 @@ export function registerTerminalIpc(d: TerminalIpcDeps): void {
           onTerminalBusy(tid, busy)
         },
         // The CLI asking for the user back, read out of its own output — see
-        // terminal-osc-pure.ts. `waiting` separates "it needs you" from "it is done".
-        (tid, waiting) => {
-          send('terminal:notify', { id: tid, waiting })
+        // terminal-osc-pure.ts and terminal-status-pure.ts. A reason means "it needs you".
+        (tid, reason) => {
+          const waiting = reason !== null
+          send('terminal:notify', { id: tid, reason })
           refreshPopoutTitle(tid, { waiting })
           try {
-            deps.companionTerminalIdle(tid, waiting ? 'waiting' : 'finished')
+            deps.companionTerminalIdle(tid, waiting ? 'waiting' : 'finished', reason ?? undefined)
           } catch {
             /* the pet is decorative here too */
           }
@@ -223,7 +225,7 @@ export function registerTerminalIpc(d: TerminalIpcDeps): void {
 
   // And which ones are waiting on the user, seeded for the same reason: a chat parked on an
   // approval when the window opened would otherwise look like one that had simply finished.
-  ipcMain.handle('terminal:waiting-list', () => waitingTerminals())
+  ipcMain.handle('terminal:waiting-list', () => waitingReasons())
 
   ipcMain.on('terminal:write', (_, id: string, data: string) => writeTerminal(id, data))
 

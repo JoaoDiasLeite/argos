@@ -16,5 +16,11 @@ export default {
   no: 'No',
   loading: 'Loading',
   none: 'None',
-  unknown: 'Unknown'
+  unknown: 'Unknown',
+  // Why a chat needs the user (wait-reason.ts).
+  'wait.permission': 'Asks for your permission',
+  'wait.question': 'Has a question for you',
+  'wait.signin': 'Needs you to sign in',
+  'wait.error': 'Stopped on an error',
+  'wait.input': 'Waiting for you'
 } satisfies Record<string, string>

@@ -37,7 +37,9 @@ import {
 } from './secret-prompt-pure'
 import { COALESCE_DELAY_MS, COALESCE_MAX_CHARS, OutputCoalescer } from './terminal-coalesce-pure'
 import { BusyTracker, isMouseClick, isTerminalReport } from './terminal-busy-pure'
-import { isApprovalNotification, OscScanner } from './terminal-osc-pure'
+import { isApprovalNotification, OSC_NOTIFY_CODE, OscScanner } from './terminal-osc-pure'
+import { isStatusQuery, OSC_STATUS_CODE, statusAnswer, waitReasonOf } from './terminal-status-pure'
+import type { WaitReason } from '../shared/wait-reason'
 import {
   agyEnsured,
   agyLaunch,
@@ -141,10 +143,15 @@ const busy = new BusyTracker()
 
 // Notifications the CLI writes into its own pty — see terminal-osc-pure.ts.
 const osc = new OscScanner()
+const OSC_CODES = [OSC_NOTIFY_CODE, OSC_STATUS_CODE]
+
+/** Ptys whose CLI reports its own state (terminal-status-pure.ts). Its word is exact, so
+ *  for these neither OSC 9 nor the pty's output is read for the same thing. */
+const reportsStatus = new Set<string>()
 
 /**
- * Which ptys have asked for the user and not been answered yet, and how each one's
- * changes are announced.
+ * Which ptys have asked for the user and not been answered yet, what each asked for, and
+ * how its changes are announced.
  *
  * The renderer used to hold this alone, and clear it when the CLI looked busy again.
  * That reads the answer far too late, and often not at all: Codex keeps its elapsed-time
@@ -154,28 +161,55 @@ const osc = new OscScanner()
  * again. Here, the answer is in hand: it is a keystroke routed through writeTerminal, and
  * a keystroke is the first moment the user is demonstrably dealing with the prompt.
  */
-const waiting = new Set<string>()
-const notifiers = new Map<string, (id: string, waiting: boolean) => void>()
+const waiting = new Map<string, WaitReason>()
+const notifiers = new Map<string, (id: string, reason: WaitReason | null) => void>()
 
 /** Announce a change of state, and only a change — nothing downstream needs to hear that
  *  a chat which was not waiting is still not waiting. */
-function setWaiting(id: string, want: boolean): void {
-  if (waiting.has(id) === want) return
-  if (want) waiting.add(id)
+function setWaiting(id: string, reason: WaitReason | null): void {
+  if ((waiting.get(id) ?? null) === reason) return
+  if (reason) waiting.set(id, reason)
   else waiting.delete(id)
-  notifiers.get(id)?.(id, want)
+  notifiers.get(id)?.(id, reason)
+}
+
+/** What the CLI said about itself in one chunk of output, and the answer when it asked. */
+function readCliSignals(id: string, p: pty.IPty, provider: 'claude' | 'codex' | 'gemini', chunk: string): void {
+  for (const { code, payload } of osc.read(id, chunk, OSC_CODES)) {
+    if (code === OSC_NOTIFY_CODE) {
+      if (!reportsStatus.has(id)) setWaiting(id, isApprovalNotification(payload) ? 'permission' : null)
+    } else if (isStatusQuery(payload)) {
+      const answer = statusAnswer(process.platform, provider)
+      try {
+        if (answer) p.write(answer)
+      } catch {
+        // The pty went away as it asked; its exit is handled on its own.
+      }
+    } else {
+      const reason = waitReasonOf(payload)
+      if (reason === undefined) continue
+      reportsStatus.add(id)
+      setWaiting(id, reason)
+    }
+  }
 }
 
 /** The pty is gone. Drops the mark if it died while waiting, so a killed chat does not go
  *  on asking for an answer nothing can take. */
 function forgetWaiting(id: string): void {
-  setWaiting(id, false)
+  setWaiting(id, null)
   notifiers.delete(id)
+  reportsStatus.delete(id)
 }
 
-/** The ptys currently waiting on the user, for the renderer to seed itself from. */
+/** The ptys currently waiting on the user. */
 export function waitingTerminals(): string[] {
-  return [...waiting]
+  return [...waiting.keys()]
+}
+
+/** The same with what each waits for, for the renderer to seed itself from. */
+export function waitingReasons(): { id: string; reason: WaitReason }[] {
+  return Array.from(waiting, ([id, reason]) => ({ id, reason }))
 }
 
 /**
@@ -726,7 +760,7 @@ export async function createTerminal(
   onData: (id: string, data: string) => void,
   onExit: (id: string, exitCode: number) => void,
   onBusy: (id: string, busy: boolean) => void,
-  onNotify: (id: string, waiting: boolean) => void
+  onNotify: (id: string, reason: WaitReason | null) => void
 ): Promise<{
   ok: boolean
   shell?: string
@@ -1000,7 +1034,8 @@ export async function createTerminal(
       // answered in a terminal Argos is not the one writing to. Safe against the
       // notification's own frame: noteOutput runs before osc.feed below, so the chunk that
       // raises the mark has already been counted as work by the time it is raised.
-      if (working) setWaiting(tid, false)
+      // A CLI that reports its own state says so itself, and may well paint while it waits.
+      if (working && !reportsStatus.has(tid)) setWaiting(tid, null)
       onBusy(tid, working)
     })
     dropCoalescer(id)
@@ -1017,7 +1052,7 @@ export async function createTerminal(
       if (terminals.get(id) !== p) return
       appendToBuffer(id, d)
       busy.noteOutput(id)
-      for (const payload of osc.feed(id, d)) setWaiting(id, isApprovalNotification(payload))
+      readCliSignals(id, p, opts.provider ?? 'claude', d)
       const sshState = sshSecrets.get(id)
       if (sshState && sshState.pty === p) feedSshOutput(id, sshState, d)
       coal.push(d)
@@ -1092,13 +1127,13 @@ export function writeTerminal(id: string, data: string): void {
     // about an approval having been answered — unless it is a click, which in a
     // full-screen CLI can pick an option.
     busy.noteReport(id)
-    if (isMouseClick(data)) setWaiting(id, false)
+    if (isMouseClick(data)) setWaiting(id, null)
   } else {
     busy.noteWrite(id)
     // Typing into a chat that was waiting on you IS the answer — whatever the keystroke
     // means to the CLI, the user is there dealing with it, so the mark has done its job
     // and comes off now rather than whenever the CLI next happens to look busy.
-    setWaiting(id, false)
+    setWaiting(id, null)
     // The same goes for an ssh login: once the user types, the prompt is theirs to answer.
     const sshState = sshSecrets.get(id)
     if (sshState) sshState.login = null
