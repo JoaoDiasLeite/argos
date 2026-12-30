@@ -6,6 +6,7 @@
  * from HOOK_EVENTS.
  */
 import type { WaitReason } from './wait-reason'
+import type { ProjectRule, ProjectRulesResult } from './project-rules'
 import type { Currency, EurRate } from './currency'
 import type { Language } from './i18n'
 import type { ServerSpecsResult } from './server-specs'
@@ -2588,6 +2589,10 @@ export interface ElectronAPI {
     chats: { id: string; cwd: string; startedAt: number }[],
     claimed: string[]
   ) => Promise<Record<string, { threadId: string; title: string | null }>>
+  /** Claude Code's permission rules in the project's own `.claude` folder. */
+  projectRules: (sourceId: string, encodedDir: string) => Promise<ProjectRulesResult>
+  /** Add one rule or take it out; answers with the rules as they are then. */
+  setProjectRule: (sourceId: string, encodedDir: string, rule: ProjectRule, on: boolean) => Promise<ProjectRulesResult>
   /** Move the project's real folder on disk, and re-key everything that named it. */
   ccProjectMove: (
     sourceId: string,

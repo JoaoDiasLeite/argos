@@ -1,31 +1,19 @@
 import { useEffect, useState } from 'react'
 import { ClaudePermissions } from '../types'
 import Sheet from './Sheet'
-import './PermissionsModal.css'
+import PermissionLists, { type PermissionKind } from './PermissionLists'
 import { useT } from '../i18n'
 import { useConfirmed } from '../hooks/useConfirmed'
 import Confirmed from './Confirmed'
 import { rich } from '../lib/t-rich'
-import type { MessageKey } from '../../../shared/i18n'
 
 interface Props {
   onClose: () => void
 }
 
-type ListKey = keyof ClaudePermissions
-
-// The dot colour is the rule's meaning, as everywhere else: ran (success), refused
-// (error), asks (warn).
-const LISTS: { key: ListKey; label: MessageKey; meaning: MessageKey; rule: string; dot: string }[] = [
-  { key: 'allow', label: 'settings.permissions.allow.label', meaning: 'settings.permissions.allow.meaning', rule: 'Bash(git *)', dot: 'ok' },
-  { key: 'deny', label: 'settings.permissions.deny.label', meaning: 'settings.permissions.deny.meaning', rule: 'Bash(rm *)', dot: 'err' },
-  { key: 'ask', label: 'settings.permissions.ask.label', meaning: 'settings.permissions.ask.meaning', rule: 'Edit(src/**)', dot: 'warn' }
-]
-
 export default function PermissionsModal({ onClose }: Props) {
   const t = useT()
   const [perms, setPerms] = useState<ClaudePermissions>({ allow: [], deny: [], ask: [] })
-  const [inputs, setInputs] = useState<Record<ListKey, string>>({ allow: '', deny: '', ask: '' })
   const [saved, confirm] = useConfirmed()
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -45,16 +33,14 @@ export default function PermissionsModal({ onClose }: Props) {
     return true
   }
 
-  const add = async (key: ListKey) => {
-    const val = inputs[key].trim()
-    if (!val) return
-    if (perms[key].includes(val)) return
-    if (await persist({ ...perms, [key]: [...perms[key], val] })) setInputs((prev) => ({ ...prev, [key]: '' }))
-  }
+  const add = async (key: PermissionKind, val: string): Promise<boolean> =>
+    !perms[key].includes(val) && persist({ ...perms, [key]: [...perms[key], val] })
 
-  const remove = async (key: ListKey, entry: string) => {
+  const remove = async (key: PermissionKind, entry: string) => {
     await persist({ ...perms, [key]: perms[key].filter((e) => e !== entry) })
   }
+
+  const of = (key: PermissionKind) => perms[key].map((text) => ({ text }))
 
   return (
     <Sheet
@@ -82,44 +68,11 @@ export default function PermissionsModal({ onClose }: Props) {
           </div>
         )}
 
-        {LISTS.map(({ key, label, meaning, rule, dot }) => (
-          <div key={key} className="perms-group">
-            <div className="perms-head">
-              <i className={`perms-dot ${dot}`} />
-              <span className="perms-word">{t(label)}</span>
-              <span className="perms-meaning">{t(meaning)}</span>
-            </div>
-
-            <ul className="perms-list">
-              {perms[key].length === 0 && <li className="help perms-empty">{t('settings.permissions.empty')}</li>}
-              {perms[key].map((entry) => (
-                <li key={entry} className="perms-entry">
-                  <code className="perms-entry-text">{entry}</code>
-                  <button type="button" className="perms-remove" onClick={() => remove(key, entry)} aria-label={t('settings.permissions.removeAria', { entry })}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            <div className="perms-add-row">
-              <input
-                className="text-input mono"
-                value={inputs[key]}
-                onChange={(e) => setInputs((prev) => ({ ...prev, [key]: e.target.value }))}
-                onKeyDown={(e) => e.key === 'Enter' && add(key)}
-                placeholder={t('settings.permissions.example', { rule })}
-                spellCheck={false}
-                aria-label={t('settings.permissions.addAria', { list: t(label) })}
-              />
-              <button type="button" className="btn-ghost small" onClick={() => add(key)} disabled={!inputs[key].trim()}>
-                {t('settings.permissions.add')}
-              </button>
-            </div>
-          </div>
-        ))}
+        <PermissionLists
+          entries={{ allow: of('allow'), deny: of('deny'), ask: of('ask') }}
+          onAdd={add}
+          onRemove={(key, entry) => void remove(key, entry.text)}
+        />
       </div>
     </Sheet>
   )
