@@ -333,6 +333,7 @@
   border-top: 1px solid var(--border);
   -webkit-app-region: no-drag;
 }
+.settings-nav-foot > .settings-nav-item { width: 100%; margin-bottom: 4px; }
 .vbar { display: flex; align-items: center; gap: 6px; min-height: 28px; }
 .vbar-version {
   display: inline-flex;
@@ -432,7 +433,8 @@
   .settings-nav-title { display: none; }
   .settings-nav-items { flex-direction: row; gap: 4px; }
   .settings-nav-item { white-space: nowrap; }
-  .settings-nav-foot { margin: 0 0 0 auto; padding: 0; border-top: none; flex-shrink: 0; }
+  .settings-nav-foot { display: flex; align-items: center; margin: 0 0 0 auto; padding: 0; border-top: none; flex-shrink: 0; }
+  .settings-nav-foot > .settings-nav-item { width: auto; margin: 0; }
   .settings-back { align-self: center; flex-shrink: 0; }
   .settings-column { padding: 20px 18px 48px; }
 }

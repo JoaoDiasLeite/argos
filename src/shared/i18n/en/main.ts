@@ -41,6 +41,8 @@ export default {
   'notify.trayHint.title': 'Argos is still running',
   'notify.trayHint.body': 'The app keeps running in the system tray. Use the tray icon to reopen or quit.',
 
+  'report.empty': 'Write what happened first.',
+  'report.copyFailed': 'The report is too long for the link and could not be copied. Copy it by hand.',
   'startupFailed.title': 'Argos could not start',
   'startupFailed.body': 'Something went wrong while Argos was starting. What happened is in {path}.',
 

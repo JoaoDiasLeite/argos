@@ -2142,6 +2142,11 @@ export interface ElectronAPI {
   updaterCheck: () => Promise<UpdaterState>
   updaterInstall: () => Promise<void>
 
+  // Report a problem (Settings): what goes with it, cleaned, and the issue it opens in the
+  // browser. `copied` is set when it was too long for the link and is on the clipboard.
+  reportDetails: () => Promise<string>
+  reportOpen: (what: string, details: string) => Promise<{ ok: boolean; copied?: boolean; error?: string }>
+
   // Dev instance (npm run dev)
   devIsDev: () => Promise<boolean>
   devSyncFromProd: () => Promise<{ ok: boolean; error?: string }>
