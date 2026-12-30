@@ -612,11 +612,11 @@ export default function ContainersPanel({ source, ready, pane = false, query, on
           {summary}
           <span className="containers-bar-spacer" />
           {runningToggle}
-          <button type="button" className="fb-icon-btn" onClick={load} disabled={!ready || loading} title={t('remote.containers.refresh')} aria-label={t('remote.containers.refresh')}>
+          <button type="button" className={`fb-icon-btn${loading ? ' ctr-refreshing' : ''}`} onClick={load} disabled={!ready || loading} aria-busy={loading} title={t('remote.containers.refresh')} aria-label={t('remote.containers.refresh')}>
             <FbIcon.refresh />
           </button>
         </div>
-        <div className="containers-panel">
+        <div className={`containers-panel${loading && result ? ' refreshing' : ''}`}>
           {body}
         </div>
       </>
